@@ -1436,6 +1436,8 @@ pub struct Board {
     pub flex_construction: crate::flex::FlexConstruction,
     #[serde(default, skip_serializing_if = "crate::fold::FoldInspection::is_empty")]
     pub fold_inspection: crate::fold::FoldInspection,
+    #[serde(default, skip_serializing_if = "crate::hdi::HdiConstruction::is_empty")]
+    pub hdi_construction: crate::hdi::HdiConstruction,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2138,6 +2140,7 @@ pub enum Edit {
     SetFoldComponentPose(crate::fold::SetFoldComponentPose),
     SetFoldSequence(crate::fold::SetFoldSequence),
     SetFoldFlatRecovery(crate::fold::SetFoldFlatRecovery),
+    SetHdiLaminationPlan(crate::hdi::SetHdiLaminationPlan),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2772,6 +2775,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFoldComponentPose(pose) => pose.put(board)?,
         Edit::SetFoldSequence(sequence) => sequence.put(board)?,
         Edit::SetFoldFlatRecovery(recovery) => recovery.put(board)?,
+        Edit::SetHdiLaminationPlan(plan) => plan.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

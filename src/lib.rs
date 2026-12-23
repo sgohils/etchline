@@ -17,6 +17,7 @@ pub mod firmware;
 pub mod flex;
 pub mod fold;
 pub mod geometry;
+pub mod hdi;
 mod import;
 mod kicad_export;
 pub mod land;

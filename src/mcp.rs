@@ -759,6 +759,16 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_hdi_lamination_plan",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,"required":["stages"],
+                "properties":{"stages":{"type":"array","minItems":1,"maxItems":64,"items":{
+                    "type":"object","additionalProperties":false,"required":["id","present_layers","buried_spans"],
+                    "properties":{"id":name,"present_layers":{"type":"array","minItems":1,"uniqueItems":true,"items":name},
+                        "buried_spans":{"type":"object","additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["from","to"],"properties":{"from":name,"to":name}}}
+                    }
+                }}}}
+        }), &["id","plan"]),
         edit("set_fold_flat_recovery",json!({
             "id":name,"recovery":{"type":"object","additionalProperties":false,
                 "required":["pose_id","marker_ids"],"properties":{

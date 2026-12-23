@@ -189,6 +189,7 @@ const FOLD_POSE_FORMAT: u32 = 167;
 const FOLD_COMPONENT_POSE_FORMAT: u32 = 168;
 const FOLD_SEQUENCE_FORMAT: u32 = 169;
 const FOLD_FLAT_RECOVERY_FORMAT: u32 = 170;
+const HDI_LAMINATION_PLAN_FORMAT: u32 = 171;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -414,6 +415,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FOLD_COMPONENT_POSE_FORMAT
             | FOLD_SEQUENCE_FORMAT
             | FOLD_FLAT_RECOVERY_FORMAT
+            | HDI_LAMINATION_PLAN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -436,7 +438,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 168] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 169] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -620,6 +622,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 168] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            HDI_LAMINATION_PLAN_FORMAT,
+            "hdi_lamination_plans",
+            board.hdi_construction.has_lamination_plans(),
         ),
         (
             FOLD_FLAT_RECOVERY_FORMAT,
@@ -5317,6 +5324,7 @@ impl Project {
         board.channel_budgets.validate(&board)?;
         board.flex_construction.validate(&board)?;
         board.fold_inspection.validate(&board)?;
+        board.hdi_construction.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5771,6 +5779,7 @@ impl Project {
                 | FOLD_COMPONENT_POSE_FORMAT
                 | FOLD_SEQUENCE_FORMAT
                 | FOLD_FLAT_RECOVERY_FORMAT
+                | HDI_LAMINATION_PLAN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6062,6 +6071,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < HDI_LAMINATION_PLAN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.hdi_construction.has_lamination_plans())
+        {
+            return Err("HDI lamination plans require Etchline project format 171".into());
         }
         if project.format < FOLD_FLAT_RECOVERY_FORMAT
             && project
@@ -7313,6 +7330,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.channel_budgets.validate(board)?;
     board.flex_construction.validate(board)?;
     board.fold_inspection.validate(board)?;
+    board.hdi_construction.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -16999,6 +17017,46 @@ mod tests {
         assert_eq!(marker["folded_um"], serde_json::json!([8000, 5000, -1000]));
         assert_eq!(marker["restored_um"], marker["flat_um"]);
         assert_eq!(marker["matches_flat"], true);
+    }
+
+    fn hdi_lamination_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                json!({"op":"set_copper_layers","inner":["core-a","core-b"]}),
+                json!({"op":"set_hdi_lamination_plan","id":"build","plan":{"stages":[
+                    {"id":"core","present_layers":["core-b","core-a"],
+                        "buried_spans":{"pair":{"from":"core-a","to":"core-b"}}},
+                    {"id":"outer","present_layers":["top","core-a","core-b","bottom"],"buried_spans":{}},
+                ]}}),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn hdi_lamination_plan_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-hdi-lamination-{}.etch",
+            std::process::id()
+        ));
+        let project = hdi_lamination_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, HDI_LAMINATION_PLAN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().hdi_construction).unwrap();
+        assert_eq!(
+            inputs["lamination_plans"]["build"],
+            serde_json::json!({"stages":[
+                {"id":"core","present_layers":["core-a","core-b"],"buried_spans":{"pair":{"from":"core-a","to":"core-b"}}},
+                {"id":"outer","present_layers":["bottom","core-a","core-b","top"],"buried_spans":{}},
+            ]})
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
