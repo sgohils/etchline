@@ -13031,6 +13031,35 @@ mod tests {
     }
 
     #[test]
+    fn spice_include_graph_review_bytes_ignore_independent_input_order() {
+        fn review(ids: [&str; 2]) -> serde_json::Value {
+            let mut project = spice_include_graph_fixture();
+            project
+                .apply(2, |board| {
+                    for id in ids {
+                        let input = serde_json::from_value(serde_json::json!({
+                            "op":"set_spice_include_graph","id":id,"graph":{
+                                "includes":{"amplifier":["bias"],"bias":["amplifier"]},
+                            },
+                        }))?;
+                        crate::model::edit(board, input, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.spice_include_graph_review(3).unwrap()
+        }
+        let first = review(["a", "z"]);
+        let second = review(["z", "a"]);
+        assert_eq!(first["graphs"][0]["graph_id"], "a");
+        assert_eq!(first["findings"][2]["graph_id"], "z");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn spice_include_graph_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-spice-graph-{}.etch", std::process::id()));
