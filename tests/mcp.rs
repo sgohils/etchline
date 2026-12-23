@@ -3322,3 +3322,38 @@ fn mcp_clock_divider_reports_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_channel_package_skew_reports_follow_the_requested_revision() {
+    let dir = temporary("channel-skew");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let package = |skew| {
+        json!({"op":"set_channel_package_skew","id":"packages",
+        "package":{"pair_id":"lane","offsets_fs":{"U1":400,"U2":skew}}})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"DP","pads":["P.POS"]},
+        {"op":"connect","net":"DN","pads":["P.GND"]},
+        {"op":"differential_pair","id":"lane","nets":["DP","DN"],"spacing_mm":0.3,"width_mm":0.2},
+        package(-400),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[package(-250)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, skew, total) in [(1, -400, 0), (2, -250, 150)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"channel_package_skew","revision":revision,"record_id":"packages",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["pair_id"], "lane");
+        assert_eq!(report["offsets_fs"]["U2"], skew);
+        assert_eq!(report["total_skew_fs"], total);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

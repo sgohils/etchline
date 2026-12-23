@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    ChannelPackageSkew {
+        revision: u64,
+        record_id: String,
+    },
     ClockDividerChain {
         revision: u64,
         chain_id: String,
@@ -1811,6 +1815,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::ChannelPackageSkew { .. }
                             | Transaction::ClockDividerChain { .. }
                             | Transaction::CorrelatedTolerance { .. }
                             | Transaction::WaveformCrossing { .. }
@@ -1891,6 +1896,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::ChannelPackageSkew {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.channel_package_skew_report(revision, &record_id);
                             }
                             Transaction::ClockDividerChain { revision, chain_id } => {
                                 return p.clock_divider_chain_report(revision, &chain_id);
