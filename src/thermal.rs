@@ -99,6 +99,17 @@ fn temperature_rise_mk(power_uw: u64, resistance_mk_per_w: u64) -> Result<i64> {
     Ok(i64::try_from(product.div_ceil(1_000_000))?)
 }
 
+impl AmbientScenario {
+    fn junction_estimate(&self, dissipated_uw: u64) -> Result<(i64, i64)> {
+        let rise_mk =
+            temperature_rise_mk(dissipated_uw, u64::from(self.junction_to_ambient_mk_per_w))?;
+        let junction_millic = i64::from(self.ambient_millic)
+            .checked_add(rise_mk)
+            .ok_or("thermal junction temperature overflow")?;
+        Ok((rise_mk, junction_millic))
+    }
+}
+
 impl ThermalEstimates {
     fn component_loss(&self, id: &str) -> Result<&ComponentLoss> {
         self.component_losses
@@ -127,16 +138,9 @@ impl ThermalEstimates {
     }
 
     pub(crate) fn ambient_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
-        let scenario = self
-            .ambient_scenarios
-            .get(id)
-            .ok_or_else(|| format!("unknown thermal ambient scenario {id:?}"))?;
+        let scenario = self.ambient_scenario(id)?;
         let loss_uw = self.component_loss(&scenario.loss_id)?.dissipated_uw();
-        let rise_mk =
-            temperature_rise_mk(loss_uw, u64::from(scenario.junction_to_ambient_mk_per_w))?;
-        let junction_millic = i64::from(scenario.ambient_millic)
-            .checked_add(rise_mk)
-            .ok_or("thermal junction temperature overflow")?;
+        let (rise_mk, junction_millic) = scenario.junction_estimate(loss_uw)?;
         Ok(serde_json::json!({
             "revision":revision,"scenario_id":id,"scenario":scenario,
             "dissipated_uw":loss_uw,"rise_mk":rise_mk,"junction_millic":junction_millic,
@@ -239,6 +243,39 @@ impl ThermalEstimates {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn temperature_margin_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let margin = self
+            .temperature_margins
+            .get(id)
+            .ok_or_else(|| format!("unknown temperature margin {id:?}"))?;
+        let scenario = self.ambient_scenario(&margin.scenario_id)?;
+        let loss = self.component_loss(&scenario.loss_id)?;
+        let (_, junction) = scenario.junction_estimate(loss.dissipated_uw())?;
+        let margin_mk = margin
+            .maximum_millic
+            .map(|maximum| {
+                i64::from(maximum)
+                    .checked_sub(junction)
+                    .ok_or("thermal margin arithmetic overflow")
+            })
+            .transpose()?;
+        let outcome = match margin_mk {
+            None => "unknown_margin",
+            Some(value) if value < 0 => "above_maximum",
+            Some(_) => "within_maximum",
+        };
+        Ok(json!({
+            "revision":revision,"margin_id":id,"scenario_id":margin.scenario_id,"component":loss.component,
+            "junction_millic":junction,"maximum_millic":margin.maximum_millic,
+            "margin_mk":margin_mk,"outcome":outcome,
+        }))
     }
 
     pub(crate) fn has_temperature_margins(&self) -> bool {

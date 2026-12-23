@@ -3985,6 +3985,17 @@ impl Project {
             .shared_heatsink_review(revision)
     }
 
+    /// Report the margin to a declared maximum junction temperature when available.
+    pub fn thermal_temperature_margin_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .thermal_estimates
+            .temperature_margin_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12561,6 +12572,34 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn missing_maximum_junction_temperature_leaves_the_margin_unknown() {
+        let mut project = thermal_temperature_margin_fixture();
+        let report = project
+            .thermal_temperature_margin_report(3, "review")
+            .unwrap();
+        assert_eq!(report["junction_millic"], 70000);
+        assert_eq!(report["outcome"], "unknown_margin");
+        assert!(report["maximum_millic"].is_null());
+        assert!(report["margin_mk"].is_null());
+
+        project
+            .apply(3, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_thermal_temperature_margin","id":"review","margin":{
+                        "scenario_id":"ambient","maximum_millic":80000,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let known = project
+            .thermal_temperature_margin_report(4, "review")
+            .unwrap();
+        assert_eq!(known["margin_mk"], 10000);
+        assert_eq!(known["outcome"], "within_maximum");
     }
 
     #[test]
