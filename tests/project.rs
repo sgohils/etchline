@@ -7223,3 +7223,51 @@ fn dc_current_balance_archive_reopens_with_revision_and_residual() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_thermal_loss_fixture(path: &std::path::Path, input_uw: u64) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_thermal_component_loss","id":"regulator","loss":{
+                    "component":"U1","input_uw":input_uw,"output_uw":2000000,
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_thermal_loss(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["thermal-component-loss", "1", "regulator"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_thermal_loss_report_identifies_the_component_and_dissipation() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal.etch");
+    write_thermal_loss_fixture(&path, 3000000);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_thermal_loss(&path),
+        json!({
+            "revision":1,"loss_id":"regulator","outcome":"calculated",
+            "loss":{"component":"U1","input_uw":3000000,"output_uw":2000000},
+            "dissipated_uw":1000000,
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
