@@ -7796,3 +7796,22 @@ fn cli_dc_sweep_report_names_its_source_and_generated_grid() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_dc_sweep_ids_resolve_only_in_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("quarter-volt.etch");
+    let second = workspace.join("half-volt.etch");
+    write_dc_sweep_fixture(&first, 250_000);
+    write_dc_sweep_fixture(&second, 500_000);
+    let quarter = inspect_dc_sweep(&first);
+    let half = inspect_dc_sweep(&second);
+    assert_eq!(quarter["sweep_id"], half["sweep_id"]);
+    assert_eq!(quarter["points_uv"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        half["points_uv"],
+        serde_json::json!([0, 500_000, 1_000_000])
+    );
+    assert_eq!(inspect_dc_sweep(&first), quarter);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
