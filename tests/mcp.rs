@@ -3033,3 +3033,49 @@ fn mcp_dc_parallel_group_resistance_follows_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_dc_fixed_current_solutions_follow_the_requested_revision() {
+    let dir = temporary("dc-fixed");
+    let path = dir.join("network.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let branch = |id, to, length| {
+        json!({
+            "op":"set_dc_copper_branch","network_id":"main","id":id,"branch":{
+                "from":"supply","to":to,"length_um":length,"width_um":1000,
+                "thickness_um":20,"resistivity_nano_ohm_m":20,
+            },
+        })
+    };
+    let study = |draw| {
+        json!({"op":"set_dc_fixed_current_study","network_id":"main","id":"loaded",
+        "study":{"selection_id":"refs","sinks_ua":{"load":draw}}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            branch("feed","load",100000),branch("shunt","ground",1000000),
+            json!({"op":"set_dc_island_study","network_id":"main","id":"power",
+                "study":{"source_potentials_uv":{"supply":1000000}}}),
+            json!({"op":"set_dc_reference_selection","network_id":"main","id":"refs",
+                "selection":{"study_id":"power","reference_nodes":["ground"]}}),
+            study(1000000),
+        ]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[study(500000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, load_uv) in [(1, 900000.0), (2, 950000.0)] {
+        let (report, _) = session.tool("tx", json!({
+            "action":"dc_fixed_current","revision":revision,"network_id":"main","study_id":"loaded",
+        }));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["study_id"], "loaded");
+        let voltage = report["operating_point"]["node_voltages_uv"]["load"]
+            .as_f64()
+            .unwrap();
+        assert!((voltage - load_uv).abs() < 0.001, "{voltage}");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

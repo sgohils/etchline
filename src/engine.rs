@@ -385,6 +385,11 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    DcFixedCurrent {
+        revision: u64,
+        network_id: String,
+        study_id: String,
+    },
     DcParallelGroup {
         revision: u64,
         network_id: String,
@@ -1778,6 +1783,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::DcFixedCurrent { .. }
                             | Transaction::DcParallelGroup { .. }
                             | Transaction::BatteryStandbyDrain { .. }
                             | Transaction::PowerDutyProfile { .. }
@@ -1850,6 +1856,13 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::DcFixedCurrent {
+                                revision,
+                                network_id,
+                                study_id,
+                            } => {
+                                return p.dc_fixed_current_report(revision, &network_id, &study_id);
                             }
                             Transaction::DcParallelGroup {
                                 revision,
