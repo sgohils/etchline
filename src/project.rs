@@ -4433,6 +4433,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Re-evaluate the saved markers with every hinge reset to zero.
+    pub fn fold_flat_recovery_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .fold_inspection
+            .flat_recovery_report(board, revision, name)
+    }
+
     /// Link clearance findings to the sequence, stage and overlapping envelopes.
     pub fn fold_sequence_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.fold_sequence_reports(revision)?;
@@ -16943,6 +16955,25 @@ mod tests {
             crate::model::edit(board,input,crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn resetting_all_fold_angles_recovers_the_authored_flat_coordinates() {
+        let mut project = fold_flat_recovery_fixture();
+        project
+            .apply(5, |board| {
+                let mut input = fold_pose_input(90_000);
+                input["pose"]["angles_mdeg"]["root"] = serde_json::json!(90_000);
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        let report = project.fold_flat_recovery_report(6, "flat").unwrap();
+        let marker = &report["markers"][0];
+        assert_eq!(report["outcome"], "restored");
+        assert_eq!(marker["flat_um"], serde_json::json!([13000, 5000, 0]));
+        assert_eq!(marker["folded_um"], serde_json::json!([8000, 5000, -1000]));
+        assert_eq!(marker["restored_um"], marker["flat_um"]);
+        assert_eq!(marker["matches_flat"], true);
     }
 
     #[test]

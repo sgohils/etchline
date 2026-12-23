@@ -116,6 +116,48 @@ impl FoldInspection {
             .ok_or_else(|| format!("unknown fold pose {name:?}").into())
     }
 
+    pub(crate) fn flat_recovery_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let recovery = self
+            .flat_recoveries
+            .get(name)
+            .ok_or_else(|| format!("unknown flat pattern recovery {name:?}"))?;
+        let pose = self.pose(&recovery.pose_id)?;
+        let graph = self.graph(&pose.graph_id)?;
+        graph.ensure_acyclic()?;
+        let reset_angles = BTreeMap::new();
+        let mut restored_all = true;
+        let markers = recovery
+            .marker_ids
+            .iter()
+            .map(|id| {
+                let marker = pose.markers.get(id).ok_or("missing saved fold marker")?;
+                let origin = marker.flat_um.map(f64::from);
+                let point = |angles: &BTreeMap<String, i32>| {
+                    graph
+                        .transform_flat(board, angles, &marker.hinge_id, origin)
+                        .map(|position| position.map(|coordinate| coordinate.round() as i64))
+                };
+                let folded = point(&pose.angles_mdeg)?;
+                let restored = point(&reset_angles)?;
+                let matched = marker.flat_um.map(i64::from) == restored;
+                restored_all &= matched;
+                Ok(serde_json::json!({
+                    "marker_id":id,"hinge_id":marker.hinge_id,"flat_um":marker.flat_um,
+                    "folded_um":folded,"restored_um":restored,"matches_flat":matched,
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({
+            "revision":revision,"recovery_id":name,"pose_id":recovery.pose_id,"graph_id":pose.graph_id,
+            "markers":markers,"outcome":if restored_all { "restored" } else { "coordinate_mismatch" },
+        }))
+    }
+
     pub(crate) fn sequence_reports(
         &self,
         board: &Board,
