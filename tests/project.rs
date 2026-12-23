@@ -7748,3 +7748,51 @@ fn spice_exclusion_archive_reopens_with_revision_and_geometry_outcome() {
     assert!(report["subcircuits"].as_array().unwrap().is_empty());
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_dc_sweep_fixture(path: &std::path::Path, step_uv: i64) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_dc_sweep","id":"voltage","sweep":{
+                    "source":"V1","start_uv":0,"stop_uv":1_000_000,"step_uv":step_uv,
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_dc_sweep(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["experiment-dc-sweep", "1", "voltage"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_dc_sweep_report_names_its_source_and_generated_grid() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("sweep.etch");
+    write_dc_sweep_fixture(&path, 250_000);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_dc_sweep(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["sweep_id"], "voltage");
+    assert_eq!(report["source"], "V1");
+    assert_eq!(report["outcome"], "resolved");
+    assert_eq!(
+        report["points_uv"],
+        serde_json::json!([0, 250_000, 500_000, 750_000, 1_000_000])
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
