@@ -6954,3 +6954,67 @@ fn offline_dc_temperature_finding_identifies_the_record_and_branch() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn dc_island_archive_reopens_with_revision_and_floating_nodes() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("network.etch");
+    write_dc_branch_fixture(&path, 10000);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_dc_copper_branch","network_id":"source","id":"island","branch":{
+                    "from":"a","to":"b","length_um":10000,"width_um":1000,
+                    "thickness_um":20,"resistivity_nano_ohm_m":20,
+                }}),
+                json!({"op":"set_dc_island_study","network_id":"source","id":"review",
+                "study":{"source_potentials_uv":{"supply":3300000}}}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("islands.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["dc-island-study", "2", "source", "review"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("dc-island-source.json");
+    let report = read("dc-island-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["study_id"], "review");
+    assert_eq!(report["floating_count"], 1);
+    assert_eq!(
+        report["components"][0]["node_voltages_uv"],
+        json!({"a":null,"b":null})
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

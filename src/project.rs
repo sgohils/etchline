@@ -3716,6 +3716,32 @@ impl Project {
             .island_study_report(revision, network, study)
     }
 
+    /// Publish floating island evidence with its source snapshot identity.
+    pub fn export_dc_island_study(
+        &self,
+        revision: u64,
+        network: &str,
+        study: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.dc_island_study_report(revision, network, study)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "dc-island-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "dc-island-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

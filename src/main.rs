@@ -69,7 +69,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | eco-identity REVISION BOARD_ID REQUEST_KEY | baseline-assembly REVISION BASELINE_ID | approval-reviewers REVISION PACKAGE_ID | block-ports REVISION INSTANCE | bus-range REVISION BUS_ID | bus-slice-review REVISION | bus-aliases REVISION [OUTPUT.zip] | pin-bank-voltage REVISION DEVICE BANK | pin-pair-review REVISION DEVICE | pin-package-migration REVISION DEVICE MIGRATION [OUTPUT.zip] | firmware-gpio REVISION MAP | firmware-mux-review REVISION DEVICE | firmware-map-comparison REVISION COMPARISON [OUTPUT.zip] | power-sequence REVISION SEQUENCE | power-shutdown-review REVISION SEQUENCE | power-brownout REVISION SEQUENCE CASE [OUTPUT.zip] | power-budget-modes REVISION BUDGET | power-load-review REVISION BUDGET | power-headroom REVISION BUDGET SUPPLY [OUTPUT.zip] | battery-capacity REVISION BATTERY | battery-reserve-review REVISION BATTERY | battery-runtime REVISION BATTERY SCENARIO [OUTPUT.zip] | dc-copper-branch REVISION NETWORK BRANCH | dc-temperature-review REVISION NETWORK | block-port-migration REVISION MIGRATION_ID | block-upgrade-review REVISION | block-upgrade-batch REVISION BATCH_ID [OUTPUT.zip] | block-version REVISION PIN_ID [OUTPUT.zip] | block-isolation REVISION | approval-transfer REVISION TRANSFER_ID OUTPUT.zip | approval-rejections REVISION PACKAGE_ID | merge-symbol REVISION MATCH_ID | layout-moves REVISION MATCH_ID | layout-outline REVISION | layout-lock REVISION MATCH_ID [OUTPUT.zip] | merge-properties REVISION | merge-replay REVISION DECISION_ID ANCESTOR [OUTPUT.zip] | baseline-review REVISION BASELINE_ID | baseline-retirement REVISION BASELINE_ID [OUTPUT.zip] | eco-review REVISION | eco-dependencies REVISION [OUTPUT.zip] | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | eco-identity REVISION BOARD_ID REQUEST_KEY | baseline-assembly REVISION BASELINE_ID | approval-reviewers REVISION PACKAGE_ID | block-ports REVISION INSTANCE | bus-range REVISION BUS_ID | bus-slice-review REVISION | bus-aliases REVISION [OUTPUT.zip] | pin-bank-voltage REVISION DEVICE BANK | pin-pair-review REVISION DEVICE | pin-package-migration REVISION DEVICE MIGRATION [OUTPUT.zip] | firmware-gpio REVISION MAP | firmware-mux-review REVISION DEVICE | firmware-map-comparison REVISION COMPARISON [OUTPUT.zip] | power-sequence REVISION SEQUENCE | power-shutdown-review REVISION SEQUENCE | power-brownout REVISION SEQUENCE CASE [OUTPUT.zip] | power-budget-modes REVISION BUDGET | power-load-review REVISION BUDGET | power-headroom REVISION BUDGET SUPPLY [OUTPUT.zip] | battery-capacity REVISION BATTERY | battery-reserve-review REVISION BATTERY | battery-runtime REVISION BATTERY SCENARIO [OUTPUT.zip] | dc-copper-branch REVISION NETWORK BRANCH | dc-temperature-review REVISION NETWORK | dc-island-study REVISION NETWORK STUDY [OUTPUT.zip] | block-port-migration REVISION MIGRATION_ID | block-upgrade-review REVISION | block-upgrade-batch REVISION BATCH_ID [OUTPUT.zip] | block-version REVISION PIN_ID [OUTPUT.zip] | block-isolation REVISION | approval-transfer REVISION TRANSFER_ID OUTPUT.zip | approval-rejections REVISION PACKAGE_ID | merge-symbol REVISION MATCH_ID | layout-moves REVISION MATCH_ID | layout-outline REVISION | layout-lock REVISION MATCH_ID [OUTPUT.zip] | merge-properties REVISION | merge-replay REVISION DECISION_ID ANCESTOR [OUTPUT.zip] | baseline-review REVISION BASELINE_ID | baseline-retirement REVISION BASELINE_ID [OUTPUT.zip] | eco-review REVISION | eco-dependencies REVISION [OUTPUT.zip] | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -1182,6 +1182,25 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                         std::path::Path::new(destination),
                     ),
                     None => project.battery_runtime_sensitivity_report(revision, battery, scenario),
+                }
+            })?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["tx", _, "dc-island-study", rev, network, study, tail @ ..] = args
+        && tail.len() <= 1
+    {
+        let revision = revision(rev)?;
+        let report =
+            etchline::project::with_project(std::path::Path::new(&native[1]), false, |project| {
+                match native.get(6) {
+                    Some(destination) => project.export_dc_island_study(
+                        revision,
+                        network,
+                        study,
+                        std::path::Path::new(destination),
+                    ),
+                    None => project.dc_island_study_report(revision, network, study),
                 }
             })?;
         writeln!(output, "{report}")?;
