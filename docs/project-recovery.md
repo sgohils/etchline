@@ -1053,3 +1053,40 @@ with ZipFile("plate.zip") as evidence:
     assert json.loads(evidence.read("flex-stiffener-outcome.json")) == report
 PYTHON
 ```
+
+## Recover flat coordinates from a saved fold pose
+
+Select the markers from a saved pose. The report evaluates the original
+angles and a second pose with all angles set to zero. This inspection leaves
+the saved pose and project revision intact.
+
+```sh etchline-verify
+cat > fold.json <<'JSON'
+[
+  {"op":"set_flex_region","id":"hinge","bounds_mm":{"min":[5,3],"max":[15,8]},
+    "bend_zone_mm":{"min":[8,3],"max":[12,8]}},
+  {"op":"set_flex_bend_axis","id":"axis","region_id":"hinge","endpoints_mm":[[11,3],[11,8]]},
+  {"op":"set_fold_hinge_graph","id":"assembly","graph":{"hinges":{"tab":{"bend_axis_id":"axis"}}}},
+  {"op":"set_fold_pose","id":"folded","pose":{"graph_id":"assembly","angles_mdeg":{"tab":90000},
+    "markers":{"tip":{"hinge_id":"tab","flat_um":[13000,5000,0]}}}},
+  {"op":"set_fold_flat_recovery","id":"flat","recovery":{"pose_id":"folded","marker_ids":["tip"]}}
+]
+JSON
+etchline apply fold.etch 0 fold.json
+etchline tx fold.etch fold-flat-recovery 1 flat flat.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["outcome"] == "restored"
+marker = report["markers"][0]
+assert marker["folded_um"] == [11000, 5000, -2000]
+assert marker["restored_um"] == marker["flat_um"] == [13000, 5000, 0]
+assert marker["matches_flat"] is True
+with ZipFile("flat.zip") as evidence:
+    assert json.loads(evidence.read("fold-flat-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("fold-flat-outcome.json")) == report
+PYTHON
+```
