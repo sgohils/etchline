@@ -655,6 +655,13 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_temperature_model",json!({
+            "network_id":name,"id":name,"model":{"type":"object","additionalProperties":false,
+                "required":["branch_id","coefficient_ppm_per_c","reference_millic","temperature_millic"],
+                "properties":{"branch_id":name,"coefficient_ppm_per_c":{"type":"integer"},
+                    "reference_millic":{"type":"integer"},"temperature_millic":{"type":"integer"}}
+            }
+        }), &["network_id","id","model"]),
         edit("set_dc_contact_resistance",json!({
             "network_id":name,"id":name,"contact":{"type":"object","additionalProperties":false,
                 "required":["branch_id","resistance_nano_ohms"],"properties":{

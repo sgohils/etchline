@@ -16,6 +16,8 @@ pub struct DcNetworks {
     parallel_groups: BTreeMap<String, BTreeMap<String, ParallelGroup>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     contacts: BTreeMap<String, BTreeMap<String, ContactResistance>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    temperature_models: BTreeMap<String, BTreeMap<String, TemperatureModel>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -75,6 +77,15 @@ impl CopperBranch {
 struct ContactResistance {
     branch_id: String,
     resistance_nano_ohms: NonZeroU64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TemperatureModel {
+    branch_id: String,
+    coefficient_ppm_per_c: i32,
+    reference_millic: i32,
+    temperature_millic: i32,
 }
 
 impl DcNetworks {
@@ -192,6 +203,10 @@ impl DcNetworks {
         !self.contacts.is_empty()
     }
 
+    pub(crate) fn has_temperature_models(&self) -> bool {
+        !self.temperature_models.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -210,6 +225,12 @@ impl DcNetworks {
             for (contact_id, contact) in contacts {
                 id(contact_id)?;
                 self.copper_branch(network, &contact.branch_id)?;
+            }
+        }
+        for (network, models) in &self.temperature_models {
+            for (model_id, model) in models {
+                id(model_id)?;
+                self.copper_branch(network, &model.branch_id)?;
             }
         }
         Ok(())
@@ -282,6 +303,29 @@ impl SetDcContactResistance {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.contact);
+        Ok(())
+    }
+}
+
+/// Store a linear temperature correction for a copper branch.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcTemperatureModel {
+    network_id: String,
+    id: String,
+    model: TemperatureModel,
+}
+
+impl SetDcTemperatureModel {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.copper_branch(&self.network_id, &self.model.branch_id)?;
+        networks
+            .temperature_models
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.model);
         Ok(())
     }
 }
