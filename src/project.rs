@@ -4265,6 +4265,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Calculate the outward-rounded component value bounds.
+    pub fn component_tolerance_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .tolerance_studies
+            .component_range_report(revision, name)
+    }
+
     /// Publish a trace alignment result with the source snapshot identity.
     pub fn export_waveform_alignment(
         &self,
@@ -14640,6 +14651,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn component_tolerance_bounds_a_hundred_ohm_part_to_ninety_five_and_one_hundred_five() {
+        let project = tolerance_range_fixture(100_000_000, 50_000);
+        let report = project.component_tolerance_report(1, "R1").unwrap();
+        assert_eq!(report["component"], "R1");
+        assert_eq!(report["unit"], "microohm");
+        assert_eq!(report["lower"], 95_000_000);
+        assert_eq!(report["upper"], 105_000_000);
+        let fraction = tolerance_range_fixture(3, 1)
+            .component_tolerance_report(1, "R1")
+            .unwrap();
+        assert_eq!(fraction["lower"], 2);
+        assert_eq!(fraction["upper"], 4);
     }
 
     #[test]

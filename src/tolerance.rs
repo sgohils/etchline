@@ -30,6 +30,16 @@ enum ElectricalUnit {
 }
 
 impl ComponentRange {
+    fn bounds(&self) -> Result<(u64, u64)> {
+        let nominal = u128::from(self.nominal);
+        let ppm = u128::from(PARTS_PER_MILLION);
+        let tolerance = u128::from(self.tolerance_ppm);
+        // The integer endpoints enclose the exact fractional interval.
+        let lower = nominal * (ppm - tolerance) / ppm;
+        let upper = (nominal * (ppm + tolerance)).div_ceil(ppm);
+        Ok((u64::try_from(lower)?, u64::try_from(upper)?))
+    }
+
     fn validate(&self) -> Result<()> {
         if self.nominal == 0 || self.nominal > u64::MAX / 2 {
             return Err("component nominal must be positive and at most half the u64 range".into());
@@ -44,6 +54,25 @@ impl ComponentRange {
 impl ToleranceStudies {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_ranges()
+    }
+
+    fn range(&self, name: &str) -> Result<&ComponentRange> {
+        self.ranges
+            .get(name)
+            .ok_or_else(|| format!("unknown component tolerance {name:?}").into())
+    }
+
+    pub(crate) fn component_range_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let range = self.range(name)?;
+        let (lower, upper) = range.bounds()?;
+        Ok(serde_json::json!({
+            "revision":revision,"component":name,"inputs":range,
+            "unit":range.unit,"lower":lower,"upper":upper,"outcome":"bounded",
+        }))
     }
 
     pub(crate) fn has_ranges(&self) -> bool {
