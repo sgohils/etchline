@@ -29,6 +29,11 @@ pub(super) fn read_model(project: &Path, relative_path: &str) -> Result<Option<S
     let Some(path) = model_path(project, relative_path)? else {
         return Ok(None);
     };
+    let data = read_model_bytes(&path)?;
+    Ok(Some(String::from_utf8_lossy(&data).into_owned()))
+}
+
+pub(super) fn read_model_bytes(path: &Path) -> Result<Vec<u8>> {
     let mut data = Vec::new();
     File::open(path)?
         .take(MAX_MODEL_BYTES + 1)
@@ -36,7 +41,7 @@ pub(super) fn read_model(project: &Path, relative_path: &str) -> Result<Option<S
     if data.len() as u64 > MAX_MODEL_BYTES {
         return Err("SPICE model exceeds the model file size limit".into());
     }
-    Ok(Some(String::from_utf8_lossy(&data).into_owned()))
+    Ok(data)
 }
 
 fn declaration_text(line: &str) -> &str {

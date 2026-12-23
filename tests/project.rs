@@ -7504,3 +7504,65 @@ fn offline_spice_include_finding_names_the_graph_and_recursive_models() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn spice_share_archive_reopens_with_revision_and_only_shareable_model_bytes() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("spice.etch");
+    write_spice_model_fixture(&path, "models/amp.lib");
+    fs::write(workspace.join("models/amp.lib"), b"* Public fixture\xFF\n").unwrap();
+    fs::write(workspace.join("models/bias.lib"), b"* Restricted fixture\n").unwrap();
+    with_project(&path, true, |project| project.apply(1, |board| {
+        for input in [
+            json!({"op":"set_spice_local_model_file","id":"bias","model":{"relative_path":"models/bias.lib"}}),
+            json!({"op":"set_spice_include_graph","id":"main","graph":{"includes":{"amplifier":[],"bias":[]}}}),
+            json!({"op":"set_spice_model_redistribution","model_id":"amplifier","redistribution":"shareable"}),
+            json!({"op":"set_spice_model_redistribution","model_id":"bias","redistribution":"restricted"}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("models.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["spice-share", "2", "main"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("spice-model-source.json");
+    let report = read("spice-model-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], report["revision"]);
+    assert_eq!(report["included_models"], json!(["amplifier"]));
+    assert_eq!(report["models"]["bias"]["outcome"], "restricted");
+    assert_eq!(
+        fs::read(offline.join("model-files/models/amp.lib")).unwrap(),
+        b"* Public fixture\xFF\n"
+    );
+    assert!(!offline.join("model-files/models/bias.lib").exists());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

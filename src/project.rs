@@ -4133,6 +4133,24 @@ impl Project {
             .shared_model_report(revision, project_path, graph)
     }
 
+    /// Publish only shareable SPICE models and the evidence identifying the input snapshot.
+    pub fn export_spice_shared_models(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        graph: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        self.board(revision)?.spice_models.export_shared_models(
+            revision,
+            project_path,
+            graph,
+            &source,
+            destination,
+        )
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

@@ -388,6 +388,40 @@ impl SpiceModels {
             .0)
     }
 
+    pub(crate) fn export_shared_models(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        graph: &str,
+        source: &serde_json::Value,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let (report, members) = self
+            .shared_model_plan(revision, project_path, graph)?
+            .into_parts();
+        let mut files = BTreeMap::from([
+            (
+                "spice-model-source.json".into(),
+                serde_json::to_vec_pretty(source)?,
+            ),
+            (
+                "spice-model-outcome.json".into(),
+                serde_json::to_vec_pretty(&report)?,
+            ),
+        ]);
+        let mut model_bytes = 0usize;
+        for (entry, path) in members {
+            let bytes = declarations::read_model_bytes(&path)?;
+            model_bytes += bytes.len();
+            if model_bytes > 128 * 1024 * 1024 {
+                return Err("shared SPICE model files exceed the archive size limit".into());
+            }
+            files.insert(entry, bytes);
+        }
+        crate::fab::publish_fresh_binary_archive(destination, &files)?;
+        Ok(report)
+    }
+
     pub(crate) fn has_redistribution_flags(&self) -> bool {
         !self.redistribution.is_empty()
     }

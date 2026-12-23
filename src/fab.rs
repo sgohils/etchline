@@ -693,7 +693,17 @@ pub(crate) fn publish_fresh_archive(path: &Path, files: &BTreeMap<String, String
     publish_fresh(path, |out| write_archive(out, files))
 }
 
-fn write_archive(out: impl Write + std::io::Seek, files: &BTreeMap<String, String>) -> Result<()> {
+pub(crate) fn publish_fresh_binary_archive(
+    path: &Path,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<()> {
+    publish_fresh(path, |out| write_archive(out, files))
+}
+
+fn write_archive<T: AsRef<[u8]>>(
+    out: impl Write + std::io::Seek,
+    files: &BTreeMap<String, T>,
+) -> Result<()> {
     let mut archive = zip::ZipWriter::new(out);
     let options = SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
@@ -701,7 +711,7 @@ fn write_archive(out: impl Write + std::io::Seek, files: &BTreeMap<String, Strin
         .unix_permissions(0o644);
     for (name, contents) in files {
         archive.start_file(name, options)?;
-        archive.write_all(contents.as_bytes())?;
+        archive.write_all(contents.as_ref())?;
     }
     archive.finish()?;
     Ok(())
