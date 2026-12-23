@@ -4164,6 +4164,14 @@ impl Project {
         }))
     }
 
+    /// Resolve authored exclusions alongside the electrical device lines.
+    pub fn spice_simulation_exclusion_report(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .spice_netlists
+            .simulation_exclusion_report(board, revision)
+    }
+
     /// Annotate subcircuit lines with their hierarchical source and terminal binding.
     pub fn spice_hierarchical_subcircuit_review(&self, revision: u64) -> Result<serde_json::Value> {
         let report = self.spice_hierarchical_subcircuit_report(revision, None)?;
@@ -13595,6 +13603,35 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn spice_simulation_exclusions_omit_holes_and_explicitly_excluded_sources() {
+        let mut project = spice_simulation_exclusion_fixture();
+        let report = project.spice_simulation_exclusion_report(2).unwrap();
+        assert_eq!(report["exclusions"][0]["record"]["target_id"], "H1");
+        assert_eq!(report["exclusions"][0]["outcome"], "geometry_only");
+        let devices = report["controlled_sources"].as_array().unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(devices[0]["source_id"], "amp");
+        assert_eq!(
+            devices[0]["line"],
+            "E616d70 n4f5554 n524554 n48494748 n4c4f57 -25e-1"
+        );
+        assert!(report["subcircuits"].as_array().unwrap().is_empty());
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_spice_simulation_exclusion","id":"model-disabled","exclusion":{
+                        "target":"controlled_source","target_id":"amp","reason":"Case under review",
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let updated = project.spice_simulation_exclusion_report(3).unwrap();
+        assert!(updated["controlled_sources"].as_array().unwrap().is_empty());
+        assert_eq!(updated["exclusions"][0]["outcome"], "omitted_device");
     }
 
     #[test]

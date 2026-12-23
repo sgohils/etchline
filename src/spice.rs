@@ -78,6 +78,42 @@ impl SpiceNetlists {
         !self.ground_aliases.is_empty()
     }
 
+    pub(crate) fn simulation_exclusion_report(
+        &self,
+        board: &Board,
+        revision: u64,
+    ) -> Result<serde_json::Value> {
+        let excluded_sources: BTreeSet<_> = self
+            .simulation_exclusions
+            .values()
+            .filter(|exclusion| exclusion.target == ExcludedItemKind::ControlledSource)
+            .map(|exclusion| &exclusion.target_id)
+            .collect();
+        let controlled_sources = self
+            .controlled_sources
+            .keys()
+            .filter(|id| !excluded_sources.contains(id))
+            .map(|id| self.controlled_source_report(board, revision, id, None))
+            .collect::<Result<Vec<_>>>()?;
+        let hierarchy = self.hierarchical_subcircuit_report(board, revision, None)?;
+        let exclusions: Vec<_> = self
+            .simulation_exclusions
+            .iter()
+            .map(|(id, exclusion)| {
+                serde_json::json!({
+                    "id":id,"record":exclusion,"outcome":match exclusion.target {
+                        ExcludedItemKind::MechanicalHole => "geometry_only",
+                        ExcludedItemKind::ControlledSource => "omitted_device",
+                    },
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"exclusions":exclusions,
+            "controlled_sources":controlled_sources,"subcircuits":hierarchy["instances"],
+        }))
+    }
+
     fn node_resolver(
         &self,
         board: &Board,
