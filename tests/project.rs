@@ -8778,3 +8778,64 @@ fn offline_flex_radius_finding_links_the_axis_and_saved_minimum() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn flex_stiffener_archive_preserves_revision_and_overlap_coordinates() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("flex.etch");
+    write_flex_region_fixture(&path, 12);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_flex_stiffener","id":"plate","region_id":"hinge","side":"bottom",
+                "bounds_mm":{"min":[6,4],"max":[9,7]},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("plate.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["flex-stiffener", "2", "plate"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("flex-stiffener-source.json");
+    let report = read("flex-stiffener-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 2);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["region_id"], "hinge");
+    assert_eq!(report["stiffener_id"], "plate");
+    assert_eq!(report["outcome"], "bend_zone_overlap");
+    assert_eq!(
+        report["overlap_um"],
+        json!({"min":[8000,4000],"max":[9000,7000]})
+    );
+    fs::remove_dir_all(offline).unwrap();
+}

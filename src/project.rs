@@ -4398,6 +4398,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish stiffener overlap evidence with its saved source revision.
+    pub fn export_flex_stiffener(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.flex_stiffener_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "flex-stiffener-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "flex-stiffener-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Report the positive-area overlap between a stiffener and its bend zone.
     pub fn flex_stiffener_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
