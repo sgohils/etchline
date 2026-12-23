@@ -1,0 +1,106 @@
+//! Project-local voltage traces and measurements.
+
+use crate::model::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Waveforms {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    traces: BTreeMap<String, VoltageTrace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VoltageTrace {
+    unit: VoltageUnit,
+    samples: Vec<VoltageSample>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+enum VoltageUnit {
+    #[serde(rename = "V")]
+    Volt,
+    #[serde(rename = "mV")]
+    Millivolt,
+    #[serde(rename = "uV")]
+    Microvolt,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VoltageSample {
+    time_ns: u64,
+    value: i64,
+}
+
+impl VoltageUnit {
+    fn microvolts(self, value: i64) -> Result<i64> {
+        let factor = match self {
+            Self::Volt => 1_000_000,
+            Self::Millivolt => 1_000,
+            Self::Microvolt => 1,
+        };
+        value
+            .checked_mul(factor)
+            .ok_or_else(|| "waveform voltage exceeds the microvolt range".into())
+    }
+}
+
+impl VoltageTrace {
+    fn validate(&self) -> Result<()> {
+        if self.samples.is_empty() || self.samples.len() > 100_000 {
+            return Err("a waveform trace requires 1 to 100000 samples".into());
+        }
+        if self
+            .samples
+            .windows(2)
+            .any(|pair| pair[0].time_ns >= pair[1].time_ns)
+        {
+            return Err("waveform sample times must strictly increase".into());
+        }
+        for sample in &self.samples {
+            if sample.time_ns > 1_000_000_000_000_000 {
+                return Err("waveform sample time exceeds 1000000000000000 ns".into());
+            }
+            self.unit.microvolts(sample.value)?;
+        }
+        Ok(())
+    }
+}
+
+impl Waveforms {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.has_traces()
+    }
+
+    pub(crate) fn has_traces(&self) -> bool {
+        !self.traces.is_empty()
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        for (name, trace) in &self.traces {
+            id(name)?;
+            trace.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Store ordered voltage samples and their authored voltage unit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetVoltageTrace {
+    id: String,
+    trace: VoltageTrace,
+}
+
+impl SetVoltageTrace {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.trace.validate()?;
+        board.waveforms.traces.insert(self.id, self.trace);
+        Ok(())
+    }
+}

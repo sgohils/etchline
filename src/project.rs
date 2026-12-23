@@ -159,6 +159,7 @@ const EXPERIMENT_AC_DECADES_FORMAT: u32 = 137;
 const EXPERIMENT_TRANSIENT_SAMPLING_FORMAT: u32 = 138;
 const EXPERIMENT_PARAMETER_PLAN_FORMAT: u32 = 139;
 const EXPERIMENT_RUN_FORMAT: u32 = 140;
+const VOLTAGE_TRACE_FORMAT: u32 = 141;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -354,6 +355,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
             | EXPERIMENT_PARAMETER_PLAN_FORMAT
             | EXPERIMENT_RUN_FORMAT
+            | VOLTAGE_TRACE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -376,7 +378,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 138] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 139] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -560,6 +562,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 138] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            VOLTAGE_TRACE_FORMAT,
+            "voltage_traces",
+            board.waveforms.has_traces(),
         ),
         (
             EXPERIMENT_RUN_FORMAT,
@@ -4474,6 +4481,7 @@ impl Project {
         board.spice_models.validate()?;
         board.spice_netlists.validate(&board)?;
         board.experiments.validate()?;
+        board.waveforms.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -4898,6 +4906,7 @@ impl Project {
                 | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
                 | EXPERIMENT_PARAMETER_PLAN_FORMAT
                 | EXPERIMENT_RUN_FORMAT
+                | VOLTAGE_TRACE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5189,6 +5198,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < VOLTAGE_TRACE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.waveforms.has_traces())
+        {
+            return Err("voltage traces require Etchline project format 141".into());
         }
         if project.format < EXPERIMENT_RUN_FORMAT
             && project
@@ -6192,6 +6209,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.spice_models.validate()?;
     board.spice_netlists.validate(board)?;
     board.experiments.validate()?;
+    board.waveforms.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -14148,6 +14166,41 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    fn voltage_trace_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_voltage_trace","id":"rail","trace":{"unit":"mV","samples":[
+                        {"time_ns":2,"value":-250},{"time_ns":12,"value":1250},
+                    ]},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn waveform_trace_units_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-waveform-trace-{}.etch",
+            std::process::id()
+        ));
+        let project = voltage_trace_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, VOLTAGE_TRACE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().waveforms).unwrap();
+        assert_eq!(
+            inputs["traces"],
+            serde_json::json!({
+                "rail":{"unit":"mV","samples":[{"time_ns":2,"value":-250},{"time_ns":12,"value":1250}]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -1412,6 +1412,8 @@ pub struct Board {
         skip_serializing_if = "crate::experiment::Experiments::is_empty"
     )]
     pub experiments: crate::experiment::Experiments,
+    #[serde(default, skip_serializing_if = "crate::waveform::Waveforms::is_empty")]
+    pub waveforms: crate::waveform::Waveforms,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2084,6 +2086,7 @@ pub enum Edit {
     SetExperimentParameterPlan(crate::experiment::SetExperimentParameterPlan),
     CancelExperimentRun(crate::experiment::CancelExperimentRun),
     RecordExperimentRun(crate::experiment::RecordExperimentRun),
+    SetVoltageTrace(crate::waveform::SetVoltageTrace),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2688,6 +2691,7 @@ pub(crate) fn edit_with_report(
         Edit::SetExperimentParameterPlan(plan) => plan.put(board)?,
         Edit::CancelExperimentRun(run) => run.put(board)?,
         Edit::RecordExperimentRun(run) => run.put(board)?,
+        Edit::SetVoltageTrace(trace) => trace.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

@@ -44,4 +44,5 @@ mod stitch;
 pub mod thermal;
 pub mod viewer;
 mod visual;
+pub mod waveform;
 pub mod workspace;

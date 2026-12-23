@@ -759,6 +759,19 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_voltage_trace",json!({
+            "id":name,"trace":{"type":"object","additionalProperties":false,
+                "required":["unit","samples"],"properties":{
+                    "unit":{"enum":["V","mV","uV"]},
+                    "samples":{"type":"array","minItems":1,"maxItems":100000,"items":{
+                        "type":"object","additionalProperties":false,"required":["time_ns","value"],
+                        "properties":{
+                            "time_ns":{"type":"integer","minimum":0,"maximum":1000000000000000u64},
+                            "value":{"type":"integer"}
+                        }
+                    }}
+                }}
+        }), &["id","trace"]),
         edit("record_experiment_run",json!({
             "id":name,"plan_id":name,"completed_jobs":{"type":"array","uniqueItems":true,
                 "items":{"type":"string","minLength":1}}
