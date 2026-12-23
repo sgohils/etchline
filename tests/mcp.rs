@@ -2993,3 +2993,43 @@ fn mcp_battery_standby_reports_each_revisions_quiescent_draw() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_dc_parallel_group_resistance_follows_the_requested_revision() {
+    let dir = temporary("parallel-dc");
+    let path = dir.join("network.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let branch = |id, length| {
+        json!({
+            "op":"set_dc_copper_branch","network_id":"source","id":id,"branch":{
+                "from":"supply","to":"load","length_um":length,"width_um":1000,
+                "thickness_um":20,"resistivity_nano_ohm_m":20,
+            },
+        })
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            branch("first",10000),branch("second",10000),
+            json!({"op":"set_dc_parallel_group","network_id":"source","id":"shared",
+                "group":{"branches":["first","second"]}}),
+        ]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[branch("first",20000),branch("second",20000)]}),
+    );
+    let before = std::fs::read(&path).unwrap();
+    for (revision, equivalent) in [(1, 5000000.0), (2, 10000000.0)] {
+        let (report, _) = session.tool("tx", json!({
+            "action":"dc_parallel_group","revision":revision,"network_id":"source","group_id":"shared",
+        }));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["network_id"], "source");
+        assert_eq!(report["group_id"], "shared");
+        assert_eq!(report["equivalent_nano_ohms"].as_f64(), Some(equivalent));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -385,6 +385,11 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    DcParallelGroup {
+        revision: u64,
+        network_id: String,
+        group_id: String,
+    },
     BatteryStandbyDrain {
         revision: u64,
         battery_id: String,
@@ -1773,6 +1778,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::DcParallelGroup { .. }
                             | Transaction::BatteryStandbyDrain { .. }
                             | Transaction::PowerDutyProfile { .. }
                             | Transaction::RailSettling { .. }
@@ -1844,6 +1850,17 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::DcParallelGroup {
+                                revision,
+                                network_id,
+                                group_id,
+                            } => {
+                                return p.dc_parallel_group_report(
+                                    revision,
+                                    &network_id,
+                                    &group_id,
+                                );
                             }
                             Transaction::BatteryStandbyDrain {
                                 revision,
