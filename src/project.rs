@@ -4384,6 +4384,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the saved bend axis locations at two revisions.
+    pub fn compare_flex_bend_axes(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "axis_id":name,
+            "old":self.flex_bend_axis_report(old,name)?,
+            "new":self.flex_bend_axis_report(new,name)?,
+        }))
+    }
+
     /// Resolve a bend axis location independent of the authored endpoint order.
     pub fn flex_bend_axis_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -16259,6 +16273,29 @@ mod tests {
             reversed["authored_endpoints_um"]
         );
         assert_eq!(first["location_um"], reversed["location_um"]);
+    }
+
+    #[test]
+    fn flex_axis_comparison_swaps_the_old_and_new_axis_locations() {
+        let mut project = flex_axis_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(flex_axis_input([[11, 3], [11, 8]]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_flex_bend_axes(2, 3, "axis").unwrap();
+        let reverse = project.compare_flex_bend_axes(3, 2, "axis").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["location_um"][0],
+            serde_json::json!([10000, 3000])
+        );
+        assert_eq!(
+            forward["new"]["location_um"][0],
+            serde_json::json!([11000, 3000])
+        );
     }
 
     #[test]
