@@ -11508,6 +11508,36 @@ mod tests {
     }
 
     #[test]
+    fn dc_temperature_review_bytes_ignore_model_insertion_order() {
+        fn review(records: [(&str, i32); 2]) -> serde_json::Value {
+            let mut project = copper_branch_fixture();
+            project
+                .apply(1, |board| {
+                    for (id, temperature) in records {
+                        let input = serde_json::from_value(serde_json::json!({
+                            "op":"set_dc_temperature_model","network_id":"source","id":id,
+                            "model":{"branch_id":"feed","coefficient_ppm_per_c":5000,
+                                "reference_millic":20000,"temperature_millic":temperature},
+                        }))?;
+                        crate::model::edit(board, input, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.dc_temperature_review(2, "source").unwrap()
+        }
+        let records = [("cold", 10000), ("warm", 40000)];
+        let first = review(records);
+        let second = review([records[1], records[0]]);
+        assert_eq!(first["findings"][0]["model_id"], "cold");
+        assert_eq!(first["findings"][1]["model_id"], "warm");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn dc_temperature_model_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-dc-temperature-{}.etch",
