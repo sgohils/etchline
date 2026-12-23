@@ -951,3 +951,34 @@ with ZipFile("yield.zip") as evidence:
     assert json.loads(evidence.read("tolerance-yield-outcome.json")) == report
 PYTHON
 ```
+
+## Inspect a clock domain crossing
+
+Record the signal, source domain and destination domain. An absent
+synchronizer produces an unsynchronized finding. A declared synchronizer
+appears as a reference in the review. The evidence ZIP preserves the finding
+and its source revision.
+
+```sh etchline-verify
+cat > crossing.json <<'JSON'
+[
+  {"op":"set_clock_domain_crossing","id":"ready","crossing":{"signal":"READY","from_domain":"sensor","to_domain":"core"}}
+]
+JSON
+etchline apply clocks.etch 0 crossing.json
+etchline tx clocks.etch clock-domain-crossing 1 ready crossing.zip > report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("report.json").read_text())
+assert report["outcome"] == "unsynchronized"
+assert report["inputs"]["from_domain"] == "sensor"
+assert report["inputs"]["to_domain"] == "core"
+assert "from sensor to core" in report["message"]
+with ZipFile("crossing.zip") as evidence:
+    assert json.loads(evidence.read("clock-crossing-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("clock-crossing-outcome.json")) == report
+PYTHON
+```
