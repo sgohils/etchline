@@ -4426,6 +4426,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Review conservative envelope overlaps at each of the saved fold stages.
+    pub fn fold_sequence_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        let board = self.board(revision)?;
+        board.fold_inspection.sequence_reports(board, revision)
+    }
+
     /// Compare a placed component's folded pose across two saved revisions.
     pub fn compare_fold_component_poses(
         &self,
@@ -16854,6 +16860,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_temporary_fold_collision_clears_at_the_final_pose() {
+        let project = fold_sequence_fixture(false);
+        let reports = project.fold_sequence_reports(5).unwrap();
+        let sweep = &reports[1];
+        assert_eq!(sweep["sequence_id"], "sweep");
+        assert_eq!(sweep["stages"][0]["collisions"], serde_json::json!([]));
+        assert_eq!(sweep["stages"][1]["pose_id"], "middle");
+        assert_eq!(
+            sweep["stages"][1]["collisions"],
+            serde_json::json!([{"envelopes":["fixture","tab"]}])
+        );
+        assert_eq!(sweep["stages"][2]["pose_id"], "folded");
+        assert_eq!(sweep["stages"][2]["collisions"], serde_json::json!([]));
     }
 
     #[test]

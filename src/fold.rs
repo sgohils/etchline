@@ -113,6 +113,51 @@ impl FoldInspection {
             .ok_or_else(|| format!("unknown fold pose {name:?}").into())
     }
 
+    pub(crate) fn sequence_reports(
+        &self,
+        board: &Board,
+        revision: u64,
+    ) -> Result<Vec<serde_json::Value>> {
+        self.sequences
+            .iter()
+            .map(|(name, sequence)| {
+                let first = self.pose(&sequence.stages[0])?;
+                let graph = self.graph(&first.graph_id)?;
+                graph.ensure_acyclic()?;
+                let mut stages = Vec::with_capacity(sequence.stages.len());
+                for pose_id in &sequence.stages {
+                    let pose = self.pose(pose_id)?;
+                    let envelopes = sequence
+                        .envelopes
+                        .iter()
+                        .map(|(id, envelope)| {
+                            envelope
+                                .folded_bounds(board, graph, &pose.angles_mdeg)
+                                .map(|bounds| (id, bounds))
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    let mut collisions = Vec::new();
+                    for (index, (first, a)) in envelopes.iter().enumerate() {
+                        for (second, b) in &envelopes[index + 1..] {
+                            if (0..3)
+                                .all(|axis| a.max[axis] > b.min[axis] && b.max[axis] > a.min[axis])
+                            {
+                                collisions.push(serde_json::json!({"envelopes":[first,second]}));
+                            }
+                        }
+                    }
+                    stages.push(serde_json::json!({
+                        "pose_id":pose_id,"collisions":collisions,
+                    }));
+                }
+                Ok(serde_json::json!({
+                    "revision":revision,"sequence_id":name,"graph_id":first.graph_id,
+                    "method":"folded_aabb_at_named_poses","stages":stages,
+                }))
+            })
+            .collect()
+    }
+
     pub(crate) fn component_pose_report(
         &self,
         board: &Board,
@@ -389,6 +434,47 @@ struct FoldEnvelope {
     hinge_id: Option<String>,
     min_um: [i32; 3],
     max_um: [i32; 3],
+}
+
+struct EnvelopeBounds {
+    min: [i64; 3],
+    max: [i64; 3],
+}
+
+impl FoldEnvelope {
+    fn folded_bounds(
+        &self,
+        board: &Board,
+        graph: &HingeGraph,
+        angles: &BTreeMap<String, i32>,
+    ) -> Result<EnvelopeBounds> {
+        let Some(hinge) = &self.hinge_id else {
+            return Ok(EnvelopeBounds {
+                min: self.min_um.map(i64::from),
+                max: self.max_um.map(i64::from),
+            });
+        };
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for corner in 0..8 {
+            let flat = std::array::from_fn(|axis| {
+                f64::from(if corner & (1 << axis) == 0 {
+                    self.min_um[axis]
+                } else {
+                    self.max_um[axis]
+                })
+            });
+            let point = graph.transform_flat(board, angles, hinge, flat)?;
+            for axis in 0..3 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        Ok(EnvelopeBounds {
+            min: min.map(|value| value.floor() as i64),
+            max: max.map(|value| value.ceil() as i64),
+        })
+    }
 }
 
 impl FoldSequence {
