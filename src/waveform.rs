@@ -67,23 +67,30 @@ fn decimal_volts(value_uv: i64) -> String {
 
 impl VoltageTrace {
     fn crossing_times_ps(&self, threshold_uv: i64, edge: Edge) -> Result<Vec<u64>> {
+        Ok(self
+            .threshold_edges(threshold_uv)?
+            .into_iter()
+            .filter_map(|(direction, time)| (direction == edge).then_some(time))
+            .collect())
+    }
+
+    fn threshold_edges(&self, threshold_uv: i64) -> Result<Vec<(Edge, u64)>> {
         let mut times = Vec::new();
         let threshold = i128::from(threshold_uv);
         for segment in self.samples.windows(2) {
             let first = i128::from(self.unit.microvolts(segment[0].value)?);
             let second = i128::from(self.unit.microvolts(segment[1].value)?);
-            let crosses = match edge {
-                Edge::Rising => first < threshold && second >= threshold,
-                Edge::Falling => first >= threshold && second < threshold,
+            let edge = match (first >= threshold, second >= threshold) {
+                (false, true) => Edge::Rising,
+                (true, false) => Edge::Falling,
+                _ => continue,
             };
-            if crosses {
-                let duration = i128::from(segment[1].time_ns - segment[0].time_ns) * 1000;
-                let distance = (threshold - first).abs();
-                let change = (second - first).abs();
-                // Round to the nearest picosecond, choosing the later time on a tie.
-                let offset = u64::try_from((duration * distance + change / 2) / change)?;
-                times.push(segment[0].time_ns * 1000 + offset);
-            }
+            let duration = i128::from(segment[1].time_ns - segment[0].time_ns) * 1000;
+            let distance = (threshold - first).abs();
+            let change = (second - first).abs();
+            // Round to the nearest picosecond, choosing the later time on a tie.
+            let offset = u64::try_from((duration * distance + change / 2) / change)?;
+            times.push((edge, segment[0].time_ns * 1000 + offset));
         }
         Ok(times)
     }
@@ -114,6 +121,42 @@ impl Waveforms {
         self.traces
             .get(name)
             .ok_or_else(|| format!("unknown voltage trace {name:?}").into())
+    }
+
+    pub(crate) fn pulse_width_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let pulse = self
+            .pulse_widths
+            .get(name)
+            .ok_or_else(|| format!("unknown waveform pulse width {name:?}"))?;
+        let trace = self.trace(&pulse.trace_id)?;
+        let initially_high = trace.unit.microvolts(trace.samples[0].value)? >= pulse.threshold_uv;
+        let mut start = None;
+        let mut pulses = Vec::new();
+        for (edge, time) in trace.threshold_edges(pulse.threshold_uv)? {
+            match edge {
+                Edge::Rising => start = Some(time),
+                Edge::Falling => {
+                    let width = start.map(|begin| time - begin);
+                    pulses.push(serde_json::json!({
+                        "start_ps":start.take(),"end_ps":time,"width_ps":width,
+                        "outcome":if width.is_some() { "complete" } else { "started_before_trace" },
+                    }));
+                }
+            }
+        }
+        if start.is_some() || (initially_high && pulses.is_empty()) {
+            pulses.push(serde_json::json!({
+                "start_ps":start,"end_ps":null,"width_ps":null,"outcome":"open",
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"pulse_id":name,"trace_id":pulse.trace_id,
+            "threshold_uv":pulse.threshold_uv,"pulses":pulses,
+        }))
     }
 
     pub(crate) fn crossing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {

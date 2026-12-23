@@ -4244,6 +4244,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Measure complete and open high pulses for one waveform revision.
+    pub fn waveform_pulse_width_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .waveforms
+            .pulse_width_report(revision, name)
+    }
+
     /// Measure the chosen edge crossings for a saved voltage trace.
     pub fn waveform_crossing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -14320,6 +14331,19 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn waveform_unfinished_pulse_has_no_end_or_width() {
+        let project = waveform_pulse_fixture();
+        let report = project.waveform_pulse_width_report(1, "active").unwrap();
+        assert_eq!(
+            report["pulses"],
+            serde_json::json!([
+                {"start_ps":5000,"end_ps":15000,"width_ps":10000,"outcome":"complete"},
+                {"start_ps":25000,"end_ps":null,"width_ps":null,"outcome":"open"},
+            ])
+        );
     }
 
     #[test]
