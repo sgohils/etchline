@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct Experiments {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     dc_sweeps: BTreeMap<String, DcSweep>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    ac_decades: BTreeMap<String, AcDecades>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,7 +34,7 @@ impl DcSweep {
 
 impl Experiments {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_dc_sweeps()
+        !self.has_dc_sweeps() && !self.has_ac_decades()
     }
 
     pub(crate) fn dc_sweep_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -62,12 +64,20 @@ impl Experiments {
         }))
     }
 
+    pub(crate) fn has_ac_decades(&self) -> bool {
+        !self.ac_decades.is_empty()
+    }
+
     pub(crate) fn has_dc_sweeps(&self) -> bool {
         !self.dc_sweeps.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, grid) in &self.dc_sweeps {
+            id(name)?;
+            grid.validate()?;
+        }
+        for (name, grid) in &self.ac_decades {
             id(name)?;
             grid.validate()?;
         }
@@ -88,6 +98,48 @@ impl SetDcSweep {
         id(&self.id)?;
         self.sweep.validate()?;
         board.experiments.dc_sweeps.insert(self.id, self.sweep);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AcDecades {
+    start_mhz: u64,
+    stop_mhz: u64,
+    points_per_decade: u16,
+}
+
+impl AcDecades {
+    fn validate(&self) -> Result<()> {
+        if self.start_mhz == 0
+            || self.stop_mhz <= self.start_mhz
+            || self.stop_mhz > 1_000_000_000_000_000
+        {
+            return Err(
+                "AC decade grid requires 0 < start_mhz < stop_mhz <= 1000000000000000".into(),
+            );
+        }
+        if !(1..=1000).contains(&self.points_per_decade) {
+            return Err("AC points_per_decade must be from 1 to 1000".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save a logarithmic frequency grid with endpoints in millihertz.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAcDecades {
+    id: String,
+    sweep: AcDecades,
+}
+
+impl SetAcDecades {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.sweep.validate()?;
+        board.experiments.ac_decades.insert(self.id, self.sweep);
         Ok(())
     }
 }

@@ -155,6 +155,7 @@ const SPICE_CONTROLLED_SOURCE_FORMAT: u32 = 133;
 const SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT: u32 = 134;
 const SPICE_SIMULATION_EXCLUSION_FORMAT: u32 = 135;
 const EXPERIMENT_DC_SWEEP_FORMAT: u32 = 136;
+const EXPERIMENT_AC_DECADES_FORMAT: u32 = 137;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -346,6 +347,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
             | SPICE_SIMULATION_EXCLUSION_FORMAT
             | EXPERIMENT_DC_SWEEP_FORMAT
+            | EXPERIMENT_AC_DECADES_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -368,7 +370,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 134] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 135] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -552,6 +554,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 134] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            EXPERIMENT_AC_DECADES_FORMAT,
+            "experiment_ac_decades",
+            board.experiments.has_ac_decades(),
         ),
         (
             EXPERIMENT_DC_SWEEP_FORMAT,
@@ -4776,6 +4783,7 @@ impl Project {
                 | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
                 | SPICE_SIMULATION_EXCLUSION_FORMAT
                 | EXPERIMENT_DC_SWEEP_FORMAT
+                | EXPERIMENT_AC_DECADES_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5067,6 +5075,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < EXPERIMENT_AC_DECADES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.experiments.has_ac_decades())
+        {
+            return Err("AC decade grids require Etchline project format 137".into());
         }
         if project.format < EXPERIMENT_DC_SWEEP_FORMAT
             && project
@@ -13725,6 +13741,41 @@ mod tests {
                 .to_string()
                 .contains("limited")
         );
+    }
+
+    fn ac_decade_experiment_fixture(start: u64, stop: u64, density: u16) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_ac_decades","id":"frequency","sweep":{
+                        "start_mhz":start,"stop_mhz":stop,"points_per_decade":density,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn ac_decade_experiment_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-experiment-ac-{}.etch",
+            std::process::id()
+        ));
+        let project = ac_decade_experiment_fixture(1_000, 1_000_000, 10);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, EXPERIMENT_AC_DECADES_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().experiments).unwrap();
+        assert_eq!(
+            inputs["ac_decades"],
+            serde_json::json!({
+                "frequency":{"start_mhz":1_000,"stop_mhz":1_000_000,"points_per_decade":10},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

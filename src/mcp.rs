@@ -756,6 +756,14 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_ac_decades",json!({
+            "id":name,"sweep":{"type":"object","additionalProperties":false,
+                "required":["start_mhz","stop_mhz","points_per_decade"],"properties":{
+                    "start_mhz":{"type":"integer","minimum":1,"maximum":1000000000000000u64},
+                    "stop_mhz":{"type":"integer","minimum":2,"maximum":1000000000000000u64},
+                    "points_per_decade":{"type":"integer","minimum":1,"maximum":1000}
+                }}
+        }), &["id","sweep"]),
         edit("set_dc_sweep",json!({
             "id":name,"sweep":{"type":"object","additionalProperties":false,
                 "required":["source","start_uv","stop_uv","step_uv"],"properties":{
