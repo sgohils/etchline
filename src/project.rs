@@ -4209,6 +4209,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the sampling inputs and times from two chosen revisions.
+    pub fn compare_transient_sampling_reports(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "sampling_id":name,
+            "old":self.transient_sampling_report(old,name)?,
+            "new":self.transient_sampling_report(new,name)?,
+        }))
+    }
+
     /// Evaluate the sampling times for a saved transient experiment.
     pub fn transient_sampling_report(
         &self,
@@ -13880,6 +13894,27 @@ mod tests {
             aligned.transient_sampling_report(1, "startup").unwrap()["points_ns"],
             serde_json::json!([0, 3, 6])
         );
+    }
+
+    #[test]
+    fn transient_sampling_comparison_swaps_each_revision_and_grid() {
+        let mut project = transient_experiment_fixture(6, 3);
+        project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_transient_sampling","id":"startup","sampling":{"stop_ns":6,"step_ns":2},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        let forward = project
+            .compare_transient_sampling_reports(1, 2, "startup")
+            .unwrap();
+        let reverse = project
+            .compare_transient_sampling_reports(2, 1, "startup")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["points_ns"], serde_json::json!([0, 3, 6]));
+        assert_eq!(forward["new"]["points_ns"], serde_json::json!([0, 2, 4, 6]));
     }
 
     #[test]
