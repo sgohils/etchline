@@ -3656,6 +3656,21 @@ impl Project {
             .contact_report(revision, network, contact)
     }
 
+    /// Compare contact and branch resistance at a pair of stored revisions.
+    pub fn compare_dc_contact(
+        &self,
+        from: u64,
+        to: u64,
+        network: &str,
+        contact: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.dc_contact_report(from, network, contact)?,
+            "new":self.dc_contact_report(to, network, contact)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11359,6 +11374,34 @@ mod tests {
             ])
         );
         assert_eq!(report["total_nano_ohms"], 12000000);
+    }
+
+    #[test]
+    fn dc_contact_comparison_swaps_old_and_new_resistance() {
+        let mut project = dc_contact_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_contact_resistance","network_id":"source","id":"connector",
+                    "contact":{"branch_id":"feed","resistance_nano_ohms":3000000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_dc_contact(2, 3, "source", "connector")
+            .unwrap();
+        let reverse = project
+            .compare_dc_contact(3, 2, "source", "connector")
+            .unwrap();
+        assert_eq!(forward["old"]["total_nano_ohms"], 12000000);
+        assert_eq!(forward["new"]["total_nano_ohms"], 13000000);
+        assert_eq!(
+            forward["old"]["copper_nano_ohms"],
+            forward["new"]["copper_nano_ohms"]
+        );
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
