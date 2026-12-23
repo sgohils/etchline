@@ -43,6 +43,28 @@ impl ClockDistribution {
         !self.has_sources()
     }
 
+    fn source(&self, name: &str) -> Result<&ClockSource> {
+        self.sources
+            .get(name)
+            .ok_or_else(|| format!("unknown clock source {name:?}").into())
+    }
+
+    pub(crate) fn source_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let source = self.source(name)?;
+        let edges: Vec<_> = source
+            .buffers
+            .iter()
+            .map(|buffer| {
+                serde_json::json!({
+                    "from":source.oscillator,"to":buffer,"frequency_hz":source.frequency_hz,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"source_id":name,"inputs":source,"edges":edges,"outcome":"resolved",
+        }))
+    }
+
     pub(crate) fn has_sources(&self) -> bool {
         !self.sources.is_empty()
     }

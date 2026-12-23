@@ -4300,6 +4300,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect a saved oscillator and its direct buffer connections.
+    pub fn clock_source_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .clock_distribution
+            .source_report(revision, name)
+    }
+
     /// Publish a yield result and its input revision as portable evidence.
     pub fn export_tolerance_yield(
         &self,
@@ -15118,6 +15125,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn one_declared_oscillator_feeds_two_clock_buffers() {
+        let project = clock_source_fixture();
+        let report = project.clock_source_report(1, "reference").unwrap();
+        assert_eq!(report["source_id"], "reference");
+        assert_eq!(
+            report["edges"],
+            serde_json::json!([
+                {"from":"Y1","to":"U2","frequency_hz":24_000_000},
+                {"from":"Y1","to":"U3","frequency_hz":24_000_000},
+            ])
+        );
     }
 
     #[test]
