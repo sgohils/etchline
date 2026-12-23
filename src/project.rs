@@ -12780,6 +12780,54 @@ mod tests {
     }
 
     #[test]
+    fn spice_terminal_report_follows_undo_and_checkpoint_redo() {
+        let mut project = spice_subcircuit_fixture();
+        let workspace = std::env::temp_dir().join(format!(
+            "etchline-spice-terminal-history-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(workspace.join("models")).unwrap();
+        fs::write(
+            workspace.join("models/opamp.lib"),
+            ".subckt Demo IN+ IN- OUT\n.ends\n",
+        )
+        .unwrap();
+        let path = workspace.join("board.etch");
+        let before = project.spice_subcircuit_report(2, &path, "U1").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_spice_subcircuit_binding","id":"U1","binding":{
+                        "model_id":"amplifier","subcircuit":"Demo","terminals":["IN-","IN+","OUT"],
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let after = project.spice_subcircuit_report(3, &path, "U1").unwrap();
+        assert_eq!(before["outcome"], "matches");
+        assert_eq!(after["outcome"], "terminal_order_mismatch");
+        project.checkpoint(3, "pin-order-reviewed".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .spice_subcircuit_report(project.head(), &path, "U1")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["binding"], before["binding"]);
+        assert_eq!(undone["outcome"], before["outcome"]);
+        project
+            .restore(project.head(), "pin-order-reviewed")
+            .unwrap();
+        let restored = project
+            .spice_subcircuit_report(project.head(), &path, "U1")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["binding"], after["binding"]);
+        assert_eq!(restored["outcome"], after["outcome"]);
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
     fn spice_subcircuit_terminal_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-spice-subcircuit-{}.etch",
