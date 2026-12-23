@@ -105,6 +105,25 @@ struct ReferenceSelection {
     reference_nodes: BTreeSet<String>,
 }
 
+fn connected_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<BTreeSet<&'a str>> {
+    let mut remaining: BTreeSet<_> = graph.keys().copied().collect();
+    let mut components = Vec::new();
+    while let Some(first) = remaining.pop_first() {
+        let mut nodes = BTreeSet::new();
+        let mut visit = vec![first];
+        while let Some(node) = visit.pop() {
+            nodes.insert(node);
+            for &neighbor in &graph[node] {
+                if remaining.remove(neighbor) {
+                    visit.push(neighbor);
+                }
+            }
+        }
+        components.push(nodes);
+    }
+    components
+}
+
 impl DcNetworks {
     fn copper_branch(&self, network: &str, branch_id: &str) -> Result<&CopperBranch> {
         self.copper_branches
@@ -304,26 +323,11 @@ impl DcNetworks {
     ) -> Result<serde_json::Value> {
         use serde_json::json;
 
-        let study = self
-            .island_studies
-            .get(network)
-            .and_then(|studies| studies.get(study_id))
-            .ok_or_else(|| format!("unknown DC island study {study_id:?} in {network:?}"))?;
+        let study = self.island_study(network, study_id)?;
         let graph = self.branch_graph(network)?;
-        let mut remaining: BTreeSet<_> = graph.keys().copied().collect();
         let mut components = Vec::new();
         let mut floating_count = 0;
-        while let Some(first) = remaining.pop_first() {
-            let mut nodes = BTreeSet::new();
-            let mut visit = vec![first];
-            while let Some(node) = visit.pop() {
-                nodes.insert(node);
-                for &neighbor in &graph[node] {
-                    if remaining.remove(neighbor) {
-                        visit.push(neighbor);
-                    }
-                }
-            }
+        for nodes in connected_components(&graph) {
             let mut has_source = false;
             let node_voltages_uv: BTreeMap<_, _> = nodes
                 .iter()
@@ -372,6 +376,56 @@ impl DcNetworks {
             }
         }
         Ok(())
+    }
+
+    fn reference_selection(&self, network: &str, id: &str) -> Result<&ReferenceSelection> {
+        self.reference_selections
+            .get(network)
+            .and_then(|selections| selections.get(id))
+            .ok_or_else(|| format!("unknown reference selection {id:?} in {network:?}").into())
+    }
+
+    pub(crate) fn reference_report(
+        &self,
+        revision: u64,
+        network: &str,
+        selection_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let selection = self.reference_selection(network, selection_id)?;
+        let study = self.island_study(network, &selection.study_id)?;
+        let graph = self.branch_graph(network)?;
+        let mut missing = 0;
+        let mut reviewed = Vec::new();
+        for nodes in connected_components(&graph) {
+            let sources: Vec<_> = nodes
+                .iter()
+                .copied()
+                .filter(|&node| study.source_potentials_uv.contains_key(node))
+                .collect();
+            let references: Vec<_> = nodes
+                .iter()
+                .copied()
+                .filter(|&node| selection.reference_nodes.contains(node))
+                .collect();
+            let outcome = if !references.is_empty() {
+                "referenced"
+            } else if sources.is_empty() {
+                "floating"
+            } else {
+                missing += 1;
+                "missing_reference"
+            };
+            reviewed.push(
+                json!({"nodes":nodes,"sources":sources,"references":references,"outcome":outcome}),
+            );
+        }
+        Ok(json!({
+            "revision":revision,"network_id":network,"selection_id":selection_id,"selection":selection,
+            "outcome":if missing == 0 {"ready"} else {"missing_references"},
+            "missing_reference_count":missing,"components":reviewed,
+        }))
     }
 
     pub(crate) fn has_reference_selections(&self) -> bool {

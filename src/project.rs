@@ -3749,6 +3749,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Check whether each source-bearing component has a voltage reference.
+    pub fn dc_reference_report(
+        &self,
+        revision: u64,
+        network: &str,
+        selection: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .reference_report(revision, network, selection)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11663,6 +11675,30 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_disconnected_dc_sources_need_separate_reference_nodes() {
+        use serde_json::json;
+        let mut project = dc_reference_fixture();
+        let missing = project.dc_reference_report(3, "source", "refs").unwrap();
+        assert_eq!(missing["missing_reference_count"], 1);
+        assert_eq!(missing["components"][0]["sources"], json!(["island-a"]));
+        assert_eq!(missing["components"][0]["outcome"], "missing_reference");
+        assert_eq!(missing["components"][1]["references"], json!(["load"]));
+        project
+            .apply(3, |board| {
+                let input = serde_json::from_value(json!({
+                    "op":"set_dc_reference_selection","network_id":"source","id":"refs",
+                    "selection":{"study_id":"review","reference_nodes":["load","island-b"]},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let ready = project.dc_reference_report(4, "source", "refs").unwrap();
+        assert_eq!(ready["missing_reference_count"], 0);
+        assert_eq!(ready["components"][0]["references"], json!(["island-b"]));
+        assert_eq!(ready["outcome"], "ready");
     }
 
     #[test]
