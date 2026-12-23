@@ -1,6 +1,6 @@
 //! Authored rigid-flex regions and bend geometry.
 
-use crate::model::{Board, LIMIT, Rect, RectInput, Result, id};
+use crate::model::{Board, LIMIT, Point, Rect, RectInput, Result, id, point};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +11,8 @@ pub struct FlexConstruction {
     regions: BTreeMap<String, FlexRegion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     layer_availability: BTreeMap<String, LayerAvailability>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    bend_axes: BTreeMap<String, BendAxis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -33,7 +35,7 @@ fn validate_rect(rect: Rect) -> Result<()> {
 
 impl FlexConstruction {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_regions() && !self.has_layer_availability()
+        !self.has_regions() && !self.has_layer_availability() && !self.has_bend_axes()
     }
 
     fn region(&self, name: &str) -> Result<&FlexRegion> {
@@ -89,6 +91,10 @@ impl FlexConstruction {
         }))
     }
 
+    pub(crate) fn has_bend_axes(&self) -> bool {
+        !self.bend_axes.is_empty()
+    }
+
     pub(crate) fn has_layer_availability(&self) -> bool {
         !self.layer_availability.is_empty()
     }
@@ -106,6 +112,10 @@ impl FlexConstruction {
         for (name, availability) in &self.layer_availability {
             id(name)?;
             availability.validate(board)?;
+        }
+        for (name, axis) in &self.bend_axes {
+            id(name)?;
+            axis.validate(self)?;
         }
         Ok(())
     }
@@ -180,6 +190,57 @@ impl SetFlexLayerAvailability {
             .flex_construction
             .layer_availability
             .insert(self.id, self.availability);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BendAxis {
+    region_id: String,
+    endpoints: [Point; 2],
+}
+
+impl BendAxis {
+    fn validate(&self, flex: &FlexConstruction) -> Result<()> {
+        let region = flex.region(&self.region_id)?;
+        if self.endpoints[0] == self.endpoints[1] {
+            return Err("a flex bend axis requires two distinct endpoints".into());
+        }
+        for endpoint in self.endpoints {
+            if (0..2).any(|axis| {
+                !(region.bend_zone.min[axis]..=region.bend_zone.max[axis]).contains(&endpoint[axis])
+                    || !(region.bounds.min[axis]..=region.bounds.max[axis])
+                        .contains(&endpoint[axis])
+            }) {
+                return Err(
+                    "flex bend axis endpoints must be inside both the bend zone and flex region"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record two distinct points defining the bend axis on the flat board.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlexBendAxis {
+    id: String,
+    region_id: String,
+    endpoints_mm: [[f64; 2]; 2],
+}
+
+impl SetFlexBendAxis {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let axis = BendAxis {
+            region_id: self.region_id,
+            endpoints: [point(self.endpoints_mm[0])?, point(self.endpoints_mm[1])?],
+        };
+        axis.validate(&board.flex_construction)?;
+        board.flex_construction.bend_axes.insert(self.id, axis);
         Ok(())
     }
 }

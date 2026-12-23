@@ -759,6 +759,10 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flex_bend_axis",json!({
+            "id":name,"region_id":name,
+            "endpoints_mm":{"type":"array","minItems":2,"maxItems":2,"items":point}
+        }), &["id","region_id","endpoints_mm"]),
         edit("set_flex_layer_availability",json!({
             "id":name,"availability":{"type":"object","additionalProperties":false,
                 "required":["region_id","seam","flex_layers"],"properties":{

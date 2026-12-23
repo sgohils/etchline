@@ -181,6 +181,7 @@ const CHANNEL_DESKEW_WINDOW_FORMAT: u32 = 159;
 const CHANNEL_UNCERTAINTY_FORMAT: u32 = 160;
 const FLEX_REGION_FORMAT: u32 = 161;
 const FLEX_LAYER_AVAILABILITY_FORMAT: u32 = 162;
+const FLEX_BEND_AXIS_FORMAT: u32 = 163;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -398,6 +399,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANNEL_UNCERTAINTY_FORMAT
             | FLEX_REGION_FORMAT
             | FLEX_LAYER_AVAILABILITY_FORMAT
+            | FLEX_BEND_AXIS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -420,7 +422,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 160] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 161] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -604,6 +606,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 160] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLEX_BEND_AXIS_FORMAT,
+            "flex_bend_axes",
+            board.flex_construction.has_bend_axes(),
         ),
         (
             FLEX_LAYER_AVAILABILITY_FORMAT,
@@ -5521,6 +5528,7 @@ impl Project {
                 | CHANNEL_UNCERTAINTY_FORMAT
                 | FLEX_REGION_FORMAT
                 | FLEX_LAYER_AVAILABILITY_FORMAT
+                | FLEX_BEND_AXIS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5812,6 +5820,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLEX_BEND_AXIS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flex_construction.has_bend_axes())
+        {
+            return Err("flex bend axes require Etchline project format 163".into());
         }
         if project.format < FLEX_LAYER_AVAILABILITY_FORMAT
             && project
@@ -16201,6 +16217,41 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn flex_axis_input(points: [[i32; 2]; 2]) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_flex_bend_axis","id":"axis","region_id":"hinge","endpoints_mm":points,
+        })
+    }
+
+    fn flex_axis_fixture() -> Project {
+        let mut project = flex_region_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(flex_axis_input([[10, 3], [10, 8]]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flex_bend_axis_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-flex-axis-{}.etch", std::process::id()));
+        let project = flex_axis_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLEX_BEND_AXIS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().flex_construction).unwrap();
+        assert_eq!(
+            inputs["bend_axes"]["axis"],
+            serde_json::json!({
+                "region_id":"hinge","endpoints":[[10000,3000],[10000,8000]],
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
