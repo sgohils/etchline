@@ -12277,6 +12277,38 @@ mod tests {
     }
 
     #[test]
+    fn thermal_ambient_junction_estimate_follows_undo_and_checkpoint_redo() {
+        let mut project = thermal_ambient_fixture();
+        let before = project.thermal_ambient_report(2, "ambient").unwrap();
+        project.apply(2, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_thermal_ambient_scenario","id":"ambient","scenario":{
+                    "loss_id":"regulator","ambient_millic":35000,"junction_to_ambient_mk_per_w":45000,
+                },
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        let after = project.thermal_ambient_report(3, "ambient").unwrap();
+        assert_eq!(before["junction_millic"], 70000);
+        assert_eq!(after["junction_millic"], 80000);
+        project.checkpoint(3, "ambient-reviewed".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .thermal_ambient_report(project.head(), "ambient")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["scenario"], before["scenario"]);
+        assert_eq!(undone["junction_millic"], before["junction_millic"]);
+        project.restore(project.head(), "ambient-reviewed").unwrap();
+        let restored = project
+            .thermal_ambient_report(project.head(), "ambient")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["scenario"], after["scenario"]);
+        assert_eq!(restored["junction_millic"], after["junction_millic"]);
+    }
+
+    #[test]
     fn thermal_ambient_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-thermal-ambient-{}.etch",
