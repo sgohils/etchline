@@ -7981,3 +7981,21 @@ fn cli_waveform_trace_report_names_the_source_and_normalized_unit() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_waveform_trace_ids_and_units_are_project_local() {
+    let workspace = cli_path_workspace();
+    let analog = workspace.join("analog.etch");
+    let sensor = workspace.join("sensor.etch");
+    write_voltage_trace_fixture(&analog, "mV", 1250);
+    write_voltage_trace_fixture(&sensor, "uV", 1250);
+    let first = inspect_voltage_trace(&analog);
+    let second = inspect_voltage_trace(&sensor);
+    assert_eq!(first["trace_id"], second["trace_id"]);
+    assert_eq!(first["source_unit"], "mV");
+    assert_eq!(first["samples"][1]["volts"], "1.25");
+    assert_eq!(second["source_unit"], "uV");
+    assert_eq!(second["samples"][1]["volts"], "0.00125");
+    assert_eq!(inspect_voltage_trace(&analog), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
