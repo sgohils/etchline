@@ -12408,6 +12408,37 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_thermal_chain_names_the_missing_series_resistance() {
+        let mut project = thermal_resistance_chain_fixture();
+        let before = project
+            .thermal_resistance_chain_report(1, "package")
+            .unwrap();
+        let err = project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_thermal_resistance_chain","id":"package","chain":{"segments":[{"id":"junction-case"}]},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("missing field `resistance_mk_per_w`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(
+            project
+                .thermal_resistance_chain_report(2, "package")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .thermal_resistance_chain_report(1, "package")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn thermal_resistance_chain_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-thermal-chain-{}.etch",
