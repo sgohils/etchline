@@ -756,6 +756,14 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_passive_value",json!({
+            "component":name,"value":{"type":"object","additionalProperties":false,
+                "required":["kind","coefficient","decimal_exponent"],"properties":{
+                    "kind":{"enum":["resistance","capacitance","inductance"]},
+                    "coefficient":{"type":"integer","minimum":1},
+                    "decimal_exponent":{"type":"integer","minimum":-30,"maximum":30}
+                }}
+        }), &["component","value"]),
         edit("set_spice_ground_aliases",json!({
             "id":name,"aliases":{"type":"object","additionalProperties":false,
                 "required":["nets"],"properties":{"nets":{"type":"array","minItems":1,

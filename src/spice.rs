@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct SpiceNetlists {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     ground_aliases: BTreeMap<String, GroundAliases>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    passive_values: BTreeMap<String, PassiveValue>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,7 +33,11 @@ impl GroundAliases {
 
 impl SpiceNetlists {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_ground_aliases()
+        !self.has_ground_aliases() && !self.has_passive_values()
+    }
+
+    pub(crate) fn has_passive_values(&self) -> bool {
+        !self.passive_values.is_empty()
     }
 
     pub(crate) fn has_ground_aliases(&self) -> bool {
@@ -70,6 +76,10 @@ impl SpiceNetlists {
             id(name)?;
             aliases.validate(board)?;
         }
+        for (component, passive) in &self.passive_values {
+            id(component)?;
+            passive.validate()?;
+        }
         Ok(())
     }
 }
@@ -90,6 +100,53 @@ impl SetSpiceGroundAliases {
             .spice_netlists
             .ground_aliases
             .insert(self.id, self.aliases);
+        Ok(())
+    }
+}
+
+// Store base-unit values as exact decimal quantities. SPICE suffix spelling is
+// a property of the rendered netlist, so it never changes the stored magnitude.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PassiveValue {
+    kind: PassiveKind,
+    coefficient: u64,
+    decimal_exponent: i8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PassiveKind {
+    Resistance,
+    Capacitance,
+    Inductance,
+}
+
+impl PassiveValue {
+    fn validate(&self) -> Result<()> {
+        if self.coefficient == 0 || !(-30..=30).contains(&self.decimal_exponent) {
+            return Err("SPICE passive value needs a positive coefficient and a decimal exponent from -30 to 30".into());
+        }
+        Ok(())
+    }
+}
+
+/// Give a simulation component an exact resistance, capacitance or inductance.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpicePassiveValue {
+    component: String,
+    value: PassiveValue,
+}
+
+impl SetSpicePassiveValue {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.component)?;
+        self.value.validate()?;
+        board
+            .spice_netlists
+            .passive_values
+            .insert(self.component, self.value);
         Ok(())
     }
 }

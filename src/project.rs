@@ -150,6 +150,7 @@ const SPICE_CORNER_SELECTION_FORMAT: u32 = 128;
 const SPICE_INCLUDE_GRAPH_FORMAT: u32 = 129;
 const SPICE_REDISTRIBUTION_FORMAT: u32 = 130;
 const SPICE_GROUND_ALIASES_FORMAT: u32 = 131;
+const SPICE_PASSIVE_VALUE_FORMAT: u32 = 132;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -336,6 +337,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_INCLUDE_GRAPH_FORMAT
             | SPICE_REDISTRIBUTION_FORMAT
             | SPICE_GROUND_ALIASES_FORMAT
+            | SPICE_PASSIVE_VALUE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -358,7 +360,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 129] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 130] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -542,6 +544,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 129] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_PASSIVE_VALUE_FORMAT,
+            "spice_passive_values",
+            board.spice_netlists.has_passive_values(),
         ),
         (
             SPICE_GROUND_ALIASES_FORMAT,
@@ -4624,6 +4631,7 @@ impl Project {
                 | SPICE_INCLUDE_GRAPH_FORMAT
                 | SPICE_REDISTRIBUTION_FORMAT
                 | SPICE_GROUND_ALIASES_FORMAT
+                | SPICE_PASSIVE_VALUE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4915,6 +4923,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_PASSIVE_VALUE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_netlists.has_passive_values())
+        {
+            return Err("SPICE passive values require Etchline project format 132".into());
         }
         if project.format < SPICE_GROUND_ALIASES_FORMAT
             && project
@@ -13201,6 +13217,44 @@ mod tests {
             ])
         );
         assert!(project.spice_ground_alias_report(0, "nominal").is_err());
+    }
+
+    fn spice_passive_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (component, exponent) in [("R1", 6), ("R2", -3)] {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "op":"set_spice_passive_value","component":component,
+                        "value":{"kind":"resistance","coefficient":1,"decimal_exponent":exponent},
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_passive_value_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-passive-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_passive_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_PASSIVE_VALUE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().spice_netlists).unwrap();
+        assert_eq!(
+            inputs["passive_values"],
+            serde_json::json!({
+                "R1":{"kind":"resistance","coefficient":1,"decimal_exponent":6},
+                "R2":{"kind":"resistance","coefficient":1,"decimal_exponent":-3},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
