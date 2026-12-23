@@ -756,6 +756,9 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_model_redistribution",json!({
+            "model_id":name,"redistribution":{"enum":["shareable","restricted"]}
+        }), &["model_id","redistribution"]),
         edit("set_spice_include_graph",json!({
             "id":name,"graph":{"type":"object","additionalProperties":false,
                 "required":["includes"],"properties":{"includes":{

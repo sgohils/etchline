@@ -20,6 +20,8 @@ pub struct SpiceModels {
     corner_selections: BTreeMap<String, CornerSelection>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     include_graphs: BTreeMap<String, IncludeGraph>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    redistribution: BTreeMap<String, Redistribution>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -63,6 +65,13 @@ struct CornerSelection {
 #[serde(deny_unknown_fields)]
 struct IncludeGraph {
     includes: BTreeMap<String, BTreeSet<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Redistribution {
+    Shareable,
+    Restricted,
 }
 
 fn validate_spice_name(name: &str) -> Result<()> {
@@ -277,6 +286,10 @@ impl SpiceModels {
         Ok(())
     }
 
+    pub(crate) fn has_redistribution_flags(&self) -> bool {
+        !self.redistribution.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, model) in &self.local_files {
             id(name)?;
@@ -295,6 +308,9 @@ impl SpiceModels {
         for (name, graph) in &self.include_graphs {
             id(name)?;
             self.validate_include_graph(graph)?;
+        }
+        for model in self.redistribution.keys() {
+            self.local_file(model)?;
         }
         Ok(())
     }
@@ -369,6 +385,25 @@ impl SetSpiceIncludeGraph {
         let models = &mut board.spice_models;
         models.validate_include_graph(&self.graph)?;
         models.include_graphs.insert(self.id, self.graph);
+        Ok(())
+    }
+}
+
+/// Record whether the author permits a local model file in a shared export.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceModelRedistribution {
+    model_id: String,
+    redistribution: Redistribution,
+}
+
+impl SetSpiceModelRedistribution {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let models = &mut board.spice_models;
+        models.local_file(&self.model_id)?;
+        models
+            .redistribution
+            .insert(self.model_id, self.redistribution);
         Ok(())
     }
 }

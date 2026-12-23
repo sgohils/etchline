@@ -148,6 +148,7 @@ const SPICE_LOCAL_MODEL_FILE_FORMAT: u32 = 126;
 const SPICE_SUBCIRCUIT_BINDING_FORMAT: u32 = 127;
 const SPICE_CORNER_SELECTION_FORMAT: u32 = 128;
 const SPICE_INCLUDE_GRAPH_FORMAT: u32 = 129;
+const SPICE_REDISTRIBUTION_FORMAT: u32 = 130;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -332,6 +333,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_SUBCIRCUIT_BINDING_FORMAT
             | SPICE_CORNER_SELECTION_FORMAT
             | SPICE_INCLUDE_GRAPH_FORMAT
+            | SPICE_REDISTRIBUTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -354,7 +356,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 127] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 128] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -538,6 +540,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 127] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_REDISTRIBUTION_FORMAT,
+            "spice_model_redistribution",
+            board.spice_models.has_redistribution_flags(),
         ),
         (
             SPICE_INCLUDE_GRAPH_FORMAT,
@@ -4565,6 +4572,7 @@ impl Project {
                 | SPICE_SUBCIRCUIT_BINDING_FORMAT
                 | SPICE_CORNER_SELECTION_FORMAT
                 | SPICE_INCLUDE_GRAPH_FORMAT
+                | SPICE_REDISTRIBUTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4856,6 +4864,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_REDISTRIBUTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_models.has_redistribution_flags())
+        {
+            return Err(
+                "SPICE model redistribution flags require Etchline project format 130".into(),
+            );
         }
         if project.format < SPICE_INCLUDE_GRAPH_FORMAT
             && project
@@ -13057,6 +13075,44 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn spice_redistribution_fixture() -> Project {
+        use serde_json::json;
+        let mut project = spice_include_graph_fixture();
+        project.apply(2, |board| {
+            for input in [
+                json!({"op":"set_spice_include_graph","id":"main","graph":{
+                    "includes":{"amplifier":[],"bias":[]},
+                }}),
+                json!({"op":"set_spice_model_redistribution","model_id":"amplifier","redistribution":"shareable"}),
+                json!({"op":"set_spice_model_redistribution","model_id":"bias","redistribution":"restricted"}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_model_redistribution_flags_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-redistribution-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_redistribution_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_REDISTRIBUTION_FORMAT);
+        let models = serde_json::to_value(&reopened.board(3).unwrap().spice_models).unwrap();
+        assert_eq!(
+            models["redistribution"],
+            serde_json::json!({
+                "amplifier":"shareable","bias":"restricted",
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
