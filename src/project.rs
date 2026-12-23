@@ -17364,6 +17364,17 @@ mod tests {
     }
 
     #[test]
+    fn hdi_stagger_review_bytes_ignore_independent_check_order() {
+        let review = |reverse| {
+            let report = hdi_stagger_fixture(reverse).hdi_stagger_review(4).unwrap();
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn hdi_stagger_check_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-hdi-stagger-{}.etch", std::process::id()));
