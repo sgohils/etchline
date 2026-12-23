@@ -26,6 +26,8 @@ pub struct DcNetworks {
     reference_selections: BTreeMap<String, BTreeMap<String, ReferenceSelection>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     fixed_current_studies: BTreeMap<String, BTreeMap<String, FixedCurrentStudy>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    source_sharing: BTreeMap<String, BTreeMap<String, SourceSharing>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -114,6 +116,15 @@ struct ReferenceSelection {
 struct FixedCurrentStudy {
     selection_id: String,
     sinks_ua: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SourceSharing {
+    study_id: String,
+    source_node: String,
+    branches: BTreeSet<String>,
+    tolerance_ua: u64,
 }
 
 fn connected_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<BTreeSet<&'a str>> {
@@ -489,6 +500,40 @@ impl DcNetworks {
         Ok(())
     }
 
+    pub(crate) fn has_source_sharing(&self) -> bool {
+        !self.source_sharing.is_empty()
+    }
+
+    fn validate_source_sharing(&self, network: &str, sharing: &SourceSharing) -> Result<()> {
+        let study = self.fixed_current_study(network, &sharing.study_id)?;
+        let references = self.reference_selection(network, &study.selection_id)?;
+        let island = self.island_study(network, &references.study_id)?;
+        if !island
+            .source_potentials_uv
+            .contains_key(&sharing.source_node)
+        {
+            return Err(format!(
+                "node {:?} has no prescribed source potential",
+                sharing.source_node
+            )
+            .into());
+        }
+        if sharing.branches.len() < 2 {
+            return Err("source sharing needs at least two branches".into());
+        }
+        for branch_id in &sharing.branches {
+            let branch = self.copper_branch(network, branch_id)?;
+            if branch.from != sharing.source_node && branch.to != sharing.source_node {
+                return Err(format!(
+                    "branch {branch_id:?} does not touch source {:?}",
+                    sharing.source_node
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -531,6 +576,12 @@ impl DcNetworks {
             for (study_id, study) in studies {
                 id(study_id)?;
                 self.validate_fixed_current_study(network, study)?;
+            }
+        }
+        for (network, records) in &self.source_sharing {
+            for (sharing_id, sharing) in records {
+                id(sharing_id)?;
+                self.validate_source_sharing(network, sharing)?;
             }
         }
         Ok(())
@@ -695,6 +746,29 @@ impl SetDcFixedCurrentStudy {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.study);
+        Ok(())
+    }
+}
+
+/// Specify which outgoing branch currents to compare at a source node.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcSourceSharing {
+    network_id: String,
+    id: String,
+    sharing: SourceSharing,
+}
+
+impl SetDcSourceSharing {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.validate_source_sharing(&self.network_id, &self.sharing)?;
+        networks
+            .source_sharing
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.sharing);
         Ok(())
     }
 }

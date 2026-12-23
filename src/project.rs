@@ -136,6 +136,7 @@ const DC_TEMPERATURE_MODEL_FORMAT: u32 = 114;
 const DC_ISLAND_STUDY_FORMAT: u32 = 115;
 const DC_REFERENCE_SELECTION_FORMAT: u32 = 116;
 const DC_FIXED_CURRENT_FORMAT: u32 = 117;
+const DC_SOURCE_SHARING_FORMAT: u32 = 118;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -308,6 +309,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_ISLAND_STUDY_FORMAT
             | DC_REFERENCE_SELECTION_FORMAT
             | DC_FIXED_CURRENT_FORMAT
+            | DC_SOURCE_SHARING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -330,7 +332,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 115] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 116] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -514,6 +516,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 115] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_SOURCE_SHARING_FORMAT,
+            "dc_source_sharing",
+            board.dc_networks.has_source_sharing(),
         ),
         (
             DC_FIXED_CURRENT_FORMAT,
@@ -4217,6 +4224,7 @@ impl Project {
                 | DC_ISLAND_STUDY_FORMAT
                 | DC_REFERENCE_SELECTION_FORMAT
                 | DC_FIXED_CURRENT_FORMAT
+                | DC_SOURCE_SHARING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4508,6 +4516,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_SOURCE_SHARING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_source_sharing())
+        {
+            return Err("DC source sharing requires Etchline project format 118".into());
         }
         if project.format < DC_FIXED_CURRENT_FORMAT
             && project
@@ -11821,6 +11837,48 @@ mod tests {
             .unwrap();
         assert_eq!(restored["revision"], project.head());
         assert_eq!(restored["operating_point"], after["operating_point"]);
+    }
+
+    fn dc_source_sharing_fixture() -> Project {
+        use serde_json::json;
+        let mut project = dc_fixed_current_fixture();
+        project.apply(1, |board| {
+            for (id, length) in [("alternate",100000),("long",200000)] {
+                let input = serde_json::from_value(json!({
+                    "op":"set_dc_copper_branch","network_id":"main","id":id,"branch":{
+                        "from":"load","to":"supply","length_um":length,"width_um":1000,
+                        "thickness_um":20,"resistivity_nano_ohm_m":20,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)?;
+            }
+            let input = serde_json::from_value(json!({
+                "op":"set_dc_source_sharing","network_id":"main","id":"parallel","sharing":{
+                    "study_id":"loaded","source_node":"supply","branches":["feed","alternate"],"tolerance_ua":1,
+                },
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_source_sharing_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-dc-sharing-{}.etch", std::process::id()));
+        let project = dc_source_sharing_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_SOURCE_SHARING_FORMAT);
+        let network = serde_json::to_value(&reopened.board(2).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["source_sharing"],
+            serde_json::json!({
+                "main":{"parallel":{"study_id":"loaded","source_node":"supply",
+                    "branches":["alternate","feed"],"tolerance_ua":1}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

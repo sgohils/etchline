@@ -655,6 +655,14 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_source_sharing",json!({
+            "network_id":name,"id":name,"sharing":{"type":"object","additionalProperties":false,
+                "required":["study_id","source_node","branches","tolerance_ua"],"properties":{
+                    "study_id":name,"source_node":name,
+                    "branches":{"type":"array","minItems":2,"uniqueItems":true,"items":name},
+                    "tolerance_ua":{"type":"integer","minimum":0}
+                }}
+        }), &["network_id","id","sharing"]),
         edit("set_dc_fixed_current_study",json!({
             "network_id":name,"id":name,"study":{"type":"object","additionalProperties":false,
                 "required":["selection_id","sinks_ua"],"properties":{
