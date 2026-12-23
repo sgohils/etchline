@@ -15,6 +15,8 @@ pub struct ThermalEstimates {
     resistance_chains: BTreeMap<String, ResistanceChain>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     shared_heatsinks: BTreeMap<String, SharedHeatsink>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    temperature_margins: BTreeMap<String, TemperatureMargin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -82,6 +84,14 @@ struct SharedHeatsink {
     loss_ids: BTreeSet<String>,
     ambient_millic: i32,
     sink_to_ambient_mk_per_w: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TemperatureMargin {
+    scenario_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maximum_millic: Option<i32>,
 }
 
 fn temperature_rise_mk(power_uw: u64, resistance_mk_per_w: u64) -> Result<i64> {
@@ -231,6 +241,16 @@ impl ThermalEstimates {
         Ok(())
     }
 
+    pub(crate) fn has_temperature_margins(&self) -> bool {
+        !self.temperature_margins.is_empty()
+    }
+
+    fn ambient_scenario(&self, id: &str) -> Result<&AmbientScenario> {
+        self.ambient_scenarios
+            .get(id)
+            .ok_or_else(|| format!("unknown thermal ambient scenario {id:?}").into())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, loss) in &self.component_losses {
             id(name)?;
@@ -247,6 +267,10 @@ impl ThermalEstimates {
         for (sink_id, heatsink) in &self.shared_heatsinks {
             id(sink_id)?;
             self.validate_heatsink(heatsink)?;
+        }
+        for (name, margin) in &self.temperature_margins {
+            id(name)?;
+            self.ambient_scenario(&margin.scenario_id)?;
         }
         Ok(())
     }
@@ -324,6 +348,24 @@ impl SetThermalSharedHeatsink {
         let estimates = &mut board.thermal_estimates;
         estimates.validate_heatsink(&self.heatsink)?;
         estimates.shared_heatsinks.insert(self.id, self.heatsink);
+        Ok(())
+    }
+}
+
+/// Attach an optional maximum junction temperature to a saved scenario.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetThermalTemperatureMargin {
+    id: String,
+    margin: TemperatureMargin,
+}
+
+impl SetThermalTemperatureMargin {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let estimates = &mut board.thermal_estimates;
+        estimates.ambient_scenario(&self.margin.scenario_id)?;
+        estimates.temperature_margins.insert(self.id, self.margin);
         Ok(())
     }
 }

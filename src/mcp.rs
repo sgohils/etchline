@@ -721,6 +721,12 @@ fn build_full_tools() -> Value {
                     "length_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"width_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"thickness_um":{"type":"integer","minimum":1,"maximum":4294967295u64},
                     "resistivity_nano_ohm_m":{"type":"integer","minimum":1,"maximum":4294967295u64}}}
         }), &["network_id","id","branch"]),
+        edit("set_thermal_temperature_margin",json!({
+            "id":name,"margin":{"type":"object","additionalProperties":false,
+                "required":["scenario_id"],"properties":{
+                    "scenario_id":name,"maximum_millic":{"type":["integer","null"]}
+                }}
+        }), &["id","margin"]),
         edit("set_thermal_shared_heatsink",json!({
             "id":name,"heatsink":{"type":"object","additionalProperties":false,
                 "required":["loss_ids","ambient_millic","sink_to_ambient_mk_per_w"],"properties":{

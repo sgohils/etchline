@@ -143,6 +143,7 @@ const THERMAL_COMPONENT_LOSS_FORMAT: u32 = 121;
 const THERMAL_AMBIENT_SCENARIO_FORMAT: u32 = 122;
 const THERMAL_RESISTANCE_CHAIN_FORMAT: u32 = 123;
 const THERMAL_SHARED_HEATSINK_FORMAT: u32 = 124;
+const THERMAL_TEMPERATURE_MARGIN_FORMAT: u32 = 125;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -322,6 +323,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | THERMAL_AMBIENT_SCENARIO_FORMAT
             | THERMAL_RESISTANCE_CHAIN_FORMAT
             | THERMAL_SHARED_HEATSINK_FORMAT
+            | THERMAL_TEMPERATURE_MARGIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -344,7 +346,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 122] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 123] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -528,6 +530,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 122] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            THERMAL_TEMPERATURE_MARGIN_FORMAT,
+            "thermal_temperature_margins",
+            board.thermal_estimates.has_temperature_margins(),
         ),
         (
             THERMAL_SHARED_HEATSINK_FORMAT,
@@ -4423,6 +4430,7 @@ impl Project {
                 | THERMAL_AMBIENT_SCENARIO_FORMAT
                 | THERMAL_RESISTANCE_CHAIN_FORMAT
                 | THERMAL_SHARED_HEATSINK_FORMAT
+                | THERMAL_TEMPERATURE_MARGIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4714,6 +4722,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < THERMAL_TEMPERATURE_MARGIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.thermal_estimates.has_temperature_margins())
+        {
+            return Err("thermal temperature margins require Etchline project format 125".into());
         }
         if project.format < THERMAL_SHARED_HEATSINK_FORMAT
             && project
@@ -12534,6 +12550,37 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn thermal_temperature_margin_fixture() -> Project {
+        let mut project = thermal_ambient_fixture();
+        project.apply(2, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_thermal_temperature_margin","id":"review","margin":{"scenario_id":"ambient"},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn thermal_temperature_margin_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-thermal-margin-{}.etch",
+            std::process::id()
+        ));
+        let project = thermal_temperature_margin_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, THERMAL_TEMPERATURE_MARGIN_FORMAT);
+        let thermal = serde_json::to_value(&reopened.board(3).unwrap().thermal_estimates).unwrap();
+        assert_eq!(
+            thermal["temperature_margins"],
+            serde_json::json!({
+                "review":{"scenario_id":"ambient"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
