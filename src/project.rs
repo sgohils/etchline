@@ -12508,6 +12508,35 @@ mod tests {
     }
 
     #[test]
+    fn shared_heatsink_review_bytes_ignore_independent_input_order() {
+        fn review(ids: [&str; 2]) -> serde_json::Value {
+            let mut project = thermal_shared_heatsink_fixture();
+            project
+                .apply(2, |board| {
+                    for id in ids {
+                        let input = serde_json::from_value(serde_json::json!({
+                            "op":"set_thermal_shared_heatsink","id":id,
+                            "heatsink":{"loss_ids":["driver","regulator"],"ambient_millic":25000,
+                                "sink_to_ambient_mk_per_w":10000},
+                        }))?;
+                        crate::model::edit(board, input, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.thermal_shared_heatsink_review(3).unwrap()
+        }
+        let first = review(["alpha", "beta"]);
+        let second = review(["beta", "alpha"]);
+        assert_eq!(first["heatsinks"][0]["sink_id"], "alpha");
+        assert_eq!(first["findings"][1]["sink_id"], "beta");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn shared_heatsink_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-thermal-sink-{}.etch", std::process::id()));
