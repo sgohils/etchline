@@ -4461,6 +4461,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare authored drill-center separation against the local stagger policy.
+    pub fn hdi_stagger_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        Ok(self
+            .board(revision)?
+            .hdi_construction
+            .stagger_reports(revision))
+    }
+
     /// Compare capture land availability across two saved revisions.
     pub fn compare_hdi_capture_stacks(
         &self,
@@ -17325,6 +17333,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn coincident_microvia_drills_violate_the_authored_stagger_policy() {
+        let project = hdi_stagger_fixture(false);
+        let reports = project.hdi_stagger_reports(4).unwrap();
+        assert_eq!(reports[0]["check_id"], "coincident");
+        assert_eq!(reports[0]["coincident"], true);
+        assert_eq!(reports[0]["distance_squared_um2"], 0);
+        assert_eq!(reports[0]["outcome"], "below_minimum");
+        assert_eq!(reports[1]["check_id"], "separated");
+        assert_eq!(reports[1]["distance_squared_um2"], 62_500);
+        assert_eq!(reports[1]["outcome"], "within_limit");
     }
 
     #[test]

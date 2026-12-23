@@ -97,6 +97,19 @@ impl HdiConstruction {
             .ok_or_else(|| format!("unknown HDI laser drill {name:?}").into())
     }
 
+    pub(crate) fn stagger_reports(&self, revision: u64) -> Vec<serde_json::Value> {
+        self.stagger_checks.iter().map(|(name,check)| {
+            let [first,second] = check.centers_um;
+            let distance_squared: u64 = (0..2).map(|axis| u64::from(first[axis].abs_diff(second[axis])).pow(2)).sum();
+            let minimum_squared = u64::from(check.minimum_um).pow(2);
+            serde_json::json!({
+                "revision":revision,"check_id":name,"inputs":check,"distance_squared_um2":distance_squared,
+                "coincident":distance_squared == 0,
+                "outcome":if distance_squared < minimum_squared { "below_minimum" } else { "within_limit" },
+            })
+        }).collect()
+    }
+
     pub(crate) fn capture_stack_report(
         &self,
         board: &Board,
