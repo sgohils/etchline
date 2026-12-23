@@ -8963,3 +8963,62 @@ fn offline_fold_sequence_finding_names_the_affected_pose_and_envelopes() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fold_flat_archive_preserves_revision_and_restored_coordinates() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("recovery.etch");
+    write_fold_hinge_fixture(&path, None);
+    with_project(&path,true,|project| project.apply(2,|board| {
+        for input in [
+            json!({"op":"set_fold_pose","id":"folded","pose":{
+                "graph_id":"assembly","angles_mdeg":{"tab":90000},
+                "markers":{"tip":{"hinge_id":"tab","flat_um":[13000,5000,0]}},
+            }}),
+            json!({"op":"set_fold_flat_recovery","id":"flat","recovery":{"pose_id":"folded","marker_ids":["tip"]}}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("flat.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["fold-flat-recovery", "3", "flat"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("fold-flat-source.json");
+    let report = read("fold-flat-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 3);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["recovery_id"], "flat");
+    assert_eq!(report["outcome"], "restored");
+    assert_eq!(report["markers"][0]["restored_um"], json!([13000, 5000, 0]));
+    fs::remove_dir_all(offline).unwrap();
+}

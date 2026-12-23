@@ -4433,6 +4433,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish the flat recovery result with the revision that supplied its geometry.
+    pub fn export_fold_flat_recovery(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.fold_flat_recovery_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "fold-flat-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "fold-flat-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Re-evaluate the saved markers with every hinge reset to zero.
     pub fn fold_flat_recovery_report(
         &self,
