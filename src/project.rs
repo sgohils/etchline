@@ -3939,6 +3939,20 @@ impl Project {
             .resistance_chain_report(revision, id)
     }
 
+    /// Compare a thermal resistance chain's segment values and totals across revisions.
+    pub fn compare_thermal_resistance_chain(
+        &self,
+        from: u64,
+        to: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.thermal_resistance_chain_report(from, id)?,
+            "new":self.thermal_resistance_chain_report(to, id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12362,6 +12376,35 @@ mod tests {
         assert_eq!(report["segments"][1]["id"], "interface");
         assert_eq!(report["segments"][2]["id"], "sink");
         assert_eq!(report["total_mk_per_w"], 25000);
+    }
+
+    #[test]
+    fn thermal_chain_comparison_swaps_segment_values_and_totals() {
+        let mut project = thermal_resistance_chain_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_thermal_resistance_chain","id":"package","chain":{"segments":[
+                        {"id":"junction-case","resistance_mk_per_w":5000},
+                        {"id":"interface","resistance_mk_per_w":4000},
+                        {"id":"sink","resistance_mk_per_w":18000},
+                    ]},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_thermal_resistance_chain(1, 2, "package")
+            .unwrap();
+        let reverse = project
+            .compare_thermal_resistance_chain(2, 1, "package")
+            .unwrap();
+        assert_eq!(forward["old"]["total_mk_per_w"], 25000);
+        assert_eq!(forward["new"]["total_mk_per_w"], 27000);
+        assert_eq!(forward["old"]["segments"][1]["resistance_mk_per_w"], 2000);
+        assert_eq!(forward["new"]["segments"][1]["resistance_mk_per_w"], 4000);
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
