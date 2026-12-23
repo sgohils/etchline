@@ -160,6 +160,7 @@ const EXPERIMENT_TRANSIENT_SAMPLING_FORMAT: u32 = 138;
 const EXPERIMENT_PARAMETER_PLAN_FORMAT: u32 = 139;
 const EXPERIMENT_RUN_FORMAT: u32 = 140;
 const VOLTAGE_TRACE_FORMAT: u32 = 141;
+const WAVEFORM_CROSSING_FORMAT: u32 = 142;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -356,6 +357,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | EXPERIMENT_PARAMETER_PLAN_FORMAT
             | EXPERIMENT_RUN_FORMAT
             | VOLTAGE_TRACE_FORMAT
+            | WAVEFORM_CROSSING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -378,7 +380,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 139] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 140] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -562,6 +564,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 139] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            WAVEFORM_CROSSING_FORMAT,
+            "waveform_crossings",
+            board.waveforms.has_crossings(),
         ),
         (
             VOLTAGE_TRACE_FORMAT,
@@ -4912,6 +4919,7 @@ impl Project {
                 | EXPERIMENT_PARAMETER_PLAN_FORMAT
                 | EXPERIMENT_RUN_FORMAT
                 | VOLTAGE_TRACE_FORMAT
+                | WAVEFORM_CROSSING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5203,6 +5211,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < WAVEFORM_CROSSING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.waveforms.has_crossings())
+        {
+            return Err("waveform crossings require Etchline project format 142".into());
         }
         if project.format < VOLTAGE_TRACE_FORMAT
             && project
@@ -14202,6 +14218,41 @@ mod tests {
                 {"time_ns":12,"value_uv":1_250_000,"volts":"1.25"},
             ])
         );
+    }
+
+    fn waveform_crossing_fixture() -> Project {
+        let mut project = voltage_trace_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_waveform_crossing","id":"half","crossing":{
+                        "trace_id":"rail","threshold_uv":500_000,"edge":"rising",
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn waveform_crossing_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-waveform-crossing-{}.etch",
+            std::process::id()
+        ));
+        let project = waveform_crossing_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, WAVEFORM_CROSSING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().waveforms).unwrap();
+        assert_eq!(
+            inputs["crossings"],
+            serde_json::json!({
+                "half":{"trace_id":"rail","threshold_uv":500_000,"edge":"rising"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

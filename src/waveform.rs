@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct Waveforms {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     traces: BTreeMap<String, VoltageTrace>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    crossings: BTreeMap<String, Crossing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -109,7 +111,11 @@ impl Waveforms {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_traces()
+        !self.has_traces() && !self.has_crossings()
+    }
+
+    pub(crate) fn has_crossings(&self) -> bool {
+        !self.crossings.is_empty()
     }
 
     pub(crate) fn has_traces(&self) -> bool {
@@ -120,6 +126,10 @@ impl Waveforms {
         for (name, trace) in &self.traces {
             id(name)?;
             trace.validate()?;
+        }
+        for (name, crossing) in &self.crossings {
+            id(name)?;
+            self.trace(&crossing.trace_id)?;
         }
         Ok(())
     }
@@ -138,6 +148,38 @@ impl SetVoltageTrace {
         id(&self.id)?;
         self.trace.validate()?;
         board.waveforms.traces.insert(self.id, self.trace);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Crossing {
+    trace_id: String,
+    threshold_uv: i64,
+    edge: Edge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Edge {
+    Rising,
+    Falling,
+}
+
+/// Save the trace, voltage threshold and edge direction for a crossing measurement.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetWaveformCrossing {
+    id: String,
+    crossing: Crossing,
+}
+
+impl SetWaveformCrossing {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        board.waveforms.trace(&self.crossing.trace_id)?;
+        board.waveforms.crossings.insert(self.id, self.crossing);
         Ok(())
     }
 }
