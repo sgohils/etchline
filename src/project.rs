@@ -157,6 +157,7 @@ const SPICE_SIMULATION_EXCLUSION_FORMAT: u32 = 135;
 const EXPERIMENT_DC_SWEEP_FORMAT: u32 = 136;
 const EXPERIMENT_AC_DECADES_FORMAT: u32 = 137;
 const EXPERIMENT_TRANSIENT_SAMPLING_FORMAT: u32 = 138;
+const EXPERIMENT_PARAMETER_PLAN_FORMAT: u32 = 139;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -350,6 +351,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | EXPERIMENT_DC_SWEEP_FORMAT
             | EXPERIMENT_AC_DECADES_FORMAT
             | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
+            | EXPERIMENT_PARAMETER_PLAN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -372,7 +374,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 136] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 137] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -556,6 +558,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 136] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            EXPERIMENT_PARAMETER_PLAN_FORMAT,
+            "experiment_parameter_plans",
+            board.experiments.has_parameter_plans(),
         ),
         (
             EXPERIMENT_TRANSIENT_SAMPLING_FORMAT,
@@ -4824,6 +4831,7 @@ impl Project {
                 | EXPERIMENT_DC_SWEEP_FORMAT
                 | EXPERIMENT_AC_DECADES_FORMAT
                 | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
+                | EXPERIMENT_PARAMETER_PLAN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5115,6 +5123,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < EXPERIMENT_PARAMETER_PLAN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.experiments.has_parameter_plans())
+        {
+            return Err("experiment parameter plans require Etchline project format 139".into());
         }
         if project.format < EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
             && project
@@ -13946,6 +13962,47 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn parameter_experiment_fixture(reverse: bool) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let mut values = [10, 20];
+                let mut corners = ["cold", "hot", "typical"];
+                if reverse {
+                    values.reverse();
+                    corners.reverse();
+                }
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_experiment_parameter_plan","id":"bias","plan":{
+                        "parameter_values":{"bias_mv":values},"corners":corners,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn experiment_parameter_plan_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-experiment-parameters-{}.etch",
+            std::process::id()
+        ));
+        let project = parameter_experiment_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, EXPERIMENT_PARAMETER_PLAN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().experiments).unwrap();
+        assert_eq!(
+            inputs["parameter_plans"],
+            serde_json::json!({
+                "bias":{"parameter_values":{"bias_mv":[10,20]},"corners":["cold","hot","typical"]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

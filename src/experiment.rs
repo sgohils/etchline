@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -13,6 +13,8 @@ pub struct Experiments {
     ac_decades: BTreeMap<String, AcDecades>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     transient_samples: BTreeMap<String, TransientSampling>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    parameter_plans: BTreeMap<String, ParameterPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,7 +38,10 @@ impl DcSweep {
 
 impl Experiments {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_dc_sweeps() && !self.has_ac_decades() && !self.has_transient_samples()
+        !self.has_dc_sweeps()
+            && !self.has_ac_decades()
+            && !self.has_transient_samples()
+            && !self.has_parameter_plans()
     }
 
     pub(crate) fn transient_sampling_report(
@@ -115,6 +120,10 @@ impl Experiments {
         }))
     }
 
+    pub(crate) fn has_parameter_plans(&self) -> bool {
+        !self.parameter_plans.is_empty()
+    }
+
     pub(crate) fn has_transient_samples(&self) -> bool {
         !self.transient_samples.is_empty()
     }
@@ -139,6 +148,10 @@ impl Experiments {
         for (name, sampling) in &self.transient_samples {
             id(name)?;
             sampling.validate()?;
+        }
+        for (name, plan) in &self.parameter_plans {
+            id(name)?;
+            plan.validate()?;
         }
         Ok(())
     }
@@ -235,6 +248,60 @@ impl SetTransientSampling {
             .experiments
             .transient_samples
             .insert(self.id, self.sampling);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ParameterPlan {
+    parameter_values: BTreeMap<String, BTreeSet<i64>>,
+    corners: BTreeSet<String>,
+}
+
+impl ParameterPlan {
+    fn validate(&self) -> Result<()> {
+        if self.parameter_values.is_empty()
+            || self.parameter_values.len() > 32
+            || self.corners.is_empty()
+        {
+            return Err(
+                "experiment parameter plan needs 1 to 32 parameters and at least one corner".into(),
+            );
+        }
+        for corner in &self.corners {
+            id(corner)?;
+        }
+        let mut jobs = self.corners.len();
+        for (parameter, values) in &self.parameter_values {
+            id(parameter)?;
+            if values.is_empty() {
+                return Err(
+                    format!("experiment parameter {parameter:?} needs at least one value").into(),
+                );
+            }
+            jobs = jobs.saturating_mul(values.len());
+            if jobs > 10_000 {
+                return Err("experiment parameter plan is limited to 10000 combinations".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store named, exact parameter values and the corners to evaluate.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetExperimentParameterPlan {
+    id: String,
+    plan: ParameterPlan,
+}
+
+impl SetExperimentParameterPlan {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.plan.validate()?;
+        board.experiments.parameter_plans.insert(self.id, self.plan);
         Ok(())
     }
 }

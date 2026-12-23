@@ -756,6 +756,15 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_experiment_parameter_plan",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,
+                "required":["parameter_values","corners"],"properties":{
+                    "parameter_values":{"type":"object","minProperties":1,"maxProperties":32,
+                        "additionalProperties":{"type":"array","minItems":1,"uniqueItems":true,
+                            "items":{"type":"integer"}}},
+                    "corners":{"type":"array","minItems":1,"uniqueItems":true,"items":name}
+                }}
+        }), &["id","plan"]),
         edit("set_transient_sampling",json!({
             "id":name,"sampling":{"type":"object","additionalProperties":false,
                 "required":["stop_ns","step_ns"],"properties":{
