@@ -15931,6 +15931,18 @@ mod tests {
     }
 
     #[test]
+    fn channel_deskew_review_bytes_ignore_independent_window_order() {
+        let review = |reverse| {
+            let report = channel_deskew_fixture(reverse)
+                .channel_deskew_review(2)
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn channel_deskew_window_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-channel-deskew-{}.etch",
