@@ -3398,3 +3398,43 @@ fn mcp_flex_layer_availability_follows_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_signed_fold_pose_reports_follow_the_selected_revision() {
+    let dir = temporary("fold-pose");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let pose = |angle| {
+        json!({"op":"set_fold_pose","id":"folded","pose":{
+            "graph_id":"assembly","angles_mdeg":{"tab":angle},
+            "markers":{"tip":{"hinge_id":"tab","flat_um":[13000,5000,0]}},
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"set_flex_region","id":"hinge","bounds_mm":{"min":[5,3],"max":[15,8]},
+            "bend_zone_mm":{"min":[8,3],"max":[12,8]}},
+        {"op":"set_flex_bend_axis","id":"axis","region_id":"hinge","endpoints_mm":[[11,3],[11,8]]},
+        {"op":"set_fold_hinge_graph","id":"assembly","graph":{"hinges":{"tab":{"bend_axis_id":"axis"}}}},
+        pose(90_000),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[pose(-90_000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, angle, height) in [(1, 90_000, -2000), (2, -90_000, 2000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"fold_pose","revision":revision,"pose_id":"folded",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["pose_id"], "folded");
+        assert_eq!(report["angles_mdeg"]["tab"], angle);
+        assert_eq!(
+            report["markers"][0]["folded_um"],
+            json!([11000, 5000, height])
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

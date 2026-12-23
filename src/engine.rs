@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    FoldPose {
+        revision: u64,
+        pose_id: String,
+    },
     FlexLayerAvailability {
         revision: u64,
         availability_id: String,
@@ -1819,6 +1823,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::FoldPose { .. }
                             | Transaction::FlexLayerAvailability { .. }
                             | Transaction::ChannelPackageSkew { .. }
                             | Transaction::ClockDividerChain { .. }
@@ -1901,6 +1906,9 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::FoldPose { revision, pose_id } => {
+                                return p.fold_pose_report(revision, &pose_id);
                             }
                             Transaction::FlexLayerAvailability {
                                 revision,
