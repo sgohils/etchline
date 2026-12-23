@@ -1400,6 +1400,11 @@ pub struct Board {
         skip_serializing_if = "crate::thermal::ThermalEstimates::is_empty"
     )]
     pub thermal_estimates: crate::thermal::ThermalEstimates,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::spice_model::SpiceModels::is_empty"
+    )]
+    pub spice_models: crate::spice_model::SpiceModels,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2056,6 +2061,7 @@ pub enum Edit {
     SetThermalResistanceChain(crate::thermal::SetThermalResistanceChain),
     SetThermalSharedHeatsink(crate::thermal::SetThermalSharedHeatsink),
     SetThermalTemperatureMargin(crate::thermal::SetThermalTemperatureMargin),
+    SetSpiceLocalModelFile(crate::spice_model::SetSpiceLocalModelFile),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2644,6 +2650,7 @@ pub(crate) fn edit_with_report(
         Edit::SetThermalResistanceChain(chain) => chain.put(board)?,
         Edit::SetThermalSharedHeatsink(heatsink) => heatsink.put(board)?,
         Edit::SetThermalTemperatureMargin(margin) => margin.put(board)?,
+        Edit::SetSpiceLocalModelFile(model) => model.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

@@ -756,6 +756,10 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_local_model_file",json!({
+            "id":name,"model":{"type":"object","additionalProperties":false,
+                "required":["relative_path"],"properties":{"relative_path":{"type":"string","minLength":1}}}
+        }), &["id","model"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

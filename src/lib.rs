@@ -35,6 +35,7 @@ pub mod router;
 pub mod rules;
 pub mod schematic;
 pub mod silk;
+pub mod spice_model;
 mod stackup;
 mod stitch;
 pub mod thermal;

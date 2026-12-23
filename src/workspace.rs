@@ -353,7 +353,7 @@ pub fn artifact_roles(
     )
 }
 
-fn is_relative_file(path: &Path) -> bool {
+pub(crate) fn is_relative_file(path: &Path) -> bool {
     path.components()
         .any(|component| matches!(component, Component::Normal(_)))
         && path

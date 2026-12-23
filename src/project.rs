@@ -144,6 +144,7 @@ const THERMAL_AMBIENT_SCENARIO_FORMAT: u32 = 122;
 const THERMAL_RESISTANCE_CHAIN_FORMAT: u32 = 123;
 const THERMAL_SHARED_HEATSINK_FORMAT: u32 = 124;
 const THERMAL_TEMPERATURE_MARGIN_FORMAT: u32 = 125;
+const SPICE_LOCAL_MODEL_FILE_FORMAT: u32 = 126;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -324,6 +325,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | THERMAL_RESISTANCE_CHAIN_FORMAT
             | THERMAL_SHARED_HEATSINK_FORMAT
             | THERMAL_TEMPERATURE_MARGIN_FORMAT
+            | SPICE_LOCAL_MODEL_FILE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -346,7 +348,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 123] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 124] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -530,6 +532,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 123] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_LOCAL_MODEL_FILE_FORMAT,
+            "spice_local_model_files",
+            !board.spice_models.is_empty(),
         ),
         (
             THERMAL_TEMPERATURE_MARGIN_FORMAT,
@@ -4058,6 +4065,7 @@ impl Project {
         board.battery_estimates.validate()?;
         board.dc_networks.validate()?;
         board.thermal_estimates.validate()?;
+        board.spice_models.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -4467,6 +4475,7 @@ impl Project {
                 | THERMAL_RESISTANCE_CHAIN_FORMAT
                 | THERMAL_SHARED_HEATSINK_FORMAT
                 | THERMAL_TEMPERATURE_MARGIN_FORMAT
+                | SPICE_LOCAL_MODEL_FILE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4758,6 +4767,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_LOCAL_MODEL_FILE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.spice_models.is_empty())
+        {
+            return Err("SPICE local model files require Etchline project format 126".into());
         }
         if project.format < THERMAL_TEMPERATURE_MARGIN_FORMAT
             && project
@@ -5634,6 +5651,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.battery_estimates.validate()?;
     board.dc_networks.validate()?;
     board.thermal_estimates.validate()?;
+    board.spice_models.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -12625,6 +12643,37 @@ mod tests {
             .unwrap();
         assert_eq!(known["margin_mk"], 10000);
         assert_eq!(known["outcome"], "within_maximum");
+    }
+
+    fn spice_local_model_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_spice_local_model_file","id":"amplifier","model":{"relative_path":"models/opamp.lib"},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_local_model_file_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-local-model-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_local_model_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_LOCAL_MODEL_FILE_FORMAT);
+        let models = serde_json::to_value(&reopened.board(1).unwrap().spice_models).unwrap();
+        assert_eq!(
+            models["local_files"],
+            serde_json::json!({
+                "amplifier":{"relative_path":"models/opamp.lib"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
