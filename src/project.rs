@@ -14740,6 +14740,42 @@ mod tests {
     }
 
     #[test]
+    fn correlated_tolerance_follows_undo_and_checkpoint_redo() {
+        let mut project = correlated_tolerance_fixture();
+        let first = project.correlated_tolerance_report(2, "matched").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_correlated_tolerance","id":"matched","variation":{
+                        "members":["R1","R2"],"position_ppm":-500_000,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.correlated_tolerance_report(3, "matched").unwrap();
+        assert_eq!(first["members"][0]["value"], 102_500_000);
+        assert_eq!(second["members"][0]["value"], 97_500_000);
+        project.checkpoint(3, "reviewed-variation".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .correlated_tolerance_report(project.head(), "matched")
+            .unwrap();
+        project
+            .restore(project.head(), "reviewed-variation")
+            .unwrap();
+        let redone = project
+            .correlated_tolerance_report(project.head(), "matched")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn correlated_tolerance_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-tolerance-correlation-{}.etch",
