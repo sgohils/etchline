@@ -4216,6 +4216,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Enumerate the selected experiment parameter and corner combinations.
+    pub fn experiment_parameter_plan_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .experiments
+            .parameter_plan_report(revision, name)
+    }
+
     /// Compare the sampling inputs and times from two chosen revisions.
     pub fn compare_transient_sampling_reports(
         &self,
@@ -13983,6 +13994,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn experiment_parameters_cross_two_values_with_three_corners() {
+        let project = parameter_experiment_fixture(false);
+        let report = project.experiment_parameter_plan_report(1, "bias").unwrap();
+        assert_eq!(report["job_count"], 6);
+        let jobs = report["jobs"].as_array().unwrap();
+        let ids: Vec<_> = jobs.iter().map(|job| job["id"].as_str().unwrap()).collect();
+        assert_eq!(
+            ids,
+            [
+                "cold/bias_mv=10",
+                "cold/bias_mv=20",
+                "hot/bias_mv=10",
+                "hot/bias_mv=20",
+                "typical/bias_mv=10",
+                "typical/bias_mv=20",
+            ]
+        );
     }
 
     #[test]

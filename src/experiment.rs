@@ -44,6 +44,22 @@ impl Experiments {
             && !self.has_parameter_plans()
     }
 
+    pub(crate) fn parameter_plan_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let plan = self
+            .parameter_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown experiment parameter plan {name:?}"))?;
+        let jobs = plan.jobs();
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"inputs":plan,
+            "job_count":jobs.len(),"jobs":jobs,
+        }))
+    }
+
     pub(crate) fn transient_sampling_report(
         &self,
         revision: u64,
@@ -259,7 +275,47 @@ struct ParameterPlan {
     corners: BTreeSet<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExperimentJob {
+    id: String,
+    corner: String,
+    parameters: BTreeMap<String, i64>,
+}
+
 impl ParameterPlan {
+    fn jobs(&self) -> Vec<ExperimentJob> {
+        let mut assignments = vec![BTreeMap::new()];
+        for (parameter, values) in &self.parameter_values {
+            let mut expanded = Vec::with_capacity(assignments.len() * values.len());
+            for previous in &assignments {
+                for value in values {
+                    let mut next = previous.clone();
+                    next.insert(parameter.clone(), *value);
+                    expanded.push(next);
+                }
+            }
+            assignments = expanded;
+        }
+        let mut jobs = Vec::with_capacity(assignments.len() * self.corners.len());
+        for corner in &self.corners {
+            for parameters in &assignments {
+                let mut id = corner.clone();
+                for (parameter, value) in parameters {
+                    use std::fmt::Write;
+                    write!(&mut id, "/{parameter}={value}")
+                        .expect("writing into a String cannot fail");
+                }
+                jobs.push(ExperimentJob {
+                    id,
+                    corner: corner.clone(),
+                    parameters: parameters.clone(),
+                });
+            }
+        }
+        jobs
+    }
+
     fn validate(&self) -> Result<()> {
         if self.parameter_values.is_empty()
             || self.parameter_values.len() > 32
