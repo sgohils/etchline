@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct HdiConstruction {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     lamination_plans: BTreeMap<String, LaminationPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    laser_drills: BTreeMap<String, LaserDrill>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -73,7 +75,7 @@ impl LaminationPlan {
 
 impl HdiConstruction {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_lamination_plans()
+        !self.has_lamination_plans() && !self.has_laser_drills()
     }
 
     fn plan(&self, name: &str) -> Result<&LaminationPlan> {
@@ -113,6 +115,10 @@ impl HdiConstruction {
         }))
     }
 
+    pub(crate) fn has_laser_drills(&self) -> bool {
+        !self.laser_drills.is_empty()
+    }
+
     pub(crate) fn has_lamination_plans(&self) -> bool {
         !self.lamination_plans.is_empty()
     }
@@ -121,6 +127,10 @@ impl HdiConstruction {
         for (name, plan) in &self.lamination_plans {
             id(name)?;
             plan.validate(board)?;
+        }
+        for (name, drill) in &self.laser_drills {
+            id(name)?;
+            drill.validate(board)?;
         }
         Ok(())
     }
@@ -142,6 +152,65 @@ impl SetHdiLaminationPlan {
             .hdi_construction
             .lamination_plans
             .insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LaserDrill {
+    plan_id: String,
+    stage_id: String,
+    entry_layer: String,
+    span: ViaSpan,
+}
+
+impl LaminationPlan {
+    fn stage(&self, name: &str) -> Result<&LaminationStage> {
+        self.stages
+            .iter()
+            .find(|stage| stage.id == name)
+            .ok_or_else(|| format!("unknown lamination stage {name:?}").into())
+    }
+}
+
+impl LaserDrill {
+    fn validate(&self, board: &Board) -> Result<()> {
+        let stage = board
+            .hdi_construction
+            .plan(&self.plan_id)?
+            .stage(&self.stage_id)?;
+        self.span.indices(&board.inner_copper_layers)?;
+        if !stage.present_layers.contains(&self.span.from)
+            || !stage.present_layers.contains(&self.span.to)
+        {
+            return Err(
+                "laser drill endpoints must be present in the selected lamination stage".into(),
+            );
+        }
+        if self.entry_layer != self.span.from && self.entry_layer != self.span.to {
+            return Err("laser drill entry_layer must name one end of its span".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the intended entry face and via span for a staged laser drill.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHdiLaserDrill {
+    id: String,
+    drill: LaserDrill,
+}
+
+impl SetHdiLaserDrill {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.drill.validate(board)?;
+        board
+            .hdi_construction
+            .laser_drills
+            .insert(self.id, self.drill);
         Ok(())
     }
 }

@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_hdi_laser_drill",json!({
+            "id":name,"drill":{"type":"object","additionalProperties":false,
+                "required":["plan_id","stage_id","entry_layer","span"],"properties":{
+                    "plan_id":name,"stage_id":name,"entry_layer":name,
+                    "span":{"type":"object","additionalProperties":false,"required":["from","to"],
+                        "properties":{"from":name,"to":name}}
+                }}
+        }), &["id","drill"]),
         edit("set_hdi_lamination_plan",json!({
             "id":name,"plan":{"type":"object","additionalProperties":false,"required":["stages"],
                 "properties":{"stages":{"type":"array","minItems":1,"maxItems":64,"items":{

@@ -190,6 +190,7 @@ const FOLD_COMPONENT_POSE_FORMAT: u32 = 168;
 const FOLD_SEQUENCE_FORMAT: u32 = 169;
 const FOLD_FLAT_RECOVERY_FORMAT: u32 = 170;
 const HDI_LAMINATION_PLAN_FORMAT: u32 = 171;
+const HDI_LASER_DRILL_FORMAT: u32 = 172;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -416,6 +417,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FOLD_SEQUENCE_FORMAT
             | FOLD_FLAT_RECOVERY_FORMAT
             | HDI_LAMINATION_PLAN_FORMAT
+            | HDI_LASER_DRILL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -438,7 +440,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 169] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 170] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -622,6 +624,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 169] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            HDI_LASER_DRILL_FORMAT,
+            "hdi_laser_drills",
+            board.hdi_construction.has_laser_drills(),
         ),
         (
             HDI_LAMINATION_PLAN_FORMAT,
@@ -5788,6 +5795,7 @@ impl Project {
                 | FOLD_SEQUENCE_FORMAT
                 | FOLD_FLAT_RECOVERY_FORMAT
                 | HDI_LAMINATION_PLAN_FORMAT
+                | HDI_LASER_DRILL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6079,6 +6087,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < HDI_LASER_DRILL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.hdi_construction.has_laser_drills())
+        {
+            return Err("HDI laser drills require Etchline project format 172".into());
         }
         if project.format < HDI_LAMINATION_PLAN_FORMAT
             && project
@@ -17061,6 +17077,39 @@ mod tests {
             report["stages"][1]["layers"],
             serde_json::json!(["top", "core-a", "core-b", "bottom"])
         );
+    }
+
+    fn hdi_laser_drill_input(entry: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_hdi_laser_drill","id":"blind","drill":{
+            "plan_id":"build","stage_id":"outer","entry_layer":entry,"span":{"from":"top","to":"core-a"},
+        }})
+    }
+
+    fn hdi_laser_drill_fixture() -> Project {
+        let mut project = hdi_lamination_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(hdi_laser_drill_input("top"))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn hdi_laser_drill_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-hdi-laser-{}.etch", std::process::id()));
+        let project = hdi_laser_drill_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, HDI_LASER_DRILL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().hdi_construction).unwrap();
+        assert_eq!(
+            inputs["laser_drills"]["blind"],
+            hdi_laser_drill_input("top")["drill"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
