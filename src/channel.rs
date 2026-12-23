@@ -11,6 +11,8 @@ pub struct ChannelBudgets {
     connector_delays: BTreeMap<String, ConnectorDelays>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     package_skews: BTreeMap<String, PackageSkew>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    cable_delays: BTreeMap<String, CableDelay>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -50,7 +52,7 @@ impl ConnectorDelays {
 
 impl ChannelBudgets {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_connector_delays() && !self.has_package_skews()
+        !self.has_connector_delays() && !self.has_package_skews() && !self.has_cable_delays()
     }
 
     pub(crate) fn package_skew_report(
@@ -97,6 +99,10 @@ impl ChannelBudgets {
         }))
     }
 
+    pub(crate) fn has_cable_delays(&self) -> bool {
+        !self.cable_delays.is_empty()
+    }
+
     pub(crate) fn has_package_skews(&self) -> bool {
         !self.package_skews.is_empty()
     }
@@ -113,6 +119,10 @@ impl ChannelBudgets {
         for (name, package) in &self.package_skews {
             id(name)?;
             package.validate(board)?;
+        }
+        for (name, cable) in &self.cable_delays {
+            id(name)?;
+            cable.validate(board)?;
         }
         Ok(())
     }
@@ -180,6 +190,52 @@ impl SetChannelPackageSkew {
             .channel_budgets
             .package_skews
             .insert(self.id, self.package);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CableDelay {
+    pair_id: String,
+    length_um: u64,
+    propagation_fs_per_mm: u64,
+}
+
+impl CableDelay {
+    fn delay(&self) -> Result<u64> {
+        let product = u128::from(self.length_um) * u128::from(self.propagation_fs_per_mm);
+        // Round upward to a whole femtosecond.
+        u64::try_from(product.div_ceil(1000))
+            .map_err(|_| "cable delay exceeds u64 femtoseconds".into())
+    }
+
+    fn validate(&self, board: &Board) -> Result<()> {
+        validate_pair(board, &self.pair_id)?;
+        if self.length_um == 0 || self.propagation_fs_per_mm == 0 {
+            return Err("cable length_um and propagation_fs_per_mm must be positive".into());
+        }
+        self.delay()?;
+        Ok(())
+    }
+}
+
+/// Store cable length and propagation rate for a differential channel.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetChannelCableDelay {
+    id: String,
+    cable: CableDelay,
+}
+
+impl SetChannelCableDelay {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.cable.validate(board)?;
+        board
+            .channel_budgets
+            .cable_delays
+            .insert(self.id, self.cable);
         Ok(())
     }
 }

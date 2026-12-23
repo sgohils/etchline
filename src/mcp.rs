@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_channel_cable_delay",json!({
+            "id":name,"cable":{"type":"object","additionalProperties":false,
+                "required":["pair_id","length_um","propagation_fs_per_mm"],"properties":{
+                    "pair_id":name,"length_um":{"type":"integer","minimum":1},
+                    "propagation_fs_per_mm":{"type":"integer","minimum":1}
+                }}
+        }), &["id","cable"]),
         edit("set_channel_package_skew",json!({
             "id":name,"package":{"type":"object","additionalProperties":false,
                 "required":["pair_id","offsets_fs"],"properties":{
