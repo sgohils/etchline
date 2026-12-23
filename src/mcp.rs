@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_channel_connector_delays",json!({
+            "id":name,"connectors":{"type":"object","additionalProperties":false,
+                "required":["pair_id","delays_fs"],"properties":{
+                    "pair_id":name,"delays_fs":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"integer","minimum":0}}
+                }}
+        }), &["id","connectors"]),
         edit("set_clock_domain_crossing",json!({
             "id":name,"crossing":{"type":"object","additionalProperties":false,
                 "required":["signal","from_domain","to_domain"],"properties":{

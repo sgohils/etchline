@@ -2,6 +2,7 @@
 
 pub mod apertures;
 pub mod battery;
+pub mod channel;
 pub mod clock;
 mod copper_lock;
 pub mod dc;

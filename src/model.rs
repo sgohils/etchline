@@ -1424,6 +1424,11 @@ pub struct Board {
         skip_serializing_if = "crate::clock::ClockDistribution::is_empty"
     )]
     pub clock_distribution: crate::clock::ClockDistribution,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::channel::ChannelBudgets::is_empty"
+    )]
+    pub channel_budgets: crate::channel::ChannelBudgets,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2111,6 +2116,7 @@ pub enum Edit {
     SetClockFanoutLimit(crate::clock::SetClockFanoutLimit),
     SetClockJitterBudget(crate::clock::SetClockJitterBudget),
     SetClockDomainCrossing(crate::clock::SetClockDomainCrossing),
+    SetChannelConnectorDelays(crate::channel::SetChannelConnectorDelays),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2730,6 +2736,7 @@ pub(crate) fn edit_with_report(
         Edit::SetClockFanoutLimit(limit) => limit.put(board)?,
         Edit::SetClockJitterBudget(budget) => budget.put(board)?,
         Edit::SetClockDomainCrossing(crossing) => crossing.put(board)?,
+        Edit::SetChannelConnectorDelays(delays) => delays.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

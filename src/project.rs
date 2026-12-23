@@ -174,6 +174,7 @@ const CLOCK_DIVIDER_CHAIN_FORMAT: u32 = 152;
 const CLOCK_FANOUT_LIMIT_FORMAT: u32 = 153;
 const CLOCK_JITTER_BUDGET_FORMAT: u32 = 154;
 const CLOCK_DOMAIN_CROSSING_FORMAT: u32 = 155;
+const CHANNEL_CONNECTOR_DELAY_FORMAT: u32 = 156;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -384,6 +385,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CLOCK_FANOUT_LIMIT_FORMAT
             | CLOCK_JITTER_BUDGET_FORMAT
             | CLOCK_DOMAIN_CROSSING_FORMAT
+            | CHANNEL_CONNECTOR_DELAY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -406,7 +408,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 153] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 154] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -590,6 +592,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 153] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANNEL_CONNECTOR_DELAY_FORMAT,
+            "channel_connector_delays",
+            board.channel_budgets.has_connector_delays(),
         ),
         (
             CLOCK_DOMAIN_CROSSING_FORMAT,
@@ -4891,6 +4898,7 @@ impl Project {
         board.waveforms.validate()?;
         board.tolerance_studies.validate()?;
         board.clock_distribution.validate()?;
+        board.channel_budgets.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5330,6 +5338,7 @@ impl Project {
                 | CLOCK_FANOUT_LIMIT_FORMAT
                 | CLOCK_JITTER_BUDGET_FORMAT
                 | CLOCK_DOMAIN_CROSSING_FORMAT
+                | CHANNEL_CONNECTOR_DELAY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5621,6 +5630,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANNEL_CONNECTOR_DELAY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.channel_budgets.has_connector_delays())
+        {
+            return Err("channel connector delays require Etchline project format 156".into());
         }
         if project.format < CLOCK_DOMAIN_CROSSING_FORMAT
             && project
@@ -6747,6 +6764,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.waveforms.validate()?;
     board.tolerance_studies.validate()?;
     board.clock_distribution.validate()?;
+    board.channel_budgets.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -15549,6 +15567,54 @@ mod tests {
         );
         let declared = project.clock_domain_crossing_report(1, "busy").unwrap();
         assert_eq!(declared["outcome"], "synchronizer_declared");
+    }
+
+    fn channel_pair_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            board.nets.insert("DP".into(),Default::default());
+            board.nets.insert("DN".into(),Default::default());
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"differential_pair","id":"lane","nets":["DP","DN"],"spacing_mm":0.3,"width_mm":0.2,
+            }))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    fn channel_connector_delay_fixture() -> Project {
+        let mut project = channel_pair_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_channel_connector_delays","id":"link","connectors":{
+                        "pair_id":"lane","delays_fs":{"J1":1200,"J2":1800},
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn channel_connector_delay_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-channel-connectors-{}.etch",
+            std::process::id()
+        ));
+        let project = channel_connector_delay_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANNEL_CONNECTOR_DELAY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().channel_budgets).unwrap();
+        assert_eq!(
+            inputs["connector_delays"]["link"],
+            serde_json::json!({
+                "pair_id":"lane","delays_fs":{"J1":1200,"J2":1800},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
