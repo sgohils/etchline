@@ -71,19 +71,13 @@ impl SpiceNetlists {
         !self.ground_aliases.is_empty()
     }
 
-    pub(crate) fn controlled_source_report(
+    fn node_resolver(
         &self,
         board: &Board,
-        revision: u64,
-        name: &str,
         ground_alias_id: Option<&str>,
-    ) -> Result<serde_json::Value> {
-        let source = self
-            .controlled_sources
-            .get(name)
-            .ok_or_else(|| format!("unknown SPICE controlled source {name:?}"))?;
+    ) -> Result<impl Fn(&str) -> String + use<>> {
         let resolved = board.resolved_net_names();
-        let root = |net: &str| {
+        let root = move |net: &str| {
             resolved
                 .get(net)
                 .map_or_else(|| net.to_owned(), Clone::clone)
@@ -97,14 +91,58 @@ impl SpiceNetlists {
         } else {
             BTreeSet::new()
         };
-        let node = |net: &str| {
+        Ok(move |net: &str| {
             let root = root(net);
             if root == "0" || net == "0" || grounds.contains(&root) {
                 "0".to_owned()
             } else {
                 encoded_name('n', &root)
             }
-        };
+        })
+    }
+
+    pub(crate) fn hierarchical_subcircuit_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        ground_alias_id: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let node = self.node_resolver(board, ground_alias_id)?;
+        let mut instances = Vec::with_capacity(self.hierarchical_subcircuits.len());
+        for (id, instance) in &self.hierarchical_subcircuits {
+            let template = board.schematic.instance_template_id(&instance.path)?;
+            let binding = board
+                .spice_models
+                .subcircuit_binding(&instance.binding_id)?;
+            let name = encoded_name('X', &instance.path);
+            let terminals: Vec<_> = instance.nets.iter().map(|net| node(net)).collect();
+            let mut tokens = vec![name.as_str()];
+            tokens.extend(terminals.iter().map(String::as_str));
+            tokens.push(&binding.subcircuit);
+            instances.push(serde_json::json!({
+                "id":id,"path":instance.path,"template_id":template,"binding_id":instance.binding_id,
+                "model_id":binding.model_id,"subcircuit":binding.subcircuit,
+                "source_nets":instance.nets,"terminals":terminals,"instance":name,
+                "terminal_order":binding.terminals,"line":tokens.join(" "),
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"ground_alias_id":ground_alias_id,"instances":instances,
+        }))
+    }
+
+    pub(crate) fn controlled_source_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+        ground_alias_id: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let source = self
+            .controlled_sources
+            .get(name)
+            .ok_or_else(|| format!("unknown SPICE controlled source {name:?}"))?;
+        let node = self.node_resolver(board, ground_alias_id)?;
         let terminals = [
             node(&source.output.positive),
             node(&source.output.negative),

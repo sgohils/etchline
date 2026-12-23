@@ -4157,6 +4157,18 @@ impl Project {
         }))
     }
 
+    /// Render every selected hierarchical subcircuit for one revision.
+    pub fn spice_hierarchical_subcircuit_report(
+        &self,
+        revision: u64,
+        ground_alias_id: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .spice_netlists
+            .hierarchical_subcircuit_report(board, revision, ground_alias_id)
+    }
+
     /// Render one voltage-controlled source in positive/negative terminal order.
     pub fn spice_controlled_source_report(
         &self,
@@ -13493,6 +13505,28 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn spice_subcircuit_instances_use_distinct_names_for_distinct_paths() {
+        let project = spice_hierarchical_subcircuit_fixture(false);
+        let report = project
+            .spice_hierarchical_subcircuit_report(2, None)
+            .unwrap();
+        let a = &report["instances"][0];
+        let b = &report["instances"][1];
+        assert_eq!(a["path"], "root/A/stage");
+        assert_eq!(b["path"], "root/B/stage");
+        assert_eq!(a["instance"], "X726f6f742f412f7374616765");
+        assert_eq!(b["instance"], "X726f6f742f422f7374616765");
+        assert_eq!(
+            a["line"],
+            "X726f6f742f412f7374616765 n535550504c59 0 DemoCell"
+        );
+        assert_eq!(
+            b["line"],
+            "X726f6f742f422f7374616765 n535550504c59 0 DemoCell"
+        );
     }
 
     #[test]
