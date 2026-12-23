@@ -4244,6 +4244,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the same pulse measurement across two project revisions.
+    pub fn compare_waveform_pulse_width_reports(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "pulse_id":name,
+            "old":self.waveform_pulse_width_report(old,name)?,
+            "new":self.waveform_pulse_width_report(new,name)?,
+        }))
+    }
+
     /// Measure complete and open high pulses for one waveform revision.
     pub fn waveform_pulse_width_report(
         &self,
@@ -14344,6 +14358,28 @@ mod tests {
                 {"start_ps":25000,"end_ps":null,"width_ps":null,"outcome":"open"},
             ])
         );
+    }
+
+    #[test]
+    fn waveform_pulse_width_comparison_swaps_the_old_and_new_measurements() {
+        let mut project = waveform_pulse_fixture();
+        project.apply(1,|board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_waveform_pulse_width","id":"active","pulse":{"trace_id":"rail","threshold_uv":250_000},
+            }))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        let forward = project
+            .compare_waveform_pulse_width_reports(1, 2, "active")
+            .unwrap();
+        let reverse = project
+            .compare_waveform_pulse_width_reports(2, 1, "active")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["pulses"][0]["width_ps"], 10_000);
+        assert_eq!(forward["new"]["pulses"][0]["width_ps"], 15_000);
+        assert!(forward["new"]["pulses"][1]["width_ps"].is_null());
     }
 
     #[test]
