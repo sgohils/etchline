@@ -14880,6 +14880,38 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_tolerance_sample_set_names_each_missing_field() {
+        let mut project = tolerance_sample_fixture(17);
+        let before = project.tolerance_sample_set_report(3, "probe").unwrap();
+        for field in ["seed", "sample_count", "variation_id", "algorithm"] {
+            let mut samples = serde_json::json!({
+                "variation_id":"matched","seed":18,"sample_count":4,"algorithm":"splitmix64_v1",
+            });
+            samples.as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(3, |board| {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "op":"set_tolerance_sample_set","id":"probe","samples":samples,
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 3);
+            assert!(project.tolerance_sample_set_report(4, "probe").is_err());
+            assert_eq!(
+                project.tolerance_sample_set_report(3, "probe").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn tolerance_sample_set_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-tolerance-samples-{}.etch",
