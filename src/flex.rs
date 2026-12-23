@@ -2,13 +2,15 @@
 
 use crate::model::{Board, LIMIT, Rect, RectInput, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FlexConstruction {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     regions: BTreeMap<String, FlexRegion>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    layer_availability: BTreeMap<String, LayerAvailability>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,7 +33,7 @@ fn validate_rect(rect: Rect) -> Result<()> {
 
 impl FlexConstruction {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_regions()
+        !self.has_regions() && !self.has_layer_availability()
     }
 
     fn region(&self, name: &str) -> Result<&FlexRegion> {
@@ -52,15 +54,23 @@ impl FlexConstruction {
         }))
     }
 
+    pub(crate) fn has_layer_availability(&self) -> bool {
+        !self.layer_availability.is_empty()
+    }
+
     pub(crate) fn has_regions(&self) -> bool {
         !self.regions.is_empty()
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, region) in &self.regions {
             id(name)?;
             validate_rect(region.bounds)?;
             validate_rect(region.bend_zone)?;
+        }
+        for (name, availability) in &self.layer_availability {
+            id(name)?;
+            availability.validate(board)?;
         }
         Ok(())
     }
@@ -83,6 +93,58 @@ impl SetFlexRegion {
             bend_zone: self.bend_zone_mm.resolve()?,
         };
         board.flex_construction.regions.insert(self.id, region);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LayerAvailability {
+    region_id: String,
+    seam: RegionSide,
+    flex_layers: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RegionSide {
+    Left,
+    Right,
+    Bottom,
+    Top,
+}
+
+impl LayerAvailability {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.flex_construction.region(&self.region_id)?;
+        for layer in &self.flex_layers {
+            if !board
+                .copper_layer_names()
+                .any(|candidate| candidate == layer)
+            {
+                return Err(format!("unknown flex copper layer {layer:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Declare which board copper layers continue past a seam into the flex region.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlexLayerAvailability {
+    id: String,
+    availability: LayerAvailability,
+}
+
+impl SetFlexLayerAvailability {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.availability.validate(board)?;
+        board
+            .flex_construction
+            .layer_availability
+            .insert(self.id, self.availability);
         Ok(())
     }
 }

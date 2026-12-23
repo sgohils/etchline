@@ -180,6 +180,7 @@ const CHANNEL_CABLE_DELAY_FORMAT: u32 = 158;
 const CHANNEL_DESKEW_WINDOW_FORMAT: u32 = 159;
 const CHANNEL_UNCERTAINTY_FORMAT: u32 = 160;
 const FLEX_REGION_FORMAT: u32 = 161;
+const FLEX_LAYER_AVAILABILITY_FORMAT: u32 = 162;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -396,6 +397,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANNEL_DESKEW_WINDOW_FORMAT
             | CHANNEL_UNCERTAINTY_FORMAT
             | FLEX_REGION_FORMAT
+            | FLEX_LAYER_AVAILABILITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -418,7 +420,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 159] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 160] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -602,6 +604,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 159] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLEX_LAYER_AVAILABILITY_FORMAT,
+            "flex_layer_availability",
+            board.flex_construction.has_layer_availability(),
         ),
         (
             FLEX_REGION_FORMAT,
@@ -5055,7 +5062,7 @@ impl Project {
         board.tolerance_studies.validate()?;
         board.clock_distribution.validate()?;
         board.channel_budgets.validate(&board)?;
-        board.flex_construction.validate()?;
+        board.flex_construction.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5501,6 +5508,7 @@ impl Project {
                 | CHANNEL_DESKEW_WINDOW_FORMAT
                 | CHANNEL_UNCERTAINTY_FORMAT
                 | FLEX_REGION_FORMAT
+                | FLEX_LAYER_AVAILABILITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5792,6 +5800,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLEX_LAYER_AVAILABILITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flex_construction.has_layer_availability())
+        {
+            return Err(
+                "local flex layer availability requires Etchline project format 162".into(),
+            );
         }
         if project.format < FLEX_REGION_FORMAT
             && project
@@ -6967,7 +6985,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.tolerance_studies.validate()?;
     board.clock_distribution.validate()?;
     board.channel_budgets.validate(board)?;
-    board.flex_construction.validate()?;
+    board.flex_construction.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -16100,6 +16118,44 @@ mod tests {
             serde_json::json!([16000, 8000])
         );
         assert_eq!(outside["outcome"], "bend_outside_flex");
+    }
+
+    fn flex_layer_input(layers: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_flex_layer_availability","id":"seam","availability":{
+            "region_id":"hinge","seam":"left","flex_layers":layers,
+        }})
+    }
+
+    fn flex_layer_fixture() -> Project {
+        let mut project = flex_region_fixture();
+        project
+            .apply(1, |board| {
+                for input in [
+                    serde_json::json!({"op":"set_copper_layers","inner":["inner1"]}),
+                    flex_layer_input(&["top", "bottom"]),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flex_layer_availability_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-flex-layers-{}.etch", std::process::id()));
+        let project = flex_layer_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLEX_LAYER_AVAILABILITY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().flex_construction).unwrap();
+        assert_eq!(
+            inputs["layer_availability"]["seam"],
+            flex_layer_input(&["bottom", "top"])["availability"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
