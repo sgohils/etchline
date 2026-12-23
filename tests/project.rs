@@ -7566,3 +7566,53 @@ fn spice_share_archive_reopens_with_revision_and_only_shareable_model_bytes() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_spice_ground_alias_fixture(path: &std::path::Path, return_net: &str) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+        board.nets.insert("AGND".into(), Default::default());
+        board.nets.insert(return_net.into(), Default::default());
+        let input = serde_json::from_value(serde_json::json!({
+            "op":"set_spice_ground_aliases","id":"nominal","aliases":{"nets":["AGND",return_net]},
+        }))?;
+        edit(board, input, etchline::parts::get)
+    })
+    })
+    .unwrap();
+}
+
+fn inspect_spice_ground_aliases(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["spice-ground-aliases", "1", "nominal"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_spice_ground_alias_report_names_each_source_net_and_outcome() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("grounds.etch");
+    write_spice_ground_alias_fixture(&path, "DGND");
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_spice_ground_aliases(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["alias_id"], "nominal");
+    assert_eq!(report["outcome"], "resolved");
+    assert_eq!(
+        report["nodes"],
+        serde_json::json!([
+            {"source_net":"AGND","resolved_net":"AGND","node":"0"},
+            {"source_net":"DGND","resolved_net":"DGND","node":"0"},
+        ])
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
