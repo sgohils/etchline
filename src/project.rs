@@ -4293,6 +4293,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish a yield result and its input revision as portable evidence.
+    pub fn export_tolerance_yield(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.tolerance_yield_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "tolerance-yield-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "tolerance-yield-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Count recorded tolerance study outcomes at the selected revision.
     pub fn tolerance_yield_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

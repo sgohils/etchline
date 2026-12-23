@@ -8241,3 +8241,64 @@ fn offline_tolerance_pruning_finding_links_to_each_source_corner() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn tolerance_yield_archive_reopens_with_input_revision_and_case_counts() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("yield.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_tolerance_yield_study","id":"pilot","study":{"cases":{
+                    "A01":"pass","A02":"pass","A03":"pass","A04":"fail","A05":"pass",
+                    "A06":"pass","A07":"pass","A08":"pass","A09":"fail","A10":"pass",
+                }},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("yield.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["tolerance-yield", "1", "pilot"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("tolerance-yield-source.json");
+    let report = read("tolerance-yield-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 1);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["study_id"], "pilot");
+    assert_eq!(report["total"], 10);
+    assert_eq!(report["passes"], 8);
+    assert_eq!(report["failures"], 2);
+    assert_eq!(report["cases"]["A04"], "fail");
+    assert_eq!(report["cases"]["A09"], "fail");
+    fs::remove_dir_all(offline).unwrap();
+}
