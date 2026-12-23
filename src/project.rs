@@ -15683,6 +15683,36 @@ mod tests {
     }
 
     #[test]
+    fn channel_package_skew_follows_undo_and_checkpoint_redo() {
+        let mut project = channel_package_skew_fixture();
+        let first = project.channel_package_skew_report(2, "packages").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(channel_package_skew_input(-250))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.channel_package_skew_report(3, "packages").unwrap();
+        assert_eq!(first["total_skew_fs"], 0);
+        assert_eq!(second["total_skew_fs"], 150);
+        project.checkpoint(3, "reviewed-skew".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .channel_package_skew_report(project.head(), "packages")
+            .unwrap();
+        project.restore(project.head(), "reviewed-skew").unwrap();
+        let redone = project
+            .channel_package_skew_report(project.head(), "packages")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn channel_package_skew_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-channel-skew-{}.etch", std::process::id()));
