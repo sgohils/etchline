@@ -153,6 +153,7 @@ const SPICE_GROUND_ALIASES_FORMAT: u32 = 131;
 const SPICE_PASSIVE_VALUE_FORMAT: u32 = 132;
 const SPICE_CONTROLLED_SOURCE_FORMAT: u32 = 133;
 const SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT: u32 = 134;
+const SPICE_SIMULATION_EXCLUSION_FORMAT: u32 = 135;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -342,6 +343,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_PASSIVE_VALUE_FORMAT
             | SPICE_CONTROLLED_SOURCE_FORMAT
             | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
+            | SPICE_SIMULATION_EXCLUSION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -364,7 +366,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 132] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 133] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -548,6 +550,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 132] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_SIMULATION_EXCLUSION_FORMAT,
+            "spice_simulation_exclusions",
+            board.spice_netlists.has_simulation_exclusions(),
         ),
         (
             SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT,
@@ -4720,6 +4727,7 @@ impl Project {
                 | SPICE_PASSIVE_VALUE_FORMAT
                 | SPICE_CONTROLLED_SOURCE_FORMAT
                 | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
+                | SPICE_SIMULATION_EXCLUSION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5011,6 +5019,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_SIMULATION_EXCLUSION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_netlists.has_simulation_exclusions())
+        {
+            return Err("SPICE simulation exclusions require Etchline project format 135".into());
         }
         if project.format < SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
             && project
@@ -13560,6 +13576,45 @@ mod tests {
             serde_json::to_vec(&review).unwrap()
         };
         assert_eq!(report(false), report(true));
+    }
+
+    fn spice_simulation_exclusion_fixture() -> Project {
+        use serde_json::json;
+        let mut project = spice_controlled_source_fixture();
+        project
+            .apply(1, |board| {
+                for input in [
+                    json!({"op":"hole","id":"H1","at":[10.0,10.0],"diameter":3.0}),
+                    json!({"op":"set_spice_simulation_exclusion","id":"mounting","exclusion":{
+                        "target":"mechanical_hole","target_id":"H1","reason":"Enclosure mounting",
+                    }}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_simulation_exclusions_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-exclusions-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_simulation_exclusion_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_SIMULATION_EXCLUSION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().spice_netlists).unwrap();
+        assert_eq!(
+            inputs["simulation_exclusions"],
+            serde_json::json!({
+                "mounting":{"target":"mechanical_hole","target_id":"H1","reason":"Enclosure mounting"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

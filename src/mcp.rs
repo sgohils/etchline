@@ -756,6 +756,13 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_simulation_exclusion",json!({
+            "id":name,"exclusion":{"type":"object","additionalProperties":false,
+                "required":["target","target_id","reason"],"properties":{
+                    "target":{"enum":["mechanical_hole","controlled_source"]},
+                    "target_id":name,"reason":{"type":"string","minLength":1}
+                }}
+        }), &["id","exclusion"]),
         edit("set_spice_hierarchical_subcircuit",json!({
             "id":name,"instance":{"type":"object","additionalProperties":false,
                 "required":["path","binding_id","nets"],"properties":{

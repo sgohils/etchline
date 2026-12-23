@@ -27,6 +27,8 @@ pub struct SpiceNetlists {
     controlled_sources: BTreeMap<String, ControlledSource>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     hierarchical_subcircuits: BTreeMap<String, HierarchicalSubcircuit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    simulation_exclusions: BTreeMap<String, SimulationExclusion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -53,6 +55,11 @@ impl SpiceNetlists {
             && !self.has_passive_values()
             && !self.has_controlled_sources()
             && !self.has_hierarchical_subcircuits()
+            && !self.has_simulation_exclusions()
+    }
+
+    pub(crate) fn has_simulation_exclusions(&self) -> bool {
+        !self.simulation_exclusions.is_empty()
     }
 
     pub(crate) fn has_hierarchical_subcircuits(&self) -> bool {
@@ -214,6 +221,10 @@ impl SpiceNetlists {
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (name, exclusion) in &self.simulation_exclusions {
+            id(name)?;
+            exclusion.validate(board)?;
+        }
         for (name, aliases) in &self.ground_aliases {
             id(name)?;
             aliases.validate(board)?;
@@ -423,6 +434,61 @@ impl SetSpiceHierarchicalSubcircuit {
             .spice_netlists
             .hierarchical_subcircuits
             .insert(self.id, self.instance);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SimulationExclusion {
+    target: ExcludedItemKind,
+    target_id: String,
+    reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ExcludedItemKind {
+    MechanicalHole,
+    ControlledSource,
+}
+
+impl SimulationExclusion {
+    fn validate(&self, board: &Board) -> Result<()> {
+        id(&self.target_id)?;
+        if self.reason.trim().is_empty() {
+            return Err("SPICE simulation exclusion needs a reason".into());
+        }
+        let exists = match self.target {
+            ExcludedItemKind::MechanicalHole => board.holes.contains_key(&self.target_id),
+            ExcludedItemKind::ControlledSource => board
+                .spice_netlists
+                .controlled_sources
+                .contains_key(&self.target_id),
+        };
+        if !exists {
+            return Err(format!("unknown SPICE exclusion target {:?}", self.target_id).into());
+        }
+        Ok(())
+    }
+}
+
+/// Record why a geometry feature or authored source is omitted from simulation.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceSimulationExclusion {
+    id: String,
+    exclusion: SimulationExclusion,
+}
+
+impl SetSpiceSimulationExclusion {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.exclusion.validate(board)?;
+        board
+            .spice_netlists
+            .simulation_exclusions
+            .insert(self.id, self.exclusion);
         Ok(())
     }
 }
