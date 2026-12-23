@@ -3896,6 +3896,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Report component power dissipated as the difference between input and output.
+    pub fn thermal_component_loss_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .thermal_estimates
+            .component_loss_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12173,6 +12184,41 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn regulator_dissipates_its_input_minus_output_power() {
+        let mut project = thermal_component_loss_fixture();
+        let report = project
+            .thermal_component_loss_report(1, "regulator")
+            .unwrap();
+        assert_eq!(report["loss"]["component"], "U1");
+        assert_eq!(report["loss"]["input_uw"], 3000000);
+        assert_eq!(report["loss"]["output_uw"], 2000000);
+        assert_eq!(report["dissipated_uw"], 1000000);
+
+        let invalid = serde_json::from_value(serde_json::json!({
+            "op":"set_thermal_component_loss","id":"regulator","loss":{
+                "component":"U1","input_uw":3000000,"output_uw":4000000,
+            },
+        }))
+        .unwrap();
+        assert!(
+            project
+                .apply(1, |board| crate::model::edit(
+                    board,
+                    invalid,
+                    crate::parts::get
+                ))
+                .is_err()
+        );
+        assert_eq!(project.head(), 1);
+        assert_eq!(
+            project
+                .thermal_component_loss_report(1, "regulator")
+                .unwrap(),
+            report
+        );
     }
 
     #[test]

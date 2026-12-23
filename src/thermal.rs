@@ -20,6 +20,10 @@ struct ComponentLoss {
 }
 
 impl ComponentLoss {
+    fn dissipated_uw(&self) -> u64 {
+        self.input_uw - self.output_uw
+    }
+
     fn validate(&self) -> Result<()> {
         id(&self.component)?;
         if self.output_uw > self.input_uw {
@@ -30,6 +34,24 @@ impl ComponentLoss {
 }
 
 impl ThermalEstimates {
+    fn component_loss(&self, id: &str) -> Result<&ComponentLoss> {
+        self.component_losses
+            .get(id)
+            .ok_or_else(|| format!("unknown component loss {id:?}").into())
+    }
+
+    pub(crate) fn component_loss_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let loss = self.component_loss(id)?;
+        Ok(serde_json::json!({
+            "revision":revision,"loss_id":id,"loss":loss,"dissipated_uw":loss.dissipated_uw(),
+            "outcome":"calculated",
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.component_losses.is_empty()
     }
