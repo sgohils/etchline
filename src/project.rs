@@ -173,6 +173,7 @@ const CLOCK_SOURCE_FORMAT: u32 = 151;
 const CLOCK_DIVIDER_CHAIN_FORMAT: u32 = 152;
 const CLOCK_FANOUT_LIMIT_FORMAT: u32 = 153;
 const CLOCK_JITTER_BUDGET_FORMAT: u32 = 154;
+const CLOCK_DOMAIN_CROSSING_FORMAT: u32 = 155;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -382,6 +383,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CLOCK_DIVIDER_CHAIN_FORMAT
             | CLOCK_FANOUT_LIMIT_FORMAT
             | CLOCK_JITTER_BUDGET_FORMAT
+            | CLOCK_DOMAIN_CROSSING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -404,7 +406,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 152] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 153] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -588,6 +590,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 152] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CLOCK_DOMAIN_CROSSING_FORMAT,
+            "clock_domain_crossings",
+            board.clock_distribution.has_domain_crossings(),
         ),
         (
             CLOCK_JITTER_BUDGET_FORMAT,
@@ -5286,6 +5293,7 @@ impl Project {
                 | CLOCK_DIVIDER_CHAIN_FORMAT
                 | CLOCK_FANOUT_LIMIT_FORMAT
                 | CLOCK_JITTER_BUDGET_FORMAT
+                | CLOCK_DOMAIN_CROSSING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5577,6 +5585,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CLOCK_DOMAIN_CROSSING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.clock_distribution.has_domain_crossings())
+        {
+            return Err("clock domain crossings require Etchline project format 155".into());
         }
         if project.format < CLOCK_JITTER_BUDGET_FORMAT
             && project
@@ -15463,6 +15479,43 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn clock_domain_crossing_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for (name,signal,synchronizer) in [("ready","READY",None),("busy","BUSY",Some("U9"))] {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_clock_domain_crossing","id":name,"crossing":{
+                        "signal":signal,"from_domain":"sensor","to_domain":"core","synchronizer":synchronizer,
+                    },
+                }))?;
+                crate::model::edit(board,input,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn clock_domain_crossing_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-clock-domains-{}.etch",
+            std::process::id()
+        ));
+        let project = clock_domain_crossing_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CLOCK_DOMAIN_CROSSING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().clock_distribution).unwrap();
+        assert_eq!(
+            inputs["domain_crossings"],
+            serde_json::json!({
+                "busy":{"signal":"BUSY","from_domain":"sensor","to_domain":"core","synchronizer":"U9"},
+                "ready":{"signal":"READY","from_domain":"sensor","to_domain":"core","synchronizer":null},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub struct ClockDistribution {
     fanout_limits: BTreeMap<String, FanoutLimit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     jitter_budgets: BTreeMap<String, JitterBudget>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    domain_crossings: BTreeMap<String, DomainCrossing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -50,6 +52,7 @@ impl ClockDistribution {
             && !self.has_divider_chains()
             && !self.has_fanout_limits()
             && !self.has_jitter_budgets()
+            && !self.has_domain_crossings()
     }
 
     fn source(&self, name: &str) -> Result<&ClockSource> {
@@ -142,6 +145,10 @@ impl ClockDistribution {
         }))
     }
 
+    pub(crate) fn has_domain_crossings(&self) -> bool {
+        !self.domain_crossings.is_empty()
+    }
+
     pub(crate) fn has_jitter_budgets(&self) -> bool {
         !self.jitter_budgets.is_empty()
     }
@@ -174,6 +181,10 @@ impl ClockDistribution {
         for (name, budget) in &self.jitter_budgets {
             id(name)?;
             budget.validate(self)?;
+        }
+        for (name, crossing) in &self.domain_crossings {
+            id(name)?;
+            crossing.validate()?;
         }
         Ok(())
     }
@@ -329,6 +340,50 @@ impl SetClockJitterBudget {
             .clock_distribution
             .jitter_budgets
             .insert(self.id, self.budget);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DomainCrossing {
+    signal: String,
+    from_domain: String,
+    to_domain: String,
+    synchronizer: Option<String>,
+}
+
+impl DomainCrossing {
+    fn validate(&self) -> Result<()> {
+        id(&self.signal)?;
+        id(&self.from_domain)?;
+        id(&self.to_domain)?;
+        if self.from_domain == self.to_domain {
+            return Err("a clock crossing needs two distinct domain IDs".into());
+        }
+        if let Some(synchronizer) = &self.synchronizer {
+            id(synchronizer)?;
+        }
+        Ok(())
+    }
+}
+
+/// Declare a signal crossing and its optional synchronizer reference.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetClockDomainCrossing {
+    id: String,
+    crossing: DomainCrossing,
+}
+
+impl SetClockDomainCrossing {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.crossing.validate()?;
+        board
+            .clock_distribution
+            .domain_crossings
+            .insert(self.id, self.crossing);
         Ok(())
     }
 }

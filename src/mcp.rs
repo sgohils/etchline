@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_clock_domain_crossing",json!({
+            "id":name,"crossing":{"type":"object","additionalProperties":false,
+                "required":["signal","from_domain","to_domain"],"properties":{
+                    "signal":name,"from_domain":name,"to_domain":name,
+                    "synchronizer":{"anyOf":[name,{"type":"null"}]}
+                }}
+        }), &["id","crossing"]),
         edit("set_clock_jitter_budget",json!({
             "id":name,"budget":{"type":"object","additionalProperties":false,
                 "required":["source_id","limit_fs","contributions_fs"],"properties":{
