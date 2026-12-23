@@ -8839,3 +8839,53 @@ fn flex_stiffener_archive_preserves_revision_and_overlap_coordinates() {
     );
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_fold_hinge_fixture(path: &std::path::Path, root_parent: Option<&str>) {
+    use serde_json::json;
+    write_flex_region_fixture(path, 12);
+    with_project(path,true,|project| project.apply(1,|board| {
+        for input in [
+            json!({"op":"set_flex_bend_axis","id":"axis","region_id":"hinge","endpoints_mm":[[10,3],[10,8]]}),
+            json!({"op":"set_flex_bend_axis","id":"tab-axis","region_id":"hinge","endpoints_mm":[[11,3],[11,8]]}),
+            json!({"op":"set_fold_hinge_graph","id":"assembly","graph":{"hinges":{
+                "root":{"bend_axis_id":"axis","parent":root_parent},
+                "tab":{"bend_axis_id":"tab-axis","parent":"root"},
+            }}}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+}
+
+fn inspect_fold_hinges(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["fold-hinges", "2", "assembly"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_fold_hinge_report_names_axes_parents_and_fold_order() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("hinges.etch");
+    write_fold_hinge_fixture(&path, None);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_fold_hinges(&path);
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["graph_id"], "assembly");
+    assert_eq!(report["hinges"]["tab"]["bend_axis_id"], "tab-axis");
+    assert_eq!(report["hinges"]["tab"]["parent"], "root");
+    assert_eq!(report["outcome"], "acyclic");
+    assert_eq!(report["fold_order"], serde_json::json!(["root", "tab"]));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
