@@ -759,6 +759,17 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_channel_uncertainty",json!({
+            "id":name,"budget":{"type":"object","additionalProperties":false,
+                "required":["pair_id","limit_fs","contributions_fs"],"properties":{
+                    "pair_id":name,"limit_fs":{"type":"integer","minimum":0},
+                    "contributions_fs":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"anyOf":[{"type":"null"},{"type":"object","additionalProperties":false,
+                            "required":["lower_fs","upper_fs"],"properties":{
+                                "lower_fs":{"type":"integer","minimum":0},"upper_fs":{"type":"integer","minimum":0}
+                            }}]}}
+                }}
+        }), &["id","budget"]),
         edit("set_channel_deskew_window",json!({
             "id":name,"window":{"type":"object","additionalProperties":false,
                 "required":["reference_lane","window_fs","lane_delays_fs"],"properties":{

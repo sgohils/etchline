@@ -15,6 +15,8 @@ pub struct ChannelBudgets {
     cable_delays: BTreeMap<String, CableDelay>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     deskew_windows: BTreeMap<String, DeskewWindow>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    uncertainty_bounds: BTreeMap<String, ChannelUncertainty>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -58,6 +60,7 @@ impl ChannelBudgets {
             && !self.has_package_skews()
             && !self.has_cable_delays()
             && !self.has_deskew_windows()
+            && !self.has_uncertainty_bounds()
     }
 
     pub(crate) fn deskew_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
@@ -134,6 +137,10 @@ impl ChannelBudgets {
         }))
     }
 
+    pub(crate) fn has_uncertainty_bounds(&self) -> bool {
+        !self.uncertainty_bounds.is_empty()
+    }
+
     pub(crate) fn has_deskew_windows(&self) -> bool {
         !self.deskew_windows.is_empty()
     }
@@ -166,6 +173,10 @@ impl ChannelBudgets {
         for (name, window) in &self.deskew_windows {
             id(name)?;
             window.validate(board)?;
+        }
+        for (name, budget) in &self.uncertainty_bounds {
+            id(name)?;
+            budget.validate(board)?;
         }
         Ok(())
     }
@@ -324,6 +335,75 @@ impl SetChannelDeskewWindow {
             .channel_budgets
             .deskew_windows
             .insert(self.id, self.window);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ChannelUncertainty {
+    pair_id: String,
+    limit_fs: u64,
+    contributions_fs: BTreeMap<String, Option<DelayRange>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DelayRange {
+    lower_fs: u64,
+    upper_fs: u64,
+}
+
+impl ChannelUncertainty {
+    fn known_bounds(&self) -> Result<(u64, u64)> {
+        self.contributions_fs
+            .values()
+            .flatten()
+            .try_fold((0_u64, 0_u64), |(lower, upper), term| {
+                let lower = lower
+                    .checked_add(term.lower_fs)
+                    .ok_or("channel known lower bound exceeds u64 femtoseconds")?;
+                let upper = upper
+                    .checked_add(term.upper_fs)
+                    .ok_or("channel known upper bound exceeds u64 femtoseconds")?;
+                Ok((lower, upper))
+            })
+    }
+
+    fn validate(&self, board: &Board) -> Result<()> {
+        validate_pair(board, &self.pair_id)?;
+        if !(1..=1000).contains(&self.contributions_fs.len()) {
+            return Err("a channel uncertainty estimate requires 1 to 1000 contributions".into());
+        }
+        for (name, term) in &self.contributions_fs {
+            id(name)?;
+            if term.is_some_and(|range| range.lower_fs > range.upper_fs) {
+                return Err(
+                    format!("channel uncertainty term {name:?} has inverted bounds").into(),
+                );
+            }
+        }
+        self.known_bounds()?;
+        Ok(())
+    }
+}
+
+/// Record bounded or unknown channel delays against an explicit timing limit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetChannelUncertainty {
+    id: String,
+    budget: ChannelUncertainty,
+}
+
+impl SetChannelUncertainty {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.budget.validate(board)?;
+        board
+            .channel_budgets
+            .uncertainty_bounds
+            .insert(self.id, self.budget);
         Ok(())
     }
 }

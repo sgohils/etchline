@@ -178,6 +178,7 @@ const CHANNEL_CONNECTOR_DELAY_FORMAT: u32 = 156;
 const CHANNEL_PACKAGE_SKEW_FORMAT: u32 = 157;
 const CHANNEL_CABLE_DELAY_FORMAT: u32 = 158;
 const CHANNEL_DESKEW_WINDOW_FORMAT: u32 = 159;
+const CHANNEL_UNCERTAINTY_FORMAT: u32 = 160;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -392,6 +393,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANNEL_PACKAGE_SKEW_FORMAT
             | CHANNEL_CABLE_DELAY_FORMAT
             | CHANNEL_DESKEW_WINDOW_FORMAT
+            | CHANNEL_UNCERTAINTY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -414,7 +416,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 157] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 158] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -598,6 +600,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 157] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANNEL_UNCERTAINTY_FORMAT,
+            "channel_uncertainty_bounds",
+            board.channel_budgets.has_uncertainty_bounds(),
         ),
         (
             CHANNEL_DESKEW_WINDOW_FORMAT,
@@ -5441,6 +5448,7 @@ impl Project {
                 | CHANNEL_PACKAGE_SKEW_FORMAT
                 | CHANNEL_CABLE_DELAY_FORMAT
                 | CHANNEL_DESKEW_WINDOW_FORMAT
+                | CHANNEL_UNCERTAINTY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5732,6 +5740,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANNEL_UNCERTAINTY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.channel_budgets.has_uncertainty_bounds())
+        {
+            return Err("channel uncertainty bounds require Etchline project format 160".into());
         }
         if project.format < CHANNEL_DESKEW_WINDOW_FORMAT
             && project
@@ -15940,6 +15956,45 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn channel_uncertainty_input(package: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_channel_uncertainty","id":"timing","budget":{
+                "pair_id":"lane","limit_fs":1000,
+                "contributions_fs":{"connectors":{"lower_fs":200,"upper_fs":300},"package":package},
+            },
+        })
+    }
+
+    fn channel_uncertainty_fixture() -> Project {
+        let mut project = channel_pair_fixture();
+        project
+            .apply(1, |board| {
+                let input =
+                    serde_json::from_value(channel_uncertainty_input(serde_json::Value::Null))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn channel_uncertainty_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-channel-uncertainty-{}.etch",
+            std::process::id()
+        ));
+        let project = channel_uncertainty_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANNEL_UNCERTAINTY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().channel_budgets).unwrap();
+        assert_eq!(
+            inputs["uncertainty_bounds"]["timing"],
+            channel_uncertainty_input(serde_json::Value::Null)["budget"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
