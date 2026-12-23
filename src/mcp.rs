@@ -759,6 +759,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_clock_fanout_limit",json!({
+            "id":name,"limit":{"type":"object","additionalProperties":false,
+                "required":["source_id","max_loads"],"properties":{
+                    "source_id":name,"max_loads":{"type":"integer","minimum":0,"maximum":65535}
+                }}
+        }), &["id","limit"]),
         edit("set_clock_divider_chain",json!({
             "id":name,"chain":{"type":"object","additionalProperties":false,
                 "required":["source_id","stages"],"properties":{

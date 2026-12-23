@@ -171,6 +171,7 @@ const TOLERANCE_CORNER_PLAN_FORMAT: u32 = 149;
 const TOLERANCE_YIELD_STUDY_FORMAT: u32 = 150;
 const CLOCK_SOURCE_FORMAT: u32 = 151;
 const CLOCK_DIVIDER_CHAIN_FORMAT: u32 = 152;
+const CLOCK_FANOUT_LIMIT_FORMAT: u32 = 153;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -378,6 +379,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TOLERANCE_YIELD_STUDY_FORMAT
             | CLOCK_SOURCE_FORMAT
             | CLOCK_DIVIDER_CHAIN_FORMAT
+            | CLOCK_FANOUT_LIMIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -400,7 +402,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 150] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 151] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -584,6 +586,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 150] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CLOCK_FANOUT_LIMIT_FORMAT,
+            "clock_fanout_limits",
+            board.clock_distribution.has_fanout_limits(),
         ),
         (
             CLOCK_DIVIDER_CHAIN_FORMAT,
@@ -5218,6 +5225,7 @@ impl Project {
                 | TOLERANCE_YIELD_STUDY_FORMAT
                 | CLOCK_SOURCE_FORMAT
                 | CLOCK_DIVIDER_CHAIN_FORMAT
+                | CLOCK_FANOUT_LIMIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5509,6 +5517,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CLOCK_FANOUT_LIMIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.clock_distribution.has_fanout_limits())
+        {
+            return Err("clock fanout limits require Etchline project format 153".into());
         }
         if project.format < CLOCK_DIVIDER_CHAIN_FORMAT
             && project
@@ -15239,6 +15255,44 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn clock_fanout_input(max_loads: u16) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_clock_fanout_limit","id":"driver","limit":{"source_id":"reference","max_loads":max_loads},
+        })
+    }
+
+    fn clock_fanout_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                serde_json::json!({"op":"set_clock_source","id":"reference","source":{
+                    "oscillator":"Y1","frequency_hz":24_000_000,"buffers":["U2","U3","U4","U5","U6"],
+                }}),
+                clock_fanout_input(4),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn clock_fanout_limit_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-clock-fanout-{}.etch", std::process::id()));
+        let project = clock_fanout_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CLOCK_FANOUT_LIMIT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().clock_distribution).unwrap();
+        assert_eq!(
+            inputs["fanout_limits"]["driver"],
+            clock_fanout_input(4)["limit"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

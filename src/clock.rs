@@ -11,6 +11,8 @@ pub struct ClockDistribution {
     sources: BTreeMap<String, ClockSource>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     divider_chains: BTreeMap<String, DividerChain>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    fanout_limits: BTreeMap<String, FanoutLimit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,7 @@ impl ClockSource {
 
 impl ClockDistribution {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_sources() && !self.has_divider_chains()
+        !self.has_sources() && !self.has_divider_chains() && !self.has_fanout_limits()
     }
 
     fn source(&self, name: &str) -> Result<&ClockSource> {
@@ -98,6 +100,10 @@ impl ClockDistribution {
         }))
     }
 
+    pub(crate) fn has_fanout_limits(&self) -> bool {
+        !self.fanout_limits.is_empty()
+    }
+
     pub(crate) fn has_divider_chains(&self) -> bool {
         !self.divider_chains.is_empty()
     }
@@ -114,6 +120,10 @@ impl ClockDistribution {
         for (name, chain) in &self.divider_chains {
             id(name)?;
             chain.validate(self)?;
+        }
+        for (name, limit) in &self.fanout_limits {
+            id(name)?;
+            self.source(&limit.source_id)?;
         }
         Ok(())
     }
@@ -190,6 +200,33 @@ impl SetClockDividerChain {
             .clock_distribution
             .divider_chains
             .insert(self.id, self.chain);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FanoutLimit {
+    source_id: String,
+    max_loads: u16,
+}
+
+/// Save the maximum number of direct buffer loads for an authored clock source.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetClockFanoutLimit {
+    id: String,
+    limit: FanoutLimit,
+}
+
+impl SetClockFanoutLimit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        board.clock_distribution.source(&self.limit.source_id)?;
+        board
+            .clock_distribution
+            .fanout_limits
+            .insert(self.id, self.limit);
         Ok(())
     }
 }
