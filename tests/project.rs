@@ -7170,3 +7170,56 @@ fn offline_dc_voltage_finding_identifies_the_limit_and_node() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn dc_current_balance_archive_reopens_with_revision_and_residual() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("dc.etch");
+    write_dc_operating_point_fixture(&path);
+    with_project(&path, true, |project| project.apply(1, |board| {
+        let input = serde_json::from_value(json!({
+            "op":"set_dc_current_balance_check","network_id":"main","id":"source-check",
+            "check":{"study_id":"loaded","source_node":"supply","expected_ua":2000000,"tolerance_ua":1},
+        }))?;
+        edit(board, input, etchline::parts::get)
+    })).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("balance.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["dc-current-balance", "2", "main", "source-check"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("dc-balance-source.json");
+    let report = read("dc-balance-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["check_id"], "source-check");
+    assert_eq!(report["outcome"], "balanced");
+    assert!(report["residual_ua"].as_f64().unwrap().abs() < 0.001);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

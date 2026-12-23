@@ -3863,6 +3863,32 @@ impl Project {
             .current_balance_report(revision, network, check)
     }
 
+    /// Publish current balance evidence and its source snapshot identity.
+    pub fn export_dc_current_balance(
+        &self,
+        revision: u64,
+        network: &str,
+        check: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.dc_current_balance_report(revision, network, check)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "dc-balance-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "dc-balance-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
