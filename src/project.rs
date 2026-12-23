@@ -17126,6 +17126,36 @@ mod tests {
     }
 
     #[test]
+    fn hdi_laser_entry_follows_undo_and_checkpoint_redo() {
+        let mut project = hdi_laser_drill_fixture();
+        let first = project.hdi_laser_drill_report(2, "blind").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(hdi_laser_drill_input("core-a"))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.hdi_laser_drill_report(3, "blind").unwrap();
+        assert_eq!(first["outcome"], "blind_entry_exposed");
+        assert_eq!(second["outcome"], "entry_not_exposed");
+        project.checkpoint(3, "reviewed-drill".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .hdi_laser_drill_report(project.head(), "blind")
+            .unwrap();
+        project.restore(project.head(), "reviewed-drill").unwrap();
+        let redone = project
+            .hdi_laser_drill_report(project.head(), "blind")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn hdi_laser_drill_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-hdi-laser-{}.etch", std::process::id()));
