@@ -35,6 +35,33 @@ impl Experiments {
         !self.has_dc_sweeps()
     }
 
+    pub(crate) fn dc_sweep_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let sweep = self
+            .dc_sweeps
+            .get(name)
+            .ok_or_else(|| format!("unknown DC sweep {name:?}"))?;
+        let start = i128::from(sweep.start_uv);
+        let span = i128::from(sweep.stop_uv) - start;
+        let step = i128::from(sweep.step_uv);
+        if span != 0 && span.signum() != step.signum() {
+            return Err("DC sweep step_uv must point toward stop_uv".into());
+        }
+        if span % step != 0 {
+            return Err("DC sweep stop_uv must align with step_uv".into());
+        }
+        let steps = span / step;
+        if steps >= 10_001 {
+            return Err("DC sweep is limited to 10001 points".into());
+        }
+        let points = (0..=steps)
+            .map(|index| i64::try_from(start + index * step))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(serde_json::json!({
+            "revision":revision,"sweep_id":name,"source":sweep.source,
+            "inputs":sweep,"outcome":"resolved","points_uv":points,
+        }))
+    }
+
     pub(crate) fn has_dc_sweeps(&self) -> bool {
         !self.dc_sweeps.is_empty()
     }

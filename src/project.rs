@@ -4195,6 +4195,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Evaluate the saved voltage grid at the selected project revision.
+    pub fn dc_sweep_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .experiments
+            .dc_sweep_report(revision, name)
+    }
+
     /// Resolve authored exclusions alongside the electrical device lines.
     pub fn spice_simulation_exclusion_report(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -13689,6 +13696,35 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn dc_sweep_quarter_volt_grid_includes_both_endpoints_once() {
+        let ascending = dc_sweep_experiment_fixture(0, 1_000_000, 250_000);
+        assert_eq!(
+            ascending.dc_sweep_report(1, "voltage").unwrap()["points_uv"],
+            serde_json::json!([0, 250_000, 500_000, 750_000, 1_000_000])
+        );
+        let descending = dc_sweep_experiment_fixture(1_000_000, 0, -250_000);
+        assert_eq!(
+            descending.dc_sweep_report(1, "voltage").unwrap()["points_uv"],
+            serde_json::json!([1_000_000, 750_000, 500_000, 250_000, 0])
+        );
+        let unaligned = dc_sweep_experiment_fixture(0, 1_000_000, 300_000);
+        assert!(
+            unaligned
+                .dc_sweep_report(1, "voltage")
+                .unwrap_err()
+                .to_string()
+                .contains("align")
+        );
+        let huge = dc_sweep_experiment_fixture(i64::MIN, i64::MAX, 1);
+        assert!(
+            huge.dc_sweep_report(1, "voltage")
+                .unwrap_err()
+                .to_string()
+                .contains("limited")
+        );
     }
 
     #[test]
