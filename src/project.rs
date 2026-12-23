@@ -4461,6 +4461,21 @@ impl Project {
         Ok(report)
     }
 
+    /// Explain stagger findings and identify the specific drills and policies involved.
+    pub fn hdi_stagger_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.hdi_stagger_reports(revision)?;
+        let findings: Vec<_> = reports.iter().filter(|report| report["outcome"] == "below_minimum")
+            .map(|report| serde_json::json!({
+                "kind":"insufficient_stagger","check_id":report["check_id"],"drills":report["inputs"]["drills"],
+                "minimum_um":report["inputs"]["minimum_um"],"distance_squared_um2":report["distance_squared_um2"],
+                "message":"The saved drill centers are closer than the required stagger distance.",
+            })).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Compare authored drill-center separation against the local stagger policy.
     pub fn hdi_stagger_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         Ok(self

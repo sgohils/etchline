@@ -9089,3 +9089,57 @@ fn cli_hdi_lamination_plans_are_isolated_across_projects() {
     assert_eq!(inspect_hdi_lamination(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_hdi_stagger_finding_points_to_the_drills_and_saved_policy() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stagger.etch");
+    write_hdi_lamination_fixture(&path, "outer");
+    with_project(&path,true,|project| project.apply(1,|board| {
+        for input in [
+            json!({"op":"set_hdi_laser_drill","id":"outer-hole","drill":{
+                "plan_id":"build","stage_id":"outer","entry_layer":"top","span":{"from":"top","to":"core-a"},
+            }}),
+            json!({"op":"set_hdi_laser_drill","id":"inner-hole","drill":{
+                "plan_id":"build","stage_id":"core","entry_layer":"core-a","span":{"from":"core-a","to":"core-b"},
+            }}),
+            json!({"op":"set_hdi_stagger_check","id":"offset","check":{
+                "drills":["outer-hole","inner-hole"],"centers_um":[[8500,7500],[8500,7500]],"minimum_um":200,
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["hdi-stagger-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    assert_eq!(finding["check_id"], review["reports"][0]["check_id"]);
+    assert_eq!(finding["drills"], json!(["outer-hole", "inner-hole"]));
+    assert_eq!(finding["minimum_um"], 200);
+    assert_eq!(finding["distance_squared_um2"], 0);
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("closer than the required stagger")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
