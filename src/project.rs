@@ -4314,6 +4314,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the same fanout limit across two saved revisions.
+    pub fn compare_clock_fanout_reports(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "limit_id":name,
+            "old":self.clock_fanout_limit_report(old,name)?,
+            "new":self.clock_fanout_limit_report(new,name)?,
+        }))
+    }
+
     /// Count direct buffer loads against the selected source limit.
     pub fn clock_fanout_limit_report(
         &self,
@@ -15300,6 +15314,28 @@ mod tests {
         assert_eq!(report["excess"], 1);
         assert_eq!(report["buffers"][4], "U6");
         assert_eq!(report["outcome"], "over_limit");
+    }
+
+    #[test]
+    fn clock_fanout_comparison_swaps_limits_and_preserves_load_count() {
+        let mut project = clock_fanout_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(clock_fanout_input(5))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_clock_fanout_reports(1, 2, "driver")
+            .unwrap();
+        let reverse = project
+            .compare_clock_fanout_reports(2, 1, "driver")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["loads"], forward["new"]["loads"]);
+        assert_eq!(forward["old"]["outcome"], "over_limit");
+        assert_eq!(forward["new"]["outcome"], "within_limit");
     }
 
     #[test]
