@@ -125,6 +125,30 @@ impl Waveforms {
             .ok_or_else(|| format!("unknown voltage trace {name:?}").into())
     }
 
+    pub(crate) fn settling_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.settling_checks.iter().map(|(name,check)| {
+            let trace = self.trace(&check.trace_id)?;
+            let mut window_start = None;
+            let mut last_excursion = None;
+            for sample in &trace.samples {
+                let value = trace.unit.microvolts(sample.value)?;
+                if value.abs_diff(check.target_uv) <= check.tolerance_uv {
+                    window_start.get_or_insert(sample.time_ns);
+                } else {
+                    window_start = None;
+                    last_excursion = Some(sample.time_ns);
+                }
+            }
+            let observed_until = trace.samples.last().ok_or("waveform has no samples")?.time_ns;
+            let settled_at = window_start.filter(|start| observed_until - start >= check.dwell_ns);
+            Ok(serde_json::json!({
+                "revision":revision,"check_id":name,"inputs":check,"last_excursion_ns":last_excursion,
+                "window_start_ns":window_start,"observed_until_ns":observed_until,
+                "settled_at_ns":settled_at,"outcome":if settled_at.is_some() { "settled" } else { "unconfirmed" },
+            }))
+        }).collect()
+    }
+
     pub(crate) fn pulse_width_report(
         &self,
         revision: u64,

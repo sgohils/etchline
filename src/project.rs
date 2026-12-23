@@ -4251,6 +4251,11 @@ impl Project {
         Ok(report)
     }
 
+    /// Measure the final observed in-band interval for every settling check.
+    pub fn waveform_settling_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.board(revision)?.waveforms.settling_reports(revision)
+    }
+
     /// Compare the same pulse measurement across two project revisions.
     pub fn compare_waveform_pulse_width_reports(
         &self,
@@ -14455,6 +14460,21 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn waveform_late_excursion_resets_the_settling_window() {
+        let project = waveform_settling_fixture(false);
+        let reports = project.waveform_settling_reports(1).unwrap();
+        assert_eq!(reports[0]["check_id"], "long");
+        assert_eq!(reports[0]["last_excursion_ns"], 30);
+        assert_eq!(reports[0]["window_start_ns"], 40);
+        assert!(reports[0]["settled_at_ns"].is_null());
+        assert_eq!(reports[0]["outcome"], "unconfirmed");
+        assert_eq!(reports[1]["check_id"], "short");
+        assert_eq!(reports[1]["settled_at_ns"], 40);
+        assert_eq!(reports[1]["observed_until_ns"], 50);
+        assert_eq!(reports[1]["outcome"], "settled");
     }
 
     #[test]
