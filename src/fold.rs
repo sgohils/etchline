@@ -11,6 +11,8 @@ pub struct FoldInspection {
     hinge_graphs: BTreeMap<String, HingeGraph>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     poses: BTreeMap<String, FoldPose>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    component_poses: BTreeMap<String, ComponentFold>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -91,7 +93,7 @@ impl HingeGraph {
 
 impl FoldInspection {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_hinge_graphs() && !self.has_poses()
+        !self.has_hinge_graphs() && !self.has_poses() && !self.has_component_poses()
     }
 
     fn graph(&self, name: &str) -> Result<&HingeGraph> {
@@ -144,6 +146,10 @@ impl FoldInspection {
         }))
     }
 
+    pub(crate) fn has_component_poses(&self) -> bool {
+        !self.component_poses.is_empty()
+    }
+
     pub(crate) fn has_poses(&self) -> bool {
         !self.poses.is_empty()
     }
@@ -160,6 +166,10 @@ impl FoldInspection {
         for (name, pose) in &self.poses {
             id(name)?;
             pose.validate(self)?;
+        }
+        for (name, component) in &self.component_poses {
+            id(name)?;
+            component.validate(board)?;
         }
         Ok(())
     }
@@ -270,6 +280,46 @@ impl SetFoldPose {
         id(&self.id)?;
         self.pose.validate(&board.fold_inspection)?;
         board.fold_inspection.poses.insert(self.id, self.pose);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ComponentFold {
+    pose_id: String,
+    component: String,
+    hinge_id: String,
+}
+
+impl ComponentFold {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !board.components.contains_key(&self.component) {
+            return Err(format!("unknown placed component {:?}", self.component).into());
+        }
+        let inspection = &board.fold_inspection;
+        let pose = inspection.pose(&self.pose_id)?;
+        inspection.graph(&pose.graph_id)?.hinge(&self.hinge_id)?;
+        Ok(())
+    }
+}
+
+/// Associate a placed component with its island hinge in a saved fold pose.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFoldComponentPose {
+    id: String,
+    component_pose: ComponentFold,
+}
+
+impl SetFoldComponentPose {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.component_pose.validate(board)?;
+        board
+            .fold_inspection
+            .component_poses
+            .insert(self.id, self.component_pose);
         Ok(())
     }
 }

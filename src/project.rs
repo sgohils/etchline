@@ -186,6 +186,7 @@ const FLEX_BEND_RADIUS_FORMAT: u32 = 164;
 const FLEX_STIFFENER_FORMAT: u32 = 165;
 const FOLD_HINGE_GRAPH_FORMAT: u32 = 166;
 const FOLD_POSE_FORMAT: u32 = 167;
+const FOLD_COMPONENT_POSE_FORMAT: u32 = 168;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -408,6 +409,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLEX_STIFFENER_FORMAT
             | FOLD_HINGE_GRAPH_FORMAT
             | FOLD_POSE_FORMAT
+            | FOLD_COMPONENT_POSE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -430,7 +432,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 165] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 166] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -614,6 +616,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 165] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FOLD_COMPONENT_POSE_FORMAT,
+            "fold_component_poses",
+            board.fold_inspection.has_component_poses(),
         ),
         (
             FOLD_POSE_FORMAT,
@@ -5651,6 +5658,7 @@ impl Project {
                 | FLEX_STIFFENER_FORMAT
                 | FOLD_HINGE_GRAPH_FORMAT
                 | FOLD_POSE_FORMAT
+                | FOLD_COMPONENT_POSE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5942,6 +5950,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FOLD_COMPONENT_POSE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fold_inspection.has_component_poses())
+        {
+            return Err("fold component poses require Etchline project format 168".into());
         }
         if project.format < FOLD_POSE_FORMAT
             && project
@@ -16658,6 +16674,49 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn fold_component_pose_input(hinge_id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_fold_component_pose","id":"connector","component_pose":{
+                "pose_id":"folded","component":"J1","hinge_id":hinge_id,
+            },
+        })
+    }
+
+    fn fold_component_pose_fixture() -> Project {
+        let mut project = fold_pose_fixture();
+        project
+            .apply(4, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"J1","part":"POWER-2","library_revision":1,
+                    "at":[13,5],"rotation":0,"side":"top"}),
+                    fold_component_pose_input("tab"),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn fold_component_pose_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fold-component-{}.etch",
+            std::process::id()
+        ));
+        let project = fold_component_pose_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FOLD_COMPONENT_POSE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(5).unwrap().fold_inspection).unwrap();
+        assert_eq!(
+            inputs["component_poses"]["connector"],
+            fold_component_pose_input("tab")["component_pose"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

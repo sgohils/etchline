@@ -759,6 +759,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fold_component_pose",json!({
+            "id":name,"component_pose":{"type":"object","additionalProperties":false,
+                "required":["pose_id","component","hinge_id"],"properties":{
+                    "pose_id":name,"component":name,"hinge_id":name
+                }}
+        }), &["id","component_pose"]),
         edit("set_fold_pose",json!({
             "id":name,"pose":{"type":"object","additionalProperties":false,
                 "required":["graph_id","angles_mdeg","markers"],"properties":{
