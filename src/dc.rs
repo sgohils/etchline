@@ -1,5 +1,7 @@
 //! Authored DC conductor models stored alongside the board.
 
+mod operating_point;
+
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{

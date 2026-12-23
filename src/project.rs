@@ -3768,6 +3768,18 @@ impl Project {
             .reference_report(revision, network, selection)
     }
 
+    /// Solve the authored resistive network with prescribed voltages and fixed current sinks.
+    pub fn dc_fixed_current_report(
+        &self,
+        revision: u64,
+        network: &str,
+        study: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .fixed_current_report(revision, network, study)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11744,6 +11756,27 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn one_ampere_sink_drops_one_hundred_millivolts_across_point_one_ohm() {
+        let project = dc_fixed_current_fixture();
+        let report = project
+            .dc_fixed_current_report(1, "main", "loaded")
+            .unwrap();
+        let point = &report["operating_point"];
+        assert_eq!(report["outcome"], "solved");
+        assert_eq!(point["node_voltages_uv"]["ground"].as_f64(), Some(0.0));
+        assert_eq!(
+            point["node_voltages_uv"]["supply"].as_f64(),
+            Some(1000000.0)
+        );
+        let load = point["node_voltages_uv"]["load"].as_f64().unwrap();
+        assert!((load - 900000.0).abs() < 0.001, "{load}");
+        let current = point["branch_currents"]["feed"]["current_ua"]
+            .as_f64()
+            .unwrap();
+        assert!((current - 1000000.0).abs() < 0.001, "{current}");
     }
 
     #[test]
