@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct ThermalEstimates {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     component_losses: BTreeMap<String, ComponentLoss>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    ambient_scenarios: BTreeMap<String, AmbientScenario>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,6 +33,14 @@ impl ComponentLoss {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AmbientScenario {
+    loss_id: String,
+    ambient_millic: i32,
+    junction_to_ambient_mk_per_w: u32,
 }
 
 impl ThermalEstimates {
@@ -56,10 +66,18 @@ impl ThermalEstimates {
         self.component_losses.is_empty()
     }
 
+    pub(crate) fn has_ambient_scenarios(&self) -> bool {
+        !self.ambient_scenarios.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, loss) in &self.component_losses {
             id(name)?;
             loss.validate()?;
+        }
+        for (name, scenario) in &self.ambient_scenarios {
+            id(name)?;
+            self.component_loss(&scenario.loss_id)?;
         }
         Ok(())
     }
@@ -81,6 +99,24 @@ impl SetThermalComponentLoss {
             .thermal_estimates
             .component_losses
             .insert(self.id, self.loss);
+        Ok(())
+    }
+}
+
+/// Set ambient temperature and junction-to-ambient resistance for one component loss.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetThermalAmbientScenario {
+    id: String,
+    scenario: AmbientScenario,
+}
+
+impl SetThermalAmbientScenario {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let estimates = &mut board.thermal_estimates;
+        estimates.component_loss(&self.scenario.loss_id)?;
+        estimates.ambient_scenarios.insert(self.id, self.scenario);
         Ok(())
     }
 }

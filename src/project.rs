@@ -140,6 +140,7 @@ const DC_SOURCE_SHARING_FORMAT: u32 = 118;
 const DC_VOLTAGE_LIMIT_FORMAT: u32 = 119;
 const DC_CURRENT_BALANCE_FORMAT: u32 = 120;
 const THERMAL_COMPONENT_LOSS_FORMAT: u32 = 121;
+const THERMAL_AMBIENT_SCENARIO_FORMAT: u32 = 122;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -316,6 +317,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_VOLTAGE_LIMIT_FORMAT
             | DC_CURRENT_BALANCE_FORMAT
             | THERMAL_COMPONENT_LOSS_FORMAT
+            | THERMAL_AMBIENT_SCENARIO_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -338,7 +340,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 119] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 120] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -522,6 +524,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 119] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            THERMAL_AMBIENT_SCENARIO_FORMAT,
+            "thermal_ambient_scenarios",
+            board.thermal_estimates.has_ambient_scenarios(),
         ),
         (
             THERMAL_COMPONENT_LOSS_FORMAT,
@@ -4349,6 +4356,7 @@ impl Project {
                 | DC_VOLTAGE_LIMIT_FORMAT
                 | DC_CURRENT_BALANCE_FORMAT
                 | THERMAL_COMPONENT_LOSS_FORMAT
+                | THERMAL_AMBIENT_SCENARIO_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4640,6 +4648,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < THERMAL_AMBIENT_SCENARIO_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.thermal_estimates.has_ambient_scenarios())
+        {
+            return Err("thermal ambient scenarios require Etchline project format 122".into());
         }
         if project.format < THERMAL_COMPONENT_LOSS_FORMAT
             && project
@@ -12219,6 +12235,39 @@ mod tests {
                 .unwrap(),
             report
         );
+    }
+
+    fn thermal_ambient_fixture() -> Project {
+        let mut project = thermal_component_loss_fixture();
+        project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_thermal_ambient_scenario","id":"ambient","scenario":{
+                    "loss_id":"regulator","ambient_millic":25000,"junction_to_ambient_mk_per_w":45000,
+                },
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn thermal_ambient_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-thermal-ambient-{}.etch",
+            std::process::id()
+        ));
+        let project = thermal_ambient_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, THERMAL_AMBIENT_SCENARIO_FORMAT);
+        let thermal = serde_json::to_value(&reopened.board(2).unwrap().thermal_estimates).unwrap();
+        assert_eq!(
+            thermal["ambient_scenarios"],
+            serde_json::json!({
+                "ambient":{"loss_id":"regulator","ambient_millic":25000,"junction_to_ambient_mk_per_w":45000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

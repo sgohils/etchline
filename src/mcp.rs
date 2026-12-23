@@ -721,6 +721,13 @@ fn build_full_tools() -> Value {
                     "length_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"width_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"thickness_um":{"type":"integer","minimum":1,"maximum":4294967295u64},
                     "resistivity_nano_ohm_m":{"type":"integer","minimum":1,"maximum":4294967295u64}}}
         }), &["network_id","id","branch"]),
+        edit("set_thermal_ambient_scenario",json!({
+            "id":name,"scenario":{"type":"object","additionalProperties":false,
+                "required":["loss_id","ambient_millic","junction_to_ambient_mk_per_w"],"properties":{
+                    "loss_id":name,"ambient_millic":{"type":"integer"},
+                    "junction_to_ambient_mk_per_w":{"type":"integer","minimum":0,"maximum":4294967295u64}
+                }}
+        }), &["id","scenario"]),
         edit("set_thermal_component_loss",json!({
             "id":name,"loss":{"type":"object","additionalProperties":false,
                 "required":["component","input_uw","output_uw"],"properties":{
