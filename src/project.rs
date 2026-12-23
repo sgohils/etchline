@@ -13785,6 +13785,45 @@ mod tests {
     }
 
     #[test]
+    fn ac_decade_grid_follows_undo_and_checkpoint_redo() {
+        let mut project = ac_decade_experiment_fixture(1_000, 10_000, 1);
+        let first = project.ac_decades_report(1, "frequency").unwrap();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_ac_decades","id":"frequency","sweep":{
+                        "start_mhz":1_000,"stop_mhz":100_000,"points_per_decade":1,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.ac_decades_report(2, "frequency").unwrap();
+        assert_eq!(first["points_mhz"], serde_json::json!([1_000, 10_000]));
+        assert_eq!(
+            second["points_mhz"],
+            serde_json::json!([1_000, 10_000, 100_000])
+        );
+        project.checkpoint(2, "reviewed-frequency".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .ac_decades_report(project.head(), "frequency")
+            .unwrap();
+        project
+            .restore(project.head(), "reviewed-frequency")
+            .unwrap();
+        let redone = project
+            .ac_decades_report(project.head(), "frequency")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn ac_decade_experiment_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-experiment-ac-{}.etch",
