@@ -179,6 +179,7 @@ const CHANNEL_PACKAGE_SKEW_FORMAT: u32 = 157;
 const CHANNEL_CABLE_DELAY_FORMAT: u32 = 158;
 const CHANNEL_DESKEW_WINDOW_FORMAT: u32 = 159;
 const CHANNEL_UNCERTAINTY_FORMAT: u32 = 160;
+const FLEX_REGION_FORMAT: u32 = 161;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -394,6 +395,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANNEL_CABLE_DELAY_FORMAT
             | CHANNEL_DESKEW_WINDOW_FORMAT
             | CHANNEL_UNCERTAINTY_FORMAT
+            | FLEX_REGION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -416,7 +418,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 158] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 159] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -600,6 +602,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 158] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLEX_REGION_FORMAT,
+            "flex_regions",
+            board.flex_construction.has_regions(),
         ),
         (
             CHANNEL_UNCERTAINTY_FORMAT,
@@ -5041,6 +5048,7 @@ impl Project {
         board.tolerance_studies.validate()?;
         board.clock_distribution.validate()?;
         board.channel_budgets.validate(&board)?;
+        board.flex_construction.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5485,6 +5493,7 @@ impl Project {
                 | CHANNEL_CABLE_DELAY_FORMAT
                 | CHANNEL_DESKEW_WINDOW_FORMAT
                 | CHANNEL_UNCERTAINTY_FORMAT
+                | FLEX_REGION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5776,6 +5785,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLEX_REGION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flex_construction.has_regions())
+        {
+            return Err("flex regions require Etchline project format 161".into());
         }
         if project.format < CHANNEL_UNCERTAINTY_FORMAT
             && project
@@ -6943,6 +6960,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.tolerance_studies.validate()?;
     board.clock_distribution.validate()?;
     board.channel_budgets.validate(board)?;
+    board.flex_construction.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -16033,6 +16051,44 @@ mod tests {
         let complete = project.channel_uncertainty_report(3, "timing").unwrap();
         assert_eq!(complete["total_upper_fs"], 700);
         assert_eq!(complete["outcome"], "within_limit");
+    }
+
+    fn flex_region_input(bend_right_mm: i32) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_flex_region","id":"hinge",
+            "bounds_mm":{"min":[5,3],"max":[15,8]},
+            "bend_zone_mm":{"min":[8,3],"max":[bend_right_mm,8]},
+        })
+    }
+
+    fn flex_region_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(flex_region_input(12))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flex_region_boundaries_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-flex-region-{}.etch", std::process::id()));
+        let project = flex_region_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLEX_REGION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().flex_construction).unwrap();
+        assert_eq!(
+            inputs["regions"]["hinge"],
+            serde_json::json!({
+                "bounds":{"min":[5000,3000],"max":[15000,8000]},
+                "bend_zone":{"min":[8000,3000],"max":[12000,8000]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

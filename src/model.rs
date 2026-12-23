@@ -1429,6 +1429,11 @@ pub struct Board {
         skip_serializing_if = "crate::channel::ChannelBudgets::is_empty"
     )]
     pub channel_budgets: crate::channel::ChannelBudgets,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::flex::FlexConstruction::is_empty"
+    )]
+    pub flex_construction: crate::flex::FlexConstruction,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2121,6 +2126,7 @@ pub enum Edit {
     SetChannelCableDelay(crate::channel::SetChannelCableDelay),
     SetChannelDeskewWindow(crate::channel::SetChannelDeskewWindow),
     SetChannelUncertainty(crate::channel::SetChannelUncertainty),
+    SetFlexRegion(crate::flex::SetFlexRegion),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2745,6 +2751,7 @@ pub(crate) fn edit_with_report(
         Edit::SetChannelCableDelay(cable) => cable.put(board)?,
         Edit::SetChannelDeskewWindow(window) => window.put(board)?,
         Edit::SetChannelUncertainty(budget) => budget.put(board)?,
+        Edit::SetFlexRegion(region) => region.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

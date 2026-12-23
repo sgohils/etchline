@@ -14,6 +14,7 @@ pub mod experiment;
 pub mod export;
 pub mod fab;
 pub mod firmware;
+pub mod flex;
 pub mod geometry;
 mod import;
 mod kicad_export;

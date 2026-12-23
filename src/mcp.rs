@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flex_region",json!({
+            "id":name,
+            "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],
+                "properties":{"min":point,"max":point}},
+            "bend_zone_mm":{"type":"object","additionalProperties":false,"required":["min","max"],
+                "properties":{"min":point,"max":point}}
+        }), &["id","bounds_mm","bend_zone_mm"]),
         edit("set_channel_uncertainty",json!({
             "id":name,"budget":{"type":"object","additionalProperties":false,
                 "required":["pair_id","limit_fs","contributions_fs"],"properties":{
