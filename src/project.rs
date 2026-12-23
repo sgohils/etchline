@@ -4237,6 +4237,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Measure the chosen edge crossings for a saved voltage trace.
+    pub fn waveform_crossing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .waveforms
+            .crossing_report(revision, name)
+    }
+
     /// Normalize the trace to exact decimal volts for a saved revision.
     pub fn voltage_trace_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?.waveforms.trace_report(revision, name)
@@ -14233,6 +14240,15 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn waveform_mid_step_rising_edge_interpolates_halfway() {
+        let project = waveform_crossing_fixture();
+        let report = project.waveform_crossing_report(2, "half").unwrap();
+        assert_eq!(report["trace_id"], "rail");
+        assert_eq!(report["threshold_uv"], 500_000);
+        assert_eq!(report["times_ps"], serde_json::json!([7000]));
     }
 
     #[test]

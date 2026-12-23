@@ -64,6 +64,28 @@ fn decimal_volts(value_uv: i64) -> String {
 }
 
 impl VoltageTrace {
+    fn crossing_times_ps(&self, threshold_uv: i64, edge: Edge) -> Result<Vec<u64>> {
+        let mut times = Vec::new();
+        let threshold = i128::from(threshold_uv);
+        for segment in self.samples.windows(2) {
+            let first = i128::from(self.unit.microvolts(segment[0].value)?);
+            let second = i128::from(self.unit.microvolts(segment[1].value)?);
+            let crosses = match edge {
+                Edge::Rising => first < threshold && second >= threshold,
+                Edge::Falling => first >= threshold && second < threshold,
+            };
+            if crosses {
+                let duration = i128::from(segment[1].time_ns - segment[0].time_ns) * 1000;
+                let distance = (threshold - first).abs();
+                let change = (second - first).abs();
+                // Round to the nearest picosecond, choosing the later time on a tie.
+                let offset = u64::try_from((duration * distance + change / 2) / change)?;
+                times.push(segment[0].time_ns * 1000 + offset);
+            }
+        }
+        Ok(times)
+    }
+
     fn validate(&self) -> Result<()> {
         if self.samples.is_empty() || self.samples.len() > 100_000 {
             return Err("a waveform trace requires 1 to 100000 samples".into());
@@ -90,6 +112,19 @@ impl Waveforms {
         self.traces
             .get(name)
             .ok_or_else(|| format!("unknown voltage trace {name:?}").into())
+    }
+
+    pub(crate) fn crossing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let crossing = self
+            .crossings
+            .get(name)
+            .ok_or_else(|| format!("unknown waveform crossing {name:?}"))?;
+        let trace = self.trace(&crossing.trace_id)?;
+        let times = trace.crossing_times_ps(crossing.threshold_uv, crossing.edge)?;
+        Ok(serde_json::json!({
+            "revision":revision,"crossing_id":name,"trace_id":crossing.trace_id,
+            "edge":crossing.edge,"threshold_uv":crossing.threshold_uv,"times_ps":times,
+        }))
     }
 
     pub(crate) fn trace_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
