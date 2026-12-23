@@ -27,6 +27,40 @@ struct Hinge {
 }
 
 impl HingeGraph {
+    fn ensure_acyclic(&self) -> Result<()> {
+        let dependencies = self.dependencies();
+        let order = crate::dependency_order::dependency_order(&dependencies)?;
+        if !order.blocked.is_empty() {
+            return Err(format!("cannot evaluate cyclic fold hinges {:?}", order.cycle).into());
+        }
+        Ok(())
+    }
+
+    fn transform_flat(
+        &self,
+        board: &Board,
+        angles: &BTreeMap<String, i32>,
+        hinge_id: &str,
+        flat: [f64; 3],
+    ) -> Result<[f64; 3]> {
+        let mut location = flat;
+        let mut current = Some(hinge_id);
+        while let Some(name) = current {
+            let hinge = self.hinge(name)?;
+            if let Some(&angle) = angles.get(name)
+                && angle != 0
+            {
+                let mut axis = board
+                    .flex_construction
+                    .axis_endpoints(&hinge.bend_axis_id)?;
+                axis.sort();
+                location = rotate_about_axis(location, axis, angle);
+            }
+            current = hinge.parent.as_deref();
+        }
+        Ok(location)
+    }
+
     fn dependencies(&self) -> BTreeMap<String, std::collections::BTreeSet<String>> {
         self.hinges
             .iter()
@@ -64,6 +98,34 @@ impl FoldInspection {
         self.hinge_graphs
             .get(name)
             .ok_or_else(|| format!("unknown fold hinge graph {name:?}").into())
+    }
+
+    fn pose(&self, name: &str) -> Result<&FoldPose> {
+        self.poses
+            .get(name)
+            .ok_or_else(|| format!("unknown fold pose {name:?}").into())
+    }
+
+    pub(crate) fn pose_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let pose = self.pose(name)?;
+        let graph = self.graph(&pose.graph_id)?;
+        graph.ensure_acyclic()?;
+        let markers = pose.markers.iter().map(|(id,marker)| {
+            let folded = graph.transform_flat(board,&pose.angles_mdeg,&marker.hinge_id,marker.flat_um.map(f64::from))?;
+            let folded_um = folded.map(|coordinate| coordinate.round() as i64);
+            Ok(serde_json::json!({
+                "marker_id":id,"hinge_id":marker.hinge_id,"flat_um":marker.flat_um,"folded_um":folded_um,
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({
+            "revision":revision,"pose_id":name,"graph_id":pose.graph_id,
+            "angles_mdeg":pose.angles_mdeg,"markers":markers,
+        }))
     }
 
     pub(crate) fn hinge_graph_report(
@@ -144,6 +206,28 @@ impl HingeGraph {
             .get(name)
             .ok_or_else(|| format!("unknown fold hinge {name:?}").into())
     }
+}
+
+fn rotate_about_axis(point: [f64; 3], axis: [[i32; 2]; 2], angle_mdeg: i32) -> [f64; 3] {
+    let origin = [f64::from(axis[0][0]), f64::from(axis[0][1]), 0.0];
+    let dx = f64::from(axis[1][0] - axis[0][0]);
+    let dy = f64::from(axis[1][1] - axis[0][1]);
+    let length = dx.hypot(dy);
+    let ux = dx / length;
+    let uy = dy / length;
+    let [x, y, z] = std::array::from_fn(|axis| point[axis] - origin[axis]);
+    let vector = [x, y, z];
+    let cross = [uy * z, -ux * z, ux * y - uy * x];
+    let direction = [ux, uy, 0.0];
+    let projection = ux * x + uy * y;
+    let (sine, cosine) = (f64::from(angle_mdeg) / 1000.0).to_radians().sin_cos();
+    // Rotate in flat coordinates. Applying parents afterward carries each child with its island.
+    std::array::from_fn(|axis| {
+        origin[axis]
+            + vector[axis] * cosine
+            + cross[axis] * sine
+            + direction[axis] * projection * (1.0 - cosine)
+    })
 }
 
 impl FoldPose {

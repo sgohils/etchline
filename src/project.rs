@@ -4412,6 +4412,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Fold saved marker coordinates around the authored hinge graph.
+    pub fn fold_pose_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.fold_inspection.pose_report(board, revision, name)
+    }
+
     /// Determine whether an authored hinge parent graph admits a fold order.
     pub fn fold_hinge_graph_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -16593,6 +16599,39 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn opposite_signed_fold_angles_place_the_tab_on_opposite_sides() {
+        let mut project = fold_pose_fixture();
+        let positive = project.fold_pose_report(4, "folded").unwrap();
+        assert_eq!(
+            positive["markers"][0]["folded_um"],
+            serde_json::json!([11000, 5000, -2000])
+        );
+        project
+            .apply(4, |board| {
+                let input = serde_json::from_value(fold_pose_input(-90_000))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let negative = project.fold_pose_report(5, "folded").unwrap();
+        assert_eq!(
+            negative["markers"][0]["folded_um"],
+            serde_json::json!([11000, 5000, 2000])
+        );
+        project
+            .apply(5, |board| {
+                let mut input = fold_pose_input(90_000);
+                input["pose"]["angles_mdeg"]["root"] = serde_json::json!(90_000);
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        let nested = project.fold_pose_report(6, "folded").unwrap();
+        assert_eq!(
+            nested["markers"][0]["folded_um"],
+            serde_json::json!([8000, 5000, -1000])
+        );
     }
 
     #[test]
