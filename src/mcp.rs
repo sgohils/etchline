@@ -655,6 +655,13 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_fixed_current_study",json!({
+            "network_id":name,"id":name,"study":{"type":"object","additionalProperties":false,
+                "required":["selection_id","sinks_ua"],"properties":{
+                    "selection_id":name,"sinks_ua":{"type":"object","propertyNames":name,
+                        "additionalProperties":{"type":"integer","minimum":0}}
+                }}
+        }), &["network_id","id","study"]),
         edit("set_dc_reference_selection",json!({
             "network_id":name,"id":name,"selection":{"type":"object","additionalProperties":false,
                 "required":["study_id","reference_nodes"],"properties":{

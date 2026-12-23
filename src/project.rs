@@ -135,6 +135,7 @@ const DC_CONTACT_RESISTANCE_FORMAT: u32 = 113;
 const DC_TEMPERATURE_MODEL_FORMAT: u32 = 114;
 const DC_ISLAND_STUDY_FORMAT: u32 = 115;
 const DC_REFERENCE_SELECTION_FORMAT: u32 = 116;
+const DC_FIXED_CURRENT_FORMAT: u32 = 117;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -306,6 +307,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_TEMPERATURE_MODEL_FORMAT
             | DC_ISLAND_STUDY_FORMAT
             | DC_REFERENCE_SELECTION_FORMAT
+            | DC_FIXED_CURRENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -328,7 +330,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 114] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 115] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -512,6 +514,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 114] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_FIXED_CURRENT_FORMAT,
+            "dc_fixed_current_studies",
+            board.dc_networks.has_fixed_current_studies(),
         ),
         (
             DC_REFERENCE_SELECTION_FORMAT,
@@ -4197,6 +4204,7 @@ impl Project {
                 | DC_TEMPERATURE_MODEL_FORMAT
                 | DC_ISLAND_STUDY_FORMAT
                 | DC_REFERENCE_SELECTION_FORMAT
+                | DC_FIXED_CURRENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4488,6 +4496,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_FIXED_CURRENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_fixed_current_studies())
+        {
+            return Err("DC fixed current studies require Etchline project format 117".into());
         }
         if project.format < DC_REFERENCE_SELECTION_FORMAT
             && project
@@ -11699,6 +11715,55 @@ mod tests {
         assert_eq!(ready["missing_reference_count"], 0);
         assert_eq!(ready["components"][0]["references"], json!(["island-b"]));
         assert_eq!(ready["outcome"], "ready");
+    }
+
+    fn dc_fixed_current_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"set_dc_copper_branch","network_id":"main","id":"feed","branch":{
+                        "from":"supply","to":"load","length_um":100000,"width_um":1000,
+                        "thickness_um":20,"resistivity_nano_ohm_m":20,
+                    }}),
+                    json!({"op":"set_dc_copper_branch","network_id":"main","id":"shunt","branch":{
+                        "from":"supply","to":"ground","length_um":1000000,"width_um":1000,
+                        "thickness_um":20,"resistivity_nano_ohm_m":20,
+                    }}),
+                    json!({"op":"set_dc_island_study","network_id":"main","id":"power",
+                    "study":{"source_potentials_uv":{"supply":1000000}}}),
+                    json!({"op":"set_dc_reference_selection","network_id":"main","id":"refs",
+                    "selection":{"study_id":"power","reference_nodes":["ground"]}}),
+                    json!({"op":"set_dc_fixed_current_study","network_id":"main","id":"loaded",
+                    "study":{"selection_id":"refs","sinks_ua":{"load":1000000}}}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_fixed_current_study_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-dc-fixed-current-{}.etch",
+            std::process::id()
+        ));
+        let project = dc_fixed_current_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_FIXED_CURRENT_FORMAT);
+        let network = serde_json::to_value(&reopened.board(1).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["fixed_current_studies"],
+            serde_json::json!({
+                "main":{"loaded":{"selection_id":"refs","sinks_ua":{"load":1000000}}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

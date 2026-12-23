@@ -22,6 +22,8 @@ pub struct DcNetworks {
     island_studies: BTreeMap<String, BTreeMap<String, IslandStudy>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reference_selections: BTreeMap<String, BTreeMap<String, ReferenceSelection>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    fixed_current_studies: BTreeMap<String, BTreeMap<String, FixedCurrentStudy>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -103,6 +105,13 @@ struct IslandStudy {
 struct ReferenceSelection {
     study_id: String,
     reference_nodes: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FixedCurrentStudy {
+    selection_id: String,
+    sinks_ua: BTreeMap<String, u64>,
 }
 
 fn connected_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<BTreeSet<&'a str>> {
@@ -463,6 +472,21 @@ impl DcNetworks {
         Ok(())
     }
 
+    pub(crate) fn has_fixed_current_studies(&self) -> bool {
+        !self.fixed_current_studies.is_empty()
+    }
+
+    fn validate_fixed_current_study(&self, network: &str, study: &FixedCurrentStudy) -> Result<()> {
+        self.reference_selection(network, &study.selection_id)?;
+        let graph = self.branch_graph(network)?;
+        for sink in study.sinks_ua.keys() {
+            if !graph.contains_key(sink.as_str()) {
+                return Err(format!("unknown fixed current sink node {sink:?}").into());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -499,6 +523,12 @@ impl DcNetworks {
             for (name, selection) in selections {
                 id(name)?;
                 self.validate_reference_selection(network, selection)?;
+            }
+        }
+        for (network, studies) in &self.fixed_current_studies {
+            for (study_id, study) in studies {
+                id(study_id)?;
+                self.validate_fixed_current_study(network, study)?;
             }
         }
         Ok(())
@@ -640,6 +670,29 @@ impl SetDcReferenceSelection {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.selection);
+        Ok(())
+    }
+}
+
+/// Define fixed current sinks referred to the selected zero-voltage nodes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcFixedCurrentStudy {
+    network_id: String,
+    id: String,
+    study: FixedCurrentStudy,
+}
+
+impl SetDcFixedCurrentStudy {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.validate_fixed_current_study(&self.network_id, &self.study)?;
+        networks
+            .fixed_current_studies
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.study);
         Ok(())
     }
 }
