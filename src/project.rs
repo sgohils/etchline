@@ -4258,6 +4258,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Translate the reference trace so its first selected trigger meets the observed trigger.
+    pub fn waveform_alignment_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .waveforms
+            .alignment_report(revision, name)
+    }
+
     /// Explain each final settling window with a reference to its authored check.
     pub fn waveform_settling_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.waveform_settling_reports(revision)?;
@@ -14547,6 +14558,30 @@ mod tests {
             crate::model::edit(board,input,crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn waveform_delayed_reference_aligns_at_the_observed_trigger() {
+        let project = waveform_alignment_fixture(1);
+        let report = project.waveform_alignment_report(1, "trigger").unwrap();
+        assert_eq!(report["outcome"], "aligned");
+        assert_eq!(report["reference_trigger_ps"], 15_000);
+        assert_eq!(report["observed_trigger_ps"], 5000);
+        assert_eq!(
+            report["aligned_reference_trigger_ps"],
+            report["observed_trigger_ps"]
+        );
+        assert_eq!(report["offset_ps"], -10_000);
+        assert_eq!(
+            report["aligned_reference_sample_times_ps"],
+            serde_json::json!([0, 10_000])
+        );
+        let missing = waveform_alignment_fixture(0)
+            .waveform_alignment_report(1, "trigger")
+            .unwrap();
+        assert_eq!(missing["outcome"], "trigger_missing");
+        assert!(missing["offset_ps"].is_null());
+        assert!(missing["aligned_reference_sample_times_ps"].is_null());
     }
 
     #[test]

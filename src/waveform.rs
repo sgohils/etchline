@@ -127,6 +127,51 @@ impl Waveforms {
             .ok_or_else(|| format!("unknown voltage trace {name:?}").into())
     }
 
+    pub(crate) fn alignment_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let alignment = self
+            .alignments
+            .get(name)
+            .ok_or_else(|| format!("unknown waveform alignment {name:?}"))?;
+        let reference = self.crossing(&alignment.reference_crossing_id)?;
+        let observed = self.crossing(&alignment.observed_crossing_id)?;
+        let reference_trace = self.trace(&reference.trace_id)?;
+        let observed_trace = self.trace(&observed.trace_id)?;
+        let first = |trace: &VoltageTrace, crossing: &Crossing| -> Result<Option<i64>> {
+            trace
+                .crossing_times_ps(crossing.threshold_uv, crossing.edge)?
+                .into_iter()
+                .next()
+                .map(i64::try_from)
+                .transpose()
+                .map_err(Into::into)
+        };
+        let reference_time = first(reference_trace, reference)?;
+        let observed_time = first(observed_trace, observed)?;
+        let offset = reference_time
+            .zip(observed_time)
+            .map(|(reference, observed)| observed - reference);
+        let aligned_times = offset
+            .map(|offset| {
+                reference_trace
+                    .samples
+                    .iter()
+                    .map(|sample| {
+                        // Trace validation bounds sample times below the signed picosecond range.
+                        i64::try_from(sample.time_ns * 1000).map(|time| time + offset)
+                    })
+                    .collect::<std::result::Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        Ok(serde_json::json!({
+            "revision":revision,"alignment_id":name,"inputs":alignment,
+            "reference_trace_id":reference.trace_id,"observed_trace_id":observed.trace_id,
+            "reference_trigger_ps":reference_time,"observed_trigger_ps":observed_time,
+            "offset_ps":offset,"aligned_reference_trigger_ps":offset.and(observed_time),
+            "aligned_reference_sample_times_ps":aligned_times,
+            "outcome":if offset.is_some() { "aligned" } else { "trigger_missing" },
+        }))
+    }
+
     pub(crate) fn settling_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.settling_checks.iter().map(|(name,check)| {
             let trace = self.trace(&check.trace_id)?;
