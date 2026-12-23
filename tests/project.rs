@@ -7999,3 +7999,61 @@ fn cli_waveform_trace_ids_and_units_are_project_local() {
     assert_eq!(inspect_voltage_trace(&analog), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_waveform_settling_finding_links_to_the_check_and_excursion() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let path = workspace.join("settling.etch");
+    with_project(&path, true, |project| {
+        project.apply(0,|board| {
+        for input in [
+            json!({"op":"set_voltage_trace","id":"regulator","trace":{"unit":"mV","samples":[
+                {"time_ns":0,"value":1000},{"time_ns":10,"value":1100},
+                {"time_ns":20,"value":1000},{"time_ns":25,"value":1000},
+            ]}}),
+            json!({"op":"set_waveform_settling_check","id":"startup","check":{
+                "trace_id":"regulator","target_uv":1_000_000,"tolerance_uv":10_000,"dwell_ns":10,
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["waveform-settling-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let report: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &report["findings"][0];
+    let check = &report["reports"][0];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(finding["check_id"], check["check_id"]);
+    assert_eq!(finding["trace_id"], "regulator");
+    assert_eq!(finding["last_excursion_ns"], 10);
+    assert_eq!(check["inputs"]["dwell_ns"], 10);
+    assert_eq!(finding["outcome"], "unconfirmed");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("last excursion")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

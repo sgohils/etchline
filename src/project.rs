@@ -4251,6 +4251,24 @@ impl Project {
         Ok(report)
     }
 
+    /// Explain each final settling window with a reference to its authored check.
+    pub fn waveform_settling_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.waveform_settling_reports(revision)?;
+        let findings: Vec<_> = reports.iter().map(|report| serde_json::json!({
+            "kind":"settling_time","check_id":report["check_id"],"trace_id":report["inputs"]["trace_id"],
+            "outcome":report["outcome"],"last_excursion_ns":report["last_excursion_ns"],
+            "message":if report["outcome"] == "settled" {
+                "The final in-band window meets the dwell requirement."
+            } else {
+                "The final in-band window has insufficient observed time after the last excursion."
+            },
+        })).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Measure the final observed in-band interval for every settling check.
     pub fn waveform_settling_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.board(revision)?.waveforms.settling_reports(revision)
