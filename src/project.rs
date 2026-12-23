@@ -4440,6 +4440,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect copper availability and buried via spans across lamination stages.
+    pub fn hdi_lamination_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .hdi_construction
+            .lamination_report(board, revision, name)
+    }
+
     /// Publish the flat recovery result with the revision that supplied its geometry.
     pub fn export_fold_flat_recovery(
         &self,
@@ -17036,6 +17044,23 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn hdi_buried_pair_is_present_before_outer_buildup() {
+        let project = hdi_lamination_fixture();
+        let report = project.hdi_lamination_report(1, "build").unwrap();
+        assert_eq!(report["first_outer_stage"], "outer");
+        assert_eq!(report["stages"][0]["stage_id"], "core");
+        assert_eq!(report["stages"][0]["before_outer_buildup"], true);
+        assert_eq!(
+            report["stages"][0]["buried_spans"]["pair"],
+            serde_json::json!({"from":"core-a","to":"core-b"})
+        );
+        assert_eq!(
+            report["stages"][1]["layers"],
+            serde_json::json!(["top", "core-a", "core-b", "bottom"])
+        );
     }
 
     #[test]

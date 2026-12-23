@@ -76,6 +76,43 @@ impl HdiConstruction {
         !self.has_lamination_plans()
     }
 
+    fn plan(&self, name: &str) -> Result<&LaminationPlan> {
+        self.lamination_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown lamination plan {name:?}").into())
+    }
+
+    pub(crate) fn lamination_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let plan = self.plan(name)?;
+        let first_outer_stage = plan.stages.iter().position(|stage| {
+            stage.present_layers.contains("top") || stage.present_layers.contains("bottom")
+        });
+        let stages: Vec<_> = plan
+            .stages
+            .iter()
+            .enumerate()
+            .map(|(index, stage)| {
+                let layers: Vec<_> = board
+                    .copper_layer_names()
+                    .filter(|layer| stage.present_layers.contains(*layer))
+                    .collect();
+                serde_json::json!({
+                    "stage_id":stage.id,"layers":layers,"buried_spans":stage.buried_spans,
+                    "before_outer_buildup":first_outer_stage.is_some_and(|outer| index < outer),
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"stages":stages,"outcome":"resolved",
+            "first_outer_stage":first_outer_stage.map(|index| &plan.stages[index].id),
+        }))
+    }
+
     pub(crate) fn has_lamination_plans(&self) -> bool {
         !self.lamination_plans.is_empty()
     }
