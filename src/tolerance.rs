@@ -32,6 +32,15 @@ enum ElectricalUnit {
 }
 
 impl ComponentRange {
+    fn value_at(&self, position_ppm: i32) -> Result<u64> {
+        let ppm = i128::from(PARTS_PER_MILLION);
+        let denominator = ppm * ppm;
+        let factor = denominator + i128::from(position_ppm) * i128::from(self.tolerance_ppm);
+        let numerator = i128::from(self.nominal) * factor;
+        // Round positive values to the nearest native unit, with half steps rounded up.
+        Ok(u64::try_from((numerator + denominator / 2) / denominator)?)
+    }
+
     fn bounds(&self) -> Result<(u64, u64)> {
         let nominal = u128::from(self.nominal);
         let ppm = u128::from(PARTS_PER_MILLION);
@@ -62,6 +71,31 @@ impl ToleranceStudies {
         self.ranges
             .get(name)
             .ok_or_else(|| format!("unknown component tolerance {name:?}").into())
+    }
+
+    pub(crate) fn correlation_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let variation = self
+            .correlations
+            .get(name)
+            .ok_or_else(|| format!("unknown correlated tolerance {name:?}"))?;
+        let members = variation
+            .members
+            .iter()
+            .map(|name| {
+                let range = self.range(name)?;
+                Ok(serde_json::json!({
+                    "component":name,"unit":range.unit,"nominal":range.nominal,
+                    "value":range.value_at(variation.position_ppm)?,
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({
+            "revision":revision,"variation_id":name,"position_ppm":variation.position_ppm,"members":members,
+        }))
     }
 
     pub(crate) fn component_range_report(

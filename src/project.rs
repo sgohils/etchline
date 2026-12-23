@@ -4272,6 +4272,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Apply one common tolerance position to the selected matched components.
+    pub fn correlated_tolerance_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .tolerance_studies
+            .correlation_report(revision, name)
+    }
+
     /// Calculate the outward-rounded component value bounds.
     pub fn component_tolerance_report(
         &self,
@@ -14702,6 +14713,30 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn correlated_tolerance_moves_matched_resistors_together() {
+        let mut project = correlated_tolerance_fixture();
+        let first = project.correlated_tolerance_report(2, "matched").unwrap();
+        assert_eq!(first["position_ppm"], 500_000);
+        assert_eq!(first["members"][0]["component"], "R1");
+        assert_eq!(first["members"][1]["component"], "R2");
+        assert_eq!(first["members"][0]["value"], 102_500_000);
+        assert_eq!(first["members"][1]["value"], 102_500_000);
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_correlated_tolerance","id":"matched","variation":{
+                        "members":["R1","R2"],"position_ppm":-500_000,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.correlated_tolerance_report(3, "matched").unwrap();
+        assert_eq!(second["members"][0]["value"], 97_500_000);
+        assert_eq!(second["members"][1]["value"], 97_500_000);
     }
 
     #[test]
