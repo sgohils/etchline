@@ -167,6 +167,7 @@ const WAVEFORM_ALIGNMENT_FORMAT: u32 = 145;
 const COMPONENT_TOLERANCE_FORMAT: u32 = 146;
 const CORRELATED_TOLERANCE_FORMAT: u32 = 147;
 const TOLERANCE_SAMPLE_SET_FORMAT: u32 = 148;
+const TOLERANCE_CORNER_PLAN_FORMAT: u32 = 149;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -370,6 +371,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | COMPONENT_TOLERANCE_FORMAT
             | CORRELATED_TOLERANCE_FORMAT
             | TOLERANCE_SAMPLE_SET_FORMAT
+            | TOLERANCE_CORNER_PLAN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -392,7 +394,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 146] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 147] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -576,6 +578,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 146] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TOLERANCE_CORNER_PLAN_FORMAT,
+            "tolerance_corner_plans",
+            board.tolerance_studies.has_corner_plans(),
         ),
         (
             TOLERANCE_SAMPLE_SET_FORMAT,
@@ -5107,6 +5114,7 @@ impl Project {
                 | COMPONENT_TOLERANCE_FORMAT
                 | CORRELATED_TOLERANCE_FORMAT
                 | TOLERANCE_SAMPLE_SET_FORMAT
+                | TOLERANCE_CORNER_PLAN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5398,6 +5406,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TOLERANCE_CORNER_PLAN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.tolerance_studies.has_corner_plans())
+        {
+            return Err("tolerance corner plans require Etchline project format 149".into());
         }
         if project.format < TOLERANCE_SAMPLE_SET_FORMAT
             && project
@@ -14909,6 +14925,43 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn tolerance_corner_fixture(reverse: bool) -> Project {
+        let mut project = tolerance_range_fixture(100_000_000, 50_000);
+        project.apply(1,|board| {
+            let mut corners = [("min",95_000_000),("alias",95_000_000),("max",105_000_000)];
+            if reverse {
+                corners.reverse();
+            }
+            let corners = corners.into_iter().map(|(name,value)| format!(r#""{name}":{{"R1":{value}}}"#))
+                .collect::<Vec<_>>().join(",");
+            let input = serde_json::from_str(&format!(
+                r#"{{"op":"set_tolerance_corner_plan","id":"resistor","plan":{{"corners":{{{corners}}}}}}}"#,
+            ))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn tolerance_corner_plan_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-tolerance-corners-{}.etch",
+            std::process::id()
+        ));
+        let project = tolerance_corner_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TOLERANCE_CORNER_PLAN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().tolerance_studies).unwrap();
+        assert_eq!(
+            inputs["corner_plans"],
+            serde_json::json!({
+                "resistor":{"corners":{"min":{"R1":95_000_000},"alias":{"R1":95_000_000},"max":{"R1":105_000_000}}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_tolerance_corner_plan",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,
+                "required":["corners"],"properties":{
+                    "corners":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"object","minProperties":1,"maxProperties":32,
+                            "additionalProperties":{"type":"integer","minimum":0}}}
+                }}
+        }), &["id","plan"]),
         edit("set_tolerance_sample_set",json!({
             "id":name,"samples":{"type":"object","additionalProperties":false,
                 "required":["variation_id","seed","sample_count","algorithm"],"properties":{

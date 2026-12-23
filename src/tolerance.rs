@@ -15,6 +15,8 @@ pub struct ToleranceStudies {
     correlations: BTreeMap<String, CorrelatedVariation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sample_sets: BTreeMap<String, SampleSet>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    corner_plans: BTreeMap<String, CornerPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -66,7 +68,10 @@ impl ComponentRange {
 
 impl ToleranceStudies {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_ranges() && !self.has_correlations() && !self.has_sample_sets()
+        !self.has_ranges()
+            && !self.has_correlations()
+            && !self.has_sample_sets()
+            && !self.has_corner_plans()
     }
 
     fn range(&self, name: &str) -> Result<&ComponentRange> {
@@ -141,6 +146,10 @@ impl ToleranceStudies {
         }))
     }
 
+    pub(crate) fn has_corner_plans(&self) -> bool {
+        !self.corner_plans.is_empty()
+    }
+
     pub(crate) fn has_sample_sets(&self) -> bool {
         !self.sample_sets.is_empty()
     }
@@ -165,6 +174,10 @@ impl ToleranceStudies {
         for (name, samples) in &self.sample_sets {
             id(name)?;
             samples.validate(self)?;
+        }
+        for (name, plan) in &self.corner_plans {
+            id(name)?;
+            plan.validate(self)?;
         }
         Ok(())
     }
@@ -295,6 +308,65 @@ impl SetToleranceSampleSet {
             .tolerance_studies
             .sample_sets
             .insert(self.id, self.samples);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CornerPlan {
+    corners: BTreeMap<String, BTreeMap<String, u64>>,
+}
+
+impl CornerPlan {
+    fn validate(&self, studies: &ToleranceStudies) -> Result<()> {
+        let components = self
+            .corners
+            .values()
+            .next()
+            .ok_or("tolerance corner plan needs a corner")?;
+        if components.is_empty() || components.len() > 32 || self.corners.len() > 1000 {
+            return Err(
+                "tolerance corner plan supports 1 to 32 components and at most 1000 corners".into(),
+            );
+        }
+        for (name, values) in &self.corners {
+            id(name)?;
+            if !components.keys().eq(values.keys()) {
+                return Err(
+                    format!("tolerance corner {name:?} must assign the same components").into(),
+                );
+            }
+            for (component, value) in values {
+                let (lower, upper) = studies.range(component)?.bounds()?;
+                if *value != lower && *value != upper {
+                    return Err(format!(
+                        "tolerance corner {name:?} must assign an endpoint to {component:?}"
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store named endpoint assignments for a tolerance corner study.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetToleranceCornerPlan {
+    id: String,
+    plan: CornerPlan,
+}
+
+impl SetToleranceCornerPlan {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.plan.validate(&board.tolerance_studies)?;
+        board
+            .tolerance_studies
+            .corner_plans
+            .insert(self.id, self.plan);
         Ok(())
     }
 }
