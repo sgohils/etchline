@@ -7458,3 +7458,49 @@ fn cli_spice_local_model_files_are_scoped_to_the_open_project() {
     assert_eq!(inspect_spice_model(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_spice_include_finding_names_the_graph_and_recursive_models() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("spice.etch");
+    write_spice_model_fixture(&path, "models/amp.lib");
+    with_project(&path, true, |project| project.apply(1, |board| {
+        for input in [
+            json!({"op":"set_spice_local_model_file","id":"bias","model":{"relative_path":"models/bias.lib"}}),
+            json!({"op":"set_spice_include_graph","id":"main","graph":{
+                "includes":{"amplifier":["bias"],"bias":["amplifier"]},
+            }}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["spice-include-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("spice-includes.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let graph = &report["graphs"][0];
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["graph_id"], graph["graph_id"]);
+    assert_eq!(finding["cycle_models"], json!(["amplifier", "bias"]));
+    assert_eq!(finding["cycle_models"], graph["cycle_models"]);
+    assert_eq!(
+        finding["explanation"],
+        "These local model dependencies form a recursive include cycle."
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -238,6 +238,23 @@ impl SpiceModels {
         }))
     }
 
+    pub(crate) fn include_graph_review(&self, revision: u64) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let mut graphs = Vec::new();
+        let mut findings = Vec::new();
+        for id in self.include_graphs.keys() {
+            let report = self.include_graph_report(revision, id)?;
+            if report["outcome"] == "recursive_include" {
+                findings.push(json!({
+                    "graph_id":id,"cycle_models":report["cycle_models"],"code":"recursive_include",
+                    "explanation":"These local model dependencies form a recursive include cycle.",
+                }));
+            }
+            graphs.push(report);
+        }
+        Ok(json!({"revision":revision,"graphs":graphs,"findings":findings}))
+    }
+
     pub(crate) fn has_include_graphs(&self) -> bool {
         !self.include_graphs.is_empty()
     }

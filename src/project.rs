@@ -4107,6 +4107,13 @@ impl Project {
             .include_graph_report(revision, id)
     }
 
+    /// Review local model graph records and link recursive include findings to their owners.
+    pub fn spice_include_graph_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_models
+            .include_graph_review(revision)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
