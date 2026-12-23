@@ -8179,3 +8179,20 @@ fn cli_component_tolerance_reports_the_owner_units_and_bounds() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_component_tolerances_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("standard.etch");
+    let second = workspace.join("precision.etch");
+    write_component_tolerance_fixture(&first, 50_000);
+    write_component_tolerance_fixture(&second, 10_000);
+    let standard = inspect_component_tolerance(&first);
+    let precision = inspect_component_tolerance(&second);
+    assert_eq!(standard["component"], precision["component"]);
+    assert_eq!(standard["lower"], 95_000_000);
+    assert_eq!(precision["lower"], 99_000_000);
+    assert_eq!(precision["upper"], 101_000_000);
+    assert_eq!(inspect_component_tolerance(&first), standard);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
