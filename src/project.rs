@@ -158,6 +158,7 @@ const EXPERIMENT_DC_SWEEP_FORMAT: u32 = 136;
 const EXPERIMENT_AC_DECADES_FORMAT: u32 = 137;
 const EXPERIMENT_TRANSIENT_SAMPLING_FORMAT: u32 = 138;
 const EXPERIMENT_PARAMETER_PLAN_FORMAT: u32 = 139;
+const EXPERIMENT_RUN_FORMAT: u32 = 140;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -352,6 +353,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | EXPERIMENT_AC_DECADES_FORMAT
             | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
             | EXPERIMENT_PARAMETER_PLAN_FORMAT
+            | EXPERIMENT_RUN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -374,7 +376,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 137] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 138] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -558,6 +560,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 137] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            EXPERIMENT_RUN_FORMAT,
+            "experiment_runs",
+            board.experiments.has_runs(),
         ),
         (
             EXPERIMENT_PARAMETER_PLAN_FORMAT,
@@ -4860,6 +4867,7 @@ impl Project {
                 | EXPERIMENT_AC_DECADES_FORMAT
                 | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
                 | EXPERIMENT_PARAMETER_PLAN_FORMAT
+                | EXPERIMENT_RUN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5151,6 +5159,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < EXPERIMENT_RUN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.experiments.has_runs())
+        {
+            return Err("experiment runs require Etchline project format 140".into());
         }
         if project.format < EXPERIMENT_PARAMETER_PLAN_FORMAT
             && project
@@ -14046,6 +14062,43 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&reversed).unwrap()
         );
+    }
+
+    fn experiment_run_fixture() -> Project {
+        let mut project = parameter_experiment_fixture(false);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"record_experiment_run","id":"batch","plan_id":"bias",
+                    "completed_jobs":["cold/bias_mv=10","typical/bias_mv=20"],
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn experiment_run_cancellation_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-experiment-run-{}.etch",
+            std::process::id()
+        ));
+        let project = experiment_run_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, EXPERIMENT_RUN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().experiments).unwrap();
+        assert_eq!(
+            inputs["runs"],
+            serde_json::json!({
+                "batch":{
+                    "plan_id":"bias","plan":{"corners":["cold","hot","typical"],"parameter_values":{"bias_mv":[10,20]}},
+                    "completed_jobs":["cold/bias_mv=10","typical/bias_mv=20"],
+                },
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

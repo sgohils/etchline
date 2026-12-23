@@ -15,6 +15,8 @@ pub struct Experiments {
     transient_samples: BTreeMap<String, TransientSampling>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     parameter_plans: BTreeMap<String, ParameterPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    runs: BTreeMap<String, ExperimentRun>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,6 +44,7 @@ impl Experiments {
             && !self.has_ac_decades()
             && !self.has_transient_samples()
             && !self.has_parameter_plans()
+            && !self.has_runs()
     }
 
     pub(crate) fn parameter_plan_report(
@@ -136,6 +139,10 @@ impl Experiments {
         }))
     }
 
+    pub(crate) fn has_runs(&self) -> bool {
+        !self.runs.is_empty()
+    }
+
     pub(crate) fn has_parameter_plans(&self) -> bool {
         !self.parameter_plans.is_empty()
     }
@@ -168,6 +175,10 @@ impl Experiments {
         for (name, plan) in &self.parameter_plans {
             id(name)?;
             plan.validate()?;
+        }
+        for (name, run) in &self.runs {
+            id(name)?;
+            run.validate()?;
         }
         Ok(())
     }
@@ -358,6 +369,69 @@ impl SetExperimentParameterPlan {
         id(&self.id)?;
         self.plan.validate()?;
         board.experiments.parameter_plans.insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExperimentRun {
+    plan_id: String,
+    plan: ParameterPlan,
+    completed_jobs: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cancellation_reason: Option<String>,
+}
+
+impl ExperimentRun {
+    fn validate(&self) -> Result<()> {
+        id(&self.plan_id)?;
+        self.plan.validate()?;
+        if self
+            .cancellation_reason
+            .as_ref()
+            .is_some_and(|reason| reason.trim().is_empty())
+        {
+            return Err("experiment cancellation requires a reason".into());
+        }
+        if !self.completed_jobs.is_empty() {
+            let job_ids: BTreeSet<_> = self.plan.jobs().into_iter().map(|job| job.id).collect();
+            if let Some(unknown) = self.completed_jobs.difference(&job_ids).next() {
+                return Err(format!("unknown completed experiment job {unknown:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record an experiment run and its known completed jobs against a frozen plan.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordExperimentRun {
+    id: String,
+    plan_id: String,
+    completed_jobs: BTreeSet<String>,
+}
+
+impl RecordExperimentRun {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let experiments = &mut board.experiments;
+        if experiments.runs.contains_key(&self.id) {
+            return Err(format!("experiment run {:?} already exists", self.id).into());
+        }
+        let plan = experiments
+            .parameter_plans
+            .get(&self.plan_id)
+            .ok_or_else(|| format!("unknown experiment parameter plan {:?}", self.plan_id))?;
+        let run = ExperimentRun {
+            plan_id: self.plan_id,
+            plan: plan.clone(),
+            completed_jobs: self.completed_jobs,
+            cancellation_reason: None,
+        };
+        run.validate()?;
+        experiments.runs.insert(self.id, run);
         Ok(())
     }
 }
