@@ -30,6 +30,8 @@ pub struct DcNetworks {
     source_sharing: BTreeMap<String, BTreeMap<String, SourceSharing>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     voltage_limits: BTreeMap<String, BTreeMap<String, VoltageLimit>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    current_balance_checks: BTreeMap<String, BTreeMap<String, CurrentBalanceCheck>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -135,6 +137,15 @@ struct VoltageLimit {
     study_id: String,
     node: String,
     minimum_uv: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentBalanceCheck {
+    study_id: String,
+    source_node: String,
+    expected_ua: i64,
+    tolerance_ua: u64,
 }
 
 fn connected_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<BTreeSet<&'a str>> {
@@ -515,19 +526,7 @@ impl DcNetworks {
     }
 
     fn validate_source_sharing(&self, network: &str, sharing: &SourceSharing) -> Result<()> {
-        let study = self.fixed_current_study(network, &sharing.study_id)?;
-        let references = self.reference_selection(network, &study.selection_id)?;
-        let island = self.island_study(network, &references.study_id)?;
-        if !island
-            .source_potentials_uv
-            .contains_key(&sharing.source_node)
-        {
-            return Err(format!(
-                "node {:?} has no prescribed source potential",
-                sharing.source_node
-            )
-            .into());
-        }
+        self.require_study_source(network, &sharing.study_id, &sharing.source_node)?;
         if sharing.branches.len() < 2 {
             return Err("source sharing needs at least two branches".into());
         }
@@ -555,6 +554,20 @@ impl DcNetworks {
             .contains_key(limit.node.as_str())
         {
             return Err(format!("unknown voltage margin node {:?}", limit.node).into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn has_current_balance_checks(&self) -> bool {
+        !self.current_balance_checks.is_empty()
+    }
+
+    fn require_study_source(&self, network: &str, study_id: &str, source: &str) -> Result<()> {
+        let study = self.fixed_current_study(network, study_id)?;
+        let selection = self.reference_selection(network, &study.selection_id)?;
+        let island = self.island_study(network, &selection.study_id)?;
+        if !island.source_potentials_uv.contains_key(source) {
+            return Err(format!("node {source:?} has no prescribed source potential").into());
         }
         Ok(())
     }
@@ -613,6 +626,12 @@ impl DcNetworks {
             for (limit_id, limit) in limits {
                 id(limit_id)?;
                 self.validate_voltage_limit(network, limit)?;
+            }
+        }
+        for (network, checks) in &self.current_balance_checks {
+            for (check_id, check) in checks {
+                id(check_id)?;
+                self.require_study_source(network, &check.study_id, &check.source_node)?;
             }
         }
         Ok(())
@@ -823,6 +842,33 @@ impl SetDcVoltageLimit {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.limit);
+        Ok(())
+    }
+}
+
+/// Record the expected source current and allowed current-balance residual.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcCurrentBalanceCheck {
+    network_id: String,
+    id: String,
+    check: CurrentBalanceCheck,
+}
+
+impl SetDcCurrentBalanceCheck {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.require_study_source(
+            &self.network_id,
+            &self.check.study_id,
+            &self.check.source_node,
+        )?;
+        networks
+            .current_balance_checks
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.check);
         Ok(())
     }
 }

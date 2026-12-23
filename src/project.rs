@@ -138,6 +138,7 @@ const DC_REFERENCE_SELECTION_FORMAT: u32 = 116;
 const DC_FIXED_CURRENT_FORMAT: u32 = 117;
 const DC_SOURCE_SHARING_FORMAT: u32 = 118;
 const DC_VOLTAGE_LIMIT_FORMAT: u32 = 119;
+const DC_CURRENT_BALANCE_FORMAT: u32 = 120;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -312,6 +313,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_FIXED_CURRENT_FORMAT
             | DC_SOURCE_SHARING_FORMAT
             | DC_VOLTAGE_LIMIT_FORMAT
+            | DC_CURRENT_BALANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -334,7 +336,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 117] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 118] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -518,6 +520,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 117] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_CURRENT_BALANCE_FORMAT,
+            "dc_current_balance_checks",
+            board.dc_networks.has_current_balance_checks(),
         ),
         (
             DC_VOLTAGE_LIMIT_FORMAT,
@@ -4283,6 +4290,7 @@ impl Project {
                 | DC_FIXED_CURRENT_FORMAT
                 | DC_SOURCE_SHARING_FORMAT
                 | DC_VOLTAGE_LIMIT_FORMAT
+                | DC_CURRENT_BALANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4574,6 +4582,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_CURRENT_BALANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_current_balance_checks())
+        {
+            return Err("DC current balance checks require Etchline project format 120".into());
         }
         if project.format < DC_VOLTAGE_LIMIT_FORMAT
             && project
@@ -12060,6 +12076,36 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn dc_current_balance_fixture() -> Project {
+        let mut project = dc_fixed_current_fixture();
+        project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_dc_current_balance_check","network_id":"main","id":"source-check",
+                "check":{"study_id":"loaded","source_node":"supply","expected_ua":2000000,"tolerance_ua":1},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_current_balance_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-dc-balance-{}.etch", std::process::id()));
+        let project = dc_current_balance_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_CURRENT_BALANCE_FORMAT);
+        let network = serde_json::to_value(&reopened.board(2).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["current_balance_checks"],
+            serde_json::json!({
+                "main":{"source-check":{"study_id":"loaded","source_node":"supply","expected_ua":2000000,"tolerance_ua":1}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

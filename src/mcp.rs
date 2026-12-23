@@ -655,6 +655,13 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_current_balance_check",json!({
+            "network_id":name,"id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["study_id","source_node","expected_ua","tolerance_ua"],"properties":{
+                    "study_id":name,"source_node":name,"expected_ua":{"type":"integer"},
+                    "tolerance_ua":{"type":"integer","minimum":0}
+                }}
+        }), &["network_id","id","check"]),
         edit("set_dc_voltage_limit",json!({
             "network_id":name,"id":name,"limit":{"type":"object","additionalProperties":false,
                 "required":["study_id","node","minimum_uv"],"properties":{
