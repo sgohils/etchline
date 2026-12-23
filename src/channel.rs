@@ -51,6 +51,30 @@ impl ChannelBudgets {
         !self.has_connector_delays()
     }
 
+    pub(crate) fn connector_delay_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .connector_delays
+            .get(name)
+            .ok_or_else(|| format!("unknown channel connector delay {name:?}"))?;
+        let terms: Vec<_> = record
+            .delays_fs
+            .iter()
+            .map(|(connector, delay)| {
+                serde_json::json!({
+                    "connector":connector,"delay_fs":delay,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"pair_id":record.pair_id,
+            "terms":terms,"total_fs":record.total_delay()?,"outcome":"resolved",
+        }))
+    }
+
     pub(crate) fn has_connector_delays(&self) -> bool {
         !self.connector_delays.is_empty()
     }

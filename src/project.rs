@@ -4335,6 +4335,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the authored connector delay terms for a project revision.
+    pub fn channel_connector_delay_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .channel_budgets
+            .connector_delay_report(revision, name)
+    }
+
     /// Publish the inspected domain crossing with its source revision.
     pub fn export_clock_domain_crossing(
         &self,
@@ -15595,6 +15606,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn channel_delay_sums_two_identified_connector_terms() {
+        let project = channel_connector_delay_fixture();
+        let report = project.channel_connector_delay_report(2, "link").unwrap();
+        assert_eq!(report["pair_id"], "lane");
+        assert_eq!(
+            report["terms"],
+            serde_json::json!([
+                {"connector":"J1","delay_fs":1200},{"connector":"J2","delay_fs":1800},
+            ])
+        );
+        assert_eq!(report["total_fs"], 3000);
     }
 
     #[test]
