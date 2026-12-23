@@ -4321,6 +4321,26 @@ impl Project {
         Ok(report)
     }
 
+    /// Annotate unknown and over-limit jitter budgets by input record.
+    pub fn clock_jitter_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.clock_jitter_reports(revision)?;
+        let findings: Vec<_> = reports.iter().filter_map(|report| {
+            let (kind,message) = match report["outcome"].as_str()? {
+                "unknown_total" => ("unspecified_jitter","At least one contribution is unspecified, so the sum remains unknown."),
+                "over_limit" => ("excess_jitter","The additive total exceeds the saved jitter limit."),
+                _ => return None,
+            };
+            Some(serde_json::json!({
+                "kind":kind,"budget_id":report["budget_id"],"source_id":report["inputs"]["source_id"],
+                "contributors":report["missing_contributions"],"message":message,
+            }))
+        }).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Evaluate additive jitter budgets while preserving unknown contributions.
     pub fn clock_jitter_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.board(revision)?

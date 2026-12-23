@@ -8370,3 +8370,50 @@ fn cli_clock_sources_are_isolated_across_projects() {
     assert_eq!(inspect_clock_source(&first), main);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_clock_jitter_finding_points_to_the_unspecified_contributor() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("jitter.etch");
+    write_clock_source_fixture(&path, "Y1", 24_000_000);
+    with_project(&path,true,|project| project.apply(1,|board| {
+        let input = serde_json::from_value(json!({
+            "op":"set_clock_jitter_budget","id":"main","budget":{
+                "source_id":"reference","limit_fs":500,"contributions_fs":{"buffer":null,"oscillator":300},
+            },
+        }))?;
+        edit(board,input,etchline::parts::get)
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["clock-jitter-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let budget = &review["reports"][0];
+    assert_eq!(finding["budget_id"], budget["budget_id"]);
+    assert_eq!(finding["source_id"], "reference");
+    assert_eq!(finding["contributors"], json!(["buffer"]));
+    assert!(budget["inputs"]["contributions_fs"]["buffer"].is_null());
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("sum remains unknown")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
