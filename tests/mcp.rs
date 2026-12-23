@@ -3156,3 +3156,31 @@ fn mcp_spice_terminal_report_identifies_the_requested_binding_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_spice_passive_value_report_selects_the_requested_revision() {
+    let dir = temporary("spice-passive-values");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let record = |exponent| {
+        json!({"op":"set_spice_passive_value","component":"R1",
+        "value":{"kind":"resistance","coefficient":1,"decimal_exponent":exponent}})
+    };
+    session.tool("apply", json!({"revision":0,"edits":[record(-3)]}));
+    session.tool("apply", json!({"revision":1,"edits":[record(6)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, value) in [(1, "1e-3"), (2, "1e6")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"spice_passive_value","revision":revision,"component":"R1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["component"], "R1");
+        assert_eq!(report["spice_value"], value);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
