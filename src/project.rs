@@ -4209,6 +4209,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Evaluate the sampling times for a saved transient experiment.
+    pub fn transient_sampling_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .experiments
+            .transient_sampling_report(revision, name)
+    }
+
     /// Evaluate the saved logarithmic frequency grid for one revision.
     pub fn ac_decades_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -13848,6 +13859,27 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn transient_sampling_rejects_stop_times_shorter_than_a_step() {
+        let invalid = transient_experiment_fixture(3, 4);
+        let error = invalid.transient_sampling_report(1, "startup").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("stop_ns cannot be shorter than step_ns")
+        );
+        let partial = transient_experiment_fixture(7, 3);
+        assert_eq!(
+            partial.transient_sampling_report(1, "startup").unwrap()["points_ns"],
+            serde_json::json!([0, 3, 6, 7])
+        );
+        let aligned = transient_experiment_fixture(6, 3);
+        assert_eq!(
+            aligned.transient_sampling_report(1, "startup").unwrap()["points_ns"],
+            serde_json::json!([0, 3, 6])
+        );
     }
 
     #[test]

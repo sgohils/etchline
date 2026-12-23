@@ -39,6 +39,32 @@ impl Experiments {
         !self.has_dc_sweeps() && !self.has_ac_decades() && !self.has_transient_samples()
     }
 
+    pub(crate) fn transient_sampling_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let sampling = self
+            .transient_samples
+            .get(name)
+            .ok_or_else(|| format!("unknown transient sampling grid {name:?}"))?;
+        if sampling.stop_ns < sampling.step_ns {
+            return Err("transient stop_ns cannot be shorter than step_ns".into());
+        }
+        if sampling.stop_ns.div_ceil(sampling.step_ns) > 10_000 {
+            return Err("transient sampling is limited to 10001 points".into());
+        }
+        let steps = sampling.stop_ns / sampling.step_ns;
+        let mut points: Vec<_> = (0..=steps).map(|index| index * sampling.step_ns).collect();
+        if points.last() != Some(&sampling.stop_ns) {
+            points.push(sampling.stop_ns);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"sampling_id":name,"inputs":sampling,
+            "outcome":"resolved","points_ns":points,
+        }))
+    }
+
     pub(crate) fn ac_decades_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let sweep = self
             .ac_decades
