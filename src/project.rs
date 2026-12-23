@@ -147,6 +147,7 @@ const THERMAL_TEMPERATURE_MARGIN_FORMAT: u32 = 125;
 const SPICE_LOCAL_MODEL_FILE_FORMAT: u32 = 126;
 const SPICE_SUBCIRCUIT_BINDING_FORMAT: u32 = 127;
 const SPICE_CORNER_SELECTION_FORMAT: u32 = 128;
+const SPICE_INCLUDE_GRAPH_FORMAT: u32 = 129;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -330,6 +331,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_LOCAL_MODEL_FILE_FORMAT
             | SPICE_SUBCIRCUIT_BINDING_FORMAT
             | SPICE_CORNER_SELECTION_FORMAT
+            | SPICE_INCLUDE_GRAPH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -352,7 +354,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 126] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 127] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -536,6 +538,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 126] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_INCLUDE_GRAPH_FORMAT,
+            "spice_include_graphs",
+            board.spice_models.has_include_graphs(),
         ),
         (
             SPICE_CORNER_SELECTION_FORMAT,
@@ -4543,6 +4550,7 @@ impl Project {
                 | SPICE_LOCAL_MODEL_FILE_FORMAT
                 | SPICE_SUBCIRCUIT_BINDING_FORMAT
                 | SPICE_CORNER_SELECTION_FORMAT
+                | SPICE_INCLUDE_GRAPH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4834,6 +4842,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_INCLUDE_GRAPH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_models.has_include_graphs())
+        {
+            return Err("SPICE include graphs require Etchline project format 129".into());
         }
         if project.format < SPICE_CORNER_SELECTION_FORMAT
             && project
@@ -12953,6 +12969,41 @@ mod tests {
             before
         );
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    fn spice_include_graph_fixture() -> Project {
+        use serde_json::json;
+        let mut project = spice_local_model_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_spice_local_model_file","id":"bias","model":{"relative_path":"models/bias.lib"}}),
+                json!({"op":"set_spice_include_graph","id":"main","graph":{
+                    "includes":{"amplifier":["bias"],"bias":["amplifier"]},
+                }}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_include_graph_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-spice-graph-{}.etch", std::process::id()));
+        let project = spice_include_graph_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_INCLUDE_GRAPH_FORMAT);
+        let models = serde_json::to_value(&reopened.board(2).unwrap().spice_models).unwrap();
+        assert_eq!(
+            models["include_graphs"],
+            serde_json::json!({
+                "main":{"includes":{"amplifier":["bias"],"bias":["amplifier"]}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

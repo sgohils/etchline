@@ -18,6 +18,8 @@ pub struct SpiceModels {
     subcircuit_bindings: BTreeMap<String, SubcircuitBinding>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     corner_selections: BTreeMap<String, CornerSelection>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    include_graphs: BTreeMap<String, IncludeGraph>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,6 +57,12 @@ struct SubcircuitBinding {
 struct CornerSelection {
     model_id: String,
     corner: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct IncludeGraph {
+    includes: BTreeMap<String, BTreeSet<String>>,
 }
 
 fn validate_spice_name(name: &str) -> Result<()> {
@@ -208,6 +216,28 @@ impl SpiceModels {
         !self.corner_selections.is_empty()
     }
 
+    pub(crate) fn has_include_graphs(&self) -> bool {
+        !self.include_graphs.is_empty()
+    }
+
+    fn validate_include_graph(&self, graph: &IncludeGraph) -> Result<()> {
+        if graph.includes.is_empty() {
+            return Err("SPICE include graph needs at least one model".into());
+        }
+        for (parent, includes) in &graph.includes {
+            self.local_file(parent)?;
+            for included in includes {
+                if !graph.includes.contains_key(included) {
+                    return Err(format!(
+                        "model {parent:?} includes undeclared graph member {included:?}"
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, model) in &self.local_files {
             id(name)?;
@@ -222,6 +252,10 @@ impl SpiceModels {
             id(name)?;
             self.local_file(&selection.model_id)?;
             validate_spice_name(&selection.corner)?;
+        }
+        for (name, graph) in &self.include_graphs {
+            id(name)?;
+            self.validate_include_graph(graph)?;
         }
         Ok(())
     }
@@ -278,6 +312,24 @@ impl SetSpiceCornerSelection {
         let models = &mut board.spice_models;
         models.local_file(&self.selection.model_id)?;
         models.corner_selections.insert(self.id, self.selection);
+        Ok(())
+    }
+}
+
+/// Record explicit include dependencies between named local models.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceIncludeGraph {
+    id: String,
+    graph: IncludeGraph,
+}
+
+impl SetSpiceIncludeGraph {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let models = &mut board.spice_models;
+        models.validate_include_graph(&self.graph)?;
+        models.include_graphs.insert(self.id, self.graph);
         Ok(())
     }
 }

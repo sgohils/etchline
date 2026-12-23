@@ -756,6 +756,13 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_include_graph",json!({
+            "id":name,"graph":{"type":"object","additionalProperties":false,
+                "required":["includes"],"properties":{"includes":{
+                    "type":"object","minProperties":1,"propertyNames":name,
+                    "additionalProperties":{"type":"array","uniqueItems":true,"items":name}
+                }}}
+        }), &["id","graph"]),
         edit("set_spice_corner_selection",json!({
             "id":name,"selection":{"type":"object","additionalProperties":false,
                 "required":["model_id","corner"],"properties":{
