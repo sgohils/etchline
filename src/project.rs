@@ -4391,6 +4391,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare each proposed radius with its explicitly specified minimum.
+    pub fn flex_bend_radius_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.board(revision)?
+            .flex_construction
+            .bend_radius_reports(revision)
+    }
+
     /// Compare the saved bend axis locations at two revisions.
     pub fn compare_flex_bend_axes(
         &self,
@@ -16358,6 +16365,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn tight_flex_fold_falls_below_the_specified_bend_radius() {
+        let project = flex_bend_radius_fixture(false);
+        let reports = project.flex_bend_radius_reports(3).unwrap();
+        assert_eq!(reports[0]["radius_id"], "equal");
+        assert_eq!(reports[0]["outcome"], "within_limit");
+        assert_eq!(reports[1]["radius_id"], "tight");
+        assert_eq!(reports[1]["axis_id"], "axis");
+        assert_eq!(reports[1]["region_id"], "hinge");
+        assert_eq!(reports[1]["shortfall_um"], 200);
+        assert_eq!(reports[1]["outcome"], "below_minimum");
     }
 
     #[test]

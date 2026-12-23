@@ -55,6 +55,18 @@ impl FlexConstruction {
             .ok_or_else(|| format!("unknown flex bend axis {name:?}").into())
     }
 
+    pub(crate) fn bend_radius_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.bend_radii.iter().map(|(name,check)| {
+            let axis = self.axis(&check.axis_id)?;
+            let shortfall = check.minimum_um.saturating_sub(check.proposed_um);
+            Ok(serde_json::json!({
+                "revision":revision,"radius_id":name,"axis_id":check.axis_id,"region_id":axis.region_id,
+                "minimum_um":check.minimum_um,"proposed_um":check.proposed_um,"shortfall_um":shortfall,
+                "outcome":if shortfall > 0 { "below_minimum" } else { "within_limit" },
+            }))
+        }).collect()
+    }
+
     pub(crate) fn bend_axis_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let axis = self.axis(name)?;
         let mut endpoints = axis.endpoints;
