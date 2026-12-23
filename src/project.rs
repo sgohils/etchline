@@ -168,6 +168,7 @@ const COMPONENT_TOLERANCE_FORMAT: u32 = 146;
 const CORRELATED_TOLERANCE_FORMAT: u32 = 147;
 const TOLERANCE_SAMPLE_SET_FORMAT: u32 = 148;
 const TOLERANCE_CORNER_PLAN_FORMAT: u32 = 149;
+const TOLERANCE_YIELD_STUDY_FORMAT: u32 = 150;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -372,6 +373,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CORRELATED_TOLERANCE_FORMAT
             | TOLERANCE_SAMPLE_SET_FORMAT
             | TOLERANCE_CORNER_PLAN_FORMAT
+            | TOLERANCE_YIELD_STUDY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -394,7 +396,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 147] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 148] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -578,6 +580,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 147] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TOLERANCE_YIELD_STUDY_FORMAT,
+            "tolerance_yield_studies",
+            board.tolerance_studies.has_yield_studies(),
         ),
         (
             TOLERANCE_CORNER_PLAN_FORMAT,
@@ -5143,6 +5150,7 @@ impl Project {
                 | CORRELATED_TOLERANCE_FORMAT
                 | TOLERANCE_SAMPLE_SET_FORMAT
                 | TOLERANCE_CORNER_PLAN_FORMAT
+                | TOLERANCE_YIELD_STUDY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5434,6 +5442,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TOLERANCE_YIELD_STUDY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.tolerance_studies.has_yield_studies())
+        {
+            return Err("tolerance yield studies require Etchline project format 150".into());
         }
         if project.format < TOLERANCE_CORNER_PLAN_FORMAT
             && project
@@ -14997,6 +15013,44 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn tolerance_yield_input() -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_tolerance_yield_study","id":"pilot","study":{"cases":{
+                "A01":"pass","A02":"pass","A03":"pass","A04":"fail","A05":"pass",
+                "A06":"pass","A07":"pass","A08":"pass","A09":"fail","A10":"pass",
+            }},
+        })
+    }
+
+    fn tolerance_yield_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(tolerance_yield_input())?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn tolerance_yield_study_cases_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-tolerance-yield-{}.etch",
+            std::process::id()
+        ));
+        let project = tolerance_yield_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TOLERANCE_YIELD_STUDY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().tolerance_studies).unwrap();
+        assert_eq!(
+            inputs["yield_studies"]["pilot"],
+            tolerance_yield_input()["study"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

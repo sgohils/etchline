@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_tolerance_yield_study",json!({
+            "id":name,"study":{"type":"object","additionalProperties":false,
+                "required":["cases"],"properties":{
+                    "cases":{"type":"object","minProperties":1,"maxProperties":10000,
+                        "additionalProperties":{"enum":["pass","fail"]}}
+                }}
+        }), &["id","study"]),
         edit("set_tolerance_corner_plan",json!({
             "id":name,"plan":{"type":"object","additionalProperties":false,
                 "required":["corners"],"properties":{

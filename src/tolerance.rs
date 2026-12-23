@@ -17,6 +17,8 @@ pub struct ToleranceStudies {
     sample_sets: BTreeMap<String, SampleSet>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     corner_plans: BTreeMap<String, CornerPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    yield_studies: BTreeMap<String, YieldStudy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -72,6 +74,7 @@ impl ToleranceStudies {
             && !self.has_correlations()
             && !self.has_sample_sets()
             && !self.has_corner_plans()
+            && !self.has_yield_studies()
     }
 
     fn range(&self, name: &str) -> Result<&ComponentRange> {
@@ -173,6 +176,10 @@ impl ToleranceStudies {
         }))
     }
 
+    pub(crate) fn has_yield_studies(&self) -> bool {
+        !self.yield_studies.is_empty()
+    }
+
     pub(crate) fn has_corner_plans(&self) -> bool {
         !self.corner_plans.is_empty()
     }
@@ -205,6 +212,10 @@ impl ToleranceStudies {
         for (name, plan) in &self.corner_plans {
             id(name)?;
             plan.validate(self)?;
+        }
+        for (name, study) in &self.yield_studies {
+            id(name)?;
+            study.validate()?;
         }
         Ok(())
     }
@@ -394,6 +405,51 @@ impl SetToleranceCornerPlan {
             .tolerance_studies
             .corner_plans
             .insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct YieldStudy {
+    cases: BTreeMap<String, CaseOutcome>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CaseOutcome {
+    Pass,
+    Fail,
+}
+
+impl YieldStudy {
+    fn validate(&self) -> Result<()> {
+        if !(1..=10_000).contains(&self.cases.len()) {
+            return Err("a tolerance yield study requires 1 to 10000 measured cases".into());
+        }
+        for name in self.cases.keys() {
+            id(name)?;
+        }
+        Ok(())
+    }
+}
+
+/// Store case-level measured pass or fail results for a yield study.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetToleranceYieldStudy {
+    id: String,
+    study: YieldStudy,
+}
+
+impl SetToleranceYieldStudy {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.study.validate()?;
+        board
+            .tolerance_studies
+            .yield_studies
+            .insert(self.id, self.study);
         Ok(())
     }
 }
