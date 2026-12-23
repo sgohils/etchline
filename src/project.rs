@@ -16397,6 +16397,18 @@ mod tests {
     }
 
     #[test]
+    fn flex_radius_review_bytes_ignore_independent_input_order() {
+        let review = |reverse| {
+            let report = flex_bend_radius_fixture(reverse)
+                .flex_bend_radius_review(3)
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn flex_bend_radius_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-flex-radius-{}.etch", std::process::id()));
