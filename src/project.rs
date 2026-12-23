@@ -177,6 +177,7 @@ const CLOCK_DOMAIN_CROSSING_FORMAT: u32 = 155;
 const CHANNEL_CONNECTOR_DELAY_FORMAT: u32 = 156;
 const CHANNEL_PACKAGE_SKEW_FORMAT: u32 = 157;
 const CHANNEL_CABLE_DELAY_FORMAT: u32 = 158;
+const CHANNEL_DESKEW_WINDOW_FORMAT: u32 = 159;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -390,6 +391,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANNEL_CONNECTOR_DELAY_FORMAT
             | CHANNEL_PACKAGE_SKEW_FORMAT
             | CHANNEL_CABLE_DELAY_FORMAT
+            | CHANNEL_DESKEW_WINDOW_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -412,7 +414,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 156] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 157] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -596,6 +598,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 156] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANNEL_DESKEW_WINDOW_FORMAT,
+            "channel_deskew_windows",
+            board.channel_budgets.has_deskew_windows(),
         ),
         (
             CHANNEL_CABLE_DELAY_FORMAT,
@@ -5403,6 +5410,7 @@ impl Project {
                 | CHANNEL_CONNECTOR_DELAY_FORMAT
                 | CHANNEL_PACKAGE_SKEW_FORMAT
                 | CHANNEL_CABLE_DELAY_FORMAT
+                | CHANNEL_DESKEW_WINDOW_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5694,6 +5702,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANNEL_DESKEW_WINDOW_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.channel_budgets.has_deskew_windows())
+        {
+            return Err("channel deskew windows require Etchline project format 159".into());
         }
         if project.format < CHANNEL_CABLE_DELAY_FORMAT
             && project
@@ -15833,6 +15849,60 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn channel_deskew_fixture(reverse: bool) -> Project {
+        use serde_json::json;
+        let mut project = channel_pair_fixture();
+        project
+            .apply(1, |board| {
+                for (name, positive, negative) in [("lane2", "P2", "N2"), ("lane3", "P3", "N3")] {
+                    board.nets.insert(positive.into(), Default::default());
+                    board.nets.insert(negative.into(), Default::default());
+                    let input = serde_json::from_value(json!({
+                        "op":"differential_pair","id":name,"nets":[positive,negative],
+                        "spacing_mm":0.3,"width_mm":0.2,
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                let mut windows = [("rx", 300), ("wide", 600)];
+                if reverse {
+                    windows.reverse();
+                }
+                for (name, range) in windows {
+                    let input = serde_json::from_value(json!({
+                        "op":"set_channel_deskew_window","id":name,"window":{
+                            "reference_lane":"lane","window_fs":range,
+                            "lane_delays_fs":{"lane":1000,"lane2":1200,"lane3":1500},
+                        },
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn channel_deskew_window_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-channel-deskew-{}.etch",
+            std::process::id()
+        ));
+        let project = channel_deskew_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANNEL_DESKEW_WINDOW_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().channel_budgets).unwrap();
+        assert_eq!(
+            inputs["deskew_windows"]["rx"],
+            serde_json::json!({
+                "reference_lane":"lane","window_fs":300,"lane_delays_fs":{"lane":1000,"lane2":1200,"lane3":1500},
+            })
+        );
+        assert_eq!(inputs["deskew_windows"]["wide"]["window_fs"], 600);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

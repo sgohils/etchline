@@ -13,6 +13,8 @@ pub struct ChannelBudgets {
     package_skews: BTreeMap<String, PackageSkew>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cable_delays: BTreeMap<String, CableDelay>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    deskew_windows: BTreeMap<String, DeskewWindow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -52,7 +54,10 @@ impl ConnectorDelays {
 
 impl ChannelBudgets {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_connector_delays() && !self.has_package_skews() && !self.has_cable_delays()
+        !self.has_connector_delays()
+            && !self.has_package_skews()
+            && !self.has_cable_delays()
+            && !self.has_deskew_windows()
     }
 
     pub(crate) fn cable_delay_report(
@@ -113,6 +118,10 @@ impl ChannelBudgets {
         }))
     }
 
+    pub(crate) fn has_deskew_windows(&self) -> bool {
+        !self.deskew_windows.is_empty()
+    }
+
     pub(crate) fn has_cable_delays(&self) -> bool {
         !self.cable_delays.is_empty()
     }
@@ -137,6 +146,10 @@ impl ChannelBudgets {
         for (name, cable) in &self.cable_delays {
             id(name)?;
             cable.validate(board)?;
+        }
+        for (name, window) in &self.deskew_windows {
+            id(name)?;
+            window.validate(board)?;
         }
         Ok(())
     }
@@ -250,6 +263,51 @@ impl SetChannelCableDelay {
             .channel_budgets
             .cable_delays
             .insert(self.id, self.cable);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DeskewWindow {
+    reference_lane: String,
+    window_fs: u64,
+    lane_delays_fs: BTreeMap<String, u64>,
+}
+
+impl DeskewWindow {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !(2..=1000).contains(&self.lane_delays_fs.len()) {
+            return Err("a receiver deskew window requires 2 to 1000 differential pairs".into());
+        }
+        if !self.lane_delays_fs.contains_key(&self.reference_lane) {
+            return Err(
+                format!("missing receiver reference lane {:?}", self.reference_lane).into(),
+            );
+        }
+        for lane in self.lane_delays_fs.keys() {
+            validate_pair(board, lane)?;
+        }
+        Ok(())
+    }
+}
+
+/// Store arrival times and the receiver's allowed distance from a reference lane.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetChannelDeskewWindow {
+    id: String,
+    window: DeskewWindow,
+}
+
+impl SetChannelDeskewWindow {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.window.validate(board)?;
+        board
+            .channel_budgets
+            .deskew_windows
+            .insert(self.id, self.window);
         Ok(())
     }
 }
