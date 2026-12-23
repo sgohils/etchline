@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    CorrelatedTolerance {
+        revision: u64,
+        variation_id: String,
+    },
     WaveformCrossing {
         revision: u64,
         crossing_id: String,
@@ -1803,6 +1807,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::CorrelatedTolerance { .. }
                             | Transaction::WaveformCrossing { .. }
                             | Transaction::ExperimentAcDecades { .. }
                             | Transaction::SpicePassiveValue { .. }
@@ -1881,6 +1886,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::CorrelatedTolerance {
+                                revision,
+                                variation_id,
+                            } => {
+                                return p.correlated_tolerance_report(revision, &variation_id);
                             }
                             Transaction::WaveformCrossing {
                                 revision,

@@ -3253,3 +3253,40 @@ fn mcp_waveform_crossings_observe_each_selected_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_correlated_tolerances_report_values_from_each_revision() {
+    let dir = temporary("correlated-tolerances");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let member = |name| {
+        json!({"op":"set_component_tolerance","component":name,
+        "range":{"unit":"microohm","nominal":100_000_000,"tolerance_ppm":50_000}})
+    };
+    let variation = |position| {
+        json!({"op":"set_correlated_tolerance","id":"matched",
+        "variation":{"members":["R1","R2"],"position_ppm":position}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[member("R1"),member("R2"),variation(500_000)]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[variation(-500_000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, position, value) in [(1, 500_000, 102_500_000), (2, -500_000, 97_500_000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"correlated_tolerance","revision":revision,"variation_id":"matched",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["variation_id"], "matched");
+        assert_eq!(report["position_ppm"], position);
+        assert_eq!(report["members"][0]["value"], value);
+        assert_eq!(report["members"][1]["value"], value);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
