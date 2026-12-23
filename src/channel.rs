@@ -55,6 +55,20 @@ impl ChannelBudgets {
         !self.has_connector_delays() && !self.has_package_skews() && !self.has_cable_delays()
     }
 
+    pub(crate) fn cable_delay_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .cable_delays
+            .get(name)
+            .ok_or_else(|| format!("unknown channel cable delay {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"delay_fs":record.delay()?,
+        }))
+    }
+
     pub(crate) fn package_skew_report(
         &self,
         board: &Board,

@@ -4349,6 +4349,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve cable delay from length and propagation rate at a saved revision.
+    pub fn channel_cable_delay_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .channel_budgets
+            .cable_delay_report(revision, name)
+    }
+
     /// Sum signed package offsets using the pair's stored leg order.
     pub fn channel_package_skew_report(
         &self,
@@ -15745,6 +15756,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn doubling_cable_length_doubles_the_propagation_delay() {
+        let mut project = channel_cable_delay_fixture();
+        let first = project.channel_cable_delay_report(2, "cable").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(channel_cable_delay_input(200_000))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.channel_cable_delay_report(3, "cable").unwrap();
+        assert_eq!(first["delay_fs"], 500_000);
+        assert_eq!(second["delay_fs"], 1_000_000);
+        assert_eq!(
+            first["inputs"]["propagation_fs_per_mm"],
+            second["inputs"]["propagation_fs_per_mm"]
+        );
     }
 
     #[test]
