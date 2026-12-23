@@ -4223,6 +4223,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish the run state together with its selected revision identity.
+    pub fn export_experiment_run(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.experiment_run_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "experiment-run-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "experiment-run-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Report captured jobs and the cancellation state at a chosen revision.
     pub fn experiment_run_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?.experiments.run_report(revision, name)

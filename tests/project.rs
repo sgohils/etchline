@@ -7866,3 +7866,72 @@ fn offline_experiment_review_finding_names_the_parameter_plan() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn experiment_cancellation_archive_reopens_with_completed_jobs() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("batch.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"set_experiment_parameter_plan","id":"bias","plan":{
+                    "corners":["typical"],"parameter_values":{"bias_mv":[10,20]},
+                }}),
+                json!({"op":"record_experiment_run","id":"batch","plan_id":"bias","completed_jobs":["typical/bias_mv=10"]}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"cancel_experiment_run","id":"batch","reason":"Bench unavailable",
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    }).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("batch.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["experiment-run", "2", "batch"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("experiment-run-source.json");
+    let report = read("experiment-run-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 2);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(source["parent"], 1);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["run_id"], "batch");
+    assert_eq!(report["outcome"], "cancelled");
+    assert_eq!(report["jobs"][0]["job"]["id"], "typical/bias_mv=10");
+    assert_eq!(report["jobs"][0]["status"], "completed");
+    assert_eq!(report["jobs"][1]["status"], "cancelled");
+    fs::remove_dir_all(offline).unwrap();
+}
