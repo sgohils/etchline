@@ -61,6 +61,36 @@ impl ClockDistribution {
             .ok_or_else(|| format!("unknown clock source {name:?}").into())
     }
 
+    pub(crate) fn domain_crossing_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let crossing = self
+            .domain_crossings
+            .get(name)
+            .ok_or_else(|| format!("unknown clock domain crossing {name:?}"))?;
+        let (outcome, message) = match &crossing.synchronizer {
+            None => (
+                "unsynchronized",
+                format!(
+                    "Signal {} crosses from {} to {} without a declared synchronizer.",
+                    crossing.signal, crossing.from_domain, crossing.to_domain,
+                ),
+            ),
+            Some(reference) => (
+                "synchronizer_declared",
+                format!(
+                    "Signal {} crossing from {} to {} declares synchronizer {reference}.",
+                    crossing.signal, crossing.from_domain, crossing.to_domain,
+                ),
+            ),
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"crossing_id":name,"inputs":crossing,"outcome":outcome,"message":message,
+        }))
+    }
+
     pub(crate) fn jitter_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.jitter_budgets.iter().map(|(name,budget)| {
             let missing: Vec<_> = budget.contributions_fs.iter()

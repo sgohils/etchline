@@ -4328,6 +4328,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect the two domains and synchronizer declaration of a named crossing.
+    pub fn clock_domain_crossing_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .clock_distribution
+            .domain_crossing_report(revision, name)
+    }
+
     /// Annotate unknown and over-limit jitter budgets by input record.
     pub fn clock_jitter_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.clock_jitter_reports(revision)?;
@@ -15495,6 +15506,24 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn unsynchronized_clock_crossing_identifies_both_domains() {
+        let project = clock_domain_crossing_fixture();
+        let report = project.clock_domain_crossing_report(1, "ready").unwrap();
+        assert_eq!(report["crossing_id"], "ready");
+        assert_eq!(report["inputs"]["from_domain"], "sensor");
+        assert_eq!(report["inputs"]["to_domain"], "core");
+        assert_eq!(report["outcome"], "unsynchronized");
+        assert!(
+            report["message"]
+                .as_str()
+                .unwrap()
+                .contains("from sensor to core")
+        );
+        let declared = project.clock_domain_crossing_report(1, "busy").unwrap();
+        assert_eq!(declared["outcome"], "synchronizer_declared");
     }
 
     #[test]
