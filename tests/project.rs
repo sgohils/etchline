@@ -9073,3 +9073,19 @@ fn cli_hdi_lamination_report_names_stage_order_and_buried_pair() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_hdi_lamination_plans_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_hdi_lamination_fixture(&first, "outer-a");
+    write_hdi_lamination_fixture(&second, "outer-b");
+    let a = inspect_hdi_lamination(&first);
+    let b = inspect_hdi_lamination(&second);
+    assert_eq!(a["plan_id"], b["plan_id"]);
+    assert_eq!(a["first_outer_stage"], "outer-a");
+    assert_eq!(b["first_outer_stage"], "outer-b");
+    assert_eq!(inspect_hdi_lamination(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
