@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flex_bend_radius",json!({
+            "id":name,"radius":{"type":"object","additionalProperties":false,
+                "required":["axis_id","proposed_um","minimum_um"],"properties":{
+                    "axis_id":name,
+                    "proposed_um":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                    "minimum_um":{"type":"integer","minimum":1,"maximum":4294967295u64}
+                }}
+        }), &["id","radius"]),
         edit("set_flex_bend_axis",json!({
             "id":name,"region_id":name,
             "endpoints_mm":{"type":"array","minItems":2,"maxItems":2,"items":point}

@@ -182,6 +182,7 @@ const CHANNEL_UNCERTAINTY_FORMAT: u32 = 160;
 const FLEX_REGION_FORMAT: u32 = 161;
 const FLEX_LAYER_AVAILABILITY_FORMAT: u32 = 162;
 const FLEX_BEND_AXIS_FORMAT: u32 = 163;
+const FLEX_BEND_RADIUS_FORMAT: u32 = 164;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -400,6 +401,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLEX_REGION_FORMAT
             | FLEX_LAYER_AVAILABILITY_FORMAT
             | FLEX_BEND_AXIS_FORMAT
+            | FLEX_BEND_RADIUS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -422,7 +424,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 161] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 162] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -606,6 +608,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 161] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLEX_BEND_RADIUS_FORMAT,
+            "flex_bend_radii",
+            board.flex_construction.has_bend_radii(),
         ),
         (
             FLEX_BEND_AXIS_FORMAT,
@@ -5550,6 +5557,7 @@ impl Project {
                 | FLEX_REGION_FORMAT
                 | FLEX_LAYER_AVAILABILITY_FORMAT
                 | FLEX_BEND_AXIS_FORMAT
+                | FLEX_BEND_RADIUS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5841,6 +5849,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLEX_BEND_RADIUS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flex_construction.has_bend_radii())
+        {
+            return Err("flex bend radius checks require Etchline project format 164".into());
         }
         if project.format < FLEX_BEND_AXIS_FORMAT
             && project
@@ -16320,6 +16336,47 @@ mod tests {
             assert!(project.flex_bend_axis_report(3, "axis").is_err());
             assert_eq!(project.flex_bend_axis_report(2, "axis").unwrap(), before);
         }
+    }
+
+    fn flex_bend_radius_fixture(reverse: bool) -> Project {
+        let mut project = flex_axis_fixture();
+        project
+            .apply(2, |board| {
+                let mut radii = [("tight", 600), ("equal", 800)];
+                if reverse {
+                    radii.reverse();
+                }
+                for (name, proposed) in radii {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "op":"set_flex_bend_radius","id":name,"radius":{
+                            "axis_id":"axis","proposed_um":proposed,"minimum_um":800,
+                        },
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flex_bend_radius_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-flex-radius-{}.etch", std::process::id()));
+        let project = flex_bend_radius_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLEX_BEND_RADIUS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().flex_construction).unwrap();
+        assert_eq!(
+            inputs["bend_radii"],
+            serde_json::json!({
+                "equal":{"axis_id":"axis","proposed_um":800,"minimum_um":800},
+                "tight":{"axis_id":"axis","proposed_um":600,"minimum_um":800},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -13,6 +13,8 @@ pub struct FlexConstruction {
     layer_availability: BTreeMap<String, LayerAvailability>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     bend_axes: BTreeMap<String, BendAxis>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    bend_radii: BTreeMap<String, BendRadiusCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -35,7 +37,10 @@ fn validate_rect(rect: Rect) -> Result<()> {
 
 impl FlexConstruction {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_regions() && !self.has_layer_availability() && !self.has_bend_axes()
+        !self.has_regions()
+            && !self.has_layer_availability()
+            && !self.has_bend_axes()
+            && !self.has_bend_radii()
     }
 
     fn region(&self, name: &str) -> Result<&FlexRegion> {
@@ -107,6 +112,10 @@ impl FlexConstruction {
         }))
     }
 
+    pub(crate) fn has_bend_radii(&self) -> bool {
+        !self.bend_radii.is_empty()
+    }
+
     pub(crate) fn has_bend_axes(&self) -> bool {
         !self.bend_axes.is_empty()
     }
@@ -132,6 +141,10 @@ impl FlexConstruction {
         for (name, axis) in &self.bend_axes {
             id(name)?;
             axis.validate(self)?;
+        }
+        for (name, check) in &self.bend_radii {
+            id(name)?;
+            check.validate(self)?;
         }
         Ok(())
     }
@@ -257,6 +270,44 @@ impl SetFlexBendAxis {
         };
         axis.validate(&board.flex_construction)?;
         board.flex_construction.bend_axes.insert(self.id, axis);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BendRadiusCheck {
+    axis_id: String,
+    proposed_um: u32,
+    minimum_um: u32,
+}
+
+impl BendRadiusCheck {
+    fn validate(&self, flex: &FlexConstruction) -> Result<()> {
+        flex.axis(&self.axis_id)?;
+        if self.proposed_um == 0 || self.minimum_um == 0 {
+            return Err("flex proposed and minimum radii must both be positive".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a proposed fold radius and the specified minimum for its axis.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlexBendRadius {
+    id: String,
+    radius: BendRadiusCheck,
+}
+
+impl SetFlexBendRadius {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.radius.validate(&board.flex_construction)?;
+        board
+            .flex_construction
+            .bend_radii
+            .insert(self.id, self.radius);
         Ok(())
     }
 }
