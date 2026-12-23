@@ -287,6 +287,57 @@ impl DcNetworks {
         !self.temperature_models.is_empty()
     }
 
+    pub(crate) fn island_study_report(
+        &self,
+        revision: u64,
+        network: &str,
+        study_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let study = self
+            .island_studies
+            .get(network)
+            .and_then(|studies| studies.get(study_id))
+            .ok_or_else(|| format!("unknown DC island study {study_id:?} in {network:?}"))?;
+        let graph = self.branch_graph(network)?;
+        let mut remaining: BTreeSet<_> = graph.keys().copied().collect();
+        let mut components = Vec::new();
+        let mut floating_count = 0;
+        while let Some(first) = remaining.pop_first() {
+            let mut nodes = BTreeSet::new();
+            let mut visit = vec![first];
+            while let Some(node) = visit.pop() {
+                nodes.insert(node);
+                for &neighbor in &graph[node] {
+                    if remaining.remove(neighbor) {
+                        visit.push(neighbor);
+                    }
+                }
+            }
+            let mut has_source = false;
+            let node_voltages_uv: BTreeMap<_, _> = nodes
+                .iter()
+                .map(|&node| {
+                    let voltage = study.source_potentials_uv.get(node);
+                    has_source |= voltage.is_some();
+                    (node, voltage)
+                })
+                .collect();
+            if !has_source {
+                floating_count += 1;
+            }
+            components.push(json!({
+                "nodes":nodes,"node_voltages_uv":node_voltages_uv,
+                "outcome":if has_source {"has_source"} else {"floating"},
+            }));
+        }
+        Ok(json!({
+            "revision":revision,"network_id":network,"study_id":study_id,"study":study,
+            "components":components,"floating_count":floating_count,
+        }))
+    }
+
     pub(crate) fn has_island_studies(&self) -> bool {
         !self.island_studies.is_empty()
     }

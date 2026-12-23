@@ -3704,6 +3704,18 @@ impl Project {
             .temperature_review(revision, network)
     }
 
+    /// Identify which connected branch components have prescribed source potentials.
+    pub fn dc_island_study_report(
+        &self,
+        revision: u64,
+        network: &str,
+        study: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .island_study_report(revision, network, study)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11570,6 +11582,24 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn floating_dc_island_nodes_have_no_solved_voltage() {
+        use serde_json::json;
+        let project = dc_island_study_fixture();
+        let report = project
+            .dc_island_study_report(2, "source", "review")
+            .unwrap();
+        assert_eq!(report["floating_count"], 1);
+        assert_eq!(
+            report["components"],
+            json!([
+                {"nodes":["island-a","island-b"],"node_voltages_uv":{"island-a":null,"island-b":null},
+                    "outcome":"floating"},
+                {"nodes":["load","supply"],"node_voltages_uv":{"load":null,"supply":3300000},"outcome":"has_source"},
+            ])
+        );
     }
 
     #[test]
