@@ -4216,6 +4216,23 @@ impl Project {
         Ok(report)
     }
 
+    /// Return the jobs and an explanation linked to the source parameter plan.
+    pub fn experiment_parameter_plan_review(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let report = self.experiment_parameter_plan_report(revision, name)?;
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "report":report,"findings":[{
+                "kind":"parameter_plan_expansion","plan_id":name,
+                "job_count":report["job_count"],
+                "message":"The plan assigns one value per parameter to each job and repeats the assignments for every selected corner.",
+            }],
+        }))
+    }
+
     /// Enumerate the selected experiment parameter and corner combinations.
     pub fn experiment_parameter_plan_report(
         &self,

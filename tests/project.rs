@@ -7815,3 +7815,54 @@ fn cli_dc_sweep_ids_resolve_only_in_the_open_project() {
     assert_eq!(inspect_dc_sweep(&first), quarter);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_experiment_review_finding_names_the_parameter_plan() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let path = workspace.join("plan.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_experiment_parameter_plan","id":"temperature","plan":{
+                    "corners":["cold","hot","typical"],"parameter_values":{"bias_mv":[10,20]},
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["experiment-parameter-review", "1", "temperature"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let report: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &report["findings"][0];
+    assert_eq!(finding["plan_id"], report["report"]["plan_id"]);
+    assert_eq!(finding["job_count"], 6);
+    assert_eq!(
+        report["report"]["inputs"]["parameter_values"]["bias_mv"],
+        json!([10, 20])
+    );
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("every selected corner")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
