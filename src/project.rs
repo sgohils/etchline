@@ -11405,6 +11405,32 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_dc_contact_names_the_missing_resistance() {
+        let mut project = dc_contact_fixture();
+        let before = project.dc_contact_report(2, "source", "connector").unwrap();
+        let err = project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_contact_resistance","network_id":"source","id":"connector",
+                    "contact":{"branch_id":"feed"},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("missing field `resistance_nano_ohms`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(project.dc_contact_report(3, "source", "connector").is_err());
+        assert_eq!(
+            project.dc_contact_report(2, "source", "connector").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn dc_contact_resistance_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-dc-contact-{}.etch", std::process::id()));
