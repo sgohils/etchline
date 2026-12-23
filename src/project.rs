@@ -3799,6 +3799,21 @@ impl Project {
             .source_sharing_report(revision, network, sharing)
     }
 
+    /// Compare source-sharing selections and their solved branch currents.
+    pub fn compare_dc_source_sharing(
+        &self,
+        from: u64,
+        to: u64,
+        network: &str,
+        sharing: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.dc_source_sharing_report(from, network, sharing)?,
+            "new":self.dc_source_sharing_report(to, network, sharing)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11885,6 +11900,37 @@ mod tests {
         let second = report["outgoing_ua"]["alternate"].as_f64().unwrap();
         assert!((first - 400000.0).abs() < 0.001, "{first}");
         assert!((first - second).abs() < 0.001, "{first} vs {second}");
+    }
+
+    #[test]
+    fn dc_source_sharing_comparison_swaps_the_branch_selections_and_currents() {
+        let mut project = dc_source_sharing_fixture();
+        project.apply(2, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_dc_source_sharing","network_id":"main","id":"parallel","sharing":{
+                    "study_id":"loaded","source_node":"supply","branches":["feed","long"],"tolerance_ua":1,
+                },
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        let forward = project
+            .compare_dc_source_sharing(2, 3, "main", "parallel")
+            .unwrap();
+        let reverse = project
+            .compare_dc_source_sharing(3, 2, "main", "parallel")
+            .unwrap();
+        assert_eq!(
+            forward["old"]["sharing"]["branches"],
+            serde_json::json!(["alternate", "feed"])
+        );
+        assert_eq!(
+            forward["new"]["sharing"]["branches"],
+            serde_json::json!(["feed", "long"])
+        );
+        assert_eq!(forward["old"]["outcome"], "balanced");
+        assert_eq!(forward["new"]["outcome"], "imbalanced");
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
