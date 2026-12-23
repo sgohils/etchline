@@ -152,6 +152,7 @@ const SPICE_REDISTRIBUTION_FORMAT: u32 = 130;
 const SPICE_GROUND_ALIASES_FORMAT: u32 = 131;
 const SPICE_PASSIVE_VALUE_FORMAT: u32 = 132;
 const SPICE_CONTROLLED_SOURCE_FORMAT: u32 = 133;
+const SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT: u32 = 134;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -340,6 +341,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_GROUND_ALIASES_FORMAT
             | SPICE_PASSIVE_VALUE_FORMAT
             | SPICE_CONTROLLED_SOURCE_FORMAT
+            | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -362,7 +364,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 131] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 132] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -546,6 +548,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 131] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT,
+            "spice_hierarchical_subcircuits",
+            board.spice_netlists.has_hierarchical_subcircuits(),
         ),
         (
             SPICE_CONTROLLED_SOURCE_FORMAT,
@@ -4678,6 +4685,7 @@ impl Project {
                 | SPICE_GROUND_ALIASES_FORMAT
                 | SPICE_PASSIVE_VALUE_FORMAT
                 | SPICE_CONTROLLED_SOURCE_FORMAT
+                | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4969,6 +4977,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_netlists.has_hierarchical_subcircuits())
+        {
+            return Err(
+                "SPICE hierarchical subcircuits require Etchline project format 134".into(),
+            );
         }
         if project.format < SPICE_CONTROLLED_SOURCE_FORMAT
             && project
@@ -13445,6 +13463,57 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn spice_hierarchical_subcircuit_fixture(reverse: bool) -> Project {
+        use serde_json::json;
+        let mut project = nested_block_fixture();
+        project.apply(1, |board| {
+            board.nets.insert("SUPPLY".into(), Default::default());
+            for input in [
+                json!({"op":"set_spice_local_model_file","id":"model","model":{"relative_path":"model.lib"}}),
+                json!({"op":"set_spice_subcircuit_binding","id":"cell","binding":{
+                    "model_id":"model","subcircuit":"DemoCell","terminals":["VDD","VSS"]
+                }}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            let mut names = ["A", "B"];
+            if reverse {
+                names.reverse();
+            }
+            for name in names {
+                let input = serde_json::from_value(json!({
+                    "op":"set_spice_hierarchical_subcircuit","id":name,"instance":{
+                        "path":format!("root/{name}/stage"),"binding_id":"cell","nets":["SUPPLY","0"],
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_hierarchical_subcircuits_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-hierarchy-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_hierarchical_subcircuit_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().spice_netlists).unwrap();
+        assert_eq!(
+            inputs["hierarchical_subcircuits"],
+            serde_json::json!({
+                "A":{"path":"root/A/stage","binding_id":"cell","nets":["SUPPLY","0"]},
+                "B":{"path":"root/B/stage","binding_id":"cell","nets":["SUPPLY","0"]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

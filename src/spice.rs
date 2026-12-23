@@ -25,6 +25,8 @@ pub struct SpiceNetlists {
     passive_values: BTreeMap<String, PassiveValue>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     controlled_sources: BTreeMap<String, ControlledSource>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    hierarchical_subcircuits: BTreeMap<String, HierarchicalSubcircuit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -47,7 +49,14 @@ impl GroundAliases {
 
 impl SpiceNetlists {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_ground_aliases() && !self.has_passive_values() && !self.has_controlled_sources()
+        !self.has_ground_aliases()
+            && !self.has_passive_values()
+            && !self.has_controlled_sources()
+            && !self.has_hierarchical_subcircuits()
+    }
+
+    pub(crate) fn has_hierarchical_subcircuits(&self) -> bool {
+        !self.hierarchical_subcircuits.is_empty()
     }
 
     pub(crate) fn has_controlled_sources(&self) -> bool {
@@ -178,6 +187,14 @@ impl SpiceNetlists {
         for (source_id, source) in &self.controlled_sources {
             id(source_id)?;
             source.validate(board)?;
+        }
+        let mut occupied_paths = BTreeSet::new();
+        for (name, instance) in &self.hierarchical_subcircuits {
+            id(name)?;
+            instance.validate(board)?;
+            if !occupied_paths.insert(&instance.path) {
+                return Err(format!("duplicate SPICE subcircuit at {:?}", instance.path).into());
+            }
         }
         Ok(())
     }
@@ -311,6 +328,63 @@ impl SetSpiceControlledSource {
             .spice_netlists
             .controlled_sources
             .insert(self.id, self.source);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct HierarchicalSubcircuit {
+    path: String,
+    binding_id: String,
+    nets: Vec<String>,
+}
+
+impl HierarchicalSubcircuit {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.schematic.instance_template_id(&self.path)?;
+        let binding = board.spice_models.subcircuit_binding(&self.binding_id)?;
+        if self.nets.len() != binding.terminals.len() {
+            return Err(format!(
+                "SPICE subcircuit {:?} needs {} terminal nets in binding order",
+                self.binding_id,
+                binding.terminals.len(),
+            )
+            .into());
+        }
+        for net in &self.nets {
+            if net != "0" {
+                board.require_net(net)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Connect a schematic block instance to a SPICE subcircuit binding.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceHierarchicalSubcircuit {
+    id: String,
+    instance: HierarchicalSubcircuit,
+}
+
+impl SetSpiceHierarchicalSubcircuit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.instance.validate(board)?;
+        if board
+            .spice_netlists
+            .hierarchical_subcircuits
+            .iter()
+            .any(|(id, instance)| id != &self.id && instance.path == self.instance.path)
+        {
+            return Err(format!("duplicate SPICE subcircuit at {:?}", self.instance.path).into());
+        }
+        board
+            .spice_netlists
+            .hierarchical_subcircuits
+            .insert(self.id, self.instance);
         Ok(())
     }
 }

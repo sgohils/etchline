@@ -756,6 +756,13 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_hierarchical_subcircuit",json!({
+            "id":name,"instance":{"type":"object","additionalProperties":false,
+                "required":["path","binding_id","nets"],"properties":{
+                    "path":{"type":"string","pattern":"^root(/[A-Za-z0-9_-]{1,64})+$"},
+                    "binding_id":name,"nets":{"type":"array","items":{"type":"string","minLength":1}}
+                }}
+        }), &["id","instance"]),
         edit("set_spice_controlled_source",json!({
             "id":name,"source":{"type":"object","additionalProperties":false,
                 "required":["kind","output","control","gain_coefficient","gain_decimal_exponent"],

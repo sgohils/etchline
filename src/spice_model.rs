@@ -48,10 +48,10 @@ impl LocalModelFile {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct SubcircuitBinding {
-    model_id: String,
-    subcircuit: String,
-    terminals: Vec<String>,
+pub(crate) struct SubcircuitBinding {
+    pub(crate) model_id: String,
+    pub(crate) subcircuit: String,
+    pub(crate) terminals: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -149,6 +149,12 @@ impl SpiceModels {
         self.local_files.is_empty()
     }
 
+    pub(crate) fn subcircuit_binding(&self, id: &str) -> Result<&SubcircuitBinding> {
+        self.subcircuit_bindings
+            .get(id)
+            .ok_or_else(|| format!("unknown SPICE subcircuit binding {id:?}").into())
+    }
+
     pub(crate) fn subcircuit_report(
         &self,
         revision: u64,
@@ -156,10 +162,7 @@ impl SpiceModels {
         id: &str,
     ) -> Result<serde_json::Value> {
         use serde_json::json;
-        let binding = self
-            .subcircuit_bindings
-            .get(id)
-            .ok_or_else(|| format!("unknown SPICE subcircuit binding {id:?}"))?;
+        let binding = self.subcircuit_binding(id)?;
         let model = self.local_file(&binding.model_id)?;
         let content = declarations::read_model(project_path, &model.relative_path)?;
         let declared = content

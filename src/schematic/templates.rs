@@ -1547,6 +1547,14 @@ impl super::Schematic {
         }))
     }
 
+    pub(crate) fn instance_template_id(&self, path: &str) -> Result<&str> {
+        let qualified = QualifiedSheetPath::try_from(path.to_owned())?;
+        self.expand_template_instances()?
+            .into_iter()
+            .find_map(|(candidate, template)| (candidate == qualified).then_some(template))
+            .ok_or_else(|| format!("unknown block instance {path:?}").into())
+    }
+
     pub(crate) fn nested_block_report(
         &self,
         revision: u64,
