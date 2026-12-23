@@ -1419,6 +1419,11 @@ pub struct Board {
         skip_serializing_if = "crate::tolerance::ToleranceStudies::is_empty"
     )]
     pub tolerance_studies: crate::tolerance::ToleranceStudies,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::clock::ClockDistribution::is_empty"
+    )]
+    pub clock_distribution: crate::clock::ClockDistribution,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2101,6 +2106,7 @@ pub enum Edit {
     SetToleranceSampleSet(crate::tolerance::SetToleranceSampleSet),
     SetToleranceCornerPlan(crate::tolerance::SetToleranceCornerPlan),
     SetToleranceYieldStudy(crate::tolerance::SetToleranceYieldStudy),
+    SetClockSource(crate::clock::SetClockSource),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2715,6 +2721,7 @@ pub(crate) fn edit_with_report(
         Edit::SetToleranceSampleSet(samples) => samples.put(board)?,
         Edit::SetToleranceCornerPlan(plan) => plan.put(board)?,
         Edit::SetToleranceYieldStudy(study) => study.put(board)?,
+        Edit::SetClockSource(source) => source.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

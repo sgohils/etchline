@@ -169,6 +169,7 @@ const CORRELATED_TOLERANCE_FORMAT: u32 = 147;
 const TOLERANCE_SAMPLE_SET_FORMAT: u32 = 148;
 const TOLERANCE_CORNER_PLAN_FORMAT: u32 = 149;
 const TOLERANCE_YIELD_STUDY_FORMAT: u32 = 150;
+const CLOCK_SOURCE_FORMAT: u32 = 151;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -374,6 +375,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TOLERANCE_SAMPLE_SET_FORMAT
             | TOLERANCE_CORNER_PLAN_FORMAT
             | TOLERANCE_YIELD_STUDY_FORMAT
+            | CLOCK_SOURCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -396,7 +398,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 148] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 149] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -580,6 +582,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 148] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CLOCK_SOURCE_FORMAT,
+            "clock_sources",
+            board.clock_distribution.has_sources(),
         ),
         (
             TOLERANCE_YIELD_STUDY_FORMAT,
@@ -4749,6 +4756,7 @@ impl Project {
         board.experiments.validate()?;
         board.waveforms.validate()?;
         board.tolerance_studies.validate()?;
+        board.clock_distribution.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5183,6 +5191,7 @@ impl Project {
                 | TOLERANCE_SAMPLE_SET_FORMAT
                 | TOLERANCE_CORNER_PLAN_FORMAT
                 | TOLERANCE_YIELD_STUDY_FORMAT
+                | CLOCK_SOURCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5474,6 +5483,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CLOCK_SOURCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.clock_distribution.has_sources())
+        {
+            return Err("clock sources require Etchline project format 151".into());
         }
         if project.format < TOLERANCE_YIELD_STUDY_FORMAT
             && project
@@ -6559,6 +6576,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.experiments.validate()?;
     board.waveforms.validate()?;
     board.tolerance_studies.validate()?;
+    board.clock_distribution.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -15085,6 +15103,39 @@ mod tests {
             .map(|(name, _)| name.as_str())
             .collect();
         assert_eq!(failed, ["A04", "A09"]);
+    }
+
+    fn clock_source_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_clock_source","id":"reference","source":{
+                        "oscillator":"Y1","frequency_hz":24_000_000,"buffers":["U3","U2"],
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn clock_source_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-clock-source-{}.etch", std::process::id()));
+        let project = clock_source_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CLOCK_SOURCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().clock_distribution).unwrap();
+        assert_eq!(
+            inputs["sources"],
+            serde_json::json!({
+                "reference":{"oscillator":"Y1","frequency_hz":24_000_000,"buffers":["U2","U3"]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

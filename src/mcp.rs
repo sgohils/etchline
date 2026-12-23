@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_clock_source",json!({
+            "id":name,"source":{"type":"object","additionalProperties":false,
+                "required":["oscillator","frequency_hz","buffers"],"properties":{
+                    "oscillator":name,"frequency_hz":{"type":"integer","minimum":1},
+                    "buffers":{"type":"array","maxItems":1000,"uniqueItems":true,"items":name}
+                }}
+        }), &["id","source"]),
         edit("set_tolerance_yield_study",json!({
             "id":name,"study":{"type":"object","additionalProperties":false,
                 "required":["cases"],"properties":{
