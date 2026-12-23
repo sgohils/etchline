@@ -51,6 +51,18 @@ struct DcBranchCurrent<'a> {
     current_ua: f64,
 }
 
+impl DcBranchCurrent<'_> {
+    fn outgoing_at(&self, node: &str) -> Option<f64> {
+        if self.from == node {
+            Some(self.current_ua)
+        } else if self.to == node {
+            Some(-self.current_ua)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub(super) struct OperatingPoint<'a> {
     node_voltages_uv: BTreeMap<&'a str, Option<f64>>,
@@ -208,11 +220,9 @@ impl DcNetworks {
                 .ok_or_else(|| {
                     format!("source sharing branch {branch_id:?} had no solved current")
                 })?;
-            let outgoing = if branch.from == sharing.source_node {
-                branch.current_ua
-            } else {
-                -branch.current_ua
-            };
+            let outgoing = branch.outgoing_at(&sharing.source_node).ok_or_else(|| {
+                format!("source sharing branch {branch_id:?} has different endpoints")
+            })?;
             currents.insert(branch_id, outgoing);
         }
         let minimum = currents.values().copied().fold(f64::INFINITY, f64::min);
@@ -284,6 +294,41 @@ impl DcNetworks {
             reviews.push(check);
         }
         Ok(json!({"revision":revision,"network_id":network,"checks":reviews,"findings":findings}))
+    }
+
+    pub(crate) fn current_balance_report(
+        &self,
+        revision: u64,
+        network: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let check = self
+            .current_balance_checks
+            .get(network)
+            .and_then(|checks| checks.get(id))
+            .ok_or_else(|| format!("unknown current balance check {id:?} in {network:?}"))?;
+        let point = self.operating_point(network, &check.study_id)?;
+        let study = self.fixed_current_study(network, &check.study_id)?;
+        let branch_outgoing_ua: BTreeMap<_, _> = point
+            .branch_currents
+            .iter()
+            .filter_map(|(&id, branch)| {
+                branch
+                    .outgoing_at(&check.source_node)
+                    .map(|current| (id, current))
+            })
+            .collect();
+        let local_sink_ua = study.sinks_ua.get(&check.source_node).copied().unwrap_or(0);
+        let required_source_ua = branch_outgoing_ua.values().sum::<f64>() + local_sink_ua as f64;
+        let residual_ua = check.expected_ua as f64 - required_source_ua;
+        Ok(json!({
+            "revision":revision,"network_id":network,"check_id":id,"check":check,
+            "branch_outgoing_ua":branch_outgoing_ua,"local_sink_ua":local_sink_ua,
+            "required_source_ua":required_source_ua,"residual_ua":residual_ua,
+            "outcome":if residual_ua.abs() <= check.tolerance_ua as f64 {"balanced"} else {"outside_tolerance"},
+        }))
     }
 
     pub(crate) fn fixed_current_report(

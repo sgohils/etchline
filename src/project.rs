@@ -3851,6 +3851,18 @@ impl Project {
             .voltage_margin_review(revision, network)
     }
 
+    /// Compare a prescribed source current with the signed sum of the solved branch currents and local sink.
+    pub fn dc_current_balance_report(
+        &self,
+        revision: u64,
+        network: &str,
+        check: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .current_balance_report(revision, network, check)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12088,6 +12100,20 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn solved_branch_currents_sum_to_the_expected_source_current() {
+        let project = dc_current_balance_fixture();
+        let report = project
+            .dc_current_balance_report(2, "main", "source-check")
+            .unwrap();
+        assert_eq!(report["outcome"], "balanced");
+        let feed = report["branch_outgoing_ua"]["feed"].as_f64().unwrap();
+        let shunt = report["branch_outgoing_ua"]["shunt"].as_f64().unwrap();
+        let residual = report["residual_ua"].as_f64().unwrap();
+        assert!((feed + shunt - 2000000.0).abs() < 0.001);
+        assert!(residual.abs() < 0.001, "{residual}");
     }
 
     #[test]
