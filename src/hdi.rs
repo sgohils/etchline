@@ -11,6 +11,8 @@ pub struct HdiConstruction {
     lamination_plans: BTreeMap<String, LaminationPlan>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     laser_drills: BTreeMap<String, LaserDrill>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    capture_stacks: BTreeMap<String, CaptureStack>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -75,7 +77,7 @@ impl LaminationPlan {
 
 impl HdiConstruction {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_lamination_plans() && !self.has_laser_drills()
+        !self.has_lamination_plans() && !self.has_laser_drills() && !self.has_capture_stacks()
     }
 
     fn plan(&self, name: &str) -> Result<&LaminationPlan> {
@@ -153,6 +155,10 @@ impl HdiConstruction {
         }))
     }
 
+    pub(crate) fn has_capture_stacks(&self) -> bool {
+        !self.capture_stacks.is_empty()
+    }
+
     pub(crate) fn has_laser_drills(&self) -> bool {
         !self.laser_drills.is_empty()
     }
@@ -169,6 +175,10 @@ impl HdiConstruction {
         for (name, drill) in &self.laser_drills {
             id(name)?;
             drill.validate(board)?;
+        }
+        for (name, stack) in &self.capture_stacks {
+            id(name)?;
+            stack.validate(board)?;
         }
         Ok(())
     }
@@ -249,6 +259,57 @@ impl SetHdiLaserDrill {
             .hdi_construction
             .laser_drills
             .insert(self.id, self.drill);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CaptureStack {
+    drill_ids: Vec<String>,
+    land_layers: BTreeSet<String>,
+}
+
+impl CaptureStack {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !(1..=64).contains(&self.drill_ids.len()) {
+            return Err("a capture stack needs 1 to 64 staged drills".into());
+        }
+        let mut seen = BTreeSet::new();
+        for name in &self.drill_ids {
+            board.hdi_construction.drill(name)?;
+            if !seen.insert(name) {
+                return Err(format!("duplicate capture stack drill {name:?}").into());
+            }
+        }
+        for layer in &self.land_layers {
+            if !board
+                .copper_layer_names()
+                .any(|candidate| candidate == layer)
+            {
+                return Err(format!("unknown capture land layer {layer:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Save the declared microvia stack and the layers with capture lands.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHdiCaptureStack {
+    id: String,
+    stack: CaptureStack,
+}
+
+impl SetHdiCaptureStack {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.stack.validate(board)?;
+        board
+            .hdi_construction
+            .capture_stacks
+            .insert(self.id, self.stack);
         Ok(())
     }
 }

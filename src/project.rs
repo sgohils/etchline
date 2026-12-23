@@ -191,6 +191,7 @@ const FOLD_SEQUENCE_FORMAT: u32 = 169;
 const FOLD_FLAT_RECOVERY_FORMAT: u32 = 170;
 const HDI_LAMINATION_PLAN_FORMAT: u32 = 171;
 const HDI_LASER_DRILL_FORMAT: u32 = 172;
+const HDI_CAPTURE_STACK_FORMAT: u32 = 173;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -418,6 +419,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FOLD_FLAT_RECOVERY_FORMAT
             | HDI_LAMINATION_PLAN_FORMAT
             | HDI_LASER_DRILL_FORMAT
+            | HDI_CAPTURE_STACK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -440,7 +442,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 170] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 171] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -624,6 +626,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 170] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            HDI_CAPTURE_STACK_FORMAT,
+            "hdi_capture_stacks",
+            board.hdi_construction.has_capture_stacks(),
         ),
         (
             HDI_LASER_DRILL_FORMAT,
@@ -5804,6 +5811,7 @@ impl Project {
                 | FOLD_FLAT_RECOVERY_FORMAT
                 | HDI_LAMINATION_PLAN_FORMAT
                 | HDI_LASER_DRILL_FORMAT
+                | HDI_CAPTURE_STACK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6095,6 +6103,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < HDI_CAPTURE_STACK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.hdi_construction.has_capture_stacks())
+        {
+            return Err("HDI capture stacks require Etchline project format 173".into());
         }
         if project.format < HDI_LASER_DRILL_FORMAT
             && project
@@ -17153,6 +17169,45 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn hdi_capture_stack_input(layers: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_hdi_capture_stack","id":"microstack","stack":{
+            "drill_ids":["blind","core-hole"],"land_layers":layers,
+        }})
+    }
+
+    fn hdi_capture_stack_fixture() -> Project {
+        use serde_json::json;
+        let mut project = hdi_laser_drill_fixture();
+        project.apply(2,|board| {
+            for input in [
+                json!({"op":"set_hdi_laser_drill","id":"core-hole","drill":{
+                    "plan_id":"build","stage_id":"core","entry_layer":"core-a","span":{"from":"core-a","to":"core-b"},
+                }}),
+                hdi_capture_stack_input(&["top","core-b"]),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn hdi_capture_stack_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-hdi-capture-{}.etch", std::process::id()));
+        let project = hdi_capture_stack_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, HDI_CAPTURE_STACK_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().hdi_construction).unwrap();
+        assert_eq!(
+            inputs["capture_stacks"]["microstack"],
+            hdi_capture_stack_input(&["core-b", "top"])["stack"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
