@@ -4286,6 +4286,23 @@ impl Project {
         Ok(report)
     }
 
+    /// Explain merged corners and retain every source corner identifier.
+    pub fn tolerance_corner_review(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let report = self.tolerance_corner_plan_report(revision, name)?;
+        let runs = report["runs"].as_array().ok_or("missing tolerance runs")?;
+        let findings: Vec<_> = runs.iter().filter(|run|
+            run["source_corner_ids"].as_array().is_some_and(|ids| ids.len() > 1)
+        ).map(|run| serde_json::json!({
+            "kind":"duplicate_corner","plan_id":name,"values":run["values"],
+            "source_corner_ids":run["source_corner_ids"],
+            "message":"These corners share one run because each component endpoint is identical.",
+        })).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "report":report,"findings":findings,
+        }))
+    }
+
     /// Group identical component endpoint assignments into the same run.
     pub fn tolerance_corner_plan_report(
         &self,

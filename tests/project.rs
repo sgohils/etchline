@@ -8196,3 +8196,48 @@ fn cli_component_tolerances_are_isolated_across_projects() {
     assert_eq!(inspect_component_tolerance(&first), standard);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_tolerance_pruning_finding_links_to_each_source_corner() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("corners.etch");
+    write_component_tolerance_fixture(&path, 50_000);
+    with_project(&path,true,|project| project.apply(1,|board| {
+        let input = serde_json::from_value(json!({
+            "op":"set_tolerance_corner_plan","id":"three","plan":{
+                "corners":{"alias":{"R1":95_000_000},"min":{"R1":95_000_000},"max":{"R1":105_000_000}},
+            },
+        }))?;
+        edit(board,input,etchline::parts::get)
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["tolerance-corner-review", "2", "three"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    assert_eq!(finding["plan_id"], review["report"]["plan_id"]);
+    assert_eq!(finding["source_corner_ids"], json!(["alias", "min"]));
+    assert_eq!(finding["values"], review["report"]["runs"][0]["values"]);
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("each component endpoint is identical")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
