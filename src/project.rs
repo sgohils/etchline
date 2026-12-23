@@ -141,6 +141,7 @@ const DC_VOLTAGE_LIMIT_FORMAT: u32 = 119;
 const DC_CURRENT_BALANCE_FORMAT: u32 = 120;
 const THERMAL_COMPONENT_LOSS_FORMAT: u32 = 121;
 const THERMAL_AMBIENT_SCENARIO_FORMAT: u32 = 122;
+const THERMAL_RESISTANCE_CHAIN_FORMAT: u32 = 123;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -318,6 +319,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_CURRENT_BALANCE_FORMAT
             | THERMAL_COMPONENT_LOSS_FORMAT
             | THERMAL_AMBIENT_SCENARIO_FORMAT
+            | THERMAL_RESISTANCE_CHAIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -340,7 +342,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 120] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 121] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -526,6 +528,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 120] {
             !board.mechanical.mounting_features.is_empty(),
         ),
         (
+            THERMAL_RESISTANCE_CHAIN_FORMAT,
+            "thermal_resistance_chains",
+            board.thermal_estimates.has_resistance_chains(),
+        ),
+        (
             THERMAL_AMBIENT_SCENARIO_FORMAT,
             "thermal_ambient_scenarios",
             board.thermal_estimates.has_ambient_scenarios(),
@@ -533,7 +540,7 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 120] {
         (
             THERMAL_COMPONENT_LOSS_FORMAT,
             "thermal_component_losses",
-            !board.thermal_estimates.is_empty(),
+            board.thermal_estimates.has_component_losses(),
         ),
         (
             DC_CURRENT_BALANCE_FORMAT,
@@ -4364,6 +4371,7 @@ impl Project {
                 | DC_CURRENT_BALANCE_FORMAT
                 | THERMAL_COMPONENT_LOSS_FORMAT
                 | THERMAL_AMBIENT_SCENARIO_FORMAT
+                | THERMAL_RESISTANCE_CHAIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4656,6 +4664,14 @@ impl Project {
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
         }
+        if project.format < THERMAL_RESISTANCE_CHAIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.thermal_estimates.has_resistance_chains())
+        {
+            return Err("thermal resistance chains require Etchline project format 123".into());
+        }
         if project.format < THERMAL_AMBIENT_SCENARIO_FORMAT
             && project
                 .revisions
@@ -4668,7 +4684,7 @@ impl Project {
             && project
                 .revisions
                 .iter()
-                .any(|entry| !entry.board.thermal_estimates.is_empty())
+                .any(|entry| entry.board.thermal_estimates.has_component_losses())
         {
             return Err("thermal component losses require Etchline project format 121".into());
         }
@@ -12306,6 +12322,47 @@ mod tests {
         assert_eq!(restored["revision"], project.head());
         assert_eq!(restored["scenario"], after["scenario"]);
         assert_eq!(restored["junction_millic"], after["junction_millic"]);
+    }
+
+    fn thermal_resistance_chain_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_thermal_resistance_chain","id":"package","chain":{"segments":[
+                        {"id":"junction-case","resistance_mk_per_w":5000},
+                        {"id":"interface","resistance_mk_per_w":2000},
+                        {"id":"sink","resistance_mk_per_w":18000},
+                    ]},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn thermal_resistance_chain_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-thermal-chain-{}.etch",
+            std::process::id()
+        ));
+        let project = thermal_resistance_chain_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, THERMAL_RESISTANCE_CHAIN_FORMAT);
+        let thermal = serde_json::to_value(&reopened.board(1).unwrap().thermal_estimates).unwrap();
+        assert_eq!(
+            thermal["resistance_chains"],
+            serde_json::json!({
+                "package":{"segments":[
+                    {"id":"junction-case","resistance_mk_per_w":5000},
+                    {"id":"interface","resistance_mk_per_w":2000},
+                    {"id":"sink","resistance_mk_per_w":18000},
+                ]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

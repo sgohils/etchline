@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -11,6 +11,8 @@ pub struct ThermalEstimates {
     component_losses: BTreeMap<String, ComponentLoss>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     ambient_scenarios: BTreeMap<String, AmbientScenario>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    resistance_chains: BTreeMap<String, ResistanceChain>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -43,6 +45,35 @@ struct AmbientScenario {
     junction_to_ambient_mk_per_w: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ThermalSegment {
+    id: String,
+    resistance_mk_per_w: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ResistanceChain {
+    segments: Vec<ThermalSegment>,
+}
+
+impl ResistanceChain {
+    fn validate(&self) -> Result<()> {
+        if self.segments.is_empty() {
+            return Err("thermal resistance chain needs at least one segment".into());
+        }
+        let mut segments = BTreeSet::new();
+        for segment in &self.segments {
+            id(&segment.id)?;
+            if !segments.insert(&segment.id) {
+                return Err(format!("duplicate thermal segment {:?}", segment.id).into());
+            }
+        }
+        Ok(())
+    }
+}
+
 fn temperature_rise_mk(power_uw: u64, resistance_mk_per_w: u64) -> Result<i64> {
     let product = u128::from(power_uw) * u128::from(resistance_mk_per_w);
     Ok(i64::try_from(product.div_ceil(1_000_000))?)
@@ -68,7 +99,11 @@ impl ThermalEstimates {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.component_losses.is_empty()
+        !self.has_component_losses() && !self.has_resistance_chains()
+    }
+
+    pub(crate) fn has_component_losses(&self) -> bool {
+        !self.component_losses.is_empty()
     }
 
     pub(crate) fn ambient_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
@@ -92,6 +127,10 @@ impl ThermalEstimates {
         !self.ambient_scenarios.is_empty()
     }
 
+    pub(crate) fn has_resistance_chains(&self) -> bool {
+        !self.resistance_chains.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, loss) in &self.component_losses {
             id(name)?;
@@ -100,6 +139,10 @@ impl ThermalEstimates {
         for (name, scenario) in &self.ambient_scenarios {
             id(name)?;
             self.component_loss(&scenario.loss_id)?;
+        }
+        for (chain_id, chain) in &self.resistance_chains {
+            id(chain_id)?;
+            chain.validate()?;
         }
         Ok(())
     }
@@ -139,6 +182,26 @@ impl SetThermalAmbientScenario {
         let estimates = &mut board.thermal_estimates;
         estimates.component_loss(&self.scenario.loss_id)?;
         estimates.ambient_scenarios.insert(self.id, self.scenario);
+        Ok(())
+    }
+}
+
+/// Record the ordered segments of a series thermal resistance chain.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetThermalResistanceChain {
+    id: String,
+    chain: ResistanceChain,
+}
+
+impl SetThermalResistanceChain {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.chain.validate()?;
+        board
+            .thermal_estimates
+            .resistance_chains
+            .insert(self.id, self.chain);
         Ok(())
     }
 }
