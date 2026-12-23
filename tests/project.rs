@@ -8475,3 +8475,57 @@ fn clock_domain_crossing_archive_preserves_revision_and_domain_names() {
     assert_eq!(report["outcome"], "unsynchronized");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_channel_connector_delay_fixture(path: &std::path::Path, second_delay_fs: u64) {
+    use serde_json::json;
+    with_project(path,true,|project| project.apply(0,|board| {
+        board.nets.insert("DP".into(),Default::default());
+        board.nets.insert("DN".into(),Default::default());
+        for input in [
+            json!({"op":"differential_pair","id":"lane","nets":["DP","DN"],"spacing_mm":0.3,"width_mm":0.2}),
+            json!({"op":"set_channel_connector_delays","id":"link","connectors":{
+                "pair_id":"lane","delays_fs":{"J1":1200,"J2":second_delay_fs},
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+}
+
+fn inspect_channel_connector_delays(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["channel-connectors", "1", "link"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_channel_connector_report_names_each_term_and_the_pair() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("channel.etch");
+    write_channel_connector_delay_fixture(&path, 1800);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_channel_connector_delays(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["pair_id"], "lane");
+    assert_eq!(report["record_id"], "link");
+    assert_eq!(report["outcome"], "resolved");
+    assert_eq!(
+        report["terms"],
+        serde_json::json!([
+            {"connector":"J1","delay_fs":1200},{"connector":"J2","delay_fs":1800},
+        ])
+    );
+    assert_eq!(report["total_fs"], 3000);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
