@@ -766,3 +766,40 @@ with ZipFile("margin.zip") as evidence:
     assert json.loads(evidence.read("thermal-margin-outcome.json")) == report
 PYTHON
 ```
+
+## Share only permitted SPICE models
+
+Declare local model paths and their redistribution flags. The archive contains
+permitted files with available dependencies, plus the input snapshot identity
+and the selection report.
+
+```sh etchline-verify
+mkdir models
+printf '* Example shareable model\n' > models/main.lib
+printf '* Example restricted model\n' > models/private.lib
+cat > spice-share.json <<'JSON'
+[
+  {"op":"set_spice_local_model_file","id":"main","model":{"relative_path":"models/main.lib"}},
+  {"op":"set_spice_local_model_file","id":"private","model":{"relative_path":"models/private.lib"}},
+  {"op":"set_spice_include_graph","id":"share","graph":{"includes":{"main":[],"private":[]}}},
+  {"op":"set_spice_model_redistribution","model_id":"main","redistribution":"shareable"},
+  {"op":"set_spice_model_redistribution","model_id":"private","redistribution":"restricted"}
+]
+JSON
+etchline apply spice-demo.etch 0 spice-share.json
+etchline tx spice-demo.etch spice-share 1 share models.zip > outcome.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("outcome.json").read_text())
+assert report["included_models"] == ["main"]
+assert report["models"]["private"]["outcome"] == "restricted"
+with ZipFile("models.zip") as evidence:
+    assert evidence.read("model-files/models/main.lib") == Path("models/main.lib").read_bytes()
+    assert "model-files/models/private.lib" not in evidence.namelist()
+    assert json.loads(evidence.read("spice-model-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("spice-model-outcome.json")) == report
+PYTHON
+```
