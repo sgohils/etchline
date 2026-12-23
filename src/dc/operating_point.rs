@@ -252,6 +252,40 @@ impl DcNetworks {
         }))
     }
 
+    pub(crate) fn voltage_margin_review(
+        &self,
+        revision: u64,
+        network: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let limits = self
+            .voltage_limits
+            .get(network)
+            .ok_or_else(|| format!("no voltage limits in DC network {network:?}"))?;
+        let mut reviews = Vec::new();
+        let mut findings = Vec::new();
+        for (id, limit) in limits {
+            let check = self.voltage_margin_report(revision, network, id)?;
+            let explanation = match check["outcome"].as_str() {
+                Some("below_minimum") => {
+                    Some("The solved node voltage is below the saved minimum.")
+                }
+                Some("unresolved_voltage") => {
+                    Some("The node is in a floating component, so no voltage is available.")
+                }
+                _ => None,
+            };
+            if let Some(explanation) = explanation {
+                findings.push(json!({
+                    "limit_id":id,"node":limit.node,"code":check["outcome"],"explanation":explanation,
+                }));
+            }
+            reviews.push(check);
+        }
+        Ok(json!({"revision":revision,"network_id":network,"checks":reviews,"findings":findings}))
+    }
+
     pub(crate) fn fixed_current_report(
         &self,
         revision: u64,

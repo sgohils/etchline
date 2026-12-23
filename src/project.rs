@@ -3833,6 +3833,17 @@ impl Project {
             .voltage_margin_report(revision, network, limit)
     }
 
+    /// Produce offline voltage margin findings ordered by the authored check ID.
+    pub fn dc_voltage_margin_review(
+        &self,
+        revision: u64,
+        network: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .voltage_margin_review(revision, network)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

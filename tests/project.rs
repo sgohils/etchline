@@ -7096,3 +7096,77 @@ fn cli_dc_reference_selections_are_scoped_to_the_open_project() {
     assert_eq!(inspect_dc_references(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_dc_operating_point_fixture(path: &std::path::Path) {
+    use serde_json::json;
+
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+        for (id, node, length) in [("feed","load",100000),("shunt","ground",1000000)] {
+            let input = json!({"op":"set_dc_copper_branch","network_id":"main","id":id,"branch":{
+                "from":"supply","to":node,"length_um":length,"width_um":1000,
+                "thickness_um":20,"resistivity_nano_ohm_m":20,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        for input in [
+            json!({"op":"set_dc_island_study","network_id":"main","id":"power",
+                "study":{"source_potentials_uv":{"supply":1000000}}}),
+            json!({"op":"set_dc_reference_selection","network_id":"main","id":"refs",
+                "selection":{"study_id":"power","reference_nodes":["ground"]}}),
+            json!({"op":"set_dc_fixed_current_study","network_id":"main","id":"loaded",
+                "study":{"selection_id":"refs","sinks_ua":{"load":1000000}}}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })
+    })
+    .unwrap();
+}
+
+#[test]
+fn offline_dc_voltage_finding_identifies_the_limit_and_node() {
+    use serde_json::{Value, json};
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("network.etch");
+    write_dc_operating_point_fixture(&path);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_dc_voltage_limit","network_id":"main","id":"load-min",
+                "limit":{"study_id":"loaded","node":"load","minimum_uv":950000},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["dc-voltage-review", "2", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("voltage-review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let check = &report["checks"][0];
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["limit_id"], check["limit_id"]);
+    assert_eq!(finding["node"], check["limit"]["node"]);
+    assert_eq!(finding["code"], "below_minimum");
+    assert_eq!(
+        finding["explanation"],
+        "The solved node voltage is below the saved minimum."
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
