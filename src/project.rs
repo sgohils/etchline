@@ -154,6 +154,7 @@ const SPICE_PASSIVE_VALUE_FORMAT: u32 = 132;
 const SPICE_CONTROLLED_SOURCE_FORMAT: u32 = 133;
 const SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT: u32 = 134;
 const SPICE_SIMULATION_EXCLUSION_FORMAT: u32 = 135;
+const EXPERIMENT_DC_SWEEP_FORMAT: u32 = 136;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -344,6 +345,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_CONTROLLED_SOURCE_FORMAT
             | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
             | SPICE_SIMULATION_EXCLUSION_FORMAT
+            | EXPERIMENT_DC_SWEEP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -366,7 +368,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 133] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 134] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -550,6 +552,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 133] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            EXPERIMENT_DC_SWEEP_FORMAT,
+            "experiment_dc_sweeps",
+            board.experiments.has_dc_sweeps(),
         ),
         (
             SPICE_SIMULATION_EXCLUSION_FORMAT,
@@ -4341,6 +4348,7 @@ impl Project {
         board.thermal_estimates.validate()?;
         board.spice_models.validate()?;
         board.spice_netlists.validate(&board)?;
+        board.experiments.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -4760,6 +4768,7 @@ impl Project {
                 | SPICE_CONTROLLED_SOURCE_FORMAT
                 | SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT
                 | SPICE_SIMULATION_EXCLUSION_FORMAT
+                | EXPERIMENT_DC_SWEEP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5051,6 +5060,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < EXPERIMENT_DC_SWEEP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.experiments.has_dc_sweeps())
+        {
+            return Err("DC sweep grids require Etchline project format 136".into());
         }
         if project.format < SPICE_SIMULATION_EXCLUSION_FORMAT
             && project
@@ -6013,6 +6030,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.thermal_estimates.validate()?;
     board.spice_models.validate()?;
     board.spice_netlists.validate(board)?;
+    board.experiments.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -13656,6 +13674,41 @@ mod tests {
         let updated = project.spice_simulation_exclusion_report(3).unwrap();
         assert!(updated["controlled_sources"].as_array().unwrap().is_empty());
         assert_eq!(updated["exclusions"][0]["outcome"], "omitted_device");
+    }
+
+    fn dc_sweep_experiment_fixture(start: i64, stop: i64, step: i64) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_sweep","id":"voltage","sweep":{
+                        "source":"V1","start_uv":start,"stop_uv":stop,"step_uv":step,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_sweep_experiment_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-experiment-dc-{}.etch",
+            std::process::id()
+        ));
+        let project = dc_sweep_experiment_fixture(0, 1_000_000, 250_000);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, EXPERIMENT_DC_SWEEP_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().experiments).unwrap();
+        assert_eq!(
+            inputs["dc_sweeps"],
+            serde_json::json!({
+                "voltage":{"source":"V1","start_uv":0,"stop_uv":1_000_000,"step_uv":250_000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

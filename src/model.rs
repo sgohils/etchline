@@ -1407,6 +1407,11 @@ pub struct Board {
     pub spice_models: crate::spice_model::SpiceModels,
     #[serde(default, skip_serializing_if = "crate::spice::SpiceNetlists::is_empty")]
     pub spice_netlists: crate::spice::SpiceNetlists,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::experiment::Experiments::is_empty"
+    )]
+    pub experiments: crate::experiment::Experiments,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2073,6 +2078,7 @@ pub enum Edit {
     SetSpiceControlledSource(crate::spice::SetSpiceControlledSource),
     SetSpiceHierarchicalSubcircuit(crate::spice::SetSpiceHierarchicalSubcircuit),
     SetSpiceSimulationExclusion(crate::spice::SetSpiceSimulationExclusion),
+    SetDcSweep(crate::experiment::SetDcSweep),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2671,6 +2677,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSpiceControlledSource(source) => source.put(board)?,
         Edit::SetSpiceHierarchicalSubcircuit(instance) => instance.put(board)?,
         Edit::SetSpiceSimulationExclusion(exclusion) => exclusion.put(board)?,
+        Edit::SetDcSweep(sweep) => sweep.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

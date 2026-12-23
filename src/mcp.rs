@@ -756,6 +756,13 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_dc_sweep",json!({
+            "id":name,"sweep":{"type":"object","additionalProperties":false,
+                "required":["source","start_uv","stop_uv","step_uv"],"properties":{
+                    "source":name,"start_uv":{"type":"integer"},"stop_uv":{"type":"integer"},
+                    "step_uv":{"type":"integer","not":{"const":0}}
+                }}
+        }), &["id","sweep"]),
         edit("set_spice_simulation_exclusion",json!({
             "id":name,"exclusion":{"type":"object","additionalProperties":false,
                 "required":["target","target_id","reason"],"properties":{

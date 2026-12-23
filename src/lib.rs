@@ -8,6 +8,7 @@ mod dependency_order;
 pub mod dfm;
 pub mod engine;
 pub mod error;
+pub mod experiment;
 pub mod export;
 pub mod fab;
 pub mod firmware;
