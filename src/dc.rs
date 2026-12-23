@@ -18,6 +18,8 @@ pub struct DcNetworks {
     contacts: BTreeMap<String, BTreeMap<String, ContactResistance>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     temperature_models: BTreeMap<String, BTreeMap<String, TemperatureModel>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    island_studies: BTreeMap<String, BTreeMap<String, IslandStudy>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -86,6 +88,12 @@ struct TemperatureModel {
     coefficient_ppm_per_c: i32,
     reference_millic: i32,
     temperature_millic: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct IslandStudy {
+    source_potentials_uv: BTreeMap<String, i64>,
 }
 
 impl DcNetworks {
@@ -279,6 +287,33 @@ impl DcNetworks {
         !self.temperature_models.is_empty()
     }
 
+    pub(crate) fn has_island_studies(&self) -> bool {
+        !self.island_studies.is_empty()
+    }
+
+    fn branch_graph(&self, network: &str) -> Result<BTreeMap<&str, Vec<&str>>> {
+        let branches = self
+            .copper_branches
+            .get(network)
+            .ok_or_else(|| format!("unknown DC network {network:?}"))?;
+        let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for branch in branches.values() {
+            graph.entry(&branch.from).or_default().push(&branch.to);
+            graph.entry(&branch.to).or_default().push(&branch.from);
+        }
+        Ok(graph)
+    }
+
+    fn validate_island_study(&self, network: &str, study: &IslandStudy) -> Result<()> {
+        let graph = self.branch_graph(network)?;
+        for node in study.source_potentials_uv.keys() {
+            if !graph.contains_key(node.as_str()) {
+                return Err(format!("island study names unknown source node {node:?}").into());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -303,6 +338,12 @@ impl DcNetworks {
             for (model_id, model) in models {
                 id(model_id)?;
                 self.copper_branch(network, &model.branch_id)?;
+            }
+        }
+        for (network, studies) in &self.island_studies {
+            for (study_id, study) in studies {
+                id(study_id)?;
+                self.validate_island_study(network, study)?;
             }
         }
         Ok(())
@@ -398,6 +439,29 @@ impl SetDcTemperatureModel {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.model);
+        Ok(())
+    }
+}
+
+/// Save the prescribed source potentials used to identify unpowered components.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcIslandStudy {
+    network_id: String,
+    id: String,
+    study: IslandStudy,
+}
+
+impl SetDcIslandStudy {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.validate_island_study(&self.network_id, &self.study)?;
+        networks
+            .island_studies
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.study);
         Ok(())
     }
 }

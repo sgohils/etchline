@@ -133,6 +133,7 @@ const DC_COPPER_BRANCH_FORMAT: u32 = 111;
 const DC_PARALLEL_GROUP_FORMAT: u32 = 112;
 const DC_CONTACT_RESISTANCE_FORMAT: u32 = 113;
 const DC_TEMPERATURE_MODEL_FORMAT: u32 = 114;
+const DC_ISLAND_STUDY_FORMAT: u32 = 115;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -302,6 +303,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_PARALLEL_GROUP_FORMAT
             | DC_CONTACT_RESISTANCE_FORMAT
             | DC_TEMPERATURE_MODEL_FORMAT
+            | DC_ISLAND_STUDY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -324,7 +326,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 112] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 113] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -508,6 +510,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 112] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_ISLAND_STUDY_FORMAT,
+            "dc_island_studies",
+            board.dc_networks.has_island_studies(),
         ),
         (
             DC_TEMPERATURE_MODEL_FORMAT,
@@ -4131,6 +4138,7 @@ impl Project {
                 | DC_PARALLEL_GROUP_FORMAT
                 | DC_CONTACT_RESISTANCE_FORMAT
                 | DC_TEMPERATURE_MODEL_FORMAT
+                | DC_ISLAND_STUDY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4422,6 +4430,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_ISLAND_STUDY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_island_studies())
+        {
+            return Err("DC island studies require Etchline project format 115".into());
         }
         if project.format < DC_TEMPERATURE_MODEL_FORMAT
             && project
@@ -11535,6 +11551,43 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn dc_island_study_fixture() -> Project {
+        use serde_json::json;
+        let mut project = copper_branch_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_dc_copper_branch","network_id":"source","id":"island","branch":{
+                    "from":"island-a","to":"island-b","length_um":10000,"width_um":1000,
+                    "thickness_um":20,"resistivity_nano_ohm_m":20,
+                }}),
+                json!({"op":"set_dc_island_study","network_id":"source","id":"review",
+                    "study":{"source_potentials_uv":{"supply":3300000}}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_island_study_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-dc-islands-{}.etch", std::process::id()));
+        let project = dc_island_study_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_ISLAND_STUDY_FORMAT);
+        let network = serde_json::to_value(&reopened.board(2).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["island_studies"],
+            serde_json::json!({
+                "source":{"review":{"source_potentials_uv":{"supply":3300000}}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

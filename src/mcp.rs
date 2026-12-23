@@ -655,6 +655,12 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_island_study",json!({
+            "network_id":name,"id":name,"study":{"type":"object","additionalProperties":false,
+                "required":["source_potentials_uv"],"properties":{"source_potentials_uv":{
+                    "type":"object","propertyNames":name,"additionalProperties":{"type":"integer"}
+                }}}
+        }), &["network_id","id","study"]),
         edit("set_dc_temperature_model",json!({
             "network_id":name,"id":name,"model":{"type":"object","additionalProperties":false,
                 "required":["branch_id","coefficient_ppm_per_c","reference_millic","temperature_millic"],
