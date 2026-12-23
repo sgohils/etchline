@@ -7271,3 +7271,20 @@ fn cli_thermal_loss_report_identifies_the_component_and_dissipation() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_thermal_component_loss_follows_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_thermal_loss_fixture(&first, 3000000);
+    write_thermal_loss_fixture(&second, 2400000);
+    let a = inspect_thermal_loss(&first);
+    let b = inspect_thermal_loss(&second);
+    assert_eq!(a["loss_id"], b["loss_id"]);
+    assert_eq!(a["loss"]["component"], b["loss"]["component"]);
+    assert_eq!(a["dissipated_uw"], 1000000);
+    assert_eq!(b["dissipated_uw"], 400000);
+    assert_eq!(inspect_thermal_loss(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
