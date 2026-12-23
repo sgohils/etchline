@@ -12034,6 +12034,35 @@ mod tests {
     }
 
     #[test]
+    fn dc_voltage_review_bytes_are_independent_of_limit_insertion_order() {
+        fn review(records: [(&str, i64); 2]) -> serde_json::Value {
+            let mut project = dc_fixed_current_fixture();
+            project
+                .apply(1, |board| {
+                    for (id, minimum_uv) in records {
+                        let input = serde_json::from_value(serde_json::json!({
+                            "op":"set_dc_voltage_limit","network_id":"main","id":id,
+                            "limit":{"study_id":"loaded","node":"load","minimum_uv":minimum_uv},
+                        }))?;
+                        crate::model::edit(board, input, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.dc_voltage_margin_review(2, "main").unwrap()
+        }
+        let limits = [("minimum", 850000), ("strict", 950000)];
+        let first = review(limits);
+        let second = review([limits[1], limits[0]]);
+        assert_eq!(first["checks"][0]["outcome"], "meets_minimum");
+        assert_eq!(first["findings"][0]["limit_id"], "strict");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn dc_voltage_margin_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-dc-voltage-margin-{}.etch",
