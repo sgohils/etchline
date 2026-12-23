@@ -127,6 +127,25 @@ impl ThermalEstimates {
         !self.ambient_scenarios.is_empty()
     }
 
+    pub(crate) fn resistance_chain_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let chain = self
+            .resistance_chains
+            .get(id)
+            .ok_or_else(|| format!("unknown thermal resistance chain {id:?}"))?;
+        let total = chain.segments.iter().try_fold(0u64, |total, segment| {
+            total
+                .checked_add(u64::from(segment.resistance_mk_per_w))
+                .ok_or("thermal resistance total overflow")
+        })?;
+        Ok(serde_json::json!({
+            "revision":revision,"chain_id":id,"segments":chain.segments,"total_mk_per_w":total,
+        }))
+    }
+
     pub(crate) fn has_resistance_chains(&self) -> bool {
         !self.resistance_chains.is_empty()
     }

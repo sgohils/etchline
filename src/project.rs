@@ -3928,6 +3928,17 @@ impl Project {
             .ambient_report(revision, id)
     }
 
+    /// Report the sum of the named chain's series thermal resistances.
+    pub fn thermal_resistance_chain_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .thermal_estimates
+            .resistance_chain_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12339,6 +12350,18 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn series_thermal_resistances_add_in_the_authored_chain() {
+        let project = thermal_resistance_chain_fixture();
+        let report = project
+            .thermal_resistance_chain_report(1, "package")
+            .unwrap();
+        assert_eq!(report["segments"][0]["id"], "junction-case");
+        assert_eq!(report["segments"][1]["id"], "interface");
+        assert_eq!(report["segments"][2]["id"], "sink");
+        assert_eq!(report["total_mk_per_w"], 25000);
     }
 
     #[test]
