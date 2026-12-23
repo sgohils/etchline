@@ -37,6 +37,29 @@ impl Experiments {
         !self.has_dc_sweeps() && !self.has_ac_decades()
     }
 
+    pub(crate) fn ac_decades_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let sweep = self
+            .ac_decades
+            .get(name)
+            .ok_or_else(|| format!("unknown AC decade grid {name:?}"))?;
+        let mut points = vec![sweep.start_mhz];
+        for index in 1..=10_000 {
+            let scale = 10_f64.powf(f64::from(index) / f64::from(sweep.points_per_decade));
+            let candidate = (sweep.start_mhz as f64 * scale).round() as u64;
+            if candidate >= sweep.stop_mhz {
+                points.push(sweep.stop_mhz);
+                return Ok(serde_json::json!({
+                    "revision":revision,"sweep_id":name,"inputs":sweep,
+                    "outcome":"resolved","points_mhz":points,
+                }));
+            }
+            if points.last().is_some_and(|last| *last < candidate) {
+                points.push(candidate);
+            }
+        }
+        Err("AC decade grid is limited to 10000 logarithmic intervals".into())
+    }
+
     pub(crate) fn dc_sweep_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let sweep = self
             .dc_sweeps

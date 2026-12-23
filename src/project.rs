@@ -4202,6 +4202,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Evaluate the saved logarithmic frequency grid for one revision.
+    pub fn ac_decades_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .experiments
+            .ac_decades_report(revision, name)
+    }
+
     /// Evaluate the saved voltage grid at the selected project revision.
     pub fn dc_sweep_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -13756,6 +13763,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn ac_decade_grid_includes_each_frequency_endpoint_once() {
+        let aligned = ac_decade_experiment_fixture(1_000, 100_000, 1);
+        assert_eq!(
+            aligned.ac_decades_report(1, "frequency").unwrap()["points_mhz"],
+            serde_json::json!([1_000, 10_000, 100_000])
+        );
+        let clipped = ac_decade_experiment_fixture(1_000, 60_000, 1);
+        assert_eq!(
+            clipped.ac_decades_report(1, "frequency").unwrap()["points_mhz"],
+            serde_json::json!([1_000, 10_000, 60_000])
+        );
+        let rounded = ac_decade_experiment_fixture(1, 2, 100);
+        assert_eq!(
+            rounded.ac_decades_report(1, "frequency").unwrap()["points_mhz"],
+            serde_json::json!([1, 2])
+        );
     }
 
     #[test]
