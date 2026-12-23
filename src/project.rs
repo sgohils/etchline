@@ -14496,6 +14496,18 @@ mod tests {
     }
 
     #[test]
+    fn waveform_settling_review_bytes_ignore_independent_input_order() {
+        let report = |reverse| {
+            let review = waveform_settling_fixture(reverse)
+                .waveform_settling_review(1)
+                .unwrap();
+            assert_eq!(review["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&review).unwrap()
+        };
+        assert_eq!(report(false), report(true));
+    }
+
+    #[test]
     fn waveform_settling_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-waveform-settling-{}.etch",
