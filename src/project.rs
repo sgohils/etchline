@@ -4384,6 +4384,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve a bend axis location independent of the authored endpoint order.
+    pub fn flex_bend_axis_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .flex_construction
+            .bend_axis_report(revision, name)
+    }
+
     /// Resolve the extent of each copper layer at a named flex seam.
     pub fn flex_layer_availability_report(
         &self,
@@ -16234,6 +16241,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn reversing_flex_bend_axis_endpoints_preserves_location() {
+        let mut project = flex_axis_fixture();
+        let first = project.flex_bend_axis_report(2, "axis").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(flex_axis_input([[10, 8], [10, 3]]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let reversed = project.flex_bend_axis_report(3, "axis").unwrap();
+        assert_ne!(
+            first["authored_endpoints_um"],
+            reversed["authored_endpoints_um"]
+        );
+        assert_eq!(first["location_um"], reversed["location_um"]);
     }
 
     #[test]

@@ -44,6 +44,22 @@ impl FlexConstruction {
             .ok_or_else(|| format!("unknown flex region {name:?}").into())
     }
 
+    fn axis(&self, name: &str) -> Result<&BendAxis> {
+        self.bend_axes
+            .get(name)
+            .ok_or_else(|| format!("unknown flex bend axis {name:?}").into())
+    }
+
+    pub(crate) fn bend_axis_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let axis = self.axis(name)?;
+        let mut endpoints = axis.endpoints;
+        endpoints.sort();
+        Ok(serde_json::json!({
+            "revision":revision,"axis_id":name,"region_id":axis.region_id,
+            "authored_endpoints_um":axis.endpoints,"location_um":endpoints,
+        }))
+    }
+
     pub(crate) fn layer_availability_report(
         &self,
         board: &Board,
