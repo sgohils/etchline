@@ -11780,6 +11780,50 @@ mod tests {
     }
 
     #[test]
+    fn dc_fixed_current_solution_follows_undo_and_checkpoint_redo() {
+        let mut project = dc_fixed_current_fixture();
+        let before = project
+            .dc_fixed_current_report(1, "main", "loaded")
+            .unwrap();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_fixed_current_study","network_id":"main","id":"loaded",
+                    "study":{"selection_id":"refs","sinks_ua":{"load":500000}},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let after = project
+            .dc_fixed_current_report(2, "main", "loaded")
+            .unwrap();
+        let load = |report: &serde_json::Value| {
+            report["operating_point"]["node_voltages_uv"]["load"]
+                .as_f64()
+                .unwrap()
+        };
+        assert!((load(&before) - 900000.0).abs() < 0.001);
+        assert!((load(&after) - 950000.0).abs() < 0.001);
+        project
+            .checkpoint(2, "operating-point-reviewed".into())
+            .unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .dc_fixed_current_report(project.head(), "main", "loaded")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["operating_point"], before["operating_point"]);
+        project
+            .restore(project.head(), "operating-point-reviewed")
+            .unwrap();
+        let restored = project
+            .dc_fixed_current_report(project.head(), "main", "loaded")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["operating_point"], after["operating_point"]);
+    }
+
+    #[test]
     fn dc_fixed_current_study_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-dc-fixed-current-{}.etch",
