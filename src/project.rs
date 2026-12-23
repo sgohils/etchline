@@ -4342,6 +4342,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Sum signed package offsets using the pair's stored leg order.
+    pub fn channel_package_skew_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .channel_budgets
+            .package_skew_report(board, revision, name)
+    }
+
     /// Resolve the authored connector delay terms for a project revision.
     pub fn channel_connector_delay_report(
         &self,
@@ -15655,6 +15667,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn oppositely_signed_package_offsets_cancel_on_the_differential_pair() {
+        let project = channel_package_skew_fixture();
+        let report = project.channel_package_skew_report(2, "packages").unwrap();
+        assert_eq!(report["pair_id"], "lane");
+        assert_eq!(report["ordered_nets"], serde_json::json!(["DP", "DN"]));
+        assert_eq!(
+            report["offsets_fs"],
+            serde_json::json!({"U1":400,"U2":-400})
+        );
+        assert_eq!(report["total_skew_fs"], 0);
     }
 
     #[test]

@@ -53,6 +53,26 @@ impl ChannelBudgets {
         !self.has_connector_delays() && !self.has_package_skews()
     }
 
+    pub(crate) fn package_skew_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .package_skews
+            .get(name)
+            .ok_or_else(|| format!("unknown channel package skew {name:?}"))?;
+        let pair = board
+            .differential_pairs
+            .get(&record.pair_id)
+            .ok_or("missing package skew pair")?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"pair_id":record.pair_id,"ordered_nets":pair.nets,
+            "offsets_fs":record.offsets_fs,"total_skew_fs":record.total_skew()?,
+        }))
+    }
+
     pub(crate) fn connector_delay_report(
         &self,
         revision: u64,
