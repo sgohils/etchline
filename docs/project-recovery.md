@@ -694,3 +694,42 @@ with ZipFile("islands.zip") as evidence:
     assert json.loads(evidence.read("dc-island-outcome.json")) == report
 PYTHON
 ```
+
+## Review DC current balance at a source
+
+Model a 1 V source, a fixed 1 A current sink, and a separate 1 Ω shunt.
+The review compares the saved source current with the solved outgoing
+branch currents. Each branch draws 1 A in this example.
+
+```sh etchline-verify
+cat > balance-edits.json <<'JSON'
+[
+  {"op":"set_dc_copper_branch","network_id":"main","id":"feed","branch":{
+    "from":"supply","to":"load","length_um":100000,"width_um":1000,"thickness_um":20,"resistivity_nano_ohm_m":20}},
+  {"op":"set_dc_copper_branch","network_id":"main","id":"shunt","branch":{
+    "from":"supply","to":"ground","length_um":1000000,"width_um":1000,"thickness_um":20,"resistivity_nano_ohm_m":20}},
+  {"op":"set_dc_island_study","network_id":"main","id":"power",
+   "study":{"source_potentials_uv":{"supply":1000000}}},
+  {"op":"set_dc_reference_selection","network_id":"main","id":"refs",
+   "selection":{"study_id":"power","reference_nodes":["ground"]}},
+  {"op":"set_dc_fixed_current_study","network_id":"main","id":"loaded",
+   "study":{"selection_id":"refs","sinks_ua":{"load":1000000}}},
+  {"op":"set_dc_current_balance_check","network_id":"main","id":"source-check",
+   "check":{"study_id":"loaded","source_node":"supply","expected_ua":2000000,"tolerance_ua":1}}
+]
+JSON
+etchline apply dc-balance.etch 0 balance-edits.json
+etchline tx dc-balance.etch dc-current-balance 1 main source-check balance.zip > balance.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("balance.json").read_text())
+assert report["outcome"] == "balanced"
+assert abs(sum(report["branch_outgoing_ua"].values()) - report["check"]["expected_ua"]) < 0.001
+with ZipFile("balance.zip") as evidence:
+    assert json.loads(evidence.read("dc-balance-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("dc-balance-outcome.json")) == report
+PYTHON
+```
