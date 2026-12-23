@@ -4136,6 +4136,20 @@ impl Project {
     }
 
     /// Review local model graph records and link recursive include findings to their owners.
+    /// Compare the authored inputs and rendered source across two revisions.
+    pub fn compare_spice_controlled_source_reports(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "source_id":name,
+            "old":self.spice_controlled_source_report(old, name, None)?,
+            "new":self.spice_controlled_source_report(new, name, None)?,
+        }))
+    }
+
     /// Render one voltage-controlled source in positive/negative terminal order.
     pub fn spice_controlled_source_report(
         &self,
@@ -13373,6 +13387,29 @@ mod tests {
             positive["line"],
             "G616d70 n4f5554 n524554 n4c4f57 n48494748 25e-1"
         );
+    }
+
+    #[test]
+    fn spice_controlled_source_comparison_swaps_reports_in_both_directions() {
+        let mut project = spice_controlled_source_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(spice_controlled_source_input(17))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_spice_controlled_source_reports(1, 2, "amp")
+            .unwrap();
+        let reverse = project
+            .compare_spice_controlled_source_reports(2, 1, "amp")
+            .unwrap();
+        assert_eq!(forward["source_id"], "amp");
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["source"]["gain_coefficient"], -25);
+        assert_eq!(forward["new"]["source"]["gain_coefficient"], 17);
+        assert_eq!(forward["old"]["terminals"], forward["new"]["terminals"]);
     }
 
     #[test]
