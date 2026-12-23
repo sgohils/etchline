@@ -7935,3 +7935,49 @@ fn experiment_cancellation_archive_reopens_with_completed_jobs() {
     assert_eq!(report["jobs"][1]["status"], "cancelled");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_voltage_trace_fixture(path: &std::path::Path, unit: &str, value: i64) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_voltage_trace","id":"rail","trace":{"unit":unit,"samples":[
+                    {"time_ns":0,"value":0},{"time_ns":10,"value":value},
+                ]},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_voltage_trace(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["waveform-trace", "1", "rail"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_waveform_trace_report_names_the_source_and_normalized_unit() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("trace.etch");
+    write_voltage_trace_fixture(&path, "mV", 1250);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_voltage_trace(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["trace_id"], "rail");
+    assert_eq!(report["source_unit"], "mV");
+    assert_eq!(report["normalized_unit"], "V");
+    assert_eq!(report["outcome"], "normalized");
+    assert_eq!(report["samples"][1]["volts"], "1.25");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
