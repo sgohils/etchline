@@ -759,6 +759,18 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fold_sequence",json!({
+            "id":name,"sequence":{"type":"object","additionalProperties":false,
+                "required":["stages","envelopes"],"properties":{
+                    "stages":{"type":"array","minItems":2,"maxItems":32,"uniqueItems":true,"items":name},
+                    "envelopes":{"type":"object","minProperties":2,"maxProperties":64,"additionalProperties":{
+                        "type":"object","additionalProperties":false,"required":["min_um","max_um"],
+                        "properties":{"hinge_id":{"anyOf":[name,{"type":"null"}]},
+                            "min_um":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer"}},
+                            "max_um":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer"}}
+                        }}}
+                }}
+        }), &["id","sequence"]),
         edit("set_fold_component_pose",json!({
             "id":name,"component_pose":{"type":"object","additionalProperties":false,
                 "required":["pose_id","component","hinge_id"],"properties":{

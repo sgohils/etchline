@@ -2,7 +2,7 @@
 
 use crate::model::{Board, LIMIT, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -13,6 +13,8 @@ pub struct FoldInspection {
     poses: BTreeMap<String, FoldPose>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     component_poses: BTreeMap<String, ComponentFold>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    sequences: BTreeMap<String, FoldSequence>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -93,7 +95,10 @@ impl HingeGraph {
 
 impl FoldInspection {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_hinge_graphs() && !self.has_poses() && !self.has_component_poses()
+        !self.has_hinge_graphs()
+            && !self.has_poses()
+            && !self.has_component_poses()
+            && !self.has_sequences()
     }
 
     fn graph(&self, name: &str) -> Result<&HingeGraph> {
@@ -185,6 +190,10 @@ impl FoldInspection {
         }))
     }
 
+    pub(crate) fn has_sequences(&self) -> bool {
+        !self.sequences.is_empty()
+    }
+
     pub(crate) fn has_component_poses(&self) -> bool {
         !self.component_poses.is_empty()
     }
@@ -209,6 +218,10 @@ impl FoldInspection {
         for (name, component) in &self.component_poses {
             id(name)?;
             component.validate(board)?;
+        }
+        for (name, sequence) in &self.sequences {
+            id(name)?;
+            sequence.validate(self)?;
         }
         Ok(())
     }
@@ -359,6 +372,77 @@ impl SetFoldComponentPose {
             .fold_inspection
             .component_poses
             .insert(self.id, self.component_pose);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FoldSequence {
+    stages: Vec<String>,
+    envelopes: BTreeMap<String, FoldEnvelope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FoldEnvelope {
+    hinge_id: Option<String>,
+    min_um: [i32; 3],
+    max_um: [i32; 3],
+}
+
+impl FoldSequence {
+    fn validate(&self, inspection: &FoldInspection) -> Result<()> {
+        if !(2..=32).contains(&self.stages.len()) || !(2..=64).contains(&self.envelopes.len()) {
+            return Err("a fold sequence needs 2 to 32 stages and 2 to 64 envelopes".into());
+        }
+        let first = inspection.pose(&self.stages[0])?;
+        let graph = inspection.graph(&first.graph_id)?;
+        let mut stages = BTreeSet::new();
+        for stage in &self.stages {
+            let pose = inspection.pose(stage)?;
+            if !stages.insert(stage) || pose.graph_id != first.graph_id {
+                return Err(
+                    "fold sequence stages need distinct pose IDs from the same hinge graph".into(),
+                );
+            }
+        }
+        for (name, envelope) in &self.envelopes {
+            id(name)?;
+            if let Some(hinge) = &envelope.hinge_id {
+                graph.hinge(hinge)?;
+            }
+            if (0..3).any(|axis| {
+                envelope.min_um[axis] < -LIMIT
+                    || envelope.max_um[axis] > LIMIT
+                    || envelope.min_um[axis] >= envelope.max_um[axis]
+            }) {
+                return Err(format!(
+                    "fold envelope {name:?} needs ordered bounds within the coordinate range"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store a finite ordered set of poses and the envelopes to review at each pose.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFoldSequence {
+    id: String,
+    sequence: FoldSequence,
+}
+
+impl SetFoldSequence {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.sequence.validate(&board.fold_inspection)?;
+        board
+            .fold_inspection
+            .sequences
+            .insert(self.id, self.sequence);
         Ok(())
     }
 }

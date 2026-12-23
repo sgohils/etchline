@@ -187,6 +187,7 @@ const FLEX_STIFFENER_FORMAT: u32 = 165;
 const FOLD_HINGE_GRAPH_FORMAT: u32 = 166;
 const FOLD_POSE_FORMAT: u32 = 167;
 const FOLD_COMPONENT_POSE_FORMAT: u32 = 168;
+const FOLD_SEQUENCE_FORMAT: u32 = 169;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -410,6 +411,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FOLD_HINGE_GRAPH_FORMAT
             | FOLD_POSE_FORMAT
             | FOLD_COMPONENT_POSE_FORMAT
+            | FOLD_SEQUENCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -432,7 +434,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 166] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 167] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -616,6 +618,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 166] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FOLD_SEQUENCE_FORMAT,
+            "fold_sequences",
+            board.fold_inspection.has_sequences(),
         ),
         (
             FOLD_COMPONENT_POSE_FORMAT,
@@ -5685,6 +5692,7 @@ impl Project {
                 | FOLD_HINGE_GRAPH_FORMAT
                 | FOLD_POSE_FORMAT
                 | FOLD_COMPONENT_POSE_FORMAT
+                | FOLD_SEQUENCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5976,6 +5984,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FOLD_SEQUENCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fold_inspection.has_sequences())
+        {
+            return Err("fold sequences require Etchline project format 169".into());
         }
         if project.format < FOLD_COMPONENT_POSE_FORMAT
             && project
@@ -16803,6 +16819,59 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn fold_sequence_input(name: &str, obstacle_start: i32) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_fold_sequence","id":name,"sequence":{
+                "stages":["start","middle","folded"],"envelopes":{
+                    "tab":{"hinge_id":"tab","min_um":[12900,4900,-100],"max_um":[13100,5100,100]},
+                    "fixture":{"hinge_id":null,
+                        "min_um":[obstacle_start,4800,-250],"max_um":[obstacle_start+300,5200,250]},
+                },
+            },
+        })
+    }
+
+    fn fold_sequence_fixture(reverse: bool) -> Project {
+        let mut project = fold_pose_fixture();
+        project
+            .apply(4, |board| {
+                for (name, angle) in [("start", -90_000), ("middle", 0)] {
+                    let mut input = fold_pose_input(angle);
+                    input["id"] = serde_json::json!(name);
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                let mut sequences = [("sweep", 12900), ("clear", 16000)];
+                if reverse {
+                    sequences.reverse();
+                }
+                for (name, start) in sequences {
+                    let input = serde_json::from_value(fold_sequence_input(name, start))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn fold_sequence_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fold-sequence-{}.etch",
+            std::process::id()
+        ));
+        let project = fold_sequence_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FOLD_SEQUENCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(5).unwrap().fold_inspection).unwrap();
+        assert_eq!(
+            inputs["sequences"]["sweep"],
+            fold_sequence_input("sweep", 12900)["sequence"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
