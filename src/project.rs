@@ -4129,6 +4129,17 @@ impl Project {
     }
 
     /// Review local model graph records and link recursive include findings to their owners.
+    /// Encode the authored passive component value for one revision.
+    pub fn spice_passive_value_report(
+        &self,
+        revision: u64,
+        component: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_netlists
+            .passive_value_report(revision, component)
+    }
+
     /// Resolve the declared return nets for one revision to SPICE node zero.
     pub fn spice_ground_alias_report(
         &self,
@@ -13234,6 +13245,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn spice_passive_encoding_distinguishes_megaohm_from_milliohm() {
+        let project = spice_passive_fixture();
+        let large = project.spice_passive_value_report(1, "R1").unwrap();
+        let small = project.spice_passive_value_report(1, "R2").unwrap();
+        assert_eq!(large["component"], "R1");
+        assert_eq!(large["spice_value"], "1e6");
+        assert_eq!(small["component"], "R2");
+        assert_eq!(small["spice_value"], "1e-3");
+        assert_eq!(large["unit"], "ohm");
+        assert_eq!(small["unit"], "ohm");
     }
 
     #[test]

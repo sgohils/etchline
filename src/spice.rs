@@ -44,6 +44,27 @@ impl SpiceNetlists {
         !self.ground_aliases.is_empty()
     }
 
+    pub(crate) fn passive_value_report(
+        &self,
+        revision: u64,
+        component: &str,
+    ) -> Result<serde_json::Value> {
+        let value = self
+            .passive_values
+            .get(component)
+            .ok_or_else(|| format!("unknown SPICE passive component {component:?}"))?;
+        let unit = match value.kind {
+            PassiveKind::Resistance => "ohm",
+            PassiveKind::Capacitance => "farad",
+            PassiveKind::Inductance => "henry",
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"component":component,"kind":value.kind,"unit":unit,
+            "coefficient":value.coefficient,"decimal_exponent":value.decimal_exponent,
+            "spice_value":format!("{}e{}", value.coefficient, value.decimal_exponent),
+        }))
+    }
+
     pub(crate) fn ground_alias_report(
         &self,
         board: &Board,
