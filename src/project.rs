@@ -165,6 +165,7 @@ const WAVEFORM_PULSE_WIDTH_FORMAT: u32 = 143;
 const WAVEFORM_SETTLING_FORMAT: u32 = 144;
 const WAVEFORM_ALIGNMENT_FORMAT: u32 = 145;
 const COMPONENT_TOLERANCE_FORMAT: u32 = 146;
+const CORRELATED_TOLERANCE_FORMAT: u32 = 147;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -366,6 +367,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | WAVEFORM_SETTLING_FORMAT
             | WAVEFORM_ALIGNMENT_FORMAT
             | COMPONENT_TOLERANCE_FORMAT
+            | CORRELATED_TOLERANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -388,7 +390,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 144] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 145] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -572,6 +574,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 144] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CORRELATED_TOLERANCE_FORMAT,
+            "correlated_tolerances",
+            board.tolerance_studies.has_correlations(),
         ),
         (
             COMPONENT_TOLERANCE_FORMAT,
@@ -5055,6 +5062,7 @@ impl Project {
                 | WAVEFORM_SETTLING_FORMAT
                 | WAVEFORM_ALIGNMENT_FORMAT
                 | COMPONENT_TOLERANCE_FORMAT
+                | CORRELATED_TOLERANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5346,6 +5354,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CORRELATED_TOLERANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.tolerance_studies.has_correlations())
+        {
+            return Err("correlated tolerances require Etchline project format 147".into());
         }
         if project.format < COMPONENT_TOLERANCE_FORMAT
             && project
@@ -14666,6 +14682,46 @@ mod tests {
             .unwrap();
         assert_eq!(fraction["lower"], 2);
         assert_eq!(fraction["upper"], 4);
+    }
+
+    fn correlated_tolerance_fixture() -> Project {
+        let mut project = tolerance_range_fixture(100_000_000, 50_000);
+        project
+            .apply(1, |board| {
+                for input in [
+                    serde_json::json!({"op":"set_component_tolerance","component":"R2","range":{
+                        "unit":"microohm","nominal":100_000_000,"tolerance_ppm":50_000,
+                    }}),
+                    serde_json::json!({"op":"set_correlated_tolerance","id":"matched","variation":{
+                        "members":["R2","R1"],"position_ppm":500_000,
+                    }}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn correlated_tolerance_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-tolerance-correlation-{}.etch",
+            std::process::id()
+        ));
+        let project = correlated_tolerance_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CORRELATED_TOLERANCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().tolerance_studies).unwrap();
+        assert_eq!(
+            inputs["correlations"],
+            serde_json::json!({
+                "matched":{"members":["R1","R2"],"position_ppm":500_000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_correlated_tolerance",json!({
+            "id":name,"variation":{"type":"object","additionalProperties":false,
+                "required":["members","position_ppm"],"properties":{
+                    "members":{"type":"array","minItems":2,"maxItems":1000,"uniqueItems":true,"items":name},
+                    "position_ppm":{"type":"integer","minimum":-1000000,"maximum":1000000}
+                }}
+        }), &["id","variation"]),
         edit("set_component_tolerance",json!({
             "component":name,"range":{"type":"object","additionalProperties":false,
                 "required":["unit","nominal","tolerance_ppm"],"properties":{

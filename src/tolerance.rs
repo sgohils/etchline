@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const PARTS_PER_MILLION: u32 = 1_000_000;
 
@@ -11,6 +11,8 @@ const PARTS_PER_MILLION: u32 = 1_000_000;
 pub struct ToleranceStudies {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     ranges: BTreeMap<String, ComponentRange>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    correlations: BTreeMap<String, CorrelatedVariation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -53,7 +55,7 @@ impl ComponentRange {
 
 impl ToleranceStudies {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_ranges()
+        !self.has_ranges() && !self.has_correlations()
     }
 
     fn range(&self, name: &str) -> Result<&ComponentRange> {
@@ -75,6 +77,10 @@ impl ToleranceStudies {
         }))
     }
 
+    pub(crate) fn has_correlations(&self) -> bool {
+        !self.correlations.is_empty()
+    }
+
     pub(crate) fn has_ranges(&self) -> bool {
         !self.ranges.is_empty()
     }
@@ -83,6 +89,10 @@ impl ToleranceStudies {
         for (component, range) in &self.ranges {
             id(component)?;
             range.validate()?;
+        }
+        for (name, correlation) in &self.correlations {
+            id(name)?;
+            correlation.validate(self)?;
         }
         Ok(())
     }
@@ -104,6 +114,50 @@ impl SetComponentTolerance {
             .tolerance_studies
             .ranges
             .insert(self.component, self.range);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CorrelatedVariation {
+    members: BTreeSet<String>,
+    position_ppm: i32,
+}
+
+impl CorrelatedVariation {
+    fn validate(&self, studies: &ToleranceStudies) -> Result<()> {
+        if !(2..=1000).contains(&self.members.len()) {
+            return Err("a correlated tolerance variation needs 2 to 1000 component ranges".into());
+        }
+        if self.position_ppm.unsigned_abs() > PARTS_PER_MILLION {
+            return Err(
+                "correlated tolerance position_ppm must be from -1000000 to 1000000".into(),
+            );
+        }
+        for member in &self.members {
+            studies.range(member)?;
+        }
+        Ok(())
+    }
+}
+
+/// Save a common position within the tolerance interval for matched parts.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCorrelatedTolerance {
+    id: String,
+    variation: CorrelatedVariation,
+}
+
+impl SetCorrelatedTolerance {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.variation.validate(&board.tolerance_studies)?;
+        board
+            .tolerance_studies
+            .correlations
+            .insert(self.id, self.variation);
         Ok(())
     }
 }
