@@ -7078,3 +7078,21 @@ fn cli_dc_reference_review_identifies_the_missing_source_reference() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_dc_reference_selections_are_scoped_to_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_dc_reference_fixture(&first, &["load"]);
+    write_dc_reference_fixture(&second, &["load", "aux-return"]);
+    let a = inspect_dc_references(&first);
+    let b = inspect_dc_references(&second);
+    assert_eq!(a["network_id"], b["network_id"]);
+    assert_eq!(a["selection_id"], b["selection_id"]);
+    assert_eq!(a["missing_reference_count"], 1);
+    assert_eq!(b["missing_reference_count"], 0);
+    assert_eq!(b["outcome"], "ready");
+    assert_eq!(inspect_dc_references(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
