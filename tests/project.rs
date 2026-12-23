@@ -7616,3 +7616,19 @@ fn cli_spice_ground_alias_report_names_each_source_net_and_outcome() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_spice_ground_alias_sets_are_project_local() {
+    let workspace = cli_path_workspace();
+    let analog = workspace.join("analog.etch");
+    let motor = workspace.join("motor.etch");
+    write_spice_ground_alias_fixture(&analog, "DGND");
+    write_spice_ground_alias_fixture(&motor, "PGND");
+    let analog_report = inspect_spice_ground_aliases(&analog);
+    let motor_report = inspect_spice_ground_aliases(&motor);
+    assert_eq!(analog_report["alias_id"], motor_report["alias_id"]);
+    assert_eq!(analog_report["nodes"][1]["source_net"], "DGND");
+    assert_eq!(motor_report["nodes"][1]["source_net"], "PGND");
+    assert_eq!(inspect_spice_ground_aliases(&analog), analog_report);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
