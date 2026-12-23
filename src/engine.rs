@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    WaveformCrossing {
+        revision: u64,
+        crossing_id: String,
+    },
     ExperimentAcDecades {
         revision: u64,
         sweep_id: String,
@@ -1799,6 +1803,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::WaveformCrossing { .. }
                             | Transaction::ExperimentAcDecades { .. }
                             | Transaction::SpicePassiveValue { .. }
                             | Transaction::SpiceSubcircuit { .. }
@@ -1876,6 +1881,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::WaveformCrossing {
+                                revision,
+                                crossing_id,
+                            } => {
+                                return p.waveform_crossing_report(revision, &crossing_id);
                             }
                             Transaction::ExperimentAcDecades { revision, sweep_id } => {
                                 return p.ac_decades_report(revision, &sweep_id);

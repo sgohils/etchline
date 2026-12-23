@@ -3215,3 +3215,41 @@ fn mcp_ac_decade_grid_uses_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_waveform_crossings_observe_each_selected_revision() {
+    let dir = temporary("waveform-crossings");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let crossing = |threshold| {
+        json!({"op":"set_waveform_crossing","id":"edge",
+        "crossing":{"trace_id":"rail","threshold_uv":threshold,"edge":"rising"}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_voltage_trace","id":"rail","trace":{"unit":"V","samples":[
+                {"time_ns":0,"value":0},{"time_ns":10,"value":1},
+            ]}},
+            crossing(250_000),
+        ]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[crossing(750_000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, threshold, time_ps) in [(1, 250_000, 2500), (2, 750_000, 7500)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"waveform_crossing","revision":revision,"crossing_id":"edge",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["trace_id"], "rail");
+        assert_eq!(report["crossing_id"], "edge");
+        assert_eq!(report["threshold_uv"], threshold);
+        assert_eq!(report["times_ps"], json!([time_ps]));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
