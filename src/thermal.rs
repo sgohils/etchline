@@ -193,6 +193,22 @@ impl ThermalEstimates {
         }))
     }
 
+    pub(crate) fn shared_heatsink_review(&self, revision: u64) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let mut heatsinks = Vec::new();
+        let mut findings = Vec::new();
+        for (id, sink) in &self.shared_heatsinks {
+            heatsinks.push(self.shared_heatsink_report(revision, id)?);
+            if sink.loss_ids.len() > 1 {
+                findings.push(json!({
+                    "sink_id":id,"loss_ids":sink.loss_ids,"code":"shared_heatsink_load",
+                    "explanation":"All assigned component losses contribute to the common heatsink temperature.",
+                }));
+            }
+        }
+        Ok(json!({"revision":revision,"heatsinks":heatsinks,"findings":findings}))
+    }
+
     pub(crate) fn has_shared_heatsinks(&self) -> bool {
         !self.shared_heatsinks.is_empty()
     }

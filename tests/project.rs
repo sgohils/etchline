@@ -7288,3 +7288,50 @@ fn cli_thermal_component_loss_follows_the_open_project() {
     assert_eq!(inspect_thermal_loss(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_heatsink_finding_identifies_the_sink_and_its_component_losses() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("thermal.etch");
+    write_thermal_loss_fixture(&path, 3000000);
+    with_project(&path, true, |project| project.apply(1, |board| {
+        for input in [
+            json!({"op":"set_thermal_component_loss","id":"driver",
+                "loss":{"component":"U2","input_uw":700000,"output_uw":200000}}),
+            json!({"op":"set_thermal_shared_heatsink","id":"common","heatsink":{
+                "loss_ids":["driver","regulator"],"ambient_millic":25000,"sink_to_ambient_mk_per_w":10000,
+            }}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["thermal-heatsink-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("heatsinks.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let sink = &report["heatsinks"][0];
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["sink_id"], sink["sink_id"]);
+    assert_eq!(finding["loss_ids"], sink["heatsink"]["loss_ids"]);
+    assert_eq!(
+        finding["explanation"],
+        "All assigned component losses contribute to the common heatsink temperature."
+    );
+    assert_eq!(sink["sink_millic"], 40000);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -3971,6 +3971,13 @@ impl Project {
             .shared_heatsink_report(revision, id)
     }
 
+    /// Explain the source records contributing to each shared heatsink.
+    pub fn thermal_shared_heatsink_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .thermal_estimates
+            .shared_heatsink_review(revision)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
