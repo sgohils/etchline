@@ -8661,3 +8661,50 @@ fn channel_uncertainty_archive_preserves_revision_and_missing_package_delay() {
     assert!(report["total_upper_fs"].is_null());
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_flex_region_fixture(path: &std::path::Path, bend_right_mm: i32) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_flex_region","id":"hinge","bounds_mm":{"min":[5,3],"max":[15,8]},
+                "bend_zone_mm":{"min":[8,3],"max":[bend_right_mm,8]},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_flex_region(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["flex-region", "1", "hinge"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_flex_region_report_names_bounds_bend_and_containment() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("hinge.etch");
+    write_flex_region_fixture(&path, 12);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_flex_region(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["region_id"], "hinge");
+    assert_eq!(report["bounds_um"]["min"], serde_json::json!([5000, 3000]));
+    assert_eq!(
+        report["bend_zone_um"]["max"],
+        serde_json::json!([12000, 8000])
+    );
+    assert_eq!(report["outcome"], "bend_inside_flex");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
