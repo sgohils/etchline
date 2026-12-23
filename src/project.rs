@@ -4454,6 +4454,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare capture land availability across two saved revisions.
+    pub fn compare_hdi_capture_stacks(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "stack_id":name,
+            "old":self.hdi_capture_stack_report(old,name)?,
+            "new":self.hdi_capture_stack_report(new,name)?,
+        }))
+    }
+
     /// Resolve whether a declared microvia stack has capture lands at its endpoints and joins.
     pub fn hdi_capture_stack_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -17222,6 +17236,28 @@ mod tests {
         let complete = project.hdi_capture_stack_report(4, "microstack").unwrap();
         assert_eq!(complete["missing_lands"], serde_json::json!([]));
         assert_eq!(complete["outcome"], "lands_present");
+    }
+
+    #[test]
+    fn hdi_capture_stack_comparison_swaps_the_missing_and_complete_results() {
+        let mut project = hdi_capture_stack_fixture();
+        project
+            .apply(3, |board| {
+                let input =
+                    serde_json::from_value(hdi_capture_stack_input(&["top", "core-a", "core-b"]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_hdi_capture_stacks(3, 4, "microstack")
+            .unwrap();
+        let reverse = project
+            .compare_hdi_capture_stacks(4, 3, "microstack")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["outcome"], "blocked");
+        assert_eq!(forward["new"]["outcome"], "lands_present");
     }
 
     #[test]
