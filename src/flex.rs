@@ -1,6 +1,6 @@
 //! Authored rigid-flex regions and bend geometry.
 
-use crate::model::{Board, LIMIT, Point, Rect, RectInput, Result, id, point};
+use crate::model::{Board, LIMIT, Point, Rect, RectInput, Result, Side, id, point};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,6 +15,8 @@ pub struct FlexConstruction {
     bend_axes: BTreeMap<String, BendAxis>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     bend_radii: BTreeMap<String, BendRadiusCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    stiffeners: BTreeMap<String, Stiffener>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -41,6 +43,7 @@ impl FlexConstruction {
             && !self.has_layer_availability()
             && !self.has_bend_axes()
             && !self.has_bend_radii()
+            && !self.has_stiffeners()
     }
 
     fn region(&self, name: &str) -> Result<&FlexRegion> {
@@ -124,6 +127,10 @@ impl FlexConstruction {
         }))
     }
 
+    pub(crate) fn has_stiffeners(&self) -> bool {
+        !self.stiffeners.is_empty()
+    }
+
     pub(crate) fn has_bend_radii(&self) -> bool {
         !self.bend_radii.is_empty()
     }
@@ -157,6 +164,11 @@ impl FlexConstruction {
         for (name, check) in &self.bend_radii {
             id(name)?;
             check.validate(self)?;
+        }
+        for (name, stiffener) in &self.stiffeners {
+            id(name)?;
+            self.region(&stiffener.region_id)?;
+            validate_rect(stiffener.bounds)?;
         }
         Ok(())
     }
@@ -320,6 +332,41 @@ impl SetFlexBendRadius {
             .flex_construction
             .bend_radii
             .insert(self.id, self.radius);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Stiffener {
+    region_id: String,
+    side: Side,
+    bounds: Rect,
+}
+
+/// Record the flat footprint and side of a stiffener attached to a flex region.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlexStiffener {
+    id: String,
+    region_id: String,
+    side: Side,
+    bounds_mm: RectInput,
+}
+
+impl SetFlexStiffener {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        board.flex_construction.region(&self.region_id)?;
+        let stiffener = Stiffener {
+            region_id: self.region_id,
+            side: self.side,
+            bounds: self.bounds_mm.resolve()?,
+        };
+        board
+            .flex_construction
+            .stiffeners
+            .insert(self.id, stiffener);
         Ok(())
     }
 }

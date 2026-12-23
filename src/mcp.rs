@@ -759,6 +759,11 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flex_stiffener",json!({
+            "id":name,"region_id":name,"side":{"enum":["top","bottom"]},
+            "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],
+                "properties":{"min":point,"max":point}}
+        }), &["id","region_id","side","bounds_mm"]),
         edit("set_flex_bend_radius",json!({
             "id":name,"radius":{"type":"object","additionalProperties":false,
                 "required":["axis_id","proposed_um","minimum_um"],"properties":{

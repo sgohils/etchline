@@ -183,6 +183,7 @@ const FLEX_REGION_FORMAT: u32 = 161;
 const FLEX_LAYER_AVAILABILITY_FORMAT: u32 = 162;
 const FLEX_BEND_AXIS_FORMAT: u32 = 163;
 const FLEX_BEND_RADIUS_FORMAT: u32 = 164;
+const FLEX_STIFFENER_FORMAT: u32 = 165;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -402,6 +403,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLEX_LAYER_AVAILABILITY_FORMAT
             | FLEX_BEND_AXIS_FORMAT
             | FLEX_BEND_RADIUS_FORMAT
+            | FLEX_STIFFENER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -424,7 +426,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 162] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 163] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -608,6 +610,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 162] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLEX_STIFFENER_FORMAT,
+            "flex_stiffeners",
+            board.flex_construction.has_stiffeners(),
         ),
         (
             FLEX_BEND_RADIUS_FORMAT,
@@ -5581,6 +5588,7 @@ impl Project {
                 | FLEX_LAYER_AVAILABILITY_FORMAT
                 | FLEX_BEND_AXIS_FORMAT
                 | FLEX_BEND_RADIUS_FORMAT
+                | FLEX_STIFFENER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5872,6 +5880,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLEX_STIFFENER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flex_construction.has_stiffeners())
+        {
+            return Err("flex stiffeners require Etchline project format 165".into());
         }
         if project.format < FLEX_BEND_RADIUS_FORMAT
             && project
@@ -16406,6 +16422,44 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn flex_stiffener_input(right_mm: i32) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_flex_stiffener","id":"plate","region_id":"hinge","side":"bottom",
+            "bounds_mm":{"min":[6,4],"max":[right_mm,7]},
+        })
+    }
+
+    fn flex_stiffener_fixture() -> Project {
+        let mut project = flex_region_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(flex_stiffener_input(9))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flex_stiffener_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-flex-stiffener-{}.etch",
+            std::process::id()
+        ));
+        let project = flex_stiffener_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLEX_STIFFENER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().flex_construction).unwrap();
+        assert_eq!(
+            inputs["stiffeners"]["plate"],
+            serde_json::json!({
+                "region_id":"hinge","side":"bottom","bounds":{"min":[6000,4000],"max":[9000,7000]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
