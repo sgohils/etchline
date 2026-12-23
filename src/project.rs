@@ -16906,6 +16906,19 @@ mod tests {
     }
 
     #[test]
+    fn fold_sequence_review_bytes_ignore_independent_sequence_order() {
+        let review = |reverse| {
+            let report = fold_sequence_fixture(reverse)
+                .fold_sequence_review(5)
+                .unwrap();
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn fold_sequence_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-fold-sequence-{}.etch",
