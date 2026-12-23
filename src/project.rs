@@ -12934,6 +12934,28 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_spice_corner_selection_names_the_missing_corner() {
+        let workspace = write_spice_corner_file("invalid");
+        let path = workspace.join("board.etch");
+        let mut project = spice_corner_fixture();
+        let before = project.spice_model_corner_report(2, &path, "cpu").unwrap();
+        let err = project.apply(2, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_spice_corner_selection","id":"cpu","selection":{"model_id":"amplifier"},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap_err();
+        assert!(err.to_string().contains("missing field `corner`"), "{err}");
+        assert_eq!(project.head(), 2);
+        assert!(project.spice_model_corner_report(3, &path, "cpu").is_err());
+        assert_eq!(
+            project.spice_model_corner_report(2, &path, "cpu").unwrap(),
+            before
+        );
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
     fn spice_model_corner_selection_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-spice-corner-{}.etch", std::process::id()));
