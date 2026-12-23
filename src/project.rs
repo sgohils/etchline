@@ -3644,6 +3644,18 @@ impl Project {
             .parallel_group_report(revision, network, group)
     }
 
+    /// Sum copper and contact resistance for the branch carrying a selected contact.
+    pub fn dc_contact_report(
+        &self,
+        revision: u64,
+        network: &str,
+        contact: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .contact_report(revision, network, contact)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11333,6 +11345,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn connector_contact_adds_one_series_resistance_term() {
+        let project = dc_contact_fixture();
+        let report = project.dc_contact_report(2, "source", "connector").unwrap();
+        assert_eq!(report["copper_nano_ohms"], 10000000);
+        assert_eq!(
+            report["series_contacts"],
+            serde_json::json!([
+                {"contact_id":"connector","resistance_nano_ohms":2000000}
+            ])
+        );
+        assert_eq!(report["total_nano_ohms"], 12000000);
     }
 
     #[test]

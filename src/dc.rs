@@ -152,6 +152,42 @@ impl DcNetworks {
         Ok(())
     }
 
+    pub(crate) fn contact_report(
+        &self,
+        revision: u64,
+        network: &str,
+        contact_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let contacts = self
+            .contacts
+            .get(network)
+            .ok_or_else(|| format!("no contacts in DC network {network:?}"))?;
+        let selected = contacts
+            .get(contact_id)
+            .ok_or_else(|| format!("unknown DC contact {contact_id:?}"))?;
+        let copper_nano_ohms = self
+            .copper_branch(network, &selected.branch_id)?
+            .resistance_nano_ohms()?;
+        let mut total_nano_ohms = copper_nano_ohms;
+        let mut terms = Vec::new();
+        for (id, contact) in contacts
+            .iter()
+            .filter(|(_, entry)| entry.branch_id == selected.branch_id)
+        {
+            total_nano_ohms = total_nano_ohms
+                .checked_add(contact.resistance_nano_ohms.get())
+                .ok_or("series contact resistance overflow")?;
+            terms
+                .push(json!({"contact_id":id,"resistance_nano_ohms":contact.resistance_nano_ohms}));
+        }
+        Ok(json!({
+            "revision":revision,"network_id":network,"contact_id":contact_id,"contact":selected,
+            "copper_nano_ohms":copper_nano_ohms,"series_contacts":terms,"total_nano_ohms":total_nano_ohms,
+        }))
+    }
+
     pub(crate) fn has_contacts(&self) -> bool {
         !self.contacts.is_empty()
     }
