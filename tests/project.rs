@@ -8057,3 +8057,78 @@ fn offline_waveform_settling_finding_links_to_the_check_and_excursion() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn waveform_alignment_evidence_preserves_its_revision_and_trigger_offset() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("alignment.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            for (trace, edge, start) in [
+                ("reference", "reference-edge", 10),
+                ("observed", "observed-edge", 0),
+            ] {
+                for input in [
+                    json!({"op":"set_voltage_trace","id":trace,"trace":{"unit":"V","samples":[
+                        {"time_ns":start,"value":0},{"time_ns":start + 10,"value":1},
+                    ]}}),
+                    json!({"op":"set_waveform_crossing","id":edge,"crossing":{
+                        "trace_id":trace,"threshold_uv":500_000,"edge":"rising",
+                    }}),
+                ] {
+                    edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+                }
+            }
+            let input = serde_json::from_value(
+                json!({"op":"set_waveform_alignment","id":"trigger","alignment":{
+                    "reference_crossing_id":"reference-edge","observed_crossing_id":"observed-edge",
+                }}),
+            )?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("alignment.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["waveform-alignment", "1", "trigger"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("waveform-alignment-source.json");
+    let report = read("waveform-alignment-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["alignment_id"], "trigger");
+    assert_eq!(report["offset_ps"], -10_000);
+    assert_eq!(
+        report["aligned_reference_trigger_ps"],
+        report["observed_trigger_ps"]
+    );
+    fs::remove_dir_all(offline).unwrap();
+}

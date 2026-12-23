@@ -4258,6 +4258,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish a trace alignment result with the source snapshot identity.
+    pub fn export_waveform_alignment(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.waveform_alignment_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "waveform-alignment-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "waveform-alignment-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Translate the reference trace so its first selected trigger meets the observed trigger.
     pub fn waveform_alignment_report(
         &self,
