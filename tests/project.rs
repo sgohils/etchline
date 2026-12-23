@@ -8529,3 +8529,20 @@ fn cli_channel_connector_report_names_each_term_and_the_pair() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_channel_connector_delays_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_channel_connector_delay_fixture(&first, 1800);
+    write_channel_connector_delay_fixture(&second, 2800);
+    let a = inspect_channel_connector_delays(&first);
+    let b = inspect_channel_connector_delays(&second);
+    assert_eq!(a["pair_id"], b["pair_id"]);
+    assert_eq!(a["record_id"], b["record_id"]);
+    assert_eq!(a["total_fs"], 3000);
+    assert_eq!(b["total_fs"], 4000);
+    assert_eq!(inspect_channel_connector_delays(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
