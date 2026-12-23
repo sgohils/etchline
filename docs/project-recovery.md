@@ -917,3 +917,37 @@ with ZipFile("alignment.zip") as evidence:
     assert json.loads(evidence.read("waveform-alignment-outcome.json")) == report
 PYTHON
 ```
+
+## Record tolerance study yield
+
+Save each observed case as pass or fail. Inspect the totals at the revision
+that supplied the cases. The ZIP contains both the outcome and the identity
+of the source revision. The yield in parts per million is rounded down.
+
+```sh etchline-verify
+cat > yield.json <<'JSON'
+[
+  {"op":"set_tolerance_yield_study","id":"pilot","study":{"cases":{
+    "A01":"pass","A02":"pass","A03":"pass","A04":"fail","A05":"pass",
+    "A06":"pass","A07":"pass","A08":"pass","A09":"fail","A10":"pass"
+  }}}
+]
+JSON
+etchline apply pilot.etch 0 yield.json
+etchline tx pilot.etch tolerance-yield 1 pilot yield.zip > report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("report.json").read_text())
+assert report["total"] == 10
+assert report["passes"] == 8
+assert report["failures"] == 2
+assert report["yield_ppm"] == 800000
+assert [name for name, outcome in report["cases"].items() if outcome == "fail"] == ["A04", "A09"]
+with ZipFile("yield.zip") as evidence:
+    assert json.loads(evidence.read("tolerance-yield-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("tolerance-yield-outcome.json")) == report
+PYTHON
+```
