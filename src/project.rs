@@ -11934,6 +11934,40 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_dc_source_sharing_names_the_missing_branch_list() {
+        let mut project = dc_source_sharing_fixture();
+        let before = project
+            .dc_source_sharing_report(2, "main", "parallel")
+            .unwrap();
+        let err = project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_source_sharing","network_id":"main","id":"parallel","sharing":{
+                        "study_id":"loaded","source_node":"supply","tolerance_ua":1,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("missing field `branches`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(
+            project
+                .dc_source_sharing_report(3, "main", "parallel")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .dc_source_sharing_report(2, "main", "parallel")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn dc_source_sharing_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-dc-sharing-{}.etch", std::process::id()));
