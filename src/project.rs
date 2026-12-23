@@ -13261,6 +13261,39 @@ mod tests {
     }
 
     #[test]
+    fn spice_passive_value_follows_undo_and_checkpoint_redo() {
+        let mut project = spice_passive_fixture();
+        let first = project.spice_passive_value_report(1, "R1").unwrap();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_spice_passive_value","component":"R1",
+                    "value":{"kind":"resistance","coefficient":22,"decimal_exponent":3},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.spice_passive_value_report(2, "R1").unwrap();
+        assert_eq!(first["spice_value"], "1e6");
+        assert_eq!(second["spice_value"], "22e3");
+        project.checkpoint(2, "reviewed-value".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .spice_passive_value_report(project.head(), "R1")
+            .unwrap();
+        project.restore(project.head(), "reviewed-value").unwrap();
+        let redone = project
+            .spice_passive_value_report(project.head(), "R1")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn spice_passive_value_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-spice-passive-{}.etch",
