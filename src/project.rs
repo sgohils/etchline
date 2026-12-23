@@ -16174,6 +16174,36 @@ mod tests {
     }
 
     #[test]
+    fn flex_layer_availability_follows_undo_and_checkpoint_redo() {
+        let mut project = flex_layer_fixture();
+        let first = project.flex_layer_availability_report(2, "seam").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(flex_layer_input(&["top", "inner1", "bottom"]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.flex_layer_availability_report(3, "seam").unwrap();
+        assert_eq!(first["layers"][1]["continues_into_flex"], false);
+        assert_eq!(second["layers"][1]["continues_into_flex"], true);
+        project.checkpoint(3, "reviewed-seam".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .flex_layer_availability_report(project.head(), "seam")
+            .unwrap();
+        project.restore(project.head(), "reviewed-seam").unwrap();
+        let redone = project
+            .flex_layer_availability_report(project.head(), "seam")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn flex_layer_availability_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-flex-layers-{}.etch", std::process::id()));
