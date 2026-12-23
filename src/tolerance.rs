@@ -83,6 +83,27 @@ impl ToleranceStudies {
             .ok_or_else(|| format!("unknown component tolerance {name:?}").into())
     }
 
+    pub(crate) fn yield_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let study = self
+            .yield_studies
+            .get(name)
+            .ok_or_else(|| format!("unknown tolerance yield study {name:?}"))?;
+        let total = u64::try_from(study.cases.len())?;
+        let passes = u64::try_from(
+            study
+                .cases
+                .values()
+                .filter(|outcome| **outcome == CaseOutcome::Pass)
+                .count(),
+        )?;
+        let failures = total - passes;
+        let yield_ppm = passes * u64::from(PARTS_PER_MILLION) / total;
+        Ok(serde_json::json!({
+            "revision":revision,"study_id":name,"cases":study.cases,
+            "total":total,"passes":passes,"failures":failures,"yield_ppm":yield_ppm,
+        }))
+    }
+
     pub(crate) fn corner_plan_report(
         &self,
         revision: u64,

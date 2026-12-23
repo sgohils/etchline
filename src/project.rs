@@ -4293,6 +4293,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Count recorded tolerance study outcomes at the selected revision.
+    pub fn tolerance_yield_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .tolerance_studies
+            .yield_report(revision, name)
+    }
+
     /// Explain merged corners and retain every source corner identifier.
     pub fn tolerance_corner_review(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let report = self.tolerance_corner_plan_report(revision, name)?;
@@ -15033,6 +15040,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn tolerance_yield_reports_eight_passes_and_two_named_failures() {
+        let project = tolerance_yield_fixture();
+        let report = project.tolerance_yield_report(1, "pilot").unwrap();
+        assert_eq!(report["revision"], 1);
+        assert_eq!(report["study_id"], "pilot");
+        assert_eq!(report["total"], 10);
+        assert_eq!(report["passes"], 8);
+        assert_eq!(report["failures"], 2);
+        assert_eq!(report["yield_ppm"], 800_000);
+        let failed: Vec<_> = report["cases"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(_, outcome)| *outcome == "fail")
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(failed, ["A04", "A09"]);
     }
 
     #[test]
