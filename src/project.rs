@@ -4405,6 +4405,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Determine whether an authored hinge parent graph admits a fold order.
+    pub fn fold_hinge_graph_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .fold_inspection
+            .hinge_graph_report(revision, name)
+    }
+
     /// Publish stiffener overlap evidence with its saved source revision.
     pub fn export_flex_stiffener(
         &self,
@@ -16534,6 +16541,22 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn cyclic_fold_hinge_chain_cannot_produce_a_fold_order() {
+        let valid = fold_hinge_fixture(None)
+            .fold_hinge_graph_report(3, "assembly")
+            .unwrap();
+        assert_eq!(valid["fold_order"], serde_json::json!(["root", "tab"]));
+        assert_eq!(valid["can_fold"], true);
+        let cyclic = fold_hinge_fixture(Some("tab"))
+            .fold_hinge_graph_report(3, "assembly")
+            .unwrap();
+        assert_eq!(cyclic["can_fold"], false);
+        assert!(cyclic["fold_order"].is_null());
+        assert_eq!(cyclic["outcome"], "cyclic");
+        assert_eq!(cyclic["cycle"], serde_json::json!(["root", "tab"]));
     }
 
     #[test]

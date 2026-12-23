@@ -25,6 +25,15 @@ struct Hinge {
 }
 
 impl HingeGraph {
+    fn dependencies(&self) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+        self.hinges
+            .iter()
+            .map(|(name, hinge)| (name.clone(), hinge.parent.iter().cloned().collect()))
+            .collect()
+    }
+}
+
+impl HingeGraph {
     fn validate(&self, board: &Board) -> Result<()> {
         if !(1..=256).contains(&self.hinges.len()) {
             return Err("a fold graph requires 1 to 256 hinges".into());
@@ -47,6 +56,28 @@ impl HingeGraph {
 impl FoldInspection {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_hinge_graphs()
+    }
+
+    fn graph(&self, name: &str) -> Result<&HingeGraph> {
+        self.hinge_graphs
+            .get(name)
+            .ok_or_else(|| format!("unknown fold hinge graph {name:?}").into())
+    }
+
+    pub(crate) fn hinge_graph_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let graph = self.graph(name)?;
+        let dependencies = graph.dependencies();
+        let order = crate::dependency_order::dependency_order(&dependencies)?;
+        let can_fold = order.blocked.is_empty();
+        Ok(serde_json::json!({
+            "revision":revision,"graph_id":name,"hinges":graph.hinges,"can_fold":can_fold,
+            "fold_order":can_fold.then_some(order.ready_order),"cycle":order.cycle,
+            "outcome":if can_fold { "acyclic" } else { "cyclic" },
+        }))
     }
 
     pub(crate) fn has_hinge_graphs(&self) -> bool {
