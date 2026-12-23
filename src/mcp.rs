@@ -759,6 +759,15 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fold_hinge_graph",json!({
+            "id":name,"graph":{"type":"object","additionalProperties":false,"required":["hinges"],
+                "properties":{"hinges":{"type":"object","minProperties":1,"maxProperties":256,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["bend_axis_id"],"properties":{
+                            "bend_axis_id":name,"parent":{"anyOf":[name,{"type":"null"}]}
+                        }}
+                }}}
+        }), &["id","graph"]),
         edit("set_flex_stiffener",json!({
             "id":name,"region_id":name,"side":{"enum":["top","bottom"]},
             "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],

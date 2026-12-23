@@ -184,6 +184,7 @@ const FLEX_LAYER_AVAILABILITY_FORMAT: u32 = 162;
 const FLEX_BEND_AXIS_FORMAT: u32 = 163;
 const FLEX_BEND_RADIUS_FORMAT: u32 = 164;
 const FLEX_STIFFENER_FORMAT: u32 = 165;
+const FOLD_HINGE_GRAPH_FORMAT: u32 = 166;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -404,6 +405,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLEX_BEND_AXIS_FORMAT
             | FLEX_BEND_RADIUS_FORMAT
             | FLEX_STIFFENER_FORMAT
+            | FOLD_HINGE_GRAPH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -426,7 +428,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 163] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 164] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -610,6 +612,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 163] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FOLD_HINGE_GRAPH_FORMAT,
+            "fold_hinge_graphs",
+            board.fold_inspection.has_hinge_graphs(),
         ),
         (
             FLEX_STIFFENER_FORMAT,
@@ -5172,6 +5179,7 @@ impl Project {
         board.clock_distribution.validate()?;
         board.channel_budgets.validate(&board)?;
         board.flex_construction.validate(&board)?;
+        board.fold_inspection.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5621,6 +5629,7 @@ impl Project {
                 | FLEX_BEND_AXIS_FORMAT
                 | FLEX_BEND_RADIUS_FORMAT
                 | FLEX_STIFFENER_FORMAT
+                | FOLD_HINGE_GRAPH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5912,6 +5921,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FOLD_HINGE_GRAPH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fold_inspection.has_hinge_graphs())
+        {
+            return Err("fold hinge graphs require Etchline project format 166".into());
         }
         if project.format < FLEX_STIFFENER_FORMAT
             && project
@@ -7122,6 +7139,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.clock_distribution.validate()?;
     board.channel_budgets.validate(board)?;
     board.flex_construction.validate(board)?;
+    board.fold_inspection.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -16493,6 +16511,45 @@ mod tests {
         let edge_contact = project.flex_stiffener_report(3, "plate").unwrap();
         assert_eq!(edge_contact["outcome"], "clear");
         assert!(edge_contact["overlap_um"].is_null());
+    }
+
+    fn fold_hinge_input(root_parent: Option<&str>) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_fold_hinge_graph","id":"assembly","graph":{"hinges":{
+                "root":{"bend_axis_id":"axis","parent":root_parent},
+                "tab":{"bend_axis_id":"tab-axis","parent":"root"},
+            }},
+        })
+    }
+
+    fn fold_hinge_fixture(root_parent: Option<&str>) -> Project {
+        let mut project = flex_axis_fixture();
+        project.apply(2,|board| {
+            let axis = serde_json::json!({
+                "op":"set_flex_bend_axis","id":"tab-axis","region_id":"hinge","endpoints_mm":[[11,3],[11,8]],
+            });
+            for input in [axis,fold_hinge_input(root_parent)] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn fold_hinge_parent_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-fold-hinges-{}.etch", std::process::id()));
+        let project = fold_hinge_fixture(None);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FOLD_HINGE_GRAPH_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().fold_inspection).unwrap();
+        assert_eq!(
+            inputs["hinge_graphs"]["assembly"],
+            fold_hinge_input(None)["graph"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

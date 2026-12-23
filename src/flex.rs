@@ -52,6 +52,10 @@ impl FlexConstruction {
             .ok_or_else(|| format!("unknown flex region {name:?}").into())
     }
 
+    pub(crate) fn axis_endpoints(&self, name: &str) -> Result<[Point; 2]> {
+        Ok(self.axis(name)?.endpoints)
+    }
+
     fn axis(&self, name: &str) -> Result<&BendAxis> {
         self.bend_axes
             .get(name)
