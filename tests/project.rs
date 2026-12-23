@@ -7392,3 +7392,50 @@ fn thermal_margin_archive_reopens_with_revision_and_unknown_margin() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_spice_model_fixture(path: &std::path::Path, relative_path: &str) {
+    let model = path.parent().unwrap().join(relative_path);
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::write(model, "* Project-local SPICE fixture\n").unwrap();
+    with_project(path, true, |project| project.apply(0, |board| {
+        let input = serde_json::from_value(serde_json::json!({
+            "op":"set_spice_local_model_file","id":"amplifier","model":{"relative_path":relative_path},
+        }))?;
+        edit(board, input, etchline::parts::get)
+    })).unwrap();
+}
+
+fn inspect_spice_model(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["spice-model-file", "1", "amplifier"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_spice_model_file_report_identifies_the_model_and_path() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("spice.etch");
+    write_spice_model_fixture(&path, "models/main.lib");
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_spice_model(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["model_id"], "amplifier");
+    assert_eq!(report["relative_path"], "models/main.lib");
+    assert_eq!(report["outcome"], "resolved");
+    let resolved = std::path::Path::new(report["resolved_path"].as_str().unwrap());
+    assert_eq!(
+        resolved.canonicalize().unwrap(),
+        workspace.join("models/main.lib").canonicalize().unwrap()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
