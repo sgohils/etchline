@@ -842,3 +842,42 @@ with ZipFile("simulation.zip") as evidence:
     assert json.loads(evidence.read("spice-exclusions-outcome.json")) == report
 PYTHON
 ```
+
+## Preserve completed experiment jobs on cancellation
+
+Record the completed job IDs for a parameter plan before cancelling the rest.
+The run keeps a copy of the plan used to identify its jobs. Inspect the
+cancellation revision or publish it with the source snapshot identity.
+
+```sh etchline-verify
+cat > experiment-start.json <<'JSON'
+[
+  {"op":"set_experiment_parameter_plan","id":"bias","plan":{"corners":["typical"],"parameter_values":{"bias_mv":[10,20]}}},
+  {"op":"record_experiment_run","id":"batch","plan_id":"bias","completed_jobs":["typical/bias_mv=10"]}
+]
+JSON
+cat > experiment-cancel.json <<'JSON'
+[
+  {"op":"cancel_experiment_run","id":"batch","reason":"Bench unavailable"}
+]
+JSON
+etchline apply experiment.etch 0 experiment-start.json
+etchline apply experiment.etch 1 experiment-cancel.json
+etchline tx experiment.etch experiment-run 2 batch batch.zip > result.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+result = json.loads(Path("result.json").read_text())
+assert result["outcome"] == "cancelled"
+assert result["cancellation_reason"] == "Bench unavailable"
+assert {item["job"]["id"]: item["status"] for item in result["jobs"]} == {
+    "typical/bias_mv=10": "completed",
+    "typical/bias_mv=20": "cancelled",
+}
+with ZipFile("batch.zip") as evidence:
+    assert json.loads(evidence.read("experiment-run-source.json"))["revision"] == 2
+    assert json.loads(evidence.read("experiment-run-outcome.json")) == result
+PYTHON
+```
