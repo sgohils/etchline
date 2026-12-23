@@ -4230,6 +4230,11 @@ impl Project {
         Ok(report)
     }
 
+    /// Normalize the trace to exact decimal volts for a saved revision.
+    pub fn voltage_trace_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?.waveforms.trace_report(revision, name)
+    }
+
     /// Publish the run state together with its selected revision identity.
     pub fn export_experiment_run(
         &self,
@@ -14181,6 +14186,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn waveform_millivolts_normalize_to_exact_volts() {
+        let project = voltage_trace_fixture();
+        let report = project.voltage_trace_report(1, "rail").unwrap();
+        assert_eq!(report["trace_id"], "rail");
+        assert_eq!(report["source_unit"], "mV");
+        assert_eq!(report["normalized_unit"], "V");
+        assert_eq!(
+            report["samples"],
+            serde_json::json!([
+                {"time_ns":2,"value_uv":-250_000,"volts":"-0.25"},
+                {"time_ns":12,"value_uv":1_250_000,"volts":"1.25"},
+            ])
+        );
     }
 
     #[test]

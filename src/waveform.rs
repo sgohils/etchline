@@ -48,6 +48,19 @@ impl VoltageUnit {
     }
 }
 
+fn decimal_volts(value_uv: i64) -> String {
+    let sign = if value_uv < 0 { "-" } else { "" };
+    let magnitude = value_uv.unsigned_abs();
+    let whole = magnitude / 1_000_000;
+    let fraction = magnitude % 1_000_000;
+    if fraction == 0 {
+        format!("{sign}{whole}")
+    } else {
+        let fraction = format!("{fraction:06}");
+        format!("{sign}{whole}.{}", fraction.trim_end_matches('0'))
+    }
+}
+
 impl VoltageTrace {
     fn validate(&self) -> Result<()> {
         if self.samples.is_empty() || self.samples.len() > 100_000 {
@@ -71,6 +84,30 @@ impl VoltageTrace {
 }
 
 impl Waveforms {
+    fn trace(&self, name: &str) -> Result<&VoltageTrace> {
+        self.traces
+            .get(name)
+            .ok_or_else(|| format!("unknown voltage trace {name:?}").into())
+    }
+
+    pub(crate) fn trace_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let trace = self.trace(name)?;
+        let samples = trace
+            .samples
+            .iter()
+            .map(|sample| {
+                let value_uv = trace.unit.microvolts(sample.value)?;
+                Ok(serde_json::json!({
+                    "time_ns":sample.time_ns,"value_uv":value_uv,"volts":decimal_volts(value_uv),
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({
+            "revision":revision,"trace_id":name,"source_unit":trace.unit,
+            "normalized_unit":"V","outcome":"normalized","samples":samples,
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_traces()
     }
