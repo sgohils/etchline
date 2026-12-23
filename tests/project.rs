@@ -8132,3 +8132,50 @@ fn waveform_alignment_evidence_preserves_its_revision_and_trigger_offset() {
     );
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_component_tolerance_fixture(path: &std::path::Path, tolerance_ppm: u32) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_component_tolerance","component":"R1","range":{
+                    "unit":"microohm","nominal":100_000_000,"tolerance_ppm":tolerance_ppm,
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_component_tolerance(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["component-tolerance", "1", "R1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_component_tolerance_reports_the_owner_units_and_bounds() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("tolerance.etch");
+    write_component_tolerance_fixture(&path, 50_000);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_component_tolerance(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["component"], "R1");
+    assert_eq!(report["unit"], "microohm");
+    assert_eq!(report["inputs"]["tolerance_ppm"], 50_000);
+    assert_eq!(report["outcome"], "bounded");
+    assert_eq!(report["lower"], 95_000_000);
+    assert_eq!(report["upper"], 105_000_000);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
