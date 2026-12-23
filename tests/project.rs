@@ -8889,3 +8889,20 @@ fn cli_fold_hinge_report_names_axes_parents_and_fold_order() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_fold_hinge_parent_graphs_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("acyclic.etch");
+    let second = workspace.join("cyclic.etch");
+    write_fold_hinge_fixture(&first, None);
+    write_fold_hinge_fixture(&second, Some("tab"));
+    let acyclic = inspect_fold_hinges(&first);
+    let cyclic = inspect_fold_hinges(&second);
+    assert_eq!(acyclic["graph_id"], cyclic["graph_id"]);
+    assert_eq!(acyclic["can_fold"], true);
+    assert_eq!(cyclic["can_fold"], false);
+    assert_eq!(cyclic["cycle"], serde_json::json!(["root", "tab"]));
+    assert_eq!(inspect_fold_hinges(&first), acyclic);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
