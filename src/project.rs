@@ -139,6 +139,7 @@ const DC_FIXED_CURRENT_FORMAT: u32 = 117;
 const DC_SOURCE_SHARING_FORMAT: u32 = 118;
 const DC_VOLTAGE_LIMIT_FORMAT: u32 = 119;
 const DC_CURRENT_BALANCE_FORMAT: u32 = 120;
+const THERMAL_COMPONENT_LOSS_FORMAT: u32 = 121;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -314,6 +315,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_SOURCE_SHARING_FORMAT
             | DC_VOLTAGE_LIMIT_FORMAT
             | DC_CURRENT_BALANCE_FORMAT
+            | THERMAL_COMPONENT_LOSS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -336,7 +338,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 118] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 119] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -520,6 +522,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 118] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            THERMAL_COMPONENT_LOSS_FORMAT,
+            "thermal_component_losses",
+            !board.thermal_estimates.is_empty(),
         ),
         (
             DC_CURRENT_BALANCE_FORMAT,
@@ -3925,6 +3932,7 @@ impl Project {
         board.power_budgets.validate()?;
         board.battery_estimates.validate()?;
         board.dc_networks.validate()?;
+        board.thermal_estimates.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -4329,6 +4337,7 @@ impl Project {
                 | DC_SOURCE_SHARING_FORMAT
                 | DC_VOLTAGE_LIMIT_FORMAT
                 | DC_CURRENT_BALANCE_FORMAT
+                | THERMAL_COMPONENT_LOSS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4620,6 +4629,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < THERMAL_COMPONENT_LOSS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.thermal_estimates.is_empty())
+        {
+            return Err("thermal component losses require Etchline project format 121".into());
         }
         if project.format < DC_CURRENT_BALANCE_FORMAT
             && project
@@ -5455,6 +5472,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.power_budgets.validate()?;
     board.battery_estimates.validate()?;
     board.dc_networks.validate()?;
+    board.thermal_estimates.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -12140,6 +12158,39 @@ mod tests {
         let residual = report["residual_ua"].as_f64().unwrap();
         assert!((feed + shunt - 2000000.0).abs() < 0.001);
         assert!(residual.abs() < 0.001, "{residual}");
+    }
+
+    fn thermal_component_loss_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_thermal_component_loss","id":"regulator","loss":{
+                        "component":"U1","input_uw":3000000,"output_uw":2000000,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn thermal_component_loss_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-thermal-loss-{}.etch", std::process::id()));
+        let project = thermal_component_loss_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, THERMAL_COMPONENT_LOSS_FORMAT);
+        let thermal = serde_json::to_value(&reopened.board(1).unwrap().thermal_estimates).unwrap();
+        assert_eq!(
+            thermal["component_losses"],
+            serde_json::json!({
+                "regulator":{"component":"U1","input_uw":3000000,"output_uw":2000000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

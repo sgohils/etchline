@@ -37,6 +37,7 @@ pub mod schematic;
 pub mod silk;
 mod stackup;
 mod stitch;
+pub mod thermal;
 pub mod viewer;
 mod visual;
 pub mod workspace;

@@ -1395,6 +1395,11 @@ pub struct Board {
     pub battery_estimates: crate::battery::BatteryEstimates,
     #[serde(default, skip_serializing_if = "crate::dc::DcNetworks::is_empty")]
     pub dc_networks: crate::dc::DcNetworks,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::thermal::ThermalEstimates::is_empty"
+    )]
+    pub thermal_estimates: crate::thermal::ThermalEstimates,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2046,6 +2051,7 @@ pub enum Edit {
     SetDcSourceSharing(crate::dc::SetDcSourceSharing),
     SetDcVoltageLimit(crate::dc::SetDcVoltageLimit),
     SetDcCurrentBalanceCheck(crate::dc::SetDcCurrentBalanceCheck),
+    SetThermalComponentLoss(crate::thermal::SetThermalComponentLoss),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2629,6 +2635,7 @@ pub(crate) fn edit_with_report(
         Edit::SetDcSourceSharing(sharing) => sharing.put(board)?,
         Edit::SetDcVoltageLimit(limit) => limit.put(board)?,
         Edit::SetDcCurrentBalanceCheck(check) => check.put(board)?,
+        Edit::SetThermalComponentLoss(loss) => loss.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

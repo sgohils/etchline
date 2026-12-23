@@ -721,6 +721,13 @@ fn build_full_tools() -> Value {
                     "length_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"width_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"thickness_um":{"type":"integer","minimum":1,"maximum":4294967295u64},
                     "resistivity_nano_ohm_m":{"type":"integer","minimum":1,"maximum":4294967295u64}}}
         }), &["network_id","id","branch"]),
+        edit("set_thermal_component_loss",json!({
+            "id":name,"loss":{"type":"object","additionalProperties":false,
+                "required":["component","input_uw","output_uw"],"properties":{
+                    "component":name,"input_uw":{"type":"integer","minimum":0},
+                    "output_uw":{"type":"integer","minimum":0}
+                }}
+        }), &["id","loss"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},
