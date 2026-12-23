@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    ExperimentAcDecades {
+        revision: u64,
+        sweep_id: String,
+    },
     SpicePassiveValue {
         revision: u64,
         component: String,
@@ -1795,6 +1799,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::ExperimentAcDecades { .. }
                             | Transaction::SpicePassiveValue { .. }
                             | Transaction::SpiceSubcircuit { .. }
                             | Transaction::ThermalAmbient { .. }
@@ -1871,6 +1876,9 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::ExperimentAcDecades { revision, sweep_id } => {
+                                return p.ac_decades_report(revision, &sweep_id);
                             }
                             Transaction::SpicePassiveValue {
                                 revision,

@@ -3184,3 +3184,34 @@ fn mcp_spice_passive_value_report_selects_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_ac_decade_grid_uses_the_requested_revision() {
+    let dir = temporary("experiment-ac");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let record = |stop| {
+        json!({"op":"set_ac_decades","id":"frequency",
+        "sweep":{"start_mhz":1_000,"stop_mhz":stop,"points_per_decade":1}})
+    };
+    session.tool("apply", json!({"revision":0,"edits":[record(10_000)]}));
+    session.tool("apply", json!({"revision":1,"edits":[record(100_000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, expected) in [
+        (1, json!([1_000, 10_000])),
+        (2, json!([1_000, 10_000, 100_000])),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"experiment_ac_decades","revision":revision,"sweep_id":"frequency",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["sweep_id"], "frequency");
+        assert_eq!(report["points_mhz"], expected);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
