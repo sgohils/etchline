@@ -8417,3 +8417,61 @@ fn offline_clock_jitter_finding_points_to_the_unspecified_contributor() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn clock_domain_crossing_archive_preserves_revision_and_domain_names() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("domains.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_clock_domain_crossing","id":"ready","crossing":{
+                    "signal":"READY","from_domain":"sensor","to_domain":"core",
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("crossing.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["clock-domain-crossing", "1", "ready"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copy = offline.join("copy.zip");
+    fs::copy(archive, &copy).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("clock-crossing-source.json");
+    let report = read("clock-crossing-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 1);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["crossing_id"], "ready");
+    assert_eq!(report["inputs"]["from_domain"], "sensor");
+    assert_eq!(report["inputs"]["to_domain"], "core");
+    assert_eq!(report["outcome"], "unsynchronized");
+    fs::remove_dir_all(offline).unwrap();
+}

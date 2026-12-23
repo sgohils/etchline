@@ -4328,6 +4328,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish the inspected domain crossing with its source revision.
+    pub fn export_clock_domain_crossing(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.clock_domain_crossing_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "clock-crossing-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "clock-crossing-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Inspect the two domains and synchronizer declaration of a named crossing.
     pub fn clock_domain_crossing_report(
         &self,
