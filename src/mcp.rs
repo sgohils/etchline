@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_waveform_settling_check",json!({
+            "id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["trace_id","target_uv","tolerance_uv","dwell_ns"],"properties":{
+                    "trace_id":name,"target_uv":{"type":"integer"},
+                    "tolerance_uv":{"type":"integer","minimum":0},
+                    "dwell_ns":{"type":"integer","minimum":1}
+                }}
+        }), &["id","check"]),
         edit("set_waveform_pulse_width",json!({
             "id":name,"pulse":{"type":"object","additionalProperties":false,
                 "required":["trace_id","threshold_uv"],"properties":{

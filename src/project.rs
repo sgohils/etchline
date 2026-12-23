@@ -162,6 +162,7 @@ const EXPERIMENT_RUN_FORMAT: u32 = 140;
 const VOLTAGE_TRACE_FORMAT: u32 = 141;
 const WAVEFORM_CROSSING_FORMAT: u32 = 142;
 const WAVEFORM_PULSE_WIDTH_FORMAT: u32 = 143;
+const WAVEFORM_SETTLING_FORMAT: u32 = 144;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -360,6 +361,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | VOLTAGE_TRACE_FORMAT
             | WAVEFORM_CROSSING_FORMAT
             | WAVEFORM_PULSE_WIDTH_FORMAT
+            | WAVEFORM_SETTLING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -382,7 +384,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 141] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 142] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -566,6 +568,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 141] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            WAVEFORM_SETTLING_FORMAT,
+            "waveform_settling_checks",
+            board.waveforms.has_settling_checks(),
         ),
         (
             WAVEFORM_PULSE_WIDTH_FORMAT,
@@ -4960,6 +4967,7 @@ impl Project {
                 | VOLTAGE_TRACE_FORMAT
                 | WAVEFORM_CROSSING_FORMAT
                 | WAVEFORM_PULSE_WIDTH_FORMAT
+                | WAVEFORM_SETTLING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5251,6 +5259,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < WAVEFORM_SETTLING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.waveforms.has_settling_checks())
+        {
+            return Err("waveform settling checks require Etchline project format 144".into());
         }
         if project.format < WAVEFORM_PULSE_WIDTH_FORMAT
             && project
@@ -14411,6 +14427,55 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn waveform_settling_fixture(reverse: bool) -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            let trace = serde_json::from_value(serde_json::json!({
+                "op":"set_voltage_trace","id":"rail","trace":{"unit":"mV","samples":[
+                    {"time_ns":0,"value":0},{"time_ns":10,"value":1000},
+                    {"time_ns":20,"value":1000},{"time_ns":30,"value":1050},
+                    {"time_ns":40,"value":1000},{"time_ns":50,"value":1000},
+                ]},
+            }))?;
+            crate::model::edit(board,trace,crate::parts::get)?;
+            let mut records = [("short",10),("long",15)];
+            if reverse {
+                records.reverse();
+            }
+            for (name,dwell) in records {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_waveform_settling_check","id":name,"check":{
+                        "trace_id":"rail","target_uv":1_000_000,"tolerance_uv":25_000,"dwell_ns":dwell,
+                    },
+                }))?;
+                crate::model::edit(board,input,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn waveform_settling_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-waveform-settling-{}.etch",
+            std::process::id()
+        ));
+        let project = waveform_settling_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, WAVEFORM_SETTLING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().waveforms).unwrap();
+        assert_eq!(
+            inputs["settling_checks"],
+            serde_json::json!({
+                "short":{"trace_id":"rail","target_uv":1_000_000,"tolerance_uv":25_000,"dwell_ns":10},
+                "long":{"trace_id":"rail","target_uv":1_000_000,"tolerance_uv":25_000,"dwell_ns":15},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

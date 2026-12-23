@@ -13,6 +13,8 @@ pub struct Waveforms {
     crossings: BTreeMap<String, Crossing>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pulse_widths: BTreeMap<String, PulseWidth>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    settling_checks: BTreeMap<String, SettlingCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -191,7 +193,14 @@ impl Waveforms {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_traces() && !self.has_crossings() && !self.has_pulse_widths()
+        !self.has_traces()
+            && !self.has_crossings()
+            && !self.has_pulse_widths()
+            && !self.has_settling_checks()
+    }
+
+    pub(crate) fn has_settling_checks(&self) -> bool {
+        !self.settling_checks.is_empty()
     }
 
     pub(crate) fn has_pulse_widths(&self) -> bool {
@@ -218,6 +227,10 @@ impl Waveforms {
         for (name, pulse) in &self.pulse_widths {
             id(name)?;
             self.trace(&pulse.trace_id)?;
+        }
+        for (name, check) in &self.settling_checks {
+            id(name)?;
+            check.validate(self)?;
         }
         Ok(())
     }
@@ -292,6 +305,42 @@ impl SetWaveformPulseWidth {
         id(&self.id)?;
         board.waveforms.trace(&self.pulse.trace_id)?;
         board.waveforms.pulse_widths.insert(self.id, self.pulse);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SettlingCheck {
+    trace_id: String,
+    target_uv: i64,
+    tolerance_uv: u64,
+    dwell_ns: u64,
+}
+
+impl SettlingCheck {
+    fn validate(&self, waveforms: &Waveforms) -> Result<()> {
+        waveforms.trace(&self.trace_id)?;
+        if self.dwell_ns == 0 {
+            return Err("waveform settling dwell_ns must be positive".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save a tolerance band and the required time inside it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetWaveformSettlingCheck {
+    id: String,
+    check: SettlingCheck,
+}
+
+impl SetWaveformSettlingCheck {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(&board.waveforms)?;
+        board.waveforms.settling_checks.insert(self.id, self.check);
         Ok(())
     }
 }
