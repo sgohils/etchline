@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fold_flat_recovery",json!({
+            "id":name,"recovery":{"type":"object","additionalProperties":false,
+                "required":["pose_id","marker_ids"],"properties":{
+                    "pose_id":name,"marker_ids":{"type":"array","minItems":1,"maxItems":1000,
+                        "uniqueItems":true,"items":name}
+                }}
+        }), &["id","recovery"]),
         edit("set_fold_sequence",json!({
             "id":name,"sequence":{"type":"object","additionalProperties":false,
                 "required":["stages","envelopes"],"properties":{

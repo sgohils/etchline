@@ -15,6 +15,8 @@ pub struct FoldInspection {
     component_poses: BTreeMap<String, ComponentFold>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sequences: BTreeMap<String, FoldSequence>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    flat_recoveries: BTreeMap<String, FlatRecovery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -99,6 +101,7 @@ impl FoldInspection {
             && !self.has_poses()
             && !self.has_component_poses()
             && !self.has_sequences()
+            && !self.has_flat_recoveries()
     }
 
     fn graph(&self, name: &str) -> Result<&HingeGraph> {
@@ -235,6 +238,10 @@ impl FoldInspection {
         }))
     }
 
+    pub(crate) fn has_flat_recoveries(&self) -> bool {
+        !self.flat_recoveries.is_empty()
+    }
+
     pub(crate) fn has_sequences(&self) -> bool {
         !self.sequences.is_empty()
     }
@@ -267,6 +274,10 @@ impl FoldInspection {
         for (name, sequence) in &self.sequences {
             id(name)?;
             sequence.validate(self)?;
+        }
+        for (name, recovery) in &self.flat_recoveries {
+            id(name)?;
+            recovery.validate(self)?;
         }
         Ok(())
     }
@@ -529,6 +540,48 @@ impl SetFoldSequence {
             .fold_inspection
             .sequences
             .insert(self.id, self.sequence);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FlatRecovery {
+    pose_id: String,
+    marker_ids: BTreeSet<String>,
+}
+
+impl FlatRecovery {
+    fn validate(&self, inspection: &FoldInspection) -> Result<()> {
+        let pose = inspection.pose(&self.pose_id)?;
+        if self.marker_ids.is_empty() {
+            return Err("a flat pattern recovery needs at least one marker".into());
+        }
+        for name in &self.marker_ids {
+            if !pose.markers.contains_key(name) {
+                return Err(format!("unknown flat pattern marker {name:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Select a saved pose and the markers to inspect with all hinges reset to zero.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFoldFlatRecovery {
+    id: String,
+    recovery: FlatRecovery,
+}
+
+impl SetFoldFlatRecovery {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.recovery.validate(&board.fold_inspection)?;
+        board
+            .fold_inspection
+            .flat_recoveries
+            .insert(self.id, self.recovery);
         Ok(())
     }
 }

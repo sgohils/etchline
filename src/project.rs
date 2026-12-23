@@ -188,6 +188,7 @@ const FOLD_HINGE_GRAPH_FORMAT: u32 = 166;
 const FOLD_POSE_FORMAT: u32 = 167;
 const FOLD_COMPONENT_POSE_FORMAT: u32 = 168;
 const FOLD_SEQUENCE_FORMAT: u32 = 169;
+const FOLD_FLAT_RECOVERY_FORMAT: u32 = 170;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -412,6 +413,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FOLD_POSE_FORMAT
             | FOLD_COMPONENT_POSE_FORMAT
             | FOLD_SEQUENCE_FORMAT
+            | FOLD_FLAT_RECOVERY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -434,7 +436,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 167] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 168] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -618,6 +620,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 167] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FOLD_FLAT_RECOVERY_FORMAT,
+            "fold_flat_recoveries",
+            board.fold_inspection.has_flat_recoveries(),
         ),
         (
             FOLD_SEQUENCE_FORMAT,
@@ -5726,6 +5733,7 @@ impl Project {
                 | FOLD_POSE_FORMAT
                 | FOLD_COMPONENT_POSE_FORMAT
                 | FOLD_SEQUENCE_FORMAT
+                | FOLD_FLAT_RECOVERY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6017,6 +6025,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FOLD_FLAT_RECOVERY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fold_inspection.has_flat_recoveries())
+        {
+            return Err("fold flat recoveries require Etchline project format 170".into());
         }
         if project.format < FOLD_SEQUENCE_FORMAT
             && project
@@ -16916,6 +16932,33 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn fold_flat_recovery_fixture() -> Project {
+        let mut project = fold_pose_fixture();
+        project.apply(4,|board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_fold_flat_recovery","id":"flat","recovery":{"pose_id":"folded","marker_ids":["tip"]},
+            }))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn fold_flat_recovery_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-fold-flat-{}.etch", std::process::id()));
+        let project = fold_flat_recovery_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FOLD_FLAT_RECOVERY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(5).unwrap().fold_inspection).unwrap();
+        assert_eq!(
+            inputs["flat_recoveries"]["flat"],
+            serde_json::json!({"pose_id":"folded","marker_ids":["tip"]})
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
