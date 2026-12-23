@@ -6908,3 +6908,49 @@ fn cli_dc_copper_branch_resistance_is_scoped_to_the_open_project() {
     assert_eq!(inspect_dc_branch(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_dc_temperature_finding_identifies_the_record_and_branch() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("network.etch");
+    write_dc_branch_fixture(&path, 10000);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_dc_temperature_model","network_id":"source","id":"reference",
+                "model":{"branch_id":"feed","coefficient_ppm_per_c":5000,
+                    "reference_millic":20000,"temperature_millic":20000},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["dc-temperature-review", "2", "source"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("temperature.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let model = &report["models"][0];
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["model_id"], model["model_id"]);
+    assert_eq!(finding["branch_id"], model["model"]["branch_id"]);
+    assert_eq!(
+        finding["explanation"],
+        "At the reference temperature the copper resistance is unchanged."
+    );
+    assert_eq!(model["adjusted_nano_ohms"], model["base_nano_ohms"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -3690,6 +3690,13 @@ impl Project {
             .temperature_report(revision, network, model)
     }
 
+    /// Explain the authored linear temperature model for each branch in a network.
+    pub fn dc_temperature_review(&self, revision: u64, network: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .temperature_review(revision, network)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

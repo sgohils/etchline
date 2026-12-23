@@ -242,6 +242,39 @@ impl DcNetworks {
         }))
     }
 
+    pub(crate) fn temperature_review(
+        &self,
+        revision: u64,
+        network: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let models = self
+            .temperature_models
+            .get(network)
+            .ok_or_else(|| format!("no temperature models in DC network {network:?}"))?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for (id, model) in models {
+            let report = self.temperature_report(revision, network, id)?;
+            let explanation = match report["outcome"].as_str() {
+                Some("reference_temperature") => {
+                    "At the reference temperature the copper resistance is unchanged."
+                }
+                Some("invalid_linear_adjustment") => {
+                    "The linear correction gives a nonpositive resistance factor."
+                }
+                _ => {
+                    "The saved coefficient scales the copper resistance from the reference temperature."
+                }
+            };
+            findings.push(json!({
+                "model_id":id,"branch_id":model.branch_id,"code":report["outcome"],"explanation":explanation,
+            }));
+            reports.push(report);
+        }
+        Ok(json!({"revision":revision,"network_id":network,"models":reports,"findings":findings}))
+    }
+
     pub(crate) fn has_temperature_models(&self) -> bool {
         !self.temperature_models.is_empty()
     }
