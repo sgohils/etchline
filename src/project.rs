@@ -17261,6 +17261,33 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_hdi_capture_stack_names_its_missing_input() {
+        let mut project = hdi_capture_stack_fixture();
+        let before = project.hdi_capture_stack_report(3, "microstack").unwrap();
+        for field in ["drill_ids", "land_layers"] {
+            let mut input = hdi_capture_stack_input(&["top", "core-a", "core-b"]);
+            input["stack"].as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(3, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 3);
+            assert!(project.hdi_capture_stack_report(4, "microstack").is_err());
+            assert_eq!(
+                project.hdi_capture_stack_report(3, "microstack").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn hdi_capture_stack_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-hdi-capture-{}.etch", std::process::id()));
