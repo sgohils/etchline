@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ClockDistribution {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sources: BTreeMap<String, ClockSource>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    divider_chains: BTreeMap<String, DividerChain>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl ClockSource {
 
 impl ClockDistribution {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_sources()
+        !self.has_sources() && !self.has_divider_chains()
     }
 
     fn source(&self, name: &str) -> Result<&ClockSource> {
@@ -65,6 +67,10 @@ impl ClockDistribution {
         }))
     }
 
+    pub(crate) fn has_divider_chains(&self) -> bool {
+        !self.divider_chains.is_empty()
+    }
+
     pub(crate) fn has_sources(&self) -> bool {
         !self.sources.is_empty()
     }
@@ -73,6 +79,10 @@ impl ClockDistribution {
         for (name, source) in &self.sources {
             id(name)?;
             source.validate()?;
+        }
+        for (name, chain) in &self.divider_chains {
+            id(name)?;
+            chain.validate(self)?;
         }
         Ok(())
     }
@@ -94,6 +104,61 @@ impl SetClockSource {
             .clock_distribution
             .sources
             .insert(self.id, self.source);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DividerChain {
+    source_id: String,
+    stages: Vec<DividerStage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DividerStage {
+    id: String,
+    divide_by: u32,
+}
+
+impl DividerChain {
+    fn validate(&self, distribution: &ClockDistribution) -> Result<()> {
+        distribution.source(&self.source_id)?;
+        if !(1..=64).contains(&self.stages.len()) {
+            return Err("a clock divider chain requires 1 to 64 stages".into());
+        }
+        let mut ids = BTreeSet::new();
+        let mut product = 1_u64;
+        for stage in &self.stages {
+            id(&stage.id)?;
+            if !ids.insert(&stage.id) || stage.divide_by == 0 {
+                return Err("clock divider stages require unique IDs and positive divisors".into());
+            }
+            product = product
+                .checked_mul(u64::from(stage.divide_by))
+                .ok_or("clock divider chain divisor exceeds u64")?;
+        }
+        Ok(())
+    }
+}
+
+/// Store an ordered chain of positive integer clock dividers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetClockDividerChain {
+    id: String,
+    chain: DividerChain,
+}
+
+impl SetClockDividerChain {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.chain.validate(&board.clock_distribution)?;
+        board
+            .clock_distribution
+            .divider_chains
+            .insert(self.id, self.chain);
         Ok(())
     }
 }

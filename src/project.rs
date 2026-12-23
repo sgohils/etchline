@@ -170,6 +170,7 @@ const TOLERANCE_SAMPLE_SET_FORMAT: u32 = 148;
 const TOLERANCE_CORNER_PLAN_FORMAT: u32 = 149;
 const TOLERANCE_YIELD_STUDY_FORMAT: u32 = 150;
 const CLOCK_SOURCE_FORMAT: u32 = 151;
+const CLOCK_DIVIDER_CHAIN_FORMAT: u32 = 152;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -376,6 +377,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TOLERANCE_CORNER_PLAN_FORMAT
             | TOLERANCE_YIELD_STUDY_FORMAT
             | CLOCK_SOURCE_FORMAT
+            | CLOCK_DIVIDER_CHAIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -398,7 +400,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 149] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 150] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -582,6 +584,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 149] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CLOCK_DIVIDER_CHAIN_FORMAT,
+            "clock_divider_chains",
+            board.clock_distribution.has_divider_chains(),
         ),
         (
             CLOCK_SOURCE_FORMAT,
@@ -5199,6 +5206,7 @@ impl Project {
                 | TOLERANCE_CORNER_PLAN_FORMAT
                 | TOLERANCE_YIELD_STUDY_FORMAT
                 | CLOCK_SOURCE_FORMAT
+                | CLOCK_DIVIDER_CHAIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5490,6 +5498,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CLOCK_DIVIDER_CHAIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.clock_distribution.has_divider_chains())
+        {
+            return Err("clock divider chains require Etchline project format 152".into());
         }
         if project.format < CLOCK_SOURCE_FORMAT
             && project
@@ -15139,6 +15155,43 @@ mod tests {
                 {"from":"Y1","to":"U3","frequency_hz":24_000_000},
             ])
         );
+    }
+
+    fn clock_divider_input(divide_by: u32) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_clock_divider_chain","id":"processor","chain":{
+                "source_id":"reference","stages":[{"id":"first","divide_by":divide_by},{"id":"second","divide_by":2}],
+            },
+        })
+    }
+
+    fn clock_divider_fixture() -> Project {
+        let mut project = clock_source_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(clock_divider_input(4))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn clock_divider_chain_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-clock-divider-{}.etch",
+            std::process::id()
+        ));
+        let project = clock_divider_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CLOCK_DIVIDER_CHAIN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().clock_distribution).unwrap();
+        assert_eq!(
+            inputs["divider_chains"]["processor"],
+            clock_divider_input(4)["chain"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

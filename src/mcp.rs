@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_clock_divider_chain",json!({
+            "id":name,"chain":{"type":"object","additionalProperties":false,
+                "required":["source_id","stages"],"properties":{
+                    "source_id":name,"stages":{"type":"array","minItems":1,"maxItems":64,
+                        "items":{"type":"object","additionalProperties":false,"required":["id","divide_by"],
+                            "properties":{"id":name,"divide_by":{"type":"integer","minimum":1,"maximum":4294967295u64}}}}
+                }}
+        }), &["id","chain"]),
         edit("set_clock_source",json!({
             "id":name,"source":{"type":"object","additionalProperties":false,
                 "required":["oscillator","frequency_hz","buffers"],"properties":{
