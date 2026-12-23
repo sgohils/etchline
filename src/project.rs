@@ -4454,6 +4454,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve whether a declared microvia stack has capture lands at its endpoints and joins.
+    pub fn hdi_capture_stack_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .hdi_construction
+            .capture_stack_report(board, revision, name)
+    }
+
     /// Resolve the drill entry against the outer faces of its recorded stage.
     pub fn hdi_laser_drill_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -17192,6 +17200,28 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn missing_inner_capture_land_blocks_the_microvia_stack() {
+        let mut project = hdi_capture_stack_fixture();
+        let missing = project.hdi_capture_stack_report(3, "microstack").unwrap();
+        assert_eq!(
+            missing["required_layers"],
+            serde_json::json!(["top", "core-a", "core-b"])
+        );
+        assert_eq!(missing["missing_lands"], serde_json::json!(["core-a"]));
+        assert_eq!(missing["outcome"], "blocked");
+        project
+            .apply(3, |board| {
+                let input =
+                    serde_json::from_value(hdi_capture_stack_input(&["top", "core-a", "core-b"]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let complete = project.hdi_capture_stack_report(4, "microstack").unwrap();
+        assert_eq!(complete["missing_lands"], serde_json::json!([]));
+        assert_eq!(complete["outcome"], "lands_present");
     }
 
     #[test]

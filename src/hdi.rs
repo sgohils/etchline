@@ -92,6 +92,53 @@ impl HdiConstruction {
             .ok_or_else(|| format!("unknown HDI laser drill {name:?}").into())
     }
 
+    pub(crate) fn capture_stack_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let stack = self
+            .capture_stacks
+            .get(name)
+            .ok_or_else(|| format!("unknown HDI capture stack {name:?}"))?;
+        let drills = stack
+            .drill_ids
+            .iter()
+            .map(|id| self.drill(id))
+            .collect::<Result<Vec<_>>>()?;
+        let required: BTreeSet<_> = drills
+            .iter()
+            .flat_map(|drill| [drill.span.from.as_str(), drill.span.to.as_str()])
+            .collect();
+        let required_layers: Vec<_> = board
+            .copper_layer_names()
+            .filter(|layer| required.contains(layer))
+            .collect();
+        let missing: Vec<_> = required_layers
+            .iter()
+            .copied()
+            .filter(|layer| !stack.land_layers.contains(*layer))
+            .collect();
+        let gaps: Vec<_> = drills
+            .windows(2)
+            .enumerate()
+            .filter(|(_, pair)| pair[0].span.to != pair[1].span.from)
+            .map(|(index, pair)| {
+                serde_json::json!({
+                    "first":stack.drill_ids[index],"second":stack.drill_ids[index+1],
+                    "first_end":pair[0].span.to,"second_start":pair[1].span.from,
+                })
+            })
+            .collect();
+        let blocked = !missing.is_empty() || !gaps.is_empty();
+        Ok(serde_json::json!({
+            "revision":revision,"stack_id":name,"inputs":stack,"required_layers":required_layers,
+            "missing_lands":missing,"span_gaps":gaps,
+            "outcome":if blocked { "blocked" } else { "lands_present" },
+        }))
+    }
+
     pub(crate) fn laser_drill_report(
         &self,
         board: &Board,
