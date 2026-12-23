@@ -7439,3 +7439,22 @@ fn cli_spice_model_file_report_identifies_the_model_and_path() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_spice_local_model_files_are_scoped_to_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first/board.etch");
+    let second = workspace.join("second/board.etch");
+    write_spice_model_fixture(&first, "models/a.lib");
+    write_spice_model_fixture(&second, "models/b.lib");
+    let a = inspect_spice_model(&first);
+    let b = inspect_spice_model(&second);
+    assert_eq!(a["model_id"], b["model_id"]);
+    assert_eq!(a["relative_path"], "models/a.lib");
+    assert_eq!(b["relative_path"], "models/b.lib");
+    assert_eq!(a["outcome"], "resolved");
+    assert_eq!(b["outcome"], "resolved");
+    assert_ne!(a["resolved_path"], b["resolved_path"]);
+    assert_eq!(inspect_spice_model(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
