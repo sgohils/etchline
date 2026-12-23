@@ -4419,6 +4419,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare a placed component's folded pose across two saved revisions.
+    pub fn compare_fold_component_poses(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "record_id":name,
+            "old":self.fold_component_pose_report(old,name)?,
+            "new":self.fold_component_pose_report(new,name)?,
+        }))
+    }
+
     /// Report the folded origin and orientation probes for a placed component.
     pub fn fold_component_pose_report(
         &self,
@@ -16733,6 +16747,31 @@ mod tests {
         assert_eq!(
             report["folded_local_y_probe_um"],
             serde_json::json!([11000, 6000, -2000])
+        );
+    }
+
+    #[test]
+    fn fold_component_pose_comparison_swaps_the_two_hinge_assignments() {
+        let mut project = fold_component_pose_fixture();
+        project
+            .apply(5, |board| {
+                let input = serde_json::from_value(fold_component_pose_input("root"))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_fold_component_poses(5, 6, "connector")
+            .unwrap();
+        let reverse = project
+            .compare_fold_component_poses(6, 5, "connector")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["inputs"]["hinge_id"], "tab");
+        assert_eq!(forward["new"]["inputs"]["hinge_id"], "root");
+        assert_ne!(
+            forward["old"]["folded_origin_um"],
+            forward["new"]["folded_origin_um"]
         );
     }
 
