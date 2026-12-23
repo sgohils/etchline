@@ -4279,6 +4279,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare saved tolerance draws from two project revisions.
+    pub fn compare_tolerance_sample_sets(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "sample_set_id":name,
+            "old":self.tolerance_sample_set_report(old,name)?,
+            "new":self.tolerance_sample_set_report(new,name)?,
+        }))
+    }
+
     /// Generate the reproducible position and matched values for each requested draw.
     pub fn tolerance_sample_set_report(
         &self,
@@ -14839,6 +14853,30 @@ mod tests {
             let value = draw["values"]["R1"].as_u64().unwrap();
             assert!((95_000_000..=105_000_000).contains(&value));
         }
+    }
+
+    #[test]
+    fn tolerance_sample_comparison_swaps_seeds_and_draws() {
+        let mut project = tolerance_sample_fixture(17);
+        project.apply(3,|board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_tolerance_sample_set","id":"probe","samples":{
+                    "variation_id":"matched","seed":18,"sample_count":4,"algorithm":"splitmix64_v1",
+                },
+            }))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        let forward = project
+            .compare_tolerance_sample_sets(3, 4, "probe")
+            .unwrap();
+        let reverse = project
+            .compare_tolerance_sample_sets(4, 3, "probe")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["inputs"]["seed"], 17);
+        assert_eq!(forward["new"]["inputs"]["seed"], 18);
+        assert_ne!(forward["old"]["draws"], forward["new"]["draws"]);
     }
 
     #[test]
