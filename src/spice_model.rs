@@ -16,6 +16,8 @@ pub struct SpiceModels {
     local_files: BTreeMap<String, LocalModelFile>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     subcircuit_bindings: BTreeMap<String, SubcircuitBinding>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    corner_selections: BTreeMap<String, CornerSelection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -46,6 +48,13 @@ struct SubcircuitBinding {
     model_id: String,
     subcircuit: String,
     terminals: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CornerSelection {
+    model_id: String,
+    corner: String,
 }
 
 fn validate_spice_name(name: &str) -> Result<()> {
@@ -162,6 +171,10 @@ impl SpiceModels {
         !self.subcircuit_bindings.is_empty()
     }
 
+    pub(crate) fn has_corner_selections(&self) -> bool {
+        !self.corner_selections.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, model) in &self.local_files {
             id(name)?;
@@ -171,6 +184,11 @@ impl SpiceModels {
             id(name)?;
             self.local_file(&binding.model_id)?;
             binding.validate()?;
+        }
+        for (name, selection) in &self.corner_selections {
+            id(name)?;
+            self.local_file(&selection.model_id)?;
+            validate_spice_name(&selection.corner)?;
         }
         Ok(())
     }
@@ -208,6 +226,25 @@ impl SetSpiceSubcircuitBinding {
         models.local_file(&self.binding.model_id)?;
         self.binding.validate()?;
         models.subcircuit_bindings.insert(self.id, self.binding);
+        Ok(())
+    }
+}
+
+/// Choose a named library section for a local SPICE model.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceCornerSelection {
+    id: String,
+    selection: CornerSelection,
+}
+
+impl SetSpiceCornerSelection {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        validate_spice_name(&self.selection.corner)?;
+        let models = &mut board.spice_models;
+        models.local_file(&self.selection.model_id)?;
+        models.corner_selections.insert(self.id, self.selection);
         Ok(())
     }
 }

@@ -756,6 +756,12 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_corner_selection",json!({
+            "id":name,"selection":{"type":"object","additionalProperties":false,
+                "required":["model_id","corner"],"properties":{
+                    "model_id":name,"corner":{"type":"string","minLength":1}
+                }}
+        }), &["id","selection"]),
         edit("set_spice_subcircuit_binding",json!({
             "id":name,"binding":{"type":"object","additionalProperties":false,
                 "required":["model_id","subcircuit","terminals"],"properties":{

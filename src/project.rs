@@ -146,6 +146,7 @@ const THERMAL_SHARED_HEATSINK_FORMAT: u32 = 124;
 const THERMAL_TEMPERATURE_MARGIN_FORMAT: u32 = 125;
 const SPICE_LOCAL_MODEL_FILE_FORMAT: u32 = 126;
 const SPICE_SUBCIRCUIT_BINDING_FORMAT: u32 = 127;
+const SPICE_CORNER_SELECTION_FORMAT: u32 = 128;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -328,6 +329,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | THERMAL_TEMPERATURE_MARGIN_FORMAT
             | SPICE_LOCAL_MODEL_FILE_FORMAT
             | SPICE_SUBCIRCUIT_BINDING_FORMAT
+            | SPICE_CORNER_SELECTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -350,7 +352,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 125] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 126] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -534,6 +536,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 125] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_CORNER_SELECTION_FORMAT,
+            "spice_corner_selections",
+            board.spice_models.has_corner_selections(),
         ),
         (
             SPICE_SUBCIRCUIT_BINDING_FORMAT,
@@ -4508,6 +4515,7 @@ impl Project {
                 | THERMAL_TEMPERATURE_MARGIN_FORMAT
                 | SPICE_LOCAL_MODEL_FILE_FORMAT
                 | SPICE_SUBCIRCUIT_BINDING_FORMAT
+                | SPICE_CORNER_SELECTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4799,6 +4807,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_CORNER_SELECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_models.has_corner_selections())
+        {
+            return Err("SPICE corner selections require Etchline project format 128".into());
         }
         if project.format < SPICE_SUBCIRCUIT_BINDING_FORMAT
             && project
@@ -12825,6 +12841,35 @@ mod tests {
         assert_eq!(restored["binding"], after["binding"]);
         assert_eq!(restored["outcome"], after["outcome"]);
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    fn spice_corner_fixture() -> Project {
+        let mut project = spice_local_model_fixture();
+        project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_spice_corner_selection","id":"cpu","selection":{"model_id":"amplifier","corner":"slow"},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_model_corner_selection_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-spice-corner-{}.etch", std::process::id()));
+        let project = spice_corner_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_CORNER_SELECTION_FORMAT);
+        let models = serde_json::to_value(&reopened.board(2).unwrap().spice_models).unwrap();
+        assert_eq!(
+            models["corner_selections"],
+            serde_json::json!({
+                "cpu":{"model_id":"amplifier","corner":"slow"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
