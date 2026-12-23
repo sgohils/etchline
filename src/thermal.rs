@@ -43,6 +43,11 @@ struct AmbientScenario {
     junction_to_ambient_mk_per_w: u32,
 }
 
+fn temperature_rise_mk(power_uw: u64, resistance_mk_per_w: u64) -> Result<i64> {
+    let product = u128::from(power_uw) * u128::from(resistance_mk_per_w);
+    Ok(i64::try_from(product.div_ceil(1_000_000))?)
+}
+
 impl ThermalEstimates {
     fn component_loss(&self, id: &str) -> Result<&ComponentLoss> {
         self.component_losses
@@ -64,6 +69,23 @@ impl ThermalEstimates {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.component_losses.is_empty()
+    }
+
+    pub(crate) fn ambient_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        let scenario = self
+            .ambient_scenarios
+            .get(id)
+            .ok_or_else(|| format!("unknown thermal ambient scenario {id:?}"))?;
+        let loss_uw = self.component_loss(&scenario.loss_id)?.dissipated_uw();
+        let rise_mk =
+            temperature_rise_mk(loss_uw, u64::from(scenario.junction_to_ambient_mk_per_w))?;
+        let junction_millic = i64::from(scenario.ambient_millic)
+            .checked_add(rise_mk)
+            .ok_or("thermal junction temperature overflow")?;
+        Ok(serde_json::json!({
+            "revision":revision,"scenario_id":id,"scenario":scenario,
+            "dissipated_uw":loss_uw,"rise_mk":rise_mk,"junction_millic":junction_millic,
+        }))
     }
 
     pub(crate) fn has_ambient_scenarios(&self) -> bool {

@@ -3914,6 +3914,13 @@ impl Project {
             .component_loss_report(revision, id)
     }
 
+    /// Estimate the junction temperature for a saved ambient condition.
+    pub fn thermal_ambient_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .thermal_estimates
+            .ambient_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12248,6 +12255,25 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn ten_degree_ambient_rise_shifts_junction_temperature_equally() {
+        let mut project = thermal_ambient_fixture();
+        let before = project.thermal_ambient_report(2, "ambient").unwrap();
+        project.apply(2, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_thermal_ambient_scenario","id":"ambient","scenario":{
+                    "loss_id":"regulator","ambient_millic":35000,"junction_to_ambient_mk_per_w":45000,
+                },
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        let after = project.thermal_ambient_report(3, "ambient").unwrap();
+        assert_eq!(before["rise_mk"], 45000);
+        assert_eq!(after["rise_mk"], before["rise_mk"]);
+        assert_eq!(before["junction_millic"], 70000);
+        assert_eq!(after["junction_millic"], 80000);
     }
 
     #[test]
