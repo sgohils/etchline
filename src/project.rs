@@ -4363,6 +4363,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Evaluate conservative delay bounds and list unavailable inputs.
+    pub fn channel_uncertainty_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .channel_budgets
+            .uncertainty_report(revision, name)
+    }
+
     /// Link failed receiver window checks to the saved window and affected lane.
     pub fn channel_deskew_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.channel_deskew_reports(revision)?;
@@ -15977,6 +15988,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn missing_package_delay_prevents_a_definitive_channel_pass() {
+        let mut project = channel_uncertainty_fixture();
+        let missing = project.channel_uncertainty_report(2, "timing").unwrap();
+        assert_eq!(missing["missing_terms"], serde_json::json!(["package"]));
+        assert!(missing["total_upper_fs"].is_null());
+        assert_eq!(missing["outcome"], "unknown_bounds");
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(channel_uncertainty_input(serde_json::json!({
+                    "lower_fs":200,"upper_fs":400,
+                })))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let complete = project.channel_uncertainty_report(3, "timing").unwrap();
+        assert_eq!(complete["total_upper_fs"], 700);
+        assert_eq!(complete["outcome"], "within_limit");
     }
 
     #[test]

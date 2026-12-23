@@ -63,6 +63,38 @@ impl ChannelBudgets {
             && !self.has_uncertainty_bounds()
     }
 
+    pub(crate) fn uncertainty_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let budget = self
+            .uncertainty_bounds
+            .get(name)
+            .ok_or_else(|| format!("unknown channel uncertainty budget {name:?}"))?;
+        let (lower, upper) = budget.known_bounds()?;
+        let missing: Vec<_> = budget
+            .contributions_fs
+            .iter()
+            .filter_map(|(name, term)| term.is_none().then_some(name))
+            .collect();
+        let total_upper = missing.is_empty().then_some(upper);
+        let outcome = if lower > budget.limit_fs {
+            "over_limit"
+        } else {
+            match total_upper {
+                None => "unknown_bounds",
+                Some(upper) if upper <= budget.limit_fs => "within_limit",
+                Some(_) => "indeterminate",
+            }
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"budget_id":name,"inputs":budget,
+            "known_lower_fs":lower,"known_upper_fs":upper,"total_upper_fs":total_upper,
+            "missing_terms":missing,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn deskew_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.deskew_windows.iter().map(|(name,window)| {
             let reference = *window.lane_delays_fs.get(&window.reference_lane).ok_or("missing receiver reference lane")?;
