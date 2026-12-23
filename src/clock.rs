@@ -13,6 +13,8 @@ pub struct ClockDistribution {
     divider_chains: BTreeMap<String, DividerChain>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     fanout_limits: BTreeMap<String, FanoutLimit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    jitter_budgets: BTreeMap<String, JitterBudget>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -44,7 +46,10 @@ impl ClockSource {
 
 impl ClockDistribution {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_sources() && !self.has_divider_chains() && !self.has_fanout_limits()
+        !self.has_sources()
+            && !self.has_divider_chains()
+            && !self.has_fanout_limits()
+            && !self.has_jitter_budgets()
     }
 
     fn source(&self, name: &str) -> Result<&ClockSource> {
@@ -119,6 +124,10 @@ impl ClockDistribution {
         }))
     }
 
+    pub(crate) fn has_jitter_budgets(&self) -> bool {
+        !self.jitter_budgets.is_empty()
+    }
+
     pub(crate) fn has_fanout_limits(&self) -> bool {
         !self.fanout_limits.is_empty()
     }
@@ -143,6 +152,10 @@ impl ClockDistribution {
         for (name, limit) in &self.fanout_limits {
             id(name)?;
             self.source(&limit.source_id)?;
+        }
+        for (name, budget) in &self.jitter_budgets {
+            id(name)?;
+            budget.validate(self)?;
         }
         Ok(())
     }
@@ -246,6 +259,58 @@ impl SetClockFanoutLimit {
             .clock_distribution
             .fanout_limits
             .insert(self.id, self.limit);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct JitterBudget {
+    source_id: String,
+    limit_fs: u64,
+    contributions_fs: BTreeMap<String, Option<u64>>,
+}
+
+impl JitterBudget {
+    fn known_subtotal(&self) -> Result<u64> {
+        self.contributions_fs
+            .values()
+            .flatten()
+            .try_fold(0_u64, |sum, value| {
+                sum.checked_add(*value)
+                    .ok_or_else(|| "clock jitter total exceeds u64 femtoseconds".into())
+            })
+    }
+
+    fn validate(&self, distribution: &ClockDistribution) -> Result<()> {
+        distribution.source(&self.source_id)?;
+        if !(1..=1000).contains(&self.contributions_fs.len()) {
+            return Err("a clock jitter budget requires 1 to 1000 contributions".into());
+        }
+        for name in self.contributions_fs.keys() {
+            id(name)?;
+        }
+        self.known_subtotal()?;
+        Ok(())
+    }
+}
+
+/// Store a conservative additive budget with individually identified contributions.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetClockJitterBudget {
+    id: String,
+    budget: JitterBudget,
+}
+
+impl SetClockJitterBudget {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.budget.validate(&board.clock_distribution)?;
+        board
+            .clock_distribution
+            .jitter_budgets
+            .insert(self.id, self.budget);
         Ok(())
     }
 }

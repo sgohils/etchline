@@ -172,6 +172,7 @@ const TOLERANCE_YIELD_STUDY_FORMAT: u32 = 150;
 const CLOCK_SOURCE_FORMAT: u32 = 151;
 const CLOCK_DIVIDER_CHAIN_FORMAT: u32 = 152;
 const CLOCK_FANOUT_LIMIT_FORMAT: u32 = 153;
+const CLOCK_JITTER_BUDGET_FORMAT: u32 = 154;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -380,6 +381,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CLOCK_SOURCE_FORMAT
             | CLOCK_DIVIDER_CHAIN_FORMAT
             | CLOCK_FANOUT_LIMIT_FORMAT
+            | CLOCK_JITTER_BUDGET_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -402,7 +404,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 151] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 152] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -586,6 +588,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 151] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CLOCK_JITTER_BUDGET_FORMAT,
+            "clock_jitter_budgets",
+            board.clock_distribution.has_jitter_budgets(),
         ),
         (
             CLOCK_FANOUT_LIMIT_FORMAT,
@@ -5251,6 +5258,7 @@ impl Project {
                 | CLOCK_SOURCE_FORMAT
                 | CLOCK_DIVIDER_CHAIN_FORMAT
                 | CLOCK_FANOUT_LIMIT_FORMAT
+                | CLOCK_JITTER_BUDGET_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5542,6 +5550,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CLOCK_JITTER_BUDGET_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.clock_distribution.has_jitter_budgets())
+        {
+            return Err("clock jitter budgets require Etchline project format 154".into());
         }
         if project.format < CLOCK_FANOUT_LIMIT_FORMAT
             && project
@@ -15363,6 +15379,54 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn clock_jitter_input(name: &str, buffer_fs: Option<u64>) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_clock_jitter_budget","id":name,"budget":{
+                "source_id":"reference","limit_fs":500,"contributions_fs":{"oscillator":300,"buffer":buffer_fs},
+            },
+        })
+    }
+
+    fn clock_jitter_fixture(reverse: bool) -> Project {
+        let mut project = clock_source_fixture();
+        project
+            .apply(1, |board| {
+                let mut budgets = [
+                    clock_jitter_input("primary", None),
+                    clock_jitter_input("backup", Some(100)),
+                ];
+                if reverse {
+                    budgets.reverse();
+                }
+                for input in budgets {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn clock_jitter_budget_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-clock-jitter-{}.etch", std::process::id()));
+        let project = clock_jitter_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CLOCK_JITTER_BUDGET_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().clock_distribution).unwrap();
+        assert_eq!(
+            inputs["jitter_budgets"]["primary"],
+            clock_jitter_input("primary", None)["budget"]
+        );
+        assert_eq!(
+            inputs["jitter_budgets"]["backup"],
+            clock_jitter_input("backup", Some(100))["budget"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

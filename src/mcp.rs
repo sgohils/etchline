@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_clock_jitter_budget",json!({
+            "id":name,"budget":{"type":"object","additionalProperties":false,
+                "required":["source_id","limit_fs","contributions_fs"],"properties":{
+                    "source_id":name,"limit_fs":{"type":"integer","minimum":0},
+                    "contributions_fs":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"anyOf":[{"type":"integer","minimum":0},{"type":"null"}]}}
+                }}
+        }), &["id","budget"]),
         edit("set_clock_fanout_limit",json!({
             "id":name,"limit":{"type":"object","additionalProperties":false,
                 "required":["source_id","max_loads"],"properties":{
