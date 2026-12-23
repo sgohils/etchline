@@ -15,6 +15,8 @@ pub struct Waveforms {
     pulse_widths: BTreeMap<String, PulseWidth>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     settling_checks: BTreeMap<String, SettlingCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    alignments: BTreeMap<String, TraceAlignment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -185,11 +187,14 @@ impl Waveforms {
         }))
     }
 
-    pub(crate) fn crossing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
-        let crossing = self
-            .crossings
+    fn crossing(&self, name: &str) -> Result<&Crossing> {
+        self.crossings
             .get(name)
-            .ok_or_else(|| format!("unknown waveform crossing {name:?}"))?;
+            .ok_or_else(|| format!("unknown waveform crossing {name:?}").into())
+    }
+
+    pub(crate) fn crossing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let crossing = self.crossing(name)?;
         let trace = self.trace(&crossing.trace_id)?;
         let times = trace.crossing_times_ps(crossing.threshold_uv, crossing.edge)?;
         Ok(serde_json::json!({
@@ -221,6 +226,11 @@ impl Waveforms {
             && !self.has_crossings()
             && !self.has_pulse_widths()
             && !self.has_settling_checks()
+            && !self.has_alignments()
+    }
+
+    pub(crate) fn has_alignments(&self) -> bool {
+        !self.alignments.is_empty()
     }
 
     pub(crate) fn has_settling_checks(&self) -> bool {
@@ -255,6 +265,10 @@ impl Waveforms {
         for (name, check) in &self.settling_checks {
             id(name)?;
             check.validate(self)?;
+        }
+        for (name, alignment) in &self.alignments {
+            id(name)?;
+            alignment.validate(self)?;
         }
         Ok(())
     }
@@ -365,6 +379,38 @@ impl SetWaveformSettlingCheck {
         id(&self.id)?;
         self.check.validate(&board.waveforms)?;
         board.waveforms.settling_checks.insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TraceAlignment {
+    reference_crossing_id: String,
+    observed_crossing_id: String,
+}
+
+impl TraceAlignment {
+    fn validate(&self, waveforms: &Waveforms) -> Result<()> {
+        waveforms.crossing(&self.reference_crossing_id)?;
+        waveforms.crossing(&self.observed_crossing_id)?;
+        Ok(())
+    }
+}
+
+/// Save reference and observed triggers for aligning two traces.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetWaveformAlignment {
+    id: String,
+    alignment: TraceAlignment,
+}
+
+impl SetWaveformAlignment {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.alignment.validate(&board.waveforms)?;
+        board.waveforms.alignments.insert(self.id, self.alignment);
         Ok(())
     }
 }

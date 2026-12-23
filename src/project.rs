@@ -163,6 +163,7 @@ const VOLTAGE_TRACE_FORMAT: u32 = 141;
 const WAVEFORM_CROSSING_FORMAT: u32 = 142;
 const WAVEFORM_PULSE_WIDTH_FORMAT: u32 = 143;
 const WAVEFORM_SETTLING_FORMAT: u32 = 144;
+const WAVEFORM_ALIGNMENT_FORMAT: u32 = 145;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -362,6 +363,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | WAVEFORM_CROSSING_FORMAT
             | WAVEFORM_PULSE_WIDTH_FORMAT
             | WAVEFORM_SETTLING_FORMAT
+            | WAVEFORM_ALIGNMENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -384,7 +386,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 142] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 143] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -568,6 +570,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 142] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            WAVEFORM_ALIGNMENT_FORMAT,
+            "waveform_alignments",
+            board.waveforms.has_alignments(),
         ),
         (
             WAVEFORM_SETTLING_FORMAT,
@@ -4991,6 +4998,7 @@ impl Project {
                 | WAVEFORM_CROSSING_FORMAT
                 | WAVEFORM_PULSE_WIDTH_FORMAT
                 | WAVEFORM_SETTLING_FORMAT
+                | WAVEFORM_ALIGNMENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5282,6 +5290,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < WAVEFORM_ALIGNMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.waveforms.has_alignments())
+        {
+            return Err("waveform alignments require Etchline project format 145".into());
         }
         if project.format < WAVEFORM_SETTLING_FORMAT
             && project
@@ -14505,6 +14521,52 @@ mod tests {
             serde_json::to_vec(&review).unwrap()
         };
         assert_eq!(report(false), report(true));
+    }
+
+    fn waveform_alignment_fixture(observed_value: i64) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for (trace,crossing,start,value) in [
+                ("reference","reference-edge",10,1),("observed","observed-edge",0,observed_value),
+            ] {
+                for input in [
+                    json!({"op":"set_voltage_trace","id":trace,"trace":{"unit":"V","samples":[
+                        {"time_ns":start,"value":0},{"time_ns":start + 10,"value":value},
+                    ]}}),
+                    json!({"op":"set_waveform_crossing","id":crossing,"crossing":{
+                        "trace_id":trace,"threshold_uv":500_000,"edge":"rising",
+                    }}),
+                ] {
+                    crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+                }
+            }
+            let input = serde_json::from_value(json!({"op":"set_waveform_alignment","id":"trigger","alignment":{
+                "reference_crossing_id":"reference-edge","observed_crossing_id":"observed-edge",
+            }}))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn waveform_alignment_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-waveform-alignment-{}.etch",
+            std::process::id()
+        ));
+        let project = waveform_alignment_fixture(1);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, WAVEFORM_ALIGNMENT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().waveforms).unwrap();
+        assert_eq!(
+            inputs["alignments"],
+            serde_json::json!({
+                "trigger":{"reference_crossing_id":"reference-edge","observed_crossing_id":"observed-edge"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

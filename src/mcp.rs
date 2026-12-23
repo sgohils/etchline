@@ -759,6 +759,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_waveform_alignment",json!({
+            "id":name,"alignment":{"type":"object","additionalProperties":false,
+                "required":["reference_crossing_id","observed_crossing_id"],"properties":{
+                    "reference_crossing_id":name,"observed_crossing_id":name
+                }}
+        }), &["id","alignment"]),
         edit("set_waveform_settling_check",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["trace_id","target_uv","tolerance_uv","dwell_ns"],"properties":{
