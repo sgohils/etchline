@@ -160,6 +160,39 @@ impl ThermalEstimates {
         !self.resistance_chains.is_empty()
     }
 
+    pub(crate) fn shared_heatsink_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let sink = self
+            .shared_heatsinks
+            .get(id)
+            .ok_or_else(|| format!("unknown heatsink {id:?}"))?;
+        let mut total_uw = 0u64;
+        let mut loads = Vec::new();
+        for loss_id in &sink.loss_ids {
+            let loss = self.component_loss(loss_id)?;
+            let dissipated_uw = loss.dissipated_uw();
+            total_uw = total_uw
+                .checked_add(dissipated_uw)
+                .ok_or("heatsink loss arithmetic overflow")?;
+            loads.push(
+                json!({"loss_id":loss_id,"component":loss.component,"dissipated_uw":dissipated_uw}),
+            );
+        }
+        let rise_mk = temperature_rise_mk(total_uw, u64::from(sink.sink_to_ambient_mk_per_w))?;
+        let sink_millic = i64::from(sink.ambient_millic)
+            .checked_add(rise_mk)
+            .ok_or("estimated heatsink temperature overflow")?;
+        Ok(json!({
+            "revision":revision,"sink_id":id,"heatsink":sink,"loads":loads,
+            "total_uw":total_uw,"rise_mk":rise_mk,"sink_millic":sink_millic,
+        }))
+    }
+
     pub(crate) fn has_shared_heatsinks(&self) -> bool {
         !self.shared_heatsinks.is_empty()
     }

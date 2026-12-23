@@ -3960,6 +3960,17 @@ impl Project {
         }))
     }
 
+    /// Estimate a shared heatsink's temperature from all assigned component losses.
+    pub fn thermal_shared_heatsink_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .thermal_estimates
+            .shared_heatsink_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12471,6 +12482,22 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn two_devices_heat_a_common_heatsink() {
+        let project = thermal_shared_heatsink_fixture();
+        let report = project.thermal_shared_heatsink_report(2, "common").unwrap();
+        assert_eq!(
+            report["loads"],
+            serde_json::json!([
+                {"loss_id":"driver","component":"U2","dissipated_uw":500000},
+                {"loss_id":"regulator","component":"U1","dissipated_uw":1000000},
+            ])
+        );
+        assert_eq!(report["total_uw"], 1500000);
+        assert_eq!(report["rise_mk"], 15000);
+        assert_eq!(report["sink_millic"], 40000);
     }
 
     #[test]
