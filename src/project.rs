@@ -4078,6 +4078,21 @@ impl Project {
             .corner_report(revision, project_path, id)
     }
 
+    /// Compare two saved SPICE corner choices against their referenced local files.
+    pub fn compare_spice_model_corners(
+        &self,
+        from: u64,
+        to: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.spice_model_corner_report(from, project_path, id)?,
+            "new":self.spice_model_corner_report(to, project_path, id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12890,6 +12905,31 @@ mod tests {
             serde_json::json!(["fast", "typical"])
         );
         assert!(report["resolved_corner"].is_null());
+        fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn spice_model_corner_comparison_swaps_old_and_new_choices() {
+        let workspace = write_spice_corner_file("compare");
+        let path = workspace.join("board.etch");
+        let mut project = spice_corner_fixture();
+        project.apply(2, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_spice_corner_selection","id":"cpu","selection":{"model_id":"amplifier","corner":"Typical"},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        let forward = project
+            .compare_spice_model_corners(2, 3, &path, "cpu")
+            .unwrap();
+        let reverse = project
+            .compare_spice_model_corners(3, 2, &path, "cpu")
+            .unwrap();
+        assert_eq!(forward["old"]["outcome"], "unresolved_corner");
+        assert_eq!(forward["new"]["outcome"], "resolved");
+        assert_eq!(forward["new"]["resolved_corner"], "Typical");
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
         fs::remove_dir_all(workspace).unwrap();
     }
 
