@@ -20154,6 +20154,45 @@ mod tests {
     }
 
     #[test]
+    fn missing_scan_device_instruction_length_creates_no_aggregate() {
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        apply_boundary_scan_instruction_input(&mut project, 4);
+        let before = project
+            .boundary_scan_instruction_report(2, "widths")
+            .unwrap();
+        let mut input = boundary_scan_instruction_input(7);
+        input["lengths"]["bits_by_device"]
+            .as_object_mut()
+            .unwrap()
+            .remove("U2")
+            .unwrap();
+        let error = project
+            .apply(2, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("bits_by_device is missing scan device"),
+            "{error}"
+        );
+        assert!(error.to_string().contains("U2"), "{error}");
+        assert_eq!(project.head(), 2);
+        assert!(
+            project
+                .boundary_scan_instruction_report(3, "widths")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .boundary_scan_instruction_report(2, "widths")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn boundary_scan_instruction_lengths_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-boundary-instruction-{}.etch",
