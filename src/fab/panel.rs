@@ -61,6 +61,8 @@ pub(crate) struct Input {
 
 pub(crate) struct SerialCell {
     pub(crate) id: String,
+    pub(crate) rotation_deg: u16,
+    pub(crate) offset_um: [i64; 2],
 }
 
 pub(crate) fn serial_cells(
@@ -80,7 +82,11 @@ pub(crate) fn serial_cells(
         .layout(board)?
         .instances
         .into_iter()
-        .map(|instance| SerialCell { id: instance.id })
+        .map(|instance| SerialCell {
+            id: instance.id,
+            rotation_deg: instance.assembly_frame.rotation_deg,
+            offset_um: instance.offset_um,
+        })
         .collect())
 }
 

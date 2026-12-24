@@ -4517,6 +4517,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve serial assignments against the native panel layout for one revision.
+    pub fn panel_serial_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.board_serials.panel_report(board, revision, name)
+    }
+
     /// Report the inclusive number range reserved for a manufacturing batch.
     pub fn board_serial_batch_report(
         &self,
@@ -18108,6 +18114,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_rotated_native_panel_cell_keeps_its_serial() {
+        let mut project = panel_serial_fixture();
+        let first = project.panel_serial_report(2, "panel-a").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(panel_serial_input(180))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.panel_serial_report(3, "panel-a").unwrap();
+        assert_eq!(first["cells"][1]["cell_id"], "R01C02");
+        assert_eq!(first["cells"][1]["serial"], "PILOT-00008");
+        assert_eq!(second["cells"][1]["serial"], first["cells"][1]["serial"]);
+        assert_eq!(first["cells"][1]["rotation_deg"], 0);
+        assert_eq!(second["cells"][1]["rotation_deg"], 180);
     }
 
     #[test]

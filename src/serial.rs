@@ -62,6 +62,37 @@ impl BoardSerials {
             .ok_or_else(|| format!("unknown serial batch {name:?}").into())
     }
 
+    fn panel(&self, name: &str) -> Result<&PanelSerialMapping> {
+        self.panel_mappings
+            .get(name)
+            .ok_or_else(|| format!("unknown panel serial mapping {name:?}").into())
+    }
+
+    pub(crate) fn panel_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let panel = self.panel(name)?;
+        let batch = self.batch(&panel.batch_id)?;
+        let cells: Vec<_> = panel
+            .cells(board)?
+            .into_iter()
+            .filter_map(|cell| {
+                let slot = *panel.slots.get(&cell.id)?;
+                let number = batch.first + u64::from(slot);
+                Some(serde_json::json!({
+                    "cell_id":cell.id,"rotation_deg":cell.rotation_deg,"offset_um":cell.offset_um,
+                    "slot":slot,"number":number,"serial":batch.format_number(number),
+                }))
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"mapping_id":name,"batch_id":panel.batch_id,"cells":cells,
+        }))
+    }
+
     pub(crate) fn batch_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let batch = self.batch(name)?;
         let last = batch.last()?;
