@@ -207,6 +207,7 @@ const SERIAL_RETIREMENT_FORMAT: u32 = 185;
 const PROBE_COVERAGE_FORMAT: u32 = 186;
 const PROBE_TIP_FORMAT: u32 = 187;
 const PROBE_APPROACH_FORMAT: u32 = 188;
+const PROBE_SPACING_FORMAT: u32 = 189;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -450,6 +451,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROBE_COVERAGE_FORMAT
             | PROBE_TIP_FORMAT
             | PROBE_APPROACH_FORMAT
+            | PROBE_SPACING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -472,7 +474,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 186] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 187] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -656,6 +658,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 186] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PROBE_SPACING_FORMAT,
+            "probe_spacing_checks",
+            board.probe_planning.has_spacing_checks(),
         ),
         (
             PROBE_APPROACH_FORMAT,
@@ -6256,6 +6263,7 @@ impl Project {
                 | PROBE_COVERAGE_FORMAT
                 | PROBE_TIP_FORMAT
                 | PROBE_APPROACH_FORMAT
+                | PROBE_SPACING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6547,6 +6555,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PROBE_SPACING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.probe_planning.has_spacing_checks())
+        {
+            return Err("probe spacing checks require Etchline project format 189".into());
         }
         if project.format < PROBE_APPROACH_FORMAT
             && project
@@ -18724,6 +18740,43 @@ mod tests {
             project.probe_approach_report(1, "resistor-access").unwrap(),
             before
         );
+    }
+
+    fn probe_spacing_input(name: &str, pads: [&str; 2]) -> serde_json::Value {
+        serde_json::json!({"op":"set_probe_spacing","id":name,"check":{
+            "side":"top","minimum_um":3400,"targets":[
+                {"pad":pads[0],"alternate_offsets_um":[[0,-500]]},
+                {"pad":pads[1],"alternate_offsets_um":[[0,500]]},
+            ],
+        }})
+    }
+
+    fn apply_probe_spacing_inputs(project: &mut Project, inputs: Vec<serde_json::Value>) {
+        project
+            .apply(project.head(), |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn probe_spacing_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-probe-spacing-{}.etch",
+            std::process::id()
+        ));
+        let mut project = probe_coverage_fixture();
+        let input = probe_spacing_input("power-pair", ["P1.POS", "P1.GND"]);
+        apply_probe_spacing_inputs(&mut project, vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PROBE_SPACING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().probe_planning).unwrap();
+        assert_eq!(inputs["spacing_checks"]["power-pair"], input["check"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

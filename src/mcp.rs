@@ -760,6 +760,20 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_probe_spacing",json!({
+            "id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["side","minimum_um","targets"],"properties":{
+                    "side":{"enum":["top","bottom"]},
+                    "minimum_um":{"type":"integer","minimum":1,"maximum":100000},
+                    "targets":{"type":"array","minItems":2,"maxItems":2,"items":{
+                        "type":"object","additionalProperties":false,"required":["pad","alternate_offsets_um"],
+                        "properties":{"pad":{"type":"string","minLength":1},"alternate_offsets_um":{
+                            "type":"array","maxItems":8,"items":{"type":"array","minItems":2,"maxItems":2,
+                                "items":{"type":"integer","minimum":-25000,"maximum":25000}}
+                        }}
+                    }}
+                }}
+        }), &["id","check"]),
         edit("set_probe_approach",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["pad","approach_sides"],"properties":{

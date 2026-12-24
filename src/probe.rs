@@ -13,6 +13,8 @@ pub struct ProbePlanning {
     tip_checks: BTreeMap<String, TipCheck>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     approach_checks: BTreeMap<String, ApproachCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    spacing_checks: BTreeMap<String, SpacingCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,10 @@ impl CoverageObjective {
 
 impl ProbePlanning {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_coverage_objectives() && !self.has_tip_checks() && !self.has_approach_checks()
+        !self.has_coverage_objectives()
+            && !self.has_tip_checks()
+            && !self.has_approach_checks()
+            && !self.has_spacing_checks()
     }
 
     pub(crate) fn coverage_report(
@@ -178,6 +183,10 @@ impl ProbePlanning {
         !self.approach_checks.is_empty()
     }
 
+    pub(crate) fn has_spacing_checks(&self) -> bool {
+        !self.spacing_checks.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, objective) in &self.coverage_objectives {
             id(name)?;
@@ -188,6 +197,10 @@ impl ProbePlanning {
             check.validate(board)?;
         }
         for (name, check) in &self.approach_checks {
+            id(name)?;
+            check.validate(board)?;
+        }
+        for (name, check) in &self.spacing_checks {
             id(name)?;
             check.validate(board)?;
         }
@@ -282,6 +295,65 @@ impl SetProbeApproach {
         board
             .probe_planning
             .approach_checks
+            .insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SpacingTarget {
+    pad: String,
+    alternate_offsets_um: Vec<crate::model::Point>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SpacingCheck {
+    side: Side,
+    minimum_um: u32,
+    targets: [SpacingTarget; 2],
+}
+
+impl SpacingCheck {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if self.targets[0].pad == self.targets[1].pad {
+            return Err("probe spacing requires two distinct pads".into());
+        }
+        if !(1..=100_000).contains(&self.minimum_um) {
+            return Err("probe spacing minimum must be between 1 and 100000 micrometers".into());
+        }
+        for target in &self.targets {
+            board.pad(&target.pad)?;
+            if target.alternate_offsets_um.len() > 8
+                || target
+                    .alternate_offsets_um
+                    .iter()
+                    .flatten()
+                    .any(|offset| offset.unsigned_abs() > 25_000)
+            {
+                return Err("each probe pad allows up to eight alternate offsets within 25000 micrometers per axis".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Save a minimum center-to-center distance and allowable pad offsets for two probes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProbeSpacing {
+    id: String,
+    check: SpacingCheck,
+}
+
+impl SetProbeSpacing {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(board)?;
+        board
+            .probe_planning
+            .spacing_checks
             .insert(self.id, self.check);
         Ok(())
     }
