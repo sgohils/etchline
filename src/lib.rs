@@ -5,6 +5,7 @@ pub mod battery;
 pub mod channel;
 pub mod clock;
 mod copper_lock;
+pub mod coupon;
 pub mod dc;
 mod dependency_order;
 pub mod dfm;

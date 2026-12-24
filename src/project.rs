@@ -194,6 +194,7 @@ const HDI_LASER_DRILL_FORMAT: u32 = 172;
 const HDI_CAPTURE_STACK_FORMAT: u32 = 173;
 const HDI_STAGGER_CHECK_FORMAT: u32 = 174;
 const HDI_VIA_FILL_FORMAT: u32 = 175;
+const COUPON_RAIL_FORMAT: u32 = 176;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -424,6 +425,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | HDI_CAPTURE_STACK_FORMAT
             | HDI_STAGGER_CHECK_FORMAT
             | HDI_VIA_FILL_FORMAT
+            | COUPON_RAIL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -446,7 +448,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 173] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 174] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -630,6 +632,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 173] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            COUPON_RAIL_FORMAT,
+            "coupon_rails",
+            board.fabrication_coupons.has_rails(),
         ),
         (
             HDI_VIA_FILL_FORMAT,
@@ -5447,6 +5454,7 @@ impl Project {
         board.flex_construction.validate(&board)?;
         board.fold_inspection.validate(&board)?;
         board.hdi_construction.validate(&board)?;
+        board.fabrication_coupons.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5906,6 +5914,7 @@ impl Project {
                 | HDI_CAPTURE_STACK_FORMAT
                 | HDI_STAGGER_CHECK_FORMAT
                 | HDI_VIA_FILL_FORMAT
+                | COUPON_RAIL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6197,6 +6206,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < COUPON_RAIL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fabrication_coupons.has_rails())
+        {
+            return Err("coupon rails require Etchline project format 176".into());
         }
         if project.format < HDI_VIA_FILL_FORMAT
             && project
@@ -7489,6 +7506,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.flex_construction.validate(board)?;
     board.fold_inspection.validate(board)?;
     board.hdi_construction.validate(board)?;
+    board.fabrication_coupons.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -17465,6 +17483,49 @@ mod tests {
         let filled = project.hdi_via_fill_report(2, "under-ball").unwrap();
         assert_eq!(filled["under_ball"], true);
         assert_eq!(filled["outcome"], "filled_as_declared");
+    }
+
+    fn coupon_rail_input(coupon_right_mm: i32) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_coupon_rail","id":"north","reserved":true,
+            "bounds_mm":{"min":[0,12],"max":[20,16]},
+            "coupons_mm":{"witness":{"min":[2,13],"max":[coupon_right_mm,15]}},
+        })
+    }
+
+    fn coupon_rail_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"outline","min":[0,0],"max":[20,10]}),
+                    coupon_rail_input(8),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn coupon_rail_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-coupon-rail-{}.etch", std::process::id()));
+        let project = coupon_rail_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, COUPON_RAIL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().fabrication_coupons).unwrap();
+        assert_eq!(
+            inputs["rails"]["north"],
+            serde_json::json!({
+                "bounds":{"min":[0,12000],"max":[20000,16000]},"reserved":true,
+                "coupons":{"witness":{"min":[2000,13000],"max":[8000,15000]}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

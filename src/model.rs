@@ -1438,6 +1438,11 @@ pub struct Board {
     pub fold_inspection: crate::fold::FoldInspection,
     #[serde(default, skip_serializing_if = "crate::hdi::HdiConstruction::is_empty")]
     pub hdi_construction: crate::hdi::HdiConstruction,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::coupon::FabricationCoupons::is_empty"
+    )]
+    pub fabrication_coupons: crate::coupon::FabricationCoupons,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2145,6 +2150,7 @@ pub enum Edit {
     SetHdiCaptureStack(crate::hdi::SetHdiCaptureStack),
     SetHdiStaggerCheck(crate::hdi::SetHdiStaggerCheck),
     SetHdiViaFillRequirement(crate::hdi::SetHdiViaFillRequirement),
+    SetCouponRail(crate::coupon::SetCouponRail),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2784,6 +2790,7 @@ pub(crate) fn edit_with_report(
         Edit::SetHdiCaptureStack(stack) => stack.put(board)?,
         Edit::SetHdiStaggerCheck(check) => check.put(board)?,
         Edit::SetHdiViaFillRequirement(requirement) => requirement.put(board)?,
+        Edit::SetCouponRail(rail) => rail.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

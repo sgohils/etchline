@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_coupon_rail",json!({
+            "id":name,"reserved":boolean,
+            "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],
+                "properties":{"min":point,"max":point}},
+            "coupons_mm":{"type":"object","maxProperties":64,"additionalProperties":{
+                "type":"object","additionalProperties":false,"required":["min","max"],
+                "properties":{"min":point,"max":point}}}
+        }), &["id","reserved","bounds_mm","coupons_mm"]),
         edit("set_hdi_via_fill_requirement",json!({
             "id":name,"requirement":{"type":"object","additionalProperties":false,
                 "required":["via_id","ball_pad","fill"],"properties":{
