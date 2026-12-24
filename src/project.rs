@@ -4510,6 +4510,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Report the inclusive number range reserved for a manufacturing batch.
+    pub fn board_serial_batch_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .board_serials
+            .batch_report(revision, name)
+    }
+
     /// Export the coupon removal preview and the source revision identity.
     pub fn export_coupon_removal(
         &self,
@@ -18036,6 +18047,28 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn adjacent_board_serial_batches_reserve_distinct_numbers() {
+        let mut project = board_serial_batch_fixture();
+        let first = project.board_serial_batch_report(1, "first").unwrap();
+        let second = project.board_serial_batch_report(1, "second").unwrap();
+        assert_eq!(first["first_serial"], "PILOT-00007");
+        assert_eq!(first["last_serial"], "PILOT-00009");
+        assert_eq!(
+            first["last"].as_u64().unwrap() + 1,
+            second["inputs"]["first"].as_u64().unwrap()
+        );
+        assert_eq!(second["first_serial"], "PILOT-00010");
+        let error = project
+            .apply(1, |board| {
+                let input = serde_json::from_value(board_serial_batch_input("overlap", 9, 2))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(error.to_string().contains("overlap"));
+        assert_eq!(project.head(), 1);
     }
 
     #[test]

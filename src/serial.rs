@@ -21,6 +21,14 @@ struct SerialBatch {
 }
 
 impl SerialBatch {
+    fn format_number(&self, number: u64) -> String {
+        format!(
+            "{}-{number:0width$}",
+            self.prefix,
+            width = usize::from(self.minimum_width)
+        )
+    }
+
     fn last(&self) -> Result<u64> {
         let additional = self
             .count
@@ -44,6 +52,22 @@ impl SerialBatch {
 impl BoardSerials {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_batches()
+    }
+
+    fn batch(&self, name: &str) -> Result<&SerialBatch> {
+        self.batches
+            .get(name)
+            .ok_or_else(|| format!("unknown serial batch {name:?}").into())
+    }
+
+    pub(crate) fn batch_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let batch = self.batch(name)?;
+        let last = batch.last()?;
+        Ok(serde_json::json!({
+            "revision":revision,"batch_id":name,"inputs":batch,"last":last,
+            "first_serial":batch.format_number(batch.first),"last_serial":batch.format_number(last),
+            "outcome":"reserved",
+        }))
     }
 
     pub(crate) fn has_batches(&self) -> bool {
