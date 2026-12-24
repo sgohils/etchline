@@ -9447,3 +9447,59 @@ fn cli_board_serial_batches_are_isolated_across_projects() {
     assert_eq!(inspect_board_serial_batch(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_serial_data_matrix_finding_links_mark_cell_and_decoded_serial() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("serial-matrix.etch");
+    write_board_serial_fixture(&path, 7);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"outline","min":[0,0],"max":[10,10]}),
+                json!({"op":"set_panel_serial_mapping","id":"panel-a","panel":{
+                    "batch_id":"pilot","rows":1,"columns":1,"rotations_deg":{},"slots":{"R01C01":0},
+                }}),
+                json!({"op":"set_serial_data_matrix","id":"mark","mark":{
+                    "panel_id":"panel-a","cell_id":"R01C01","module_um":250,
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["serial-data-matrix-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let mark = &review["reports"][0];
+    assert_eq!(finding["mark_id"], mark["mark_id"]);
+    assert_eq!(finding["cell_id"], "R01C01");
+    assert_eq!(finding["decoded"], "LOT-00007");
+    assert_eq!(finding["decoded"], mark["serial"]);
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("reproduced the serial")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

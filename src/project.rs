@@ -4531,6 +4531,21 @@ impl Project {
         Ok(report)
     }
 
+    /// Attach the verified payload and originating cell to each Data Matrix finding.
+    pub fn serial_data_matrix_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.serial_data_matrix_reports(revision)?;
+        let findings: Vec<_> = reports.iter().map(|report| serde_json::json!({
+            "kind":"serial_payload_verified","mark_id":report["mark_id"],
+            "panel_id":report["inputs"]["panel_id"],"cell_id":report["inputs"]["cell_id"],
+            "decoded":report["decoded"],
+            "message":"Decoding the generated modules reproduced the serial assigned to this panel cell.",
+        })).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Encode panel serials as Data Matrix symbols and decode the produced modules.
     pub fn serial_data_matrix_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.board(revision)?.board_serials.matrix_reports(revision)
