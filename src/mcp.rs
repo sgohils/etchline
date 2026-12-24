@@ -760,6 +760,29 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flying_probe_reach",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,
+                "required":["heads","targets"],"properties":{
+                    "heads":{"type":"object","minProperties":1,"maxProperties":32,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["side","bounds_um"],"properties":{
+                                "side":{"enum":["top","bottom"]},
+                                "bounds_um":{"type":"object","additionalProperties":false,"required":["min","max"],"properties":{
+                                    "min":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":-200000,"maximum":200000}},
+                                    "max":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":-200000,"maximum":200000}},
+                                }}
+                            }}
+                    },
+                    "targets":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["side","at_um"],"properties":{
+                                "side":{"enum":["top","bottom"]},
+                                "at_um":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":-200000,"maximum":200000}},
+                            }}
+                    }
+                }
+            }
+        }), &["id","plan"]),
         edit("set_fixture_drill_chart",json!({
             "id":name,"chart":{"type":"object","additionalProperties":false,
                 "required":["probe_diameters_um"],"properties":{

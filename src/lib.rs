@@ -16,6 +16,7 @@ pub mod export;
 pub mod fab;
 pub mod firmware;
 pub mod flex;
+pub mod flying_probe;
 pub mod fold;
 pub mod geometry;
 pub mod hdi;

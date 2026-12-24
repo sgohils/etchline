@@ -1452,6 +1452,11 @@ pub struct Board {
         skip_serializing_if = "crate::test_fixture::TestFixture::is_empty"
     )]
     pub test_fixture: crate::test_fixture::TestFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::flying_probe::FlyingProbe::is_empty"
+    )]
+    pub flying_probe: crate::flying_probe::FlyingProbe,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2179,6 +2184,7 @@ pub enum Edit {
     SetFixtureSupportPost(crate::test_fixture::SetFixtureSupportPost),
     SetFixtureForceBudget(crate::test_fixture::SetFixtureForceBudget),
     SetFixtureDrillChart(crate::test_fixture::SetFixtureDrillChart),
+    SetFlyingProbeReach(crate::flying_probe::SetFlyingProbeReach),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2838,6 +2844,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFixtureSupportPost(post) => post.put(board)?,
         Edit::SetFixtureForceBudget(budget) => budget.put(board)?,
         Edit::SetFixtureDrillChart(chart) => chart.put(board)?,
+        Edit::SetFlyingProbeReach(plan) => plan.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

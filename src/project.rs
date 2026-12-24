@@ -214,6 +214,7 @@ const FIXTURE_SPRING_FORMAT: u32 = 192;
 const FIXTURE_SUPPORT_FORMAT: u32 = 193;
 const FIXTURE_FORCE_FORMAT: u32 = 194;
 const FIXTURE_DRILL_FORMAT: u32 = 195;
+const FLYING_PROBE_REACH_FORMAT: u32 = 196;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -464,6 +465,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIXTURE_SUPPORT_FORMAT
             | FIXTURE_FORCE_FORMAT
             | FIXTURE_DRILL_FORMAT
+            | FLYING_PROBE_REACH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -486,7 +488,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 193] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 194] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -670,6 +672,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 193] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLYING_PROBE_REACH_FORMAT,
+            "flying_probe_head_reach",
+            board.flying_probe.has_reach_plans(),
         ),
         (
             FIXTURE_DRILL_FORMAT,
@@ -5979,6 +5986,7 @@ impl Project {
         board.board_serials.validate(&board)?;
         board.probe_planning.validate(&board)?;
         board.test_fixture.validate(&board)?;
+        board.flying_probe.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6471,6 +6479,7 @@ impl Project {
                 | FIXTURE_SUPPORT_FORMAT
                 | FIXTURE_FORCE_FORMAT
                 | FIXTURE_DRILL_FORMAT
+                | FLYING_PROBE_REACH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6762,6 +6771,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLYING_PROBE_REACH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flying_probe.has_reach_plans())
+        {
+            return Err("flying probe head reach requires Etchline project format 196".into());
         }
         if project.format < FIXTURE_DRILL_FORMAT
             && project
@@ -8218,6 +8235,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.board_serials.validate(board)?;
     board.probe_planning.validate(board)?;
     board.test_fixture.validate(board)?;
+    board.flying_probe.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -19391,6 +19409,48 @@ mod tests {
                 {"number":2,"probe_id":"spring-02","pad":"P2.POS","at_um":[10000,4000],"diameter_um":850},
             ])
         );
+    }
+
+    fn flying_probe_reach_input(corner: [i32; 2]) -> serde_json::Value {
+        serde_json::json!({"op":"set_flying_probe_reach","id":"station","plan":{
+            "heads":{
+                "west":{"side":"top","bounds_um":{"min":[0,0],"max":[7000,10000]}},
+                "east":{"side":"top","bounds_um":{"min":[5000,0],"max":[12000,10000]}},
+                "lower":{"side":"bottom","bounds_um":{"min":[0,0],"max":[12000,10000]}},
+            },
+            "targets":{"corner":{"side":"top","at_um":corner}},
+        }})
+    }
+
+    fn flying_probe_reach_project(corner: [i32; 2]) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(flying_probe_reach_input(corner))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flying_probe_reach_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-flying-reach-{}.etch", std::process::id()));
+        let corner = [12000, 10000];
+        let project = flying_probe_reach_project(corner);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLYING_PROBE_REACH_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().flying_probe).unwrap();
+        assert_eq!(
+            inputs["reach_plans"]["station"],
+            flying_probe_reach_input(corner)["plan"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
