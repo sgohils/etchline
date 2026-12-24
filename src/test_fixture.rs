@@ -170,6 +170,27 @@ impl TestFixture {
         !self.support_posts.is_empty()
     }
 
+    pub(crate) fn force_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let budget = self
+            .force_budgets
+            .get(name)
+            .ok_or_else(|| format!("unknown fixture force budget {name:?}"))?;
+        let total = budget
+            .spring_forces_mn
+            .values()
+            .map(|force| u64::from(*force))
+            .sum::<u64>();
+        let contributions: Vec<_> = budget.spring_forces_mn.iter().map(|(spring,force)| {
+            serde_json::json!({"spring_id":spring,"pad":self.spring_checks[spring].pad,"force_mn":force})
+        }).collect();
+        let excess = total.saturating_sub(budget.limit_mn);
+        Ok(serde_json::json!({
+            "revision":revision,"budget_id":name,"spring_forces":contributions,"limit_mn":budget.limit_mn,
+            "total_force_mn":total,"excess_mn":excess,
+            "outcome":if excess > 0 { "over_limit" } else { "within_limit" },
+        }))
+    }
+
     pub(crate) fn has_force_budgets(&self) -> bool {
         !self.force_budgets.is_empty()
     }

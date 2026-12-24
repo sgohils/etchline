@@ -4601,6 +4601,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Sum the configured spring forces and compare them with the fixture limit.
+    pub fn fixture_force_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_fixture
+            .force_report(revision, name)
+    }
+
     /// Compare the support post and its courtyard findings across two revisions.
     pub fn compare_fixture_support(
         &self,
@@ -19259,6 +19266,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn ten_equal_fixture_springs_exert_ten_times_one_force() {
+        let project = fixture_force_project(vec![
+            fixture_force_input("single", 1, 2250),
+            fixture_force_input("loaded", 10, 2250),
+        ]);
+        let single = project.fixture_force_report(1, "single").unwrap();
+        let loaded = project.fixture_force_report(1, "loaded").unwrap();
+        assert_eq!(single["total_force_mn"], 250);
+        assert_eq!(loaded["total_force_mn"], 2500);
+        assert_eq!(loaded["spring_forces"].as_array().unwrap().len(), 10);
+        assert_eq!(loaded["spring_forces"][9]["pad"], "P9.POS");
+        assert_eq!(loaded["excess_mn"], 250);
+        assert_eq!(loaded["outcome"], "over_limit");
     }
 
     #[test]
