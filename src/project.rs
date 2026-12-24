@@ -4601,6 +4601,27 @@ impl Project {
         Ok(report)
     }
 
+    /// Collect per-spring contributions and explain budgets that exceed the force limit.
+    pub fn fixture_force_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.test_fixture.force_budget_ids() {
+            let report = board.test_fixture.force_report(revision, name)?;
+            if report["outcome"] == "over_limit" {
+                findings.push(serde_json::json!({
+                    "budget_id":name,"total_force_mn":report["total_force_mn"],"limit_mn":report["limit_mn"],
+                    "excess_mn":report["excess_mn"],
+                    "message":"The combined spring forces at operating travel exceed the fixture force limit.",
+                }));
+            }
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,"reports":reports,"findings":findings,
+        }))
+    }
+
     /// Sum the configured spring forces and compare them with the fixture limit.
     pub fn fixture_force_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

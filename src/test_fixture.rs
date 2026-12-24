@@ -191,6 +191,10 @@ impl TestFixture {
         }))
     }
 
+    pub(crate) fn force_budget_ids(&self) -> impl Iterator<Item = &str> {
+        self.force_budgets.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_force_budgets(&self) -> bool {
         !self.force_budgets.is_empty()
     }

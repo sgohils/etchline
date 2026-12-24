@@ -9840,3 +9840,60 @@ fn cli_fixture_datum_sets_are_isolated_across_projects() {
     assert_eq!(inspect_fixture_datums(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_fixture_force_finding_links_to_the_affected_budget() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("force.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"set_fixture_spring_check","id":"pin-a","check":{
+                "pad":"P1.POS","free_height_um":6000,"working_height_um":5300,
+                "minimum_compression_um":500,"maximum_compression_um":1100,
+            }}),
+            json!({"op":"set_fixture_force_budget","id":"pilot","budget":{
+                "limit_mn":200,"spring_forces_mn":{"pin-a":250},
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["fixture-force-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("force-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["budget_id"], report["budget_id"]);
+    assert_eq!(finding["budget_id"], "pilot");
+    assert_eq!(finding["excess_mn"], 50);
+    assert_eq!(
+        finding["total_force_mn"],
+        report["spring_forces"][0]["force_mn"]
+    );
+    assert_eq!(report["spring_forces"][0]["spring_id"], "pin-a");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("exceed the fixture force limit")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
