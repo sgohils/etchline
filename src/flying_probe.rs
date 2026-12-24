@@ -15,6 +15,8 @@ pub struct FlyingProbe {
     visit_plans: BTreeMap<String, VisitPlan>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     continuity_checks: BTreeMap<String, ContinuityCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    isolation_checks: BTreeMap<String, IsolationCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -77,6 +79,7 @@ impl FlyingProbe {
             && !self.has_lift_plans()
             && !self.has_visit_plans()
             && !self.has_continuity_checks()
+            && !self.has_isolation_checks()
     }
 
     pub(crate) fn reach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -232,6 +235,10 @@ impl FlyingProbe {
         !self.continuity_checks.is_empty()
     }
 
+    pub(crate) fn has_isolation_checks(&self) -> bool {
+        !self.isolation_checks.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, plan) in &self.reach_plans {
             id(name)?;
@@ -246,6 +253,10 @@ impl FlyingProbe {
             plan.validate(self)?;
         }
         for (name, check) in &self.continuity_checks {
+            id(name)?;
+            check.validate(board)?;
+        }
+        for (name, check) in &self.isolation_checks {
             id(name)?;
             check.validate(board)?;
         }
@@ -376,6 +387,44 @@ impl SetFlyingProbeContinuity {
         board
             .flying_probe
             .continuity_checks
+            .insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct IsolationCheck {
+    first_pad: String,
+    second_pad: String,
+}
+
+impl IsolationCheck {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if self.first_pad == self.second_pad {
+            return Err("flying probe isolation requires two distinct pad endpoints".into());
+        }
+        board.pad(&self.first_pad)?;
+        board.pad(&self.second_pad)?;
+        Ok(())
+    }
+}
+
+/// Record the two pad endpoints nominated for an isolation measurement.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlyingProbeIsolation {
+    id: String,
+    check: IsolationCheck,
+}
+
+impl SetFlyingProbeIsolation {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(board)?;
+        board
+            .flying_probe
+            .isolation_checks
             .insert(self.id, self.check);
         Ok(())
     }

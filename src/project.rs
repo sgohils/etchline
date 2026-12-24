@@ -218,6 +218,7 @@ const FLYING_PROBE_REACH_FORMAT: u32 = 196;
 const FLYING_PROBE_LIFT_FORMAT: u32 = 197;
 const FLYING_PROBE_VISIT_FORMAT: u32 = 198;
 const FLYING_PROBE_CONTINUITY_FORMAT: u32 = 199;
+const FLYING_PROBE_ISOLATION_FORMAT: u32 = 200;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -472,6 +473,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLYING_PROBE_LIFT_FORMAT
             | FLYING_PROBE_VISIT_FORMAT
             | FLYING_PROBE_CONTINUITY_FORMAT
+            | FLYING_PROBE_ISOLATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -494,7 +496,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 197] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 198] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -678,6 +680,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 197] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLYING_PROBE_ISOLATION_FORMAT,
+            "flying_probe_isolation",
+            board.flying_probe.has_isolation_checks(),
         ),
         (
             FLYING_PROBE_CONTINUITY_FORMAT,
@@ -6581,6 +6588,7 @@ impl Project {
                 | FLYING_PROBE_LIFT_FORMAT
                 | FLYING_PROBE_VISIT_FORMAT
                 | FLYING_PROBE_CONTINUITY_FORMAT
+                | FLYING_PROBE_ISOLATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6872,6 +6880,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLYING_PROBE_ISOLATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flying_probe.has_isolation_checks())
+        {
+            return Err("flying probe isolation requires Etchline project format 200".into());
         }
         if project.format < FLYING_PROBE_CONTINUITY_FORMAT
             && project
@@ -19806,6 +19822,28 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    fn flying_probe_isolation_input(name: &str, second_pad: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_flying_probe_isolation","id":name,"check":{
+            "first_pad":"P1.POS","second_pad":second_pad,
+        }})
+    }
+
+    #[test]
+    fn flying_probe_isolation_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-flying-isolation-{}.etch",
+            std::process::id()
+        ));
+        let input = flying_probe_isolation_input("separate", "P2.GND");
+        let project = flying_probe_continuity_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLYING_PROBE_ISOLATION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().flying_probe).unwrap();
+        assert_eq!(inputs["isolation_checks"]["separate"], input["check"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -760,6 +760,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flying_probe_isolation",json!({
+            "id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["first_pad","second_pad"],
+                "properties":{"first_pad":{"type":"string","minLength":1},"second_pad":{"type":"string","minLength":1}}
+            }
+        }), &["id","check"]),
         edit("set_flying_probe_continuity",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["net","anchor_pad"],"properties":{"net":name,"anchor_pad":{"type":"string","minLength":1}}
