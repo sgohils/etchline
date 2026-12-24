@@ -18698,6 +18698,35 @@ mod tests {
     }
 
     #[test]
+    fn missing_fixture_approach_sides_leave_the_project_unchanged() {
+        let mut project = probe_approach_fixture();
+        let before = project.probe_approach_report(1, "resistor-access").unwrap();
+        let mut edit = probe_approach_input(&["bottom"]);
+        edit["check"]
+            .as_object_mut()
+            .unwrap()
+            .remove("approach_sides")
+            .unwrap();
+        let failure = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(edit)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            failure
+                .to_string()
+                .contains("missing field `approach_sides`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.probe_approach_report(2, "resistor-access").is_err());
+        assert_eq!(
+            project.probe_approach_report(1, "resistor-access").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn fixture_approach_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-probe-approach-{}.etch",
