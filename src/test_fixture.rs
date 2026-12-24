@@ -11,6 +11,8 @@ pub struct TestFixture {
     datum_sets: BTreeMap<String, DatumSet>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     spring_checks: BTreeMap<String, SpringCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    support_posts: BTreeMap<String, SupportPost>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,7 @@ impl DatumSet {
 
 impl TestFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_datums() && !self.has_spring_checks()
+        !self.has_datums() && !self.has_spring_checks() && !self.has_support_posts()
     }
 
     pub(crate) fn datum_report(
@@ -109,6 +111,10 @@ impl TestFixture {
         !self.spring_checks.is_empty()
     }
 
+    pub(crate) fn has_support_posts(&self) -> bool {
+        !self.support_posts.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, datums) in &self.datum_sets {
             id(name)?;
@@ -117,6 +123,10 @@ impl TestFixture {
         for (name, check) in &self.spring_checks {
             id(name)?;
             check.validate(board)?;
+        }
+        for (name, post) in &self.support_posts {
+            id(name)?;
+            post.validate()?;
         }
         Ok(())
     }
@@ -179,6 +189,46 @@ impl SetFixtureSpringCheck {
         id(&self.id)?;
         self.check.validate(board)?;
         board.test_fixture.spring_checks.insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SupportPost {
+    at_um: crate::model::Point,
+    diameter_um: u32,
+}
+
+impl SupportPost {
+    fn validate(&self) -> Result<()> {
+        if self
+            .at_um
+            .iter()
+            .any(|axis| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(axis))
+        {
+            return Err("support post at_um is outside the board coordinate limit".into());
+        }
+        if !(1..=25_000).contains(&self.diameter_um) {
+            return Err("support post diameter must be between 1 and 25000 micrometers".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store a circular fixture support intended to contact the underside of the board.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFixtureSupportPost {
+    id: String,
+    post: SupportPost,
+}
+
+impl SetFixtureSupportPost {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.post.validate()?;
+        board.test_fixture.support_posts.insert(self.id, self.post);
         Ok(())
     }
 }

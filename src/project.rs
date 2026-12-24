@@ -211,6 +211,7 @@ const PROBE_SPACING_FORMAT: u32 = 189;
 const PROBE_SELECTION_FORMAT: u32 = 190;
 const FIXTURE_DATUM_FORMAT: u32 = 191;
 const FIXTURE_SPRING_FORMAT: u32 = 192;
+const FIXTURE_SUPPORT_FORMAT: u32 = 193;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -458,6 +459,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROBE_SELECTION_FORMAT
             | FIXTURE_DATUM_FORMAT
             | FIXTURE_SPRING_FORMAT
+            | FIXTURE_SUPPORT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -480,7 +482,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 190] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 191] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -664,6 +666,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 190] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIXTURE_SUPPORT_FORMAT,
+            "fixture_support_posts",
+            board.test_fixture.has_support_posts(),
         ),
         (
             FIXTURE_SPRING_FORMAT,
@@ -6370,6 +6377,7 @@ impl Project {
                 | PROBE_SELECTION_FORMAT
                 | FIXTURE_DATUM_FORMAT
                 | FIXTURE_SPRING_FORMAT
+                | FIXTURE_SUPPORT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6661,6 +6669,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIXTURE_SUPPORT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_fixture.has_support_posts())
+        {
+            return Err("fixture support posts require Etchline project format 193".into());
         }
         if project.format < FIXTURE_SPRING_FORMAT
             && project
@@ -19079,6 +19095,49 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn fixture_support_input(at_um: [i32; 2]) -> serde_json::Value {
+        serde_json::json!({"op":"set_fixture_support_post","id":"brace","post":{
+            "at_um":at_um,"diameter_um":1000,
+        }})
+    }
+
+    fn fixture_support_project() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"outline","min":[0,0],"max":[20,15]}),
+                    json!({"op":"place","id":"R1","part":"R-1206","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"bottom"}),
+                    fixture_support_input([4500, 4000]),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn fixture_support_post_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fixture-support-{}.etch",
+            std::process::id()
+        ));
+        let project = fixture_support_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIXTURE_SUPPORT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_fixture).unwrap();
+        assert_eq!(
+            inputs["support_posts"]["brace"],
+            fixture_support_input([4500, 4000])["post"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
