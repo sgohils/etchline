@@ -10169,3 +10169,56 @@ fn flying_probe_isolation_archive_preserves_the_source_revision_and_pair() {
     assert_eq!(report["outcome"], "isolation_pair_planned");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_bsdl_package_project(path: &std::path::Path, second_pad: &str) {
+    use serde_json::json;
+    with_project(path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"set_bsdl_package_map","id":"device-map","map":{
+                "component":"U1","package":"DEMO-2","pins":{
+                    "1":{"pad":"1","cell":0},"2":{"pad":second_pad,"cell":3},
+                },
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+}
+
+fn inspect_bsdl_package(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["bsdl-package", "1", "device-map"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_bsdl_package_names_the_map_component_and_missing_pin() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("package.etch");
+    write_bsdl_package_project(&path, "3");
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_bsdl_package(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["map_id"], "device-map");
+    assert_eq!(report["component"], "U1");
+    assert_eq!(report["package"], "DEMO-2");
+    assert_eq!(
+        report["missing_pins"],
+        json!([{"package_pin":"2","pad":"3","endpoint":"U1.3","cell":3}])
+    );
+    assert_eq!(report["outcome"], "missing_package_pins");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
