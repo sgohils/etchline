@@ -4657,6 +4657,16 @@ impl Project {
         Ok(report)
     }
 
+    /// Check that each device's TDO shares a resolved net with the next device's TDI.
+    pub fn boundary_scan_chain_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.boundary_scan.chain_report(board, revision, name)
+    }
+
     /// Resolve the authored BSDL package map against its owning component's placed pads.
     pub fn bsdl_package_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -19995,6 +20005,24 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn boundary_scan_tdo_feeds_the_next_ordered_tdi() {
+        let project = boundary_scan_chain_project(&["U1", "U2"]);
+        let report = project.boundary_scan_chain_report(1, "primary").unwrap();
+        assert_eq!(
+            report["links"],
+            serde_json::json!([
+                {"tdo":"U1.2","tdi":"U2.1","tdo_net":"SCAN_LINK","tdi_net":"SCAN_LINK","connected":true},
+            ])
+        );
+        assert_eq!(report["open_links"], 0);
+        assert_eq!(report["outcome"], "connected_in_order");
+        let reversed = boundary_scan_chain_project(&["U2", "U1"]);
+        let report = reversed.boundary_scan_chain_report(1, "primary").unwrap();
+        assert_eq!(report["links"][0]["connected"], false);
+        assert_eq!(report["outcome"], "open_chain_links");
     }
 
     #[test]

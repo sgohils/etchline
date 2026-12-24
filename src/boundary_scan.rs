@@ -84,6 +84,40 @@ impl BoundaryScan {
         !self.package_maps.is_empty()
     }
 
+    pub(crate) fn chain_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let chain = self
+            .scan_chains
+            .get(name)
+            .ok_or_else(|| format!("unknown boundary scan chain {name:?}"))?;
+        let nets = board.resolved_nets();
+        let resolved_net = |pad: &str| {
+            nets.iter()
+                .find_map(|(net, pads)| pads.contains(pad).then_some(net))
+        };
+        let mut links = Vec::with_capacity(chain.devices.len().saturating_sub(1));
+        let mut open_links = 0;
+        for adjacent in chain.devices.windows(2) {
+            let from = adjacent[0].output();
+            let to = adjacent[1].input();
+            let from_net = resolved_net(&from);
+            let to_net = resolved_net(&to);
+            let connected = from_net.is_some() && from_net == to_net;
+            open_links += usize::from(!connected);
+            links.push(serde_json::json!({
+                "tdo":from,"tdi":to,"tdo_net":from_net,"tdi_net":to_net,"connected":connected,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"chain_id":name,"devices":chain.devices,"links":links,"open_links":open_links,
+            "outcome":if open_links == 0 { "connected_in_order" } else { "open_chain_links" },
+        }))
+    }
+
     pub(crate) fn has_scan_chains(&self) -> bool {
         !self.scan_chains.is_empty()
     }
