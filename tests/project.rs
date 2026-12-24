@@ -9431,3 +9431,19 @@ fn cli_board_serial_batch_names_its_range_and_formatted_endpoints() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_board_serial_batches_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_board_serial_fixture(&first, 7);
+    write_board_serial_fixture(&second, 37);
+    let a = inspect_board_serial_batch(&first);
+    let b = inspect_board_serial_batch(&second);
+    assert_eq!(a["batch_id"], b["batch_id"]);
+    assert_eq!(a["first_serial"], "LOT-00007");
+    assert_eq!(b["first_serial"], "LOT-00037");
+    assert_eq!(inspect_board_serial_batch(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
