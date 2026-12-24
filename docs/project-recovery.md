@@ -1257,3 +1257,43 @@ with ZipFile("selection.zip") as evidence:
     assert json.loads(evidence.read("probe-selection-outcome.json")) == shared
 PYTHON
 ```
+
+## Export a fixture drill chart
+
+A fixture chart uses the selected spring records and the requested drill
+diameter for each probe. It reports hole positions in board coordinates in
+micrometers. Numbering follows the probe identifiers. The ZIP records the
+project snapshot identity and the chart for offline review.
+
+```sh etchline-verify
+cat > plate.json <<'JSON'
+[
+  {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"set_fixture_spring_check","id":"pin-a","check":{
+    "pad":"P1.POS","free_height_um":6000,"working_height_um":5300,
+    "minimum_compression_um":500,"maximum_compression_um":1100
+  }},
+  {"op":"set_fixture_spring_check","id":"pin-b","check":{
+    "pad":"P1.GND","free_height_um":6000,"working_height_um":5300,
+    "minimum_compression_um":500,"maximum_compression_um":1100
+  }},
+  {"op":"set_fixture_drill_chart","id":"pilot","chart":{"probe_diameters_um":{"pin-b":850,"pin-a":700}}}
+]
+JSON
+etchline apply plate.etch 0 plate.json
+etchline tx plate.etch fixture-drill-chart 1 pilot plate.zip > chart.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+chart = json.loads(Path("chart.json").read_text())
+assert chart["outcome"] == "holes_numbered"
+assert [(hole["number"], hole["probe_id"], hole["diameter_um"]) for hole in chart["holes"]] == [
+    (1, "pin-a", 700), (2, "pin-b", 850),
+]
+with ZipFile("plate.zip") as evidence:
+    assert json.loads(evidence.read("fixture-drill-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("fixture-drill-outcome.json")) == chart
+PYTHON
+```
