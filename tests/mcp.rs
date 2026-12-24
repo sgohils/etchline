@@ -3477,3 +3477,42 @@ fn mcp_hdi_laser_entry_reports_follow_the_selected_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_coupon_impedance_witness_reports_follow_the_selected_revision() {
+    let dir = temporary("coupon-witness");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let witness = |origin| {
+        json!({"op":"set_coupon_impedance_witness","id":"trace","rail_id":"north",
+        "coupon_id":"witness","source_track_id":"source","origin_mm":origin})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,10]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"SIGNAL","pads":["P.POS"]},
+        {"op":"set_copper_layers","inner":["inner1"]},
+        {"op":"inner_track","id":"source","net":"SIGNAL","layer":"inner1","from":[1,1],"to":[5,1],"width":0.23},
+        {"op":"set_coupon_rail","id":"north","reserved":true,
+            "bounds_mm":{"min":[0,12],"max":[20,16]},
+            "coupons_mm":{"witness":{"min":[2,13],"max":[10,15]}}},
+        witness([3,14]),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[witness([4,14])]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, x) in [(1, 3000), (2, 4000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"coupon_impedance_witness","revision":revision,"witness_id":"trace",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["inputs"]["source_track_id"], "source");
+        assert_eq!(report["layer"], "inner1");
+        assert_eq!(report["witness_trace"]["a"], json!([x, 14000]));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

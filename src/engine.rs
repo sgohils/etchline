@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    CouponImpedanceWitness {
+        revision: u64,
+        witness_id: String,
+    },
     HdiLaserDrill {
         revision: u64,
         drill_id: String,
@@ -1827,6 +1831,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::CouponImpedanceWitness { .. }
                             | Transaction::HdiLaserDrill { .. }
                             | Transaction::FoldPose { .. }
                             | Transaction::FlexLayerAvailability { .. }
@@ -1911,6 +1916,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::CouponImpedanceWitness {
+                                revision,
+                                witness_id,
+                            } => {
+                                return p.coupon_impedance_witness_report(revision, &witness_id);
                             }
                             Transaction::HdiLaserDrill { revision, drill_id } => {
                                 return p.hdi_laser_drill_report(revision, &drill_id);
