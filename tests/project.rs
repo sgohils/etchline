@@ -9206,3 +9206,55 @@ fn hdi_via_fill_archive_preserves_revision_and_open_via_outcome() {
     assert_eq!(report["outcome"], "needs_review");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_coupon_rail_fixture(path: &std::path::Path, coupon_right_mm: i32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"outline","min":[0,0],"max":[20,10]}),
+                json!({"op":"set_coupon_rail","id":"north","reserved":true,
+                "bounds_mm":{"min":[0,12],"max":[20,16]},
+                "coupons_mm":{"witness":{"min":[2,13],"max":[coupon_right_mm,15]}}}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_coupon_rail(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["coupon-rail", "1", "north"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_coupon_rail_report_names_the_reservation_and_assigned_coupon() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rail.etch");
+    write_coupon_rail_fixture(&path, 8);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_coupon_rail(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["rail_id"], "north");
+    assert_eq!(report["coupon_count"], 1);
+    assert_eq!(
+        report["coupon_bounds_um"]["witness"]["max"],
+        serde_json::json!([8000, 15000])
+    );
+    assert_eq!(report["outcome"], "allocated");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
