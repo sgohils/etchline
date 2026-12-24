@@ -760,6 +760,15 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_flying_probe_lift",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,
+                "required":["side","clearance_um","minimum_lift_um"],"properties":{
+                    "side":{"enum":["top","bottom"]},
+                    "clearance_um":{"type":"integer","minimum":1,"maximum":100000},
+                    "minimum_lift_um":{"type":"integer","minimum":0,"maximum":100000},
+                }
+            }
+        }), &["id","plan"]),
         edit("set_flying_probe_reach",json!({
             "id":name,"plan":{"type":"object","additionalProperties":false,
                 "required":["heads","targets"],"properties":{

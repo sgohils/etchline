@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct FlyingProbe {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reach_plans: BTreeMap<String, ReachPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    lift_plans: BTreeMap<String, LiftPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -67,7 +69,7 @@ impl ReachPlan {
 
 impl FlyingProbe {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_reach_plans()
+        !self.has_reach_plans() && !self.has_lift_plans()
     }
 
     pub(crate) fn reach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -107,8 +109,16 @@ impl FlyingProbe {
         !self.reach_plans.is_empty()
     }
 
+    pub(crate) fn has_lift_plans(&self) -> bool {
+        !self.lift_plans.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, plan) in &self.reach_plans {
+            id(name)?;
+            plan.validate()?;
+        }
+        for (name, plan) in &self.lift_plans {
             id(name)?;
             plan.validate()?;
         }
@@ -129,6 +139,40 @@ impl SetFlyingProbeReach {
         id(&self.id)?;
         self.plan.validate()?;
         board.flying_probe.reach_plans.insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LiftPlan {
+    side: Side,
+    clearance_um: u32,
+    minimum_lift_um: u32,
+}
+
+impl LiftPlan {
+    fn validate(&self) -> Result<()> {
+        if !(1..=100_000).contains(&self.clearance_um) || self.minimum_lift_um > 100_000 {
+            return Err("flying probe clearance must be 1 to 100000 micrometers and minimum lift may not exceed 100000 micrometers".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the board face, vertical clearance allowance, and lift floor.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlyingProbeLift {
+    id: String,
+    plan: LiftPlan,
+}
+
+impl SetFlyingProbeLift {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.plan.validate()?;
+        board.flying_probe.lift_plans.insert(self.id, self.plan);
         Ok(())
     }
 }

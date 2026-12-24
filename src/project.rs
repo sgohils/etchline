@@ -215,6 +215,7 @@ const FIXTURE_SUPPORT_FORMAT: u32 = 193;
 const FIXTURE_FORCE_FORMAT: u32 = 194;
 const FIXTURE_DRILL_FORMAT: u32 = 195;
 const FLYING_PROBE_REACH_FORMAT: u32 = 196;
+const FLYING_PROBE_LIFT_FORMAT: u32 = 197;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -466,6 +467,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIXTURE_FORCE_FORMAT
             | FIXTURE_DRILL_FORMAT
             | FLYING_PROBE_REACH_FORMAT
+            | FLYING_PROBE_LIFT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -488,7 +490,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 194] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 195] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -672,6 +674,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 194] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLYING_PROBE_LIFT_FORMAT,
+            "flying_probe_lift_heights",
+            board.flying_probe.has_lift_plans(),
         ),
         (
             FLYING_PROBE_REACH_FORMAT,
@@ -6491,6 +6498,7 @@ impl Project {
                 | FIXTURE_FORCE_FORMAT
                 | FIXTURE_DRILL_FORMAT
                 | FLYING_PROBE_REACH_FORMAT
+                | FLYING_PROBE_LIFT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6782,6 +6790,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLYING_PROBE_LIFT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flying_probe.has_lift_plans())
+        {
+            return Err("flying probe lift heights require Etchline project format 197".into());
         }
         if project.format < FLYING_PROBE_REACH_FORMAT
             && project
@@ -19462,6 +19478,46 @@ mod tests {
         let report = outside.flying_probe_reach_report(1, "station").unwrap();
         assert_eq!(report["unreachable_targets"], serde_json::json!(["corner"]));
         assert_eq!(report["outcome"], "unreachable_targets");
+    }
+
+    fn flying_probe_lift_input(minimum_lift_um: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_flying_probe_lift","id":"traverse","plan":{
+            "side":"top","clearance_um":250,"minimum_lift_um":minimum_lift_um,
+        }})
+    }
+
+    fn flying_probe_lift_project(minimum_lift_um: u32) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"place","id":"R1","part":"R-0805","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    flying_probe_lift_input(minimum_lift_um),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flying_probe_lift_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-flying-lift-{}.etch", std::process::id()));
+        let project = flying_probe_lift_project(900);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLYING_PROBE_LIFT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().flying_probe).unwrap();
+        assert_eq!(
+            inputs["lift_plans"]["traverse"],
+            flying_probe_lift_input(900)["plan"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
