@@ -20026,6 +20026,36 @@ mod tests {
     }
 
     #[test]
+    fn boundary_scan_chain_follows_undo_and_checkpoint_restore() {
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(boundary_scan_chain_input(&["U2", "U1"]))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "reversed-chain".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "reversed-chain").unwrap();
+        let restored = project.head();
+        for (revision, order) in [(undone, ["U1", "U2"]), (restored, ["U2", "U1"])] {
+            let fresh = boundary_scan_chain_project(&order);
+            let mut expected = fresh.boundary_scan_chain_report(1, "primary").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .boundary_scan_chain_report(revision, "primary")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn boundary_scan_chain_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-boundary-scan-chain-{}.etch",
