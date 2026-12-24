@@ -204,6 +204,7 @@ const PANEL_SERIAL_MAPPING_FORMAT: u32 = 182;
 const SERIAL_LEGEND_FORMAT: u32 = 183;
 const SERIAL_DATA_MATRIX_FORMAT: u32 = 184;
 const SERIAL_RETIREMENT_FORMAT: u32 = 185;
+const PROBE_COVERAGE_FORMAT: u32 = 186;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -444,6 +445,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERIAL_LEGEND_FORMAT
             | SERIAL_DATA_MATRIX_FORMAT
             | SERIAL_RETIREMENT_FORMAT
+            | PROBE_COVERAGE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -466,7 +468,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 183] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 184] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -650,6 +652,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 183] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PROBE_COVERAGE_FORMAT,
+            "probe_coverage_objectives",
+            board.probe_planning.has_coverage_objectives(),
         ),
         (
             SERIAL_RETIREMENT_FORMAT,
@@ -5719,6 +5726,7 @@ impl Project {
         board.hdi_construction.validate(&board)?;
         board.fabrication_coupons.validate(&board)?;
         board.board_serials.validate(&board)?;
+        board.probe_planning.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6201,6 +6209,7 @@ impl Project {
                 | SERIAL_LEGEND_FORMAT
                 | SERIAL_DATA_MATRIX_FORMAT
                 | SERIAL_RETIREMENT_FORMAT
+                | PROBE_COVERAGE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6492,6 +6501,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PROBE_COVERAGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.probe_planning.has_coverage_objectives())
+        {
+            return Err("probe coverage objectives require Etchline project format 186".into());
         }
         if project.format < SERIAL_RETIREMENT_FORMAT
             && project
@@ -7866,6 +7883,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.hdi_construction.validate(board)?;
     board.fabrication_coupons.validate(board)?;
     board.board_serials.validate(board)?;
+    board.probe_planning.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -18468,6 +18486,46 @@ mod tests {
             .unwrap();
         assert_eq!(after["record"], report["record"]);
         assert_eq!(after["outcome"], "retired");
+    }
+
+    fn probe_coverage_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+                json!({"op":"connect","net":"GND","pads":["P1.GND","P2.GND"]}),
+                json!({"op":"connect","net":"SUPPLY","pads":["P1.POS"]}),
+                json!({"op":"set_probe_coverage","id":"production","objective":{
+                    "nets":["SUPPLY","GND"],"targets":["P2.GND","P1.GND"],
+                }}),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn probe_net_coverage_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-probe-coverage-{}.etch",
+            std::process::id()
+        ));
+        let project = probe_coverage_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PROBE_COVERAGE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().probe_planning).unwrap();
+        assert_eq!(
+            inputs["coverage_objectives"]["production"],
+            serde_json::json!({
+                "nets":["GND","SUPPLY"],"targets":["P1.GND","P2.GND"],
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

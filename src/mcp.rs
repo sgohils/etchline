@@ -760,6 +760,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_probe_coverage",json!({
+            "id":name,"objective":{"type":"object","additionalProperties":false,
+                "required":["nets","targets"],"properties":{
+                    "nets":{"type":"array","minItems":1,"maxItems":1000,"uniqueItems":true,"items":name},
+                    "targets":{"type":"array","maxItems":4000,"uniqueItems":true,"items":{"type":"string","minLength":1}}
+                }}
+        }), &["id","objective"]),
         edit("retire_board_serial",json!({
             "id":name,"batch_id":name,
             "slot":{"type":"integer","minimum":0,"maximum":4294967295u64},

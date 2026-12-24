@@ -1445,6 +1445,8 @@ pub struct Board {
     pub fabrication_coupons: crate::coupon::FabricationCoupons,
     #[serde(default, skip_serializing_if = "crate::serial::BoardSerials::is_empty")]
     pub board_serials: crate::serial::BoardSerials,
+    #[serde(default, skip_serializing_if = "crate::probe::ProbePlanning::is_empty")]
+    pub probe_planning: crate::probe::ProbePlanning,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2162,6 +2164,7 @@ pub enum Edit {
     SetSerialLegend(crate::serial::SetSerialLegend),
     SetSerialDataMatrix(crate::serial::SetSerialDataMatrix),
     RetireBoardSerial(crate::serial::RetireBoardSerial),
+    SetProbeCoverage(crate::probe::SetProbeCoverage),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2811,6 +2814,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSerialLegend(legend) => legend.put(board)?,
         Edit::SetSerialDataMatrix(mark) => mark.put(board)?,
         Edit::RetireBoardSerial(retirement) => retirement.put(board)?,
+        Edit::SetProbeCoverage(coverage) => coverage.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

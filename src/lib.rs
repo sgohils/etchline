@@ -35,6 +35,7 @@ pub mod placement;
 pub mod pour;
 pub mod power_budget;
 pub mod power_sequence;
+pub mod probe;
 pub mod profile;
 pub mod project;
 mod ratsnest;
