@@ -70,6 +70,39 @@ impl FlyingProbe {
         !self.has_reach_plans()
     }
 
+    pub(crate) fn reach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let plan = self
+            .reach_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown flying probe reach plan {name:?}"))?;
+        let mut targets = Vec::with_capacity(plan.targets.len());
+        let mut unreachable = Vec::new();
+        for (target_id, target) in &plan.targets {
+            let reachable: Vec<_> = plan
+                .heads
+                .iter()
+                .filter_map(|(head_id, head)| {
+                    (head.side == target.side
+                        && (0..2).all(|axis| {
+                            (head.bounds_um.min[axis]..=head.bounds_um.max[axis])
+                                .contains(&target.at_um[axis])
+                        }))
+                    .then_some(head_id)
+                })
+                .collect();
+            if reachable.is_empty() {
+                unreachable.push(target_id);
+            }
+            targets.push(serde_json::json!({
+                "target_id":target_id,"at_um":target.at_um,"side":target.side,"reachable_heads":reachable,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"heads":plan.heads,"targets":targets,"unreachable_targets":unreachable,
+            "outcome":if unreachable.is_empty() { "reachable" } else { "unreachable_targets" },
+        }))
+    }
+
     pub(crate) fn has_reach_plans(&self) -> bool {
         !self.reach_plans.is_empty()
     }

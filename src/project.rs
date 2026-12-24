@@ -4615,6 +4615,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Report the heads that can reach each nominated point on the same board face.
+    pub fn flying_probe_reach_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .flying_probe
+            .reach_report(revision, name)
+    }
+
     /// Publish a chart and the source snapshot identity together.
     pub fn export_fixture_drill_chart(
         &self,
@@ -19434,6 +19445,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_flying_probe_corner_is_reachable_by_only_one_head() {
+        let project = flying_probe_reach_project([12000, 10000]);
+        let report = project.flying_probe_reach_report(1, "station").unwrap();
+        assert_eq!(
+            report["targets"],
+            serde_json::json!([
+                {"target_id":"corner","at_um":[12000,10000],"side":"top","reachable_heads":["east"]},
+            ])
+        );
+        assert_eq!(report["outcome"], "reachable");
+        let outside = flying_probe_reach_project([12500, 10000]);
+        let report = outside.flying_probe_reach_report(1, "station").unwrap();
+        assert_eq!(report["unreachable_targets"], serde_json::json!(["corner"]));
+        assert_eq!(report["outcome"], "unreachable_targets");
     }
 
     #[test]
