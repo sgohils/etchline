@@ -216,6 +216,7 @@ const FIXTURE_FORCE_FORMAT: u32 = 194;
 const FIXTURE_DRILL_FORMAT: u32 = 195;
 const FLYING_PROBE_REACH_FORMAT: u32 = 196;
 const FLYING_PROBE_LIFT_FORMAT: u32 = 197;
+const FLYING_PROBE_VISIT_FORMAT: u32 = 198;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -468,6 +469,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIXTURE_DRILL_FORMAT
             | FLYING_PROBE_REACH_FORMAT
             | FLYING_PROBE_LIFT_FORMAT
+            | FLYING_PROBE_VISIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -490,7 +492,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 195] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 196] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -674,6 +676,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 195] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLYING_PROBE_VISIT_FORMAT,
+            "flying_probe_visit_order",
+            board.flying_probe.has_visit_plans(),
         ),
         (
             FLYING_PROBE_LIFT_FORMAT,
@@ -6505,6 +6512,7 @@ impl Project {
                 | FIXTURE_DRILL_FORMAT
                 | FLYING_PROBE_REACH_FORMAT
                 | FLYING_PROBE_LIFT_FORMAT
+                | FLYING_PROBE_VISIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6796,6 +6804,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLYING_PROBE_VISIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flying_probe.has_visit_plans())
+        {
+            return Err("flying probe visit order requires Etchline project format 198".into());
         }
         if project.format < FLYING_PROBE_LIFT_FORMAT
             && project
@@ -19557,6 +19573,46 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn flying_probe_visit_input(targets: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_flying_probe_visits","id":"program","plan":{
+            "reach_plan":"station","targets":targets,
+        }})
+    }
+
+    fn flying_probe_visit_project(targets: &[&str]) -> Project {
+        let mut reach = flying_probe_reach_input([12000, 10000]);
+        reach["plan"]["targets"]["center"] = serde_json::json!({"side":"top","at_um":[6000,5000]});
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [reach, flying_probe_visit_input(targets)] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn flying_probe_visit_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-flying-visits-{}.etch",
+            std::process::id()
+        ));
+        let order = ["corner", "center", "corner"];
+        let project = flying_probe_visit_project(&order);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLYING_PROBE_VISIT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().flying_probe).unwrap();
+        assert_eq!(
+            inputs["visit_plans"]["program"],
+            flying_probe_visit_input(&order)["plan"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -11,6 +11,8 @@ pub struct FlyingProbe {
     reach_plans: BTreeMap<String, ReachPlan>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     lift_plans: BTreeMap<String, LiftPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    visit_plans: BTreeMap<String, VisitPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -69,7 +71,7 @@ impl ReachPlan {
 
 impl FlyingProbe {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_reach_plans() && !self.has_lift_plans()
+        !self.has_reach_plans() && !self.has_lift_plans() && !self.has_visit_plans()
     }
 
     pub(crate) fn reach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -155,6 +157,10 @@ impl FlyingProbe {
         !self.lift_plans.is_empty()
     }
 
+    pub(crate) fn has_visit_plans(&self) -> bool {
+        !self.visit_plans.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, plan) in &self.reach_plans {
             id(name)?;
@@ -163,6 +169,10 @@ impl FlyingProbe {
         for (name, plan) in &self.lift_plans {
             id(name)?;
             plan.validate()?;
+        }
+        for (name, plan) in &self.visit_plans {
+            id(name)?;
+            plan.validate(self)?;
         }
         Ok(())
     }
@@ -215,6 +225,48 @@ impl SetFlyingProbeLift {
         id(&self.id)?;
         self.plan.validate()?;
         board.flying_probe.lift_plans.insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VisitPlan {
+    reach_plan: String,
+    targets: Vec<String>,
+}
+
+impl VisitPlan {
+    fn validate(&self, flying: &FlyingProbe) -> Result<()> {
+        let reach = flying
+            .reach_plans
+            .get(&self.reach_plan)
+            .ok_or_else(|| format!("unknown flying probe reach plan {:?}", self.reach_plan))?;
+        if !(1..=1000).contains(&self.targets.len()) {
+            return Err("a flying probe visit plan requires 1 to 1000 target entries".into());
+        }
+        for target in &self.targets {
+            if !reach.targets.contains_key(target) {
+                return Err(format!("unknown flying probe visit target {target:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the authored visit order against a particular reach plan.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlyingProbeVisits {
+    id: String,
+    plan: VisitPlan,
+}
+
+impl SetFlyingProbeVisits {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.plan.validate(&board.flying_probe)?;
+        board.flying_probe.visit_plans.insert(self.id, self.plan);
         Ok(())
     }
 }
