@@ -19058,6 +19058,30 @@ mod tests {
     }
 
     #[test]
+    fn fixture_spring_travel_follows_undo_and_checkpoint_restore() {
+        let mut project = probe_coverage_fixture();
+        apply_fixture_spring_input(&mut project, 5500);
+        apply_fixture_spring_input(&mut project, 6000);
+        project.checkpoint(3, "working-spring".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project.head();
+        project.restore(undone, "working-spring").unwrap();
+        let restored = project.head();
+        for (revision, height) in [(undone, 5500), (restored, 6000)] {
+            let mut fresh = probe_coverage_fixture();
+            apply_fixture_spring_input(&mut fresh, height);
+            let mut expected = fresh.fixture_spring_report(2, "spring-P1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .fixture_spring_report(revision, "spring-P1")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn fixture_spring_travel_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-fixture-spring-{}.etch",
