@@ -4566,6 +4566,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Select a feasible pair of probe contact points, preferring the pad centers.
+    pub fn probe_spacing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.probe_planning.spacing_report(board, revision, name)
+    }
+
     /// Compare fixture access for the same check at two saved revisions.
     pub fn compare_probe_approaches(
         &self,
@@ -18760,6 +18766,24 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    #[test]
+    fn adjacent_probe_targets_need_two_alternate_locations() {
+        let mut project = probe_coverage_fixture();
+        let input = probe_spacing_input("power-pair", ["P1.POS", "P1.GND"]);
+        apply_probe_spacing_inputs(&mut project, vec![input]);
+        let report = project.probe_spacing_report(2, "power-pair").unwrap();
+        assert_eq!(report["outcome"], "alternate_locations");
+        assert_eq!(
+            report["preferred_um"],
+            serde_json::json!([[4000, 4000], [4000, 6540]])
+        );
+        assert_eq!(
+            report["selected_um"],
+            serde_json::json!([[4000, 3500], [4000, 7040]])
+        );
+        assert_eq!(report["inputs"]["minimum_um"], 3400);
     }
 
     #[test]

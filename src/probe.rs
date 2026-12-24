@@ -183,6 +183,70 @@ impl ProbePlanning {
         !self.approach_checks.is_empty()
     }
 
+    pub(crate) fn spacing_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::geometry::CopperLayer;
+        let check = self
+            .spacing_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown probe spacing check {name:?}"))?;
+        let pads = crate::geometry::pad_items(board);
+        let layer = match check.side {
+            Side::Top => CopperLayer::Top,
+            Side::Bottom => CopperLayer::Bottom,
+        };
+        let candidates = |target: &SpacingTarget| -> Result<_> {
+            let pad = board.pad(&target.pad)?;
+            let center: crate::model::Point =
+                std::array::from_fn(|axis| i32::midpoint(pad.a[axis], pad.b[axis]));
+            let land = pads
+                .iter()
+                .find(|item| item.id == target.pad)
+                .and_then(|item| item.copper_on_layer(layer));
+            let points: Vec<_> = std::iter::once([0, 0])
+                .chain(target.alternate_offsets_um.iter().copied())
+                .enumerate()
+                .filter_map(|(index, offset)| {
+                    let point = [
+                        center[0].checked_add(offset[0])?,
+                        center[1].checked_add(offset[1])?,
+                    ];
+                    land.is_some_and(|land| land.signed_distance(point) <= 0.0)
+                        .then_some((index, point))
+                })
+                .collect();
+            Ok((center, points))
+        };
+        let (first_center, first) = candidates(&check.targets[0])?;
+        let (second_center, second) = candidates(&check.targets[1])?;
+        let distance_squared = |a: crate::model::Point, b: crate::model::Point| {
+            a.into_iter()
+                .zip(b)
+                .map(|(a, b)| (i128::from(a) - i128::from(b)).pow(2))
+                .sum::<i128>()
+        };
+        let required = i128::from(check.minimum_um).pow(2);
+        let selected = first
+            .iter()
+            .flat_map(|a| second.iter().map(move |b| (a, b)))
+            .filter(|(a, b)| distance_squared(a.1, b.1) >= required)
+            .min_by_key(|(a, b)| (usize::from(a.0 > 0) + usize::from(b.0 > 0), a.0, b.0));
+        let outcome = match selected {
+            None => "blocked",
+            Some(((0, _), (0, _))) => "original_locations",
+            Some(_) => "alternate_locations",
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,
+            "preferred_um":[first_center,second_center],
+            "selected_um":selected.map(|(a,b)| [a.1,b.1]),"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_spacing_checks(&self) -> bool {
         !self.spacing_checks.is_empty()
     }
