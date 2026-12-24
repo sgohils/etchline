@@ -13,6 +13,8 @@ pub struct FlyingProbe {
     lift_plans: BTreeMap<String, LiftPlan>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     visit_plans: BTreeMap<String, VisitPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    continuity_checks: BTreeMap<String, ContinuityCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -71,7 +73,10 @@ impl ReachPlan {
 
 impl FlyingProbe {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_reach_plans() && !self.has_lift_plans() && !self.has_visit_plans()
+        !self.has_reach_plans()
+            && !self.has_lift_plans()
+            && !self.has_visit_plans()
+            && !self.has_continuity_checks()
     }
 
     pub(crate) fn reach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -183,7 +188,11 @@ impl FlyingProbe {
         !self.visit_plans.is_empty()
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn has_continuity_checks(&self) -> bool {
+        !self.continuity_checks.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, plan) in &self.reach_plans {
             id(name)?;
             plan.validate()?;
@@ -195,6 +204,10 @@ impl FlyingProbe {
         for (name, plan) in &self.visit_plans {
             id(name)?;
             plan.validate(self)?;
+        }
+        for (name, check) in &self.continuity_checks {
+            id(name)?;
+            check.validate(board)?;
         }
         Ok(())
     }
@@ -289,6 +302,41 @@ impl SetFlyingProbeVisits {
         id(&self.id)?;
         self.plan.validate(&board.flying_probe)?;
         board.flying_probe.visit_plans.insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ContinuityCheck {
+    net: String,
+    anchor_pad: String,
+}
+
+impl ContinuityCheck {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.require_net(&self.net)?;
+        board.pad(&self.anchor_pad)?;
+        Ok(())
+    }
+}
+
+/// Record the net and the anchored pad for a continuity measurement plan.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlyingProbeContinuity {
+    id: String,
+    check: ContinuityCheck,
+}
+
+impl SetFlyingProbeContinuity {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(board)?;
+        board
+            .flying_probe
+            .continuity_checks
+            .insert(self.id, self.check);
         Ok(())
     }
 }

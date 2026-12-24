@@ -217,6 +217,7 @@ const FIXTURE_DRILL_FORMAT: u32 = 195;
 const FLYING_PROBE_REACH_FORMAT: u32 = 196;
 const FLYING_PROBE_LIFT_FORMAT: u32 = 197;
 const FLYING_PROBE_VISIT_FORMAT: u32 = 198;
+const FLYING_PROBE_CONTINUITY_FORMAT: u32 = 199;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -470,6 +471,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLYING_PROBE_REACH_FORMAT
             | FLYING_PROBE_LIFT_FORMAT
             | FLYING_PROBE_VISIT_FORMAT
+            | FLYING_PROBE_CONTINUITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -492,7 +494,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 196] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 197] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -676,6 +678,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 196] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FLYING_PROBE_CONTINUITY_FORMAT,
+            "flying_probe_continuity",
+            board.flying_probe.has_continuity_checks(),
         ),
         (
             FLYING_PROBE_VISIT_FORMAT,
@@ -6040,7 +6047,7 @@ impl Project {
         board.board_serials.validate(&board)?;
         board.probe_planning.validate(&board)?;
         board.test_fixture.validate(&board)?;
-        board.flying_probe.validate()?;
+        board.flying_probe.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6536,6 +6543,7 @@ impl Project {
                 | FLYING_PROBE_REACH_FORMAT
                 | FLYING_PROBE_LIFT_FORMAT
                 | FLYING_PROBE_VISIT_FORMAT
+                | FLYING_PROBE_CONTINUITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6827,6 +6835,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FLYING_PROBE_CONTINUITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.flying_probe.has_continuity_checks())
+        {
+            return Err("flying probe continuity requires Etchline project format 199".into());
         }
         if project.format < FLYING_PROBE_VISIT_FORMAT
             && project
@@ -8307,7 +8323,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.board_serials.validate(board)?;
     board.probe_planning.validate(board)?;
     board.test_fixture.validate(board)?;
-    board.flying_probe.validate()?;
+    board.flying_probe.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -19688,6 +19704,48 @@ mod tests {
             project.flying_probe_visit_report(1, "program").unwrap(),
             before
         );
+    }
+
+    fn flying_probe_continuity_input(name: &str, anchor_pad: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_flying_probe_continuity","id":name,"check":{
+            "net":"POWER","anchor_pad":anchor_pad,
+        }})
+    }
+
+    fn flying_probe_continuity_project(inputs: Vec<serde_json::Value>) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for index in 1..=3 {
+                let input = json!({"op":"place","id":format!("P{index}"),"part":"POWER-2","library_revision":1,
+                    "at":[4*index,4],"rotation":0,"side":"top"});
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            for input in [
+                json!({"op":"connect","net":"POWER","pads":["P3.POS","P1.POS","P2.POS"]}),
+                json!({"op":"connect","net":"RETURN","pads":["P1.GND","P2.GND","P3.GND"]}),
+            ].into_iter().chain(inputs) {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn flying_probe_continuity_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-flying-continuity-{}.etch",
+            std::process::id()
+        ));
+        let input = flying_probe_continuity_input("branch", "P2.POS");
+        let project = flying_probe_continuity_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FLYING_PROBE_CONTINUITY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().flying_probe).unwrap();
+        assert_eq!(inputs["continuity_checks"]["branch"], input["check"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
