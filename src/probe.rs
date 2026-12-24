@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ProbePlanning {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     coverage_objectives: BTreeMap<String, CoverageObjective>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    tip_checks: BTreeMap<String, TipCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,7 @@ impl CoverageObjective {
 
 impl ProbePlanning {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_coverage_objectives()
+        !self.has_coverage_objectives() && !self.has_tip_checks()
     }
 
     pub(crate) fn coverage_report(
@@ -91,10 +93,18 @@ impl ProbePlanning {
         !self.coverage_objectives.is_empty()
     }
 
+    pub(crate) fn has_tip_checks(&self) -> bool {
+        !self.tip_checks.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, objective) in &self.coverage_objectives {
             id(name)?;
             objective.validate(board)?;
+        }
+        for (name, check) in &self.tip_checks {
+            id(name)?;
+            check.validate(board)?;
         }
         Ok(())
     }
@@ -116,6 +126,41 @@ impl SetProbeCoverage {
             .probe_planning
             .coverage_objectives
             .insert(self.id, self.objective);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TipCheck {
+    pad: String,
+    side: crate::model::Side,
+    diameter_um: u32,
+}
+
+impl TipCheck {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.pad(&self.pad)?;
+        if !(1..=25_000).contains(&self.diameter_um) {
+            return Err("probe tip diameter must be between 1 and 25000 micrometers".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the pad, accessible face, and circular tip diameter for a clearance check.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProbeTipCheck {
+    id: String,
+    check: TipCheck,
+}
+
+impl SetProbeTipCheck {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(board)?;
+        board.probe_planning.tip_checks.insert(self.id, self.check);
         Ok(())
     }
 }

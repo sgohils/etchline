@@ -205,6 +205,7 @@ const SERIAL_LEGEND_FORMAT: u32 = 183;
 const SERIAL_DATA_MATRIX_FORMAT: u32 = 184;
 const SERIAL_RETIREMENT_FORMAT: u32 = 185;
 const PROBE_COVERAGE_FORMAT: u32 = 186;
+const PROBE_TIP_FORMAT: u32 = 187;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -446,6 +447,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERIAL_DATA_MATRIX_FORMAT
             | SERIAL_RETIREMENT_FORMAT
             | PROBE_COVERAGE_FORMAT
+            | PROBE_TIP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -468,7 +470,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 184] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 185] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -652,6 +654,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 184] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PROBE_TIP_FORMAT,
+            "probe_tip_clearance",
+            board.probe_planning.has_tip_checks(),
         ),
         (
             PROBE_COVERAGE_FORMAT,
@@ -6216,6 +6223,7 @@ impl Project {
                 | SERIAL_DATA_MATRIX_FORMAT
                 | SERIAL_RETIREMENT_FORMAT
                 | PROBE_COVERAGE_FORMAT
+                | PROBE_TIP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6507,6 +6515,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PROBE_TIP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.probe_planning.has_tip_checks())
+        {
+            return Err("probe tip clearance requires Etchline project format 187".into());
         }
         if project.format < PROBE_COVERAGE_FORMAT
             && project
@@ -18526,6 +18542,41 @@ mod tests {
         );
         assert_eq!(report["missing_nets"], serde_json::json!(["SUPPLY"]));
         assert_eq!(report["outcome"], "incomplete");
+    }
+
+    fn probe_tip_input(diameter_um: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_probe_tip_check","id":"power-tip","check":{
+            "pad":"P1.POS","side":"top","diameter_um":diameter_um,
+        }})
+    }
+
+    fn apply_probe_tip_input(project: &mut Project, diameter_um: u32) {
+        project
+            .apply(project.head(), |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(probe_tip_input(diameter_um))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn probe_tip_clearance_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-probe-tip-{}.etch", std::process::id()));
+        let mut project = probe_coverage_fixture();
+        apply_probe_tip_input(&mut project, 4000);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PROBE_TIP_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().probe_planning).unwrap();
+        assert_eq!(
+            inputs["tip_checks"]["power-tip"],
+            probe_tip_input(4000)["check"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
