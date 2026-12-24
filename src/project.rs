@@ -208,6 +208,7 @@ const PROBE_COVERAGE_FORMAT: u32 = 186;
 const PROBE_TIP_FORMAT: u32 = 187;
 const PROBE_APPROACH_FORMAT: u32 = 188;
 const PROBE_SPACING_FORMAT: u32 = 189;
+const PROBE_SELECTION_FORMAT: u32 = 190;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -452,6 +453,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROBE_TIP_FORMAT
             | PROBE_APPROACH_FORMAT
             | PROBE_SPACING_FORMAT
+            | PROBE_SELECTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -474,7 +476,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 187] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 188] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -658,6 +660,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 187] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PROBE_SELECTION_FORMAT,
+            "probe_setup_selection",
+            board.probe_planning.has_selection_plans(),
         ),
         (
             PROBE_SPACING_FORMAT,
@@ -6300,6 +6307,7 @@ impl Project {
                 | PROBE_TIP_FORMAT
                 | PROBE_APPROACH_FORMAT
                 | PROBE_SPACING_FORMAT
+                | PROBE_SELECTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6591,6 +6599,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PROBE_SELECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.probe_planning.has_selection_plans())
+        {
+            return Err("probe setup selection requires Etchline project format 190".into());
         }
         if project.format < PROBE_SPACING_FORMAT
             && project
@@ -18835,6 +18851,41 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    fn probe_selection_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_probe_selection","id":"power-cycle","plan":{
+            "required_pads":["P1.GND","P1.POS"],"setups":{
+                "ground-only":{"cost_units":10,"pads":["P1.GND"]},
+                "power-only":{"cost_units":10,"pads":["P1.POS"]},
+                "shared":{"cost_units":12,"pads":["P1.GND","P1.POS"]},
+            },
+        }})
+    }
+
+    fn apply_probe_selection_input(project: &mut Project, input: serde_json::Value) {
+        project
+            .apply(project.head(), |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn probe_selection_cost_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-probe-selection-{}.etch",
+            std::process::id()
+        ));
+        let mut project = probe_coverage_fixture();
+        let input = probe_selection_input();
+        apply_probe_selection_input(&mut project, input.clone());
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PROBE_SELECTION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().probe_planning).unwrap();
+        assert_eq!(inputs["selection_plans"]["power-cycle"], input["plan"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

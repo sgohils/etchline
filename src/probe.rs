@@ -15,6 +15,8 @@ pub struct ProbePlanning {
     approach_checks: BTreeMap<String, ApproachCheck>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     spacing_checks: BTreeMap<String, SpacingCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    selection_plans: BTreeMap<String, SelectionPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl ProbePlanning {
             && !self.has_tip_checks()
             && !self.has_approach_checks()
             && !self.has_spacing_checks()
+            && !self.has_selection_plans()
     }
 
     pub(crate) fn coverage_report(
@@ -255,6 +258,10 @@ impl ProbePlanning {
         !self.spacing_checks.is_empty()
     }
 
+    pub(crate) fn has_selection_plans(&self) -> bool {
+        !self.selection_plans.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, objective) in &self.coverage_objectives {
             id(name)?;
@@ -271,6 +278,10 @@ impl ProbePlanning {
         for (name, check) in &self.spacing_checks {
             id(name)?;
             check.validate(board)?;
+        }
+        for (name, plan) in &self.selection_plans {
+            id(name)?;
+            plan.validate(board)?;
         }
         Ok(())
     }
@@ -423,6 +434,63 @@ impl SetProbeSpacing {
             .probe_planning
             .spacing_checks
             .insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ProbeSetup {
+    cost_units: u32,
+    pads: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SelectionPlan {
+    required_pads: BTreeSet<String>,
+    setups: BTreeMap<String, ProbeSetup>,
+}
+
+impl SelectionPlan {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !(1..=12).contains(&self.required_pads.len()) || !(1..=16).contains(&self.setups.len()) {
+            return Err(
+                "probe selection needs 1 to 12 required pads and 1 to 16 candidate setups".into(),
+            );
+        }
+        for pad in &self.required_pads {
+            board.pad(pad)?;
+        }
+        for (name, setup) in &self.setups {
+            id(name)?;
+            if setup.pads.is_empty() || !setup.pads.is_subset(&self.required_pads) {
+                return Err(format!(
+                    "setup {name:?} must cover a nonempty subset of required_pads"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the setup candidates and their costs for a set of required pads.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProbeSelection {
+    id: String,
+    plan: SelectionPlan,
+}
+
+impl SetProbeSelection {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.plan.validate(board)?;
+        board
+            .probe_planning
+            .selection_plans
+            .insert(self.id, self.plan);
         Ok(())
     }
 }

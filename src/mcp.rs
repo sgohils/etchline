@@ -760,6 +760,21 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_probe_selection",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,
+                "required":["required_pads","setups"],"properties":{
+                    "required_pads":{"type":"array","minItems":1,"maxItems":12,"uniqueItems":true,
+                        "items":{"type":"string","minLength":1}},
+                    "setups":{"type":"object","minProperties":1,"maxProperties":16,
+                        "additionalProperties":{"type":"object","additionalProperties":false,"required":["cost_units","pads"],
+                            "properties":{"cost_units":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                                "pads":{"type":"array","minItems":1,"maxItems":12,"uniqueItems":true,
+                                    "items":{"type":"string","minLength":1}}
+                            }
+                        }
+                    }
+                }}
+        }), &["id","plan"]),
         edit("set_probe_spacing",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["side","minimum_um","targets"],"properties":{
