@@ -3585,3 +3585,41 @@ fn mcp_probe_tip_clearance_uses_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_fixture_spring_travel_reports_each_requested_revision() {
+    let dir = temporary("fixture-spring");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let check = |free_height_um| {
+        json!({"op":"set_fixture_spring_check","id":"spring-P1","check":{
+            "pad":"P1.POS","free_height_um":free_height_um,"working_height_um":5300,
+            "minimum_compression_um":500,"maximum_compression_um":1100,
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        check(5500),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[check(6000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, height, compression, outcome) in [
+        (1, 5500, 200, "under_compressed"),
+        (2, 6000, 700, "within_limits"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"fixture_spring_travel","revision":revision,"check_id":"spring-P1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["check_id"], "spring-P1");
+        assert_eq!(report["inputs"]["free_height_um"], height);
+        assert_eq!(report["compression_um"], compression);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
