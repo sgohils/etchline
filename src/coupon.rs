@@ -63,6 +63,35 @@ impl FabricationCoupons {
             .ok_or_else(|| format!("unknown coupon rail {name:?}").into())
     }
 
+    pub(crate) fn via_chain_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let chain = self
+            .via_chains
+            .get(name)
+            .ok_or_else(|| format!("unknown coupon via chain {name:?}"))?;
+        let gaps: Vec<_> = chain
+            .transitions
+            .windows(2)
+            .zip(&chain.links)
+            .filter(|(pair, link)| {
+                pair[0].to_layer != link.layer
+                    || pair[1].from_layer != link.layer
+                    || pair[0].at_um != link.from_um
+                    || pair[1].at_um != link.to_um
+            })
+            .map(|(pair, link)| {
+                serde_json::json!({
+                    "first_transition":pair[0].id,"second_transition":pair[1].id,"link":link,
+                })
+            })
+            .collect();
+        let path_count = 1 + gaps.len();
+        Ok(serde_json::json!({
+            "revision":revision,"chain_id":name,"inputs":chain,
+            "transition_count":chain.transitions.len(),"path_count":path_count,"gaps":gaps,
+            "outcome":if path_count == 1 { "continuous" } else { "disconnected" },
+        }))
+    }
+
     pub(crate) fn impedance_witness_report(
         &self,
         board: &Board,

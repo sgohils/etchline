@@ -4489,6 +4489,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Verify continuity of the authored coupon transition and link sequence.
+    pub fn coupon_via_chain_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .fabrication_coupons
+            .via_chain_report(revision, name)
+    }
+
     /// Translate the selected track into the coupon witness without changing its layer or geometry.
     pub fn coupon_impedance_witness_report(
         &self,
@@ -17690,6 +17697,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn ten_coupon_via_transitions_join_as_one_continuous_path() {
+        let mut project = coupon_via_chain_fixture();
+        let report = project.coupon_via_chain_report(2, "continuity").unwrap();
+        assert_eq!(report["transition_count"], 10);
+        assert_eq!(report["path_count"], 1);
+        assert_eq!(report["outcome"], "continuous");
+        project
+            .apply(2, |board| {
+                let mut input = coupon_via_chain_input();
+                input["chain"]["links"][4]["layer"] = serde_json::json!("top");
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        let broken = project.coupon_via_chain_report(3, "continuity").unwrap();
+        assert_eq!(broken["path_count"], 2);
+        assert_eq!(broken["gaps"][0]["first_transition"], "V4");
+        assert_eq!(broken["gaps"][0]["second_transition"], "V5");
     }
 
     #[test]
