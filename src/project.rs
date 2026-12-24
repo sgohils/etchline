@@ -4643,6 +4643,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Archive the nominated isolation pair and its source snapshot identity.
+    pub fn export_flying_probe_isolation(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.flying_probe_isolation_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "flying-isolation-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "flying-isolation-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Plan an isolation check only when the two pad endpoints belong to different nets.
     pub fn flying_probe_isolation_report(
         &self,

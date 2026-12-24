@@ -10095,3 +10095,77 @@ fn offline_flying_continuity_finding_links_to_its_check_and_anchor() {
     assert_eq!(report["pairs"], json!([["P1.GND", "P2.GND"]]));
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn flying_probe_isolation_archive_preserves_the_source_revision_and_pair() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("isolation.etch");
+    write_probe_coverage_fixture(&path, true);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(
+                json!({"op":"set_flying_probe_isolation","id":"separate","check":{
+                    "first_pad":"P1.POS","second_pad":"P2.GND",
+                }}),
+            )?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let revision_output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        revision_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revision_output.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&revision_output.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("isolation.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["flying-isolation", "2", "separate"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("flying-isolation-source.json");
+    let report = read("flying-isolation-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 2);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(
+        report["measurement"],
+        json!({
+            "kind":"isolation","pads":["P1.POS","P2.GND"],"nets":["SUPPLY","GND"],
+        })
+    );
+    assert_eq!(report["outcome"], "isolation_pair_planned");
+    fs::remove_dir_all(offline).unwrap();
+}
