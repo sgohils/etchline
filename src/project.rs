@@ -4650,6 +4650,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the authored BSDL package map against its owning component's placed pads.
+    pub fn bsdl_package_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.boundary_scan.package_report(board, revision, name)
+    }
+
     /// Archive the nominated isolation pair and its source snapshot identity.
     pub fn export_flying_probe_isolation(
         &self,
@@ -19928,6 +19934,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn bsdl_package_report_identifies_the_missing_package_pin() {
+        let project = bsdl_package_project("3");
+        let report = project.bsdl_package_report(1, "device-map").unwrap();
+        assert_eq!(report["component"], "U1");
+        assert_eq!(
+            report["resolved_pins"],
+            serde_json::json!([
+                {"package_pin":"1","pad":"1","endpoint":"U1.1","cell":0},
+            ])
+        );
+        assert_eq!(
+            report["missing_pins"],
+            serde_json::json!([
+                {"package_pin":"2","pad":"3","endpoint":"U1.3","cell":3},
+            ])
+        );
+        assert_eq!(report["outcome"], "missing_package_pins");
     }
 
     #[test]

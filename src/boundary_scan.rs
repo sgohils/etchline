@@ -48,6 +48,36 @@ impl BoundaryScan {
         !self.has_package_maps()
     }
 
+    pub(crate) fn package_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let map = self
+            .package_maps
+            .get(name)
+            .ok_or_else(|| format!("unknown BSDL package map {name:?}"))?;
+        let mut missing = Vec::new();
+        let mut resolved = Vec::new();
+        for (package_pin, pin) in &map.pins {
+            let endpoint = format!("{}.{}", map.component, pin.pad);
+            let entry = serde_json::json!({
+                "package_pin":package_pin,"pad":pin.pad,"endpoint":endpoint,"cell":pin.cell,
+            });
+            if board.pad(&endpoint).is_ok() {
+                resolved.push(entry);
+            } else {
+                missing.push(entry);
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"map_id":name,"component":map.component,"package":map.package,
+            "resolved_pins":resolved,"missing_pins":missing,
+            "outcome":if missing.is_empty() { "mapped" } else { "missing_package_pins" },
+        }))
+    }
+
     pub(crate) fn has_package_maps(&self) -> bool {
         !self.package_maps.is_empty()
     }
