@@ -100,6 +100,34 @@ impl HdiConstruction {
             .ok_or_else(|| format!("unknown HDI laser drill {name:?}").into())
     }
 
+    pub(crate) fn via_fill_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let requirement = self
+            .via_fill_requirements
+            .get(name)
+            .ok_or_else(|| format!("unknown HDI fill requirement {name:?}"))?;
+        let via = board
+            .vias
+            .get(&requirement.via_id)
+            .ok_or("missing HDI via")?;
+        let pad = board.pad(&requirement.ball_pad)?;
+        let under_ball = via.reaches(pad.side)
+            && crate::geometry::pad_copper(pad).signed_distance(via.at) <= 0.0;
+        let outcome = match (under_ball, requirement.fill) {
+            (false, _) => "not_under_declared_ball",
+            (true, ViaFillState::Filled) => "filled_as_declared",
+            (true, ViaFillState::Open | ViaFillState::Unspecified) => "needs_review",
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"requirement_id":name,"inputs":requirement,"via_center_um":via.at,
+            "ball_face":pad.side,"under_ball":under_ball,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn stagger_reports(&self, revision: u64) -> Vec<serde_json::Value> {
         self.stagger_checks.iter().map(|(name,check)| {
             let [first,second] = check.centers_um;

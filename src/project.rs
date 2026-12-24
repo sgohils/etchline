@@ -4468,6 +4468,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Check whether a declared ball land covers a via that still needs fill review.
+    pub fn hdi_via_fill_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .hdi_construction
+            .via_fill_report(board, revision, name)
+    }
+
     /// Explain stagger findings and identify the specific drills and policies involved.
     pub fn hdi_stagger_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.hdi_stagger_reports(revision)?;
@@ -17413,6 +17421,25 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn an_open_via_beneath_a_solder_ball_needs_fill_review() {
+        let mut project = hdi_via_fill_fixture();
+        let open = project.hdi_via_fill_report(1, "under-ball").unwrap();
+        assert_eq!(open["inputs"]["ball_pad"], "U1.A1");
+        assert_eq!(open["inputs"]["via_id"], "V1");
+        assert_eq!(open["under_ball"], true);
+        assert_eq!(open["outcome"], "needs_review");
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(hdi_via_fill_input("filled"))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let filled = project.hdi_via_fill_report(2, "under-ball").unwrap();
+        assert_eq!(filled["under_ball"], true);
+        assert_eq!(filled["outcome"], "filled_as_declared");
     }
 
     #[test]
