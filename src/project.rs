@@ -4538,6 +4538,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish the serial retirement and the selected source snapshot.
+    pub fn export_serial_retirement(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.serial_retirement_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "serial-retirement-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "serial-retirement-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Inspect an immutable serial retirement at a chosen revision.
     pub fn serial_retirement_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

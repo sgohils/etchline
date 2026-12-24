@@ -9503,3 +9503,56 @@ fn offline_serial_data_matrix_finding_links_mark_cell_and_decoded_serial() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn serial_retirement_archive_preserves_input_revision_and_blocked_identity() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("serials.etch");
+    write_board_serial_fixture(&path, 7);
+    with_project(&path,true,|project| project.apply(1,|board| {
+        let input = serde_json::from_value(json!({
+            "op":"retire_board_serial","id":"reject","batch_id":"pilot","slot":1,"reason":"Failed inspection",
+        }))?;
+        edit(board,input,etchline::parts::get)
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("retirement.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["serial-retirement", "2", "reject"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("serial-retirement-source.json");
+    let report = read("serial-retirement-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 2);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["record"]["serial"], "LOT-00008");
+    assert_eq!(report["outcome"], "retired");
+    assert_eq!(report["reentry_blocked"], true);
+    fs::remove_dir_all(offline).unwrap();
+}
