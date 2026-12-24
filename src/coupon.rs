@@ -30,6 +30,10 @@ fn validate_rect(rect: Rect) -> Result<()> {
     Ok(())
 }
 
+fn contains_rect(outer: Rect, inner: Rect) -> bool {
+    (0..2).all(|axis| outer.min[axis] <= inner.min[axis] && outer.max[axis] >= inner.max[axis])
+}
+
 impl CouponRail {
     fn validate(&self) -> Result<()> {
         validate_rect(self.bounds)?;
@@ -47,6 +51,33 @@ impl CouponRail {
 impl FabricationCoupons {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_rails()
+    }
+
+    fn rail(&self, name: &str) -> Result<&CouponRail> {
+        self.rails
+            .get(name)
+            .ok_or_else(|| format!("unknown coupon rail {name:?}").into())
+    }
+
+    pub(crate) fn rail_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let rail = self.rail(name)?;
+        let outside: Vec<_> = rail
+            .coupons
+            .iter()
+            .filter(|(_, bounds)| !contains_rect(rail.bounds, **bounds))
+            .map(|(name, _)| name)
+            .collect();
+        let count = rail.coupons.len();
+        let outcome = match (rail.reserved, count, outside.is_empty()) {
+            (false, _, _) => "unreserved",
+            (true, 1, true) => "allocated",
+            (true, 1, false) => "outside_rail",
+            (true, _, _) => "capacity_mismatch",
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"rail_id":name,"rail_bounds_um":rail.bounds,"reserved":rail.reserved,
+            "coupon_bounds_um":rail.coupons,"outside_coupon_ids":outside,"coupon_count":count,"outcome":outcome,
+        }))
     }
 
     pub(crate) fn has_rails(&self) -> bool {

@@ -4475,6 +4475,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect the number and containment of coupons on a reserved rail.
+    pub fn coupon_rail_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .fabrication_coupons
+            .rail_report(revision, name)
+    }
+
     /// Publish the result of the via fill inspection with its selected input revision.
     pub fn export_hdi_via_fill(
         &self,
@@ -17507,6 +17514,30 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_reserved_rail_accepts_one_captured_coupon() {
+        let mut project = coupon_rail_fixture();
+        let report = project.coupon_rail_report(1, "north").unwrap();
+        assert_eq!(report["coupon_count"], 1);
+        assert_eq!(report["outcome"], "allocated");
+        assert_eq!(
+            report["coupon_bounds_um"]["witness"]["max"],
+            serde_json::json!([8000, 15000])
+        );
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(coupon_rail_input(22))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let outside = project.coupon_rail_report(2, "north").unwrap();
+        assert_eq!(outside["outcome"], "outside_rail");
+        assert_eq!(
+            outside["outside_coupon_ids"],
+            serde_json::json!(["witness"])
+        );
     }
 
     #[test]
