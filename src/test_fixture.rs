@@ -84,6 +84,27 @@ impl TestFixture {
         !self.datum_sets.is_empty()
     }
 
+    pub(crate) fn spring_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let check = self
+            .spring_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown fixture spring check {name:?}"))?;
+        let compression = i64::from(check.free_height_um) - i64::from(check.working_height_um);
+        let minimum_margin = compression - i64::from(check.minimum_compression_um);
+        let maximum_margin = i64::from(check.maximum_compression_um) - compression;
+        let outcome = if minimum_margin < 0 {
+            "under_compressed"
+        } else if maximum_margin < 0 {
+            "over_compressed"
+        } else {
+            "within_limits"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,"compression_um":compression,
+            "minimum_margin_um":minimum_margin,"maximum_margin_um":maximum_margin,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_spring_checks(&self) -> bool {
         !self.spring_checks.is_empty()
     }

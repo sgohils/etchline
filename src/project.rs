@@ -4587,6 +4587,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the available spring travel with the declared compression range.
+    pub fn fixture_spring_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_fixture
+            .spring_report(revision, name)
+    }
+
     /// Resolve the frame from the datum hole centers at the requested revision.
     pub fn fixture_datum_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -19030,6 +19037,24 @@ mod tests {
                 )
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_short_fixture_spring_pin_misses_minimum_compression() {
+        let mut project = probe_coverage_fixture();
+        for height in [5500, 5800, 6500] {
+            apply_fixture_spring_input(&mut project, height);
+        }
+        let short = project.fixture_spring_report(2, "spring-P1").unwrap();
+        assert_eq!(short["compression_um"], 200);
+        assert_eq!(short["minimum_margin_um"], -300);
+        assert_eq!(short["outcome"], "under_compressed");
+        let within = project.fixture_spring_report(3, "spring-P1").unwrap();
+        assert_eq!(within["minimum_margin_um"], 0);
+        assert_eq!(within["outcome"], "within_limits");
+        let long = project.fixture_spring_report(4, "spring-P1").unwrap();
+        assert_eq!(long["maximum_margin_um"], -100);
+        assert_eq!(long["outcome"], "over_compressed");
     }
 
     #[test]
