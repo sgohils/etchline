@@ -17613,6 +17613,42 @@ mod tests {
     }
 
     #[test]
+    fn coupon_impedance_witness_follows_undo_and_checkpoint_redo() {
+        let mut project = coupon_impedance_fixture();
+        let first = project.coupon_impedance_witness_report(2, "trace").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(coupon_impedance_input([4, 14]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.coupon_impedance_witness_report(3, "trace").unwrap();
+        assert_eq!(
+            first["witness_trace"]["a"],
+            serde_json::json!([3000, 14000])
+        );
+        assert_eq!(
+            second["witness_trace"]["a"],
+            serde_json::json!([4000, 14000])
+        );
+        project.checkpoint(3, "reviewed-witness".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .coupon_impedance_witness_report(project.head(), "trace")
+            .unwrap();
+        project.restore(project.head(), "reviewed-witness").unwrap();
+        let redone = project
+            .coupon_impedance_witness_report(project.head(), "trace")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn coupon_impedance_witness_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-coupon-impedance-{}.etch",
