@@ -9820,3 +9820,23 @@ fn cli_fixture_datums_name_the_source_holes_and_frame() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_fixture_datum_sets_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("plate-a.etch");
+    let second = workspace.join("plate-b.etch");
+    write_fixture_datum_project(&first, [4, 4], [4, 12]);
+    write_fixture_datum_project(&second, [5, 11], [5, 2]);
+    let a = inspect_fixture_datums(&first);
+    let b = inspect_fixture_datums(&second);
+    assert_eq!(a["datum_id"], b["datum_id"]);
+    assert_eq!(a["source_holes"], b["source_holes"]);
+    assert_eq!(a["origin_um"], json!([4000, 4000]));
+    assert_eq!(b["origin_um"], json!([5000, 11000]));
+    assert_eq!(a["axis_vectors_um"]["y"], json!([0, 6000]));
+    assert_eq!(b["axis_vectors_um"]["y"], json!([0, -6000]));
+    assert_eq!(inspect_fixture_datums(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
