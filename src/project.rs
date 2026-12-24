@@ -197,6 +197,7 @@ const HDI_VIA_FILL_FORMAT: u32 = 175;
 const COUPON_RAIL_FORMAT: u32 = 176;
 const COUPON_IMPEDANCE_WITNESS_FORMAT: u32 = 177;
 const COUPON_VIA_CHAIN_FORMAT: u32 = 178;
+const COUPON_REGISTRATION_FORMAT: u32 = 179;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -430,6 +431,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | COUPON_RAIL_FORMAT
             | COUPON_IMPEDANCE_WITNESS_FORMAT
             | COUPON_VIA_CHAIN_FORMAT
+            | COUPON_REGISTRATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -452,7 +454,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 176] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 177] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -636,6 +638,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 176] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            COUPON_REGISTRATION_FORMAT,
+            "coupon_registration_patterns",
+            board.fabrication_coupons.has_registration_patterns(),
         ),
         (
             COUPON_VIA_CHAIN_FORMAT,
@@ -5971,6 +5978,7 @@ impl Project {
                 | COUPON_RAIL_FORMAT
                 | COUPON_IMPEDANCE_WITNESS_FORMAT
                 | COUPON_VIA_CHAIN_FORMAT
+                | COUPON_REGISTRATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6262,6 +6270,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < COUPON_REGISTRATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fabrication_coupons.has_registration_patterns())
+        {
+            return Err("coupon registration patterns require Etchline project format 179".into());
         }
         if project.format < COUPON_VIA_CHAIN_FORMAT
             && project
@@ -17780,6 +17796,61 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn coupon_registration_input(name: &str, y: i32) -> serde_json::Value {
+        serde_json::json!({"op":"set_coupon_registration","id":name,"pattern":{
+            "rail_id":"north","coupon_id":"witness","markers":{
+                "mark-a":{"layer":"top","at_um":[3000,y],"diameter_um":400},
+                "mark-b":{"layer":"inner1","at_um":[4000,y],"diameter_um":400},
+                "mark-c":{"layer":"inner2","at_um":[5000,y],"diameter_um":400},
+                "mark-d":{"layer":"bottom","at_um":[6000,y],"diameter_um":400},
+            },
+        }})
+    }
+
+    fn coupon_registration_fixture(reverse: bool) -> Project {
+        let mut project = coupon_rail_fixture();
+        project
+            .apply(1, |board| {
+                let layers = serde_json::from_value(
+                    serde_json::json!({"op":"set_copper_layers","inner":["inner1","inner2"]}),
+                )?;
+                crate::model::edit(board, layers, crate::parts::get)?;
+                let mut patterns = [("primary", 14000), ("alternate", 14500)];
+                if reverse {
+                    patterns.reverse();
+                }
+                for (name, y) in patterns {
+                    let input = serde_json::from_value(coupon_registration_input(name, y))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn coupon_registration_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-coupon-registration-{}.etch",
+            std::process::id()
+        ));
+        let project = coupon_registration_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, COUPON_REGISTRATION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().fabrication_coupons).unwrap();
+        assert_eq!(
+            inputs["registration_patterns"]["primary"],
+            coupon_registration_input("primary", 14000)["pattern"]
+        );
+        assert_eq!(
+            inputs["registration_patterns"]["alternate"],
+            coupon_registration_input("alternate", 14500)["pattern"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

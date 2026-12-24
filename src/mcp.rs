@@ -760,6 +760,17 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_coupon_registration",json!({
+            "id":name,"pattern":{"type":"object","additionalProperties":false,
+                "required":["rail_id","coupon_id","markers"],"properties":{
+                    "rail_id":name,"coupon_id":name,"markers":{"type":"object","minProperties":1,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["layer","at_um","diameter_um"],"properties":{
+                                "layer":name,"at_um":coupon_point_um,
+                                "diameter_um":{"type":"integer","minimum":1,"maximum":4294967295u64}
+                            }}}
+                }}
+        }), &["id","pattern"]),
         edit("set_coupon_via_chain",json!({
             "id":name,"chain":{"type":"object","additionalProperties":false,
                 "required":["rail_id","coupon_id","transitions","links"],"properties":{

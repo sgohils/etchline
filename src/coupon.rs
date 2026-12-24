@@ -13,6 +13,8 @@ pub struct FabricationCoupons {
     impedance_witnesses: BTreeMap<String, ImpedanceWitness>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     via_chains: BTreeMap<String, ViaChain>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    registration_patterns: BTreeMap<String, RegistrationPattern>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -54,7 +56,10 @@ impl CouponRail {
 
 impl FabricationCoupons {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_rails() && !self.has_impedance_witnesses() && !self.has_via_chains()
+        !self.has_rails()
+            && !self.has_impedance_witnesses()
+            && !self.has_via_chains()
+            && !self.has_registration_patterns()
     }
 
     fn rail(&self, name: &str) -> Result<&CouponRail> {
@@ -147,6 +152,10 @@ impl FabricationCoupons {
         }))
     }
 
+    pub(crate) fn has_registration_patterns(&self) -> bool {
+        !self.registration_patterns.is_empty()
+    }
+
     pub(crate) fn has_via_chains(&self) -> bool {
         !self.via_chains.is_empty()
     }
@@ -171,6 +180,10 @@ impl FabricationCoupons {
         for (name, chain) in &self.via_chains {
             id(name)?;
             chain.validate(board)?;
+        }
+        for (name, pattern) in &self.registration_patterns {
+            id(name)?;
+            pattern.validate(board)?;
         }
         Ok(())
     }
@@ -366,6 +379,77 @@ impl SetCouponViaChain {
             .fabrication_coupons
             .via_chains
             .insert(self.id, self.chain);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RegistrationPattern {
+    rail_id: String,
+    coupon_id: String,
+    markers: BTreeMap<String, LayerMarker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LayerMarker {
+    layer: String,
+    at_um: Point,
+    diameter_um: u32,
+}
+
+impl RegistrationPattern {
+    fn validate(&self, board: &Board) -> Result<()> {
+        let bounds = board
+            .fabrication_coupons
+            .coupon_bounds(&self.rail_id, &self.coupon_id)?;
+        if self.markers.is_empty() {
+            return Err("a coupon registration pattern requires at least one layer marker".into());
+        }
+        let layers: BTreeSet<_> = board.copper_layer_names().collect();
+        let mut used = BTreeSet::new();
+        for (name, marker) in &self.markers {
+            id(name)?;
+            if !layers.contains(marker.layer.as_str()) || !used.insert(&marker.layer) {
+                return Err(
+                    format!("coupon marker {name:?} needs a unique known copper layer").into(),
+                );
+            }
+            let radius = i64::from(marker.diameter_um.div_ceil(2));
+            if radius == 0
+                || (0..2).any(|axis| {
+                    let center = i64::from(marker.at_um[axis]);
+                    center - radius < i64::from(bounds.min[axis])
+                        || center + radius > i64::from(bounds.max[axis])
+                })
+            {
+                return Err(format!(
+                    "coupon marker {name:?} must have positive size and fit within the coupon"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record individual registration markers and their copper layers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCouponRegistration {
+    id: String,
+    pattern: RegistrationPattern,
+}
+
+impl SetCouponRegistration {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.pattern.validate(board)?;
+        board
+            .fabrication_coupons
+            .registration_patterns
+            .insert(self.id, self.pattern);
         Ok(())
     }
 }
