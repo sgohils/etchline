@@ -61,6 +61,40 @@ impl FabricationCoupons {
             .ok_or_else(|| format!("unknown coupon rail {name:?}").into())
     }
 
+    pub(crate) fn impedance_witness_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .impedance_witnesses
+            .get(name)
+            .ok_or_else(|| format!("unknown coupon impedance witness {name:?}"))?;
+        let source = record.source(board)?;
+        let translate = |point: Point| {
+            let shifted =
+                std::array::from_fn(|axis| point[axis] - source.a[axis] + record.origin_um[axis]);
+            if shifted
+                .iter()
+                .any(|value| !(-LIMIT..=LIMIT).contains(value))
+            {
+                return Err("translated witness exceeds the board coordinate range");
+            }
+            Ok(shifted)
+        };
+        let mut witness = source.clone();
+        witness.a = record.origin_um;
+        witness.b = translate(source.b)?;
+        if let Some(arc) = &mut witness.arc {
+            arc.mid = translate(arc.mid)?;
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"witness_id":name,"inputs":record,"layer":source.layer.conductor_name(),
+            "source_trace":source,"witness_trace":witness,
+        }))
+    }
+
     pub(crate) fn rail_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let rail = self.rail(name)?;
         let outside: Vec<_> = rail

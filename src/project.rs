@@ -4482,6 +4482,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Translate the selected track into the coupon witness without changing its layer or geometry.
+    pub fn coupon_impedance_witness_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .fabrication_coupons
+            .impedance_witness_report(board, revision, name)
+    }
+
     /// Inspect the number and containment of coupons on a reserved rail.
     pub fn coupon_rail_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -17576,6 +17588,28 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn impedance_coupon_witness_copies_the_selected_trace_layer_and_geometry() {
+        let project = coupon_impedance_fixture();
+        let report = project.coupon_impedance_witness_report(2, "trace").unwrap();
+        assert_eq!(report["inputs"]["source_track_id"], "source");
+        assert_eq!(report["layer"], "inner1");
+        assert_eq!(report["witness_trace"]["layer"], "inner1");
+        assert_eq!(report["witness_trace"]["width"], 230);
+        assert_eq!(
+            report["witness_trace"]["width"],
+            report["source_trace"]["width"]
+        );
+        assert_eq!(
+            report["witness_trace"]["a"],
+            serde_json::json!([3000, 14000])
+        );
+        assert_eq!(
+            report["witness_trace"]["b"],
+            serde_json::json!([7000, 14000])
+        );
     }
 
     #[test]
