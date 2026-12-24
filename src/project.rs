@@ -4489,6 +4489,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the same coupon via chain across two saved revisions.
+    pub fn compare_coupon_via_chains(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "chain_id":name,
+            "old":self.coupon_via_chain_report(old,name)?,
+            "new":self.coupon_via_chain_report(new,name)?,
+        }))
+    }
+
     /// Verify continuity of the authored coupon transition and link sequence.
     pub fn coupon_via_chain_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -17717,6 +17731,28 @@ mod tests {
         assert_eq!(broken["path_count"], 2);
         assert_eq!(broken["gaps"][0]["first_transition"], "V4");
         assert_eq!(broken["gaps"][0]["second_transition"], "V5");
+    }
+
+    #[test]
+    fn coupon_via_chain_comparison_swaps_connected_and_disconnected_results() {
+        let mut project = coupon_via_chain_fixture();
+        project
+            .apply(2, |board| {
+                let mut input = coupon_via_chain_input();
+                input["chain"]["links"][4]["to_um"] = serde_json::json!([5100, 14000]);
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_coupon_via_chains(2, 3, "continuity")
+            .unwrap();
+        let reverse = project
+            .compare_coupon_via_chains(3, 2, "continuity")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["outcome"], "continuous");
+        assert_eq!(forward["new"]["outcome"], "disconnected");
     }
 
     #[test]
