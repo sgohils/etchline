@@ -220,6 +220,7 @@ const FLYING_PROBE_VISIT_FORMAT: u32 = 198;
 const FLYING_PROBE_CONTINUITY_FORMAT: u32 = 199;
 const FLYING_PROBE_ISOLATION_FORMAT: u32 = 200;
 const BSDL_PACKAGE_MAP_FORMAT: u32 = 201;
+const BOUNDARY_SCAN_CHAIN_FORMAT: u32 = 202;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -476,6 +477,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLYING_PROBE_CONTINUITY_FORMAT
             | FLYING_PROBE_ISOLATION_FORMAT
             | BSDL_PACKAGE_MAP_FORMAT
+            | BOUNDARY_SCAN_CHAIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -498,7 +500,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 199] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 200] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -682,6 +684,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 199] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BOUNDARY_SCAN_CHAIN_FORMAT,
+            "boundary_scan_chains",
+            board.boundary_scan.has_scan_chains(),
         ),
         (
             BSDL_PACKAGE_MAP_FORMAT,
@@ -6639,6 +6646,7 @@ impl Project {
                 | FLYING_PROBE_CONTINUITY_FORMAT
                 | FLYING_PROBE_ISOLATION_FORMAT
                 | BSDL_PACKAGE_MAP_FORMAT
+                | BOUNDARY_SCAN_CHAIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6930,6 +6938,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BOUNDARY_SCAN_CHAIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.boundary_scan.has_scan_chains())
+        {
+            return Err("boundary scan chains require Etchline project format 202".into());
         }
         if project.format < BSDL_PACKAGE_MAP_FORMAT
             && project
@@ -19954,6 +19970,50 @@ mod tests {
             ])
         );
         assert_eq!(report["outcome"], "missing_package_pins");
+    }
+
+    fn boundary_scan_chain_input(devices: &[&str]) -> serde_json::Value {
+        let devices: Vec<_> = devices
+            .iter()
+            .map(|component| serde_json::json!({"component":component,"tdi_pad":"1","tdo_pad":"2"}))
+            .collect();
+        serde_json::json!({"op":"set_boundary_scan_chain","id":"primary","chain":{"devices":devices}})
+    }
+
+    fn boundary_scan_chain_project(devices: &[&str]) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"place","id":"U2","part":"R-0805","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+                json!({"op":"connect","net":"SCAN_LINK","pads":["U1.2","U2.1"]}),
+                boundary_scan_chain_input(devices),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn boundary_scan_chain_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-boundary-scan-chain-{}.etch",
+            std::process::id()
+        ));
+        let devices = ["U1", "U2"];
+        let project = boundary_scan_chain_project(&devices);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BOUNDARY_SCAN_CHAIN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().boundary_scan).unwrap();
+        assert_eq!(
+            inputs["scan_chains"]["primary"],
+            boundary_scan_chain_input(&devices)["chain"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

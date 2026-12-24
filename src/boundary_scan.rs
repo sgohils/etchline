@@ -2,13 +2,15 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BoundaryScan {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     package_maps: BTreeMap<String, PackageMap>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    scan_chains: BTreeMap<String, ScanChain>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -45,7 +47,7 @@ impl PackageMap {
 
 impl BoundaryScan {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_package_maps()
+        !self.has_package_maps() && !self.has_scan_chains()
     }
 
     pub(crate) fn package_report(
@@ -82,10 +84,18 @@ impl BoundaryScan {
         !self.package_maps.is_empty()
     }
 
+    pub(crate) fn has_scan_chains(&self) -> bool {
+        !self.scan_chains.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.package_maps {
             id(name)?;
             map.validate(board)?;
+        }
+        for (name, chain) in &self.scan_chains {
+            id(name)?;
+            chain.validate(board)?;
         }
         Ok(())
     }
@@ -104,6 +114,68 @@ impl SetBsdlPackageMap {
         id(&self.id)?;
         self.map.validate(board)?;
         board.boundary_scan.package_maps.insert(self.id, self.map);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ScanDevice {
+    component: String,
+    tdi_pad: String,
+    tdo_pad: String,
+}
+
+impl ScanDevice {
+    fn input(&self) -> String {
+        format!("{}.{}", self.component, self.tdi_pad)
+    }
+
+    fn output(&self) -> String {
+        format!("{}.{}", self.component, self.tdo_pad)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ScanChain {
+    devices: Vec<ScanDevice>,
+}
+
+impl ScanChain {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !(1..=128).contains(&self.devices.len()) {
+            return Err("a boundary scan chain requires 1 to 128 ordered devices".into());
+        }
+        let mut components = BTreeSet::new();
+        for device in &self.devices {
+            if !components.insert(&device.component) || device.tdi_pad == device.tdo_pad {
+                return Err(format!(
+                    "scan device {:?} is duplicated or has identical TDI and TDO pads",
+                    device.component
+                )
+                .into());
+            }
+            board.pad(&device.input())?;
+            board.pad(&device.output())?;
+        }
+        Ok(())
+    }
+}
+
+/// Save the intended device order and each device's TDI and TDO pad names.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBoundaryScanChain {
+    id: String,
+    chain: ScanChain,
+}
+
+impl SetBoundaryScanChain {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.chain.validate(board)?;
+        board.boundary_scan.scan_chains.insert(self.id, self.chain);
         Ok(())
     }
 }

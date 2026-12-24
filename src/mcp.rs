@@ -760,6 +760,16 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_boundary_scan_chain",json!({
+            "id":name,"chain":{"type":"object","additionalProperties":false,
+                "required":["devices"],"properties":{
+                    "devices":{"type":"array","minItems":1,"maxItems":128,"items":{
+                        "type":"object","additionalProperties":false,"required":["component","tdi_pad","tdo_pad"],
+                        "properties":{"component":name,"tdi_pad":name,"tdo_pad":name}
+                    }}
+                }
+            }
+        }), &["id","chain"]),
         edit("set_bsdl_package_map",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["component","package","pins"],"properties":{
