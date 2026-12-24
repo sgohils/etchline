@@ -3516,3 +3516,39 @@ fn mcp_coupon_impedance_witness_reports_follow_the_selected_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_panel_serial_reports_follow_revision_without_reassigning_rotated_cells() {
+    let dir = temporary("panel-serial");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let mapping = |rotation| {
+        json!({"op":"set_panel_serial_mapping","id":"panel-a","panel":{
+            "batch_id":"pilot","rows":1,"columns":2,"rotations_deg":{"R01C02":rotation},
+            "slots":{"R01C01":0,"R01C02":1},
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[10,10]},
+        {"op":"set_board_serial_batch","id":"pilot","batch":{"prefix":"LOT","first":7,"count":3,"minimum_width":5}},
+        mapping(0),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[mapping(180)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, rotation) in [(1, 0), (2, 180)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"panel_serial_mapping","revision":revision,"mapping_id":"panel-a",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["mapping_id"], "panel-a");
+        assert_eq!(report["cells"][1]["cell_id"], "R01C02");
+        assert_eq!(report["cells"][1]["rotation_deg"], rotation);
+        assert_eq!(report["cells"][1]["serial"], "LOT-00008");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

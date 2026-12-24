@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    PanelSerialMapping {
+        revision: u64,
+        mapping_id: String,
+    },
     CouponImpedanceWitness {
         revision: u64,
         witness_id: String,
@@ -1831,6 +1835,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::PanelSerialMapping { .. }
                             | Transaction::CouponImpedanceWitness { .. }
                             | Transaction::HdiLaserDrill { .. }
                             | Transaction::FoldPose { .. }
@@ -1916,6 +1921,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::PanelSerialMapping {
+                                revision,
+                                mapping_id,
+                            } => {
+                                return p.panel_serial_report(revision, &mapping_id);
                             }
                             Transaction::CouponImpedanceWitness {
                                 revision,
