@@ -760,6 +760,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_probe_approach",json!({
+            "id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["pad","approach_sides"],"properties":{
+                    "pad":{"type":"string","minLength":1},
+                    "approach_sides":{"type":"array","minItems":1,"maxItems":2,"uniqueItems":true,
+                        "items":{"enum":["top","bottom"]}}
+                }}
+        }), &["id","check"]),
         edit("set_probe_tip_check",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["pad","side","diameter_um"],"properties":{

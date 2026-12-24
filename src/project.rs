@@ -206,6 +206,7 @@ const SERIAL_DATA_MATRIX_FORMAT: u32 = 184;
 const SERIAL_RETIREMENT_FORMAT: u32 = 185;
 const PROBE_COVERAGE_FORMAT: u32 = 186;
 const PROBE_TIP_FORMAT: u32 = 187;
+const PROBE_APPROACH_FORMAT: u32 = 188;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -448,6 +449,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERIAL_RETIREMENT_FORMAT
             | PROBE_COVERAGE_FORMAT
             | PROBE_TIP_FORMAT
+            | PROBE_APPROACH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -470,7 +472,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 185] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 186] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -654,6 +656,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 185] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PROBE_APPROACH_FORMAT,
+            "probe_approach_sides",
+            board.probe_planning.has_approach_checks(),
         ),
         (
             PROBE_TIP_FORMAT,
@@ -6230,6 +6237,7 @@ impl Project {
                 | SERIAL_RETIREMENT_FORMAT
                 | PROBE_COVERAGE_FORMAT
                 | PROBE_TIP_FORMAT
+                | PROBE_APPROACH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6521,6 +6529,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PROBE_APPROACH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.probe_planning.has_approach_checks())
+        {
+            return Err("probe approach sides require Etchline project format 188".into());
         }
         if project.format < PROBE_TIP_FORMAT
             && project
@@ -18602,6 +18618,48 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn probe_approach_input(sides: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_probe_approach","id":"resistor-access","check":{
+            "pad":"R1.1","approach_sides":sides,
+        }})
+    }
+
+    fn probe_approach_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"place","id":"R1","part":"R-0805","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"bottom"}),
+                    probe_approach_input(&["top", "bottom"]),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn fixture_approach_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-probe-approach-{}.etch",
+            std::process::id()
+        ));
+        let project = probe_approach_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PROBE_APPROACH_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().probe_planning).unwrap();
+        assert_eq!(
+            inputs["approach_checks"]["resistor-access"],
+            probe_approach_input(&["top", "bottom"])["check"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

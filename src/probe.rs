@@ -1,6 +1,6 @@
 //! Board-local test point planning and probe review inputs.
 
-use crate::model::{Board, Result, id};
+use crate::model::{Board, Result, Side, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +11,8 @@ pub struct ProbePlanning {
     coverage_objectives: BTreeMap<String, CoverageObjective>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     tip_checks: BTreeMap<String, TipCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    approach_checks: BTreeMap<String, ApproachCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl CoverageObjective {
 
 impl ProbePlanning {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_coverage_objectives() && !self.has_tip_checks()
+        !self.has_coverage_objectives() && !self.has_tip_checks() && !self.has_approach_checks()
     }
 
     pub(crate) fn coverage_report(
@@ -142,12 +144,20 @@ impl ProbePlanning {
         !self.tip_checks.is_empty()
     }
 
+    pub(crate) fn has_approach_checks(&self) -> bool {
+        !self.approach_checks.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, objective) in &self.coverage_objectives {
             id(name)?;
             objective.validate(board)?;
         }
         for (name, check) in &self.tip_checks {
+            id(name)?;
+            check.validate(board)?;
+        }
+        for (name, check) in &self.approach_checks {
             id(name)?;
             check.validate(board)?;
         }
@@ -206,6 +216,43 @@ impl SetProbeTipCheck {
         id(&self.id)?;
         self.check.validate(board)?;
         board.probe_planning.tip_checks.insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ApproachCheck {
+    pad: String,
+    approach_sides: BTreeSet<Side>,
+}
+
+impl ApproachCheck {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.pad(&self.pad)?;
+        if self.approach_sides.is_empty() {
+            return Err("approach_sides must include at least one board face".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the approach sides supported by this fixture for a particular pad.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProbeApproach {
+    id: String,
+    check: ApproachCheck,
+}
+
+impl SetProbeApproach {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(board)?;
+        board
+            .probe_planning
+            .approach_checks
+            .insert(self.id, self.check);
         Ok(())
     }
 }
