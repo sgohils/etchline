@@ -4664,6 +4664,19 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare instruction register widths and totals across two saved revisions.
+    pub fn compare_boundary_scan_instruction_lengths(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "lengths_id":name,"old":self.boundary_scan_instruction_report(old,name)?,
+            "new":self.boundary_scan_instruction_report(new,name)?,
+        }))
+    }
+
     /// Compute the aggregate instruction register length in recorded chain order.
     pub fn boundary_scan_instruction_report(
         &self,
@@ -20118,6 +20131,26 @@ mod tests {
             ])
         );
         assert_eq!(report["outcome"], "instruction_length_resolved");
+    }
+
+    #[test]
+    fn boundary_scan_instruction_comparison_swaps_the_saved_lengths() {
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        apply_boundary_scan_instruction_input(&mut project, 4);
+        apply_boundary_scan_instruction_input(&mut project, 7);
+        let forward = project
+            .compare_boundary_scan_instruction_lengths(2, 3, "widths")
+            .unwrap();
+        let reverse = project
+            .compare_boundary_scan_instruction_lengths(3, 2, "widths")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["devices"][0], forward["new"]["devices"][0]);
+        assert_eq!(forward["old"]["devices"][1]["bits"], 4);
+        assert_eq!(forward["new"]["devices"][1]["bits"], 7);
+        assert_eq!(forward["old"]["total_bits"], 8);
+        assert_eq!(forward["new"]["total_bits"], 11);
     }
 
     #[test]
