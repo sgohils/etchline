@@ -9390,3 +9390,44 @@ fn coupon_removal_archive_preserves_revision_and_the_product_outline() {
     assert_eq!(report["after"]["coupons"], json!({}));
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_board_serial_fixture(path: &std::path::Path, first: u64) {
+    with_project(path,true,|project| project.apply(0,|board| {
+        let input = serde_json::from_value(serde_json::json!({
+            "op":"set_board_serial_batch","id":"pilot","batch":{"prefix":"LOT","first":first,"count":3,"minimum_width":5},
+        }))?;
+        edit(board,input,etchline::parts::get)
+    })).unwrap();
+}
+
+fn inspect_board_serial_batch(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["board-serial-batch", "1", "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_board_serial_batch_names_its_range_and_formatted_endpoints() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("batch.etch");
+    write_board_serial_fixture(&path, 7);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_board_serial_batch(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["batch_id"], "pilot");
+    assert_eq!(report["inputs"]["count"], 3);
+    assert_eq!(report["first_serial"], "LOT-00007");
+    assert_eq!(report["last_serial"], "LOT-00009");
+    assert_eq!(report["outcome"], "reserved");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
