@@ -4636,6 +4636,33 @@ impl Project {
         Ok(report)
     }
 
+    /// Record the reason for each continuity plan outcome and link it to its source check.
+    pub fn flying_probe_continuity_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.flying_probe.continuity_ids() {
+            let report = board
+                .flying_probe
+                .continuity_report(board, revision, name)?;
+            let message = match report["outcome"].as_str() {
+                Some("anchor_not_on_net") => {
+                    "The nominated anchor pad is outside the resolved net."
+                }
+                Some("no_peer_endpoint") => "The anchor has no other endpoint on its resolved net.",
+                _ => "The plan pairs its anchor with every other endpoint on the resolved net.",
+            };
+            findings.push(serde_json::json!({
+                "check_id":name,"net":report["resolved_net"],"anchor_pad":report["inputs"]["anchor_pad"],
+                "outcome":report["outcome"],"message":message,
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,"reports":reports,"findings":findings,
+        }))
+    }
+
     /// Plan a continuity measurement from the anchor to each other endpoint on the net.
     pub fn flying_probe_continuity_report(
         &self,

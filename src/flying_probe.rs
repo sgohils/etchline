@@ -224,6 +224,10 @@ impl FlyingProbe {
         }))
     }
 
+    pub(crate) fn continuity_ids(&self) -> impl Iterator<Item = &str> {
+        self.continuity_checks.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_continuity_checks(&self) -> bool {
         !self.continuity_checks.is_empty()
     }

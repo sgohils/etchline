@@ -10044,3 +10044,54 @@ fn cli_flying_probe_reach_plans_are_isolated_across_projects() {
     assert_eq!(inspect_flying_probe_reach(&first), east);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_flying_continuity_finding_links_to_its_check_and_anchor() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("continuity.etch");
+    write_probe_coverage_fixture(&path, false);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(
+                json!({"op":"set_flying_probe_continuity","id":"ground-check","check":{
+                    "net":"GND","anchor_pad":"P1.GND",
+                }}),
+            )?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["flying-continuity-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("continuity-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["check_id"], report["check_id"]);
+    assert_eq!(finding["check_id"], "ground-check");
+    assert_eq!(finding["anchor_pad"], report["inputs"]["anchor_pad"]);
+    assert_eq!(finding["net"], "GND");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("every other endpoint")
+    );
+    assert_eq!(report["pairs"], json!([["P1.GND", "P2.GND"]]));
+    fs::remove_dir_all(workspace).unwrap();
+}
