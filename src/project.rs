@@ -17756,6 +17756,33 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_coupon_via_chain_names_its_missing_input() {
+        let mut project = coupon_via_chain_fixture();
+        let before = project.coupon_via_chain_report(2, "continuity").unwrap();
+        for field in ["rail_id", "coupon_id", "transitions", "links"] {
+            let mut input = coupon_via_chain_input();
+            input["chain"].as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(2, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 2);
+            assert!(project.coupon_via_chain_report(3, "continuity").is_err());
+            assert_eq!(
+                project.coupon_via_chain_report(2, "continuity").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn coupon_via_chain_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-coupon-via-chain-{}.etch",
