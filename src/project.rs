@@ -19664,6 +19664,33 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_flying_probe_visit_order_creates_no_successful_result() {
+        let mut project = flying_probe_visit_project(&["corner", "center"]);
+        let before = project.flying_probe_visit_report(1, "program").unwrap();
+        let mut input = flying_probe_visit_input(&["center", "corner"]);
+        input["plan"]
+            .as_object_mut()
+            .unwrap()
+            .remove("targets")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `targets`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.flying_probe_visit_report(2, "program").is_err());
+        assert_eq!(
+            project.flying_probe_visit_report(1, "program").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn flying_probe_visit_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-flying-visits-{}.etch",
