@@ -15,6 +15,8 @@ pub struct FabricationCoupons {
     via_chains: BTreeMap<String, ViaChain>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     registration_patterns: BTreeMap<String, RegistrationPattern>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    removal_boundaries: BTreeMap<String, RemovalBoundary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -60,6 +62,7 @@ impl FabricationCoupons {
             && !self.has_impedance_witnesses()
             && !self.has_via_chains()
             && !self.has_registration_patterns()
+            && !self.has_removal_boundaries()
     }
 
     fn rail(&self, name: &str) -> Result<&CouponRail> {
@@ -177,6 +180,10 @@ impl FabricationCoupons {
         }))
     }
 
+    pub(crate) fn has_removal_boundaries(&self) -> bool {
+        !self.removal_boundaries.is_empty()
+    }
+
     pub(crate) fn has_registration_patterns(&self) -> bool {
         !self.registration_patterns.is_empty()
     }
@@ -209,6 +216,10 @@ impl FabricationCoupons {
         for (name, pattern) in &self.registration_patterns {
             id(name)?;
             pattern.validate(board)?;
+        }
+        for (name, boundary) in &self.removal_boundaries {
+            id(name)?;
+            boundary.validate(self)?;
         }
         Ok(())
     }
@@ -475,6 +486,48 @@ impl SetCouponRegistration {
             .fabrication_coupons
             .registration_patterns
             .insert(self.id, self.pattern);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RemovalBoundary {
+    rail_id: String,
+    coupon_id: String,
+    bounds: Rect,
+}
+
+impl RemovalBoundary {
+    fn validate(&self, coupons: &FabricationCoupons) -> Result<()> {
+        coupons.coupon_bounds(&self.rail_id, &self.coupon_id)?;
+        validate_rect(self.bounds)
+    }
+}
+
+/// Save the intended removal boundary for a named coupon.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCouponRemovalBoundary {
+    id: String,
+    rail_id: String,
+    coupon_id: String,
+    bounds_mm: RectInput,
+}
+
+impl SetCouponRemovalBoundary {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let boundary = RemovalBoundary {
+            rail_id: self.rail_id,
+            coupon_id: self.coupon_id,
+            bounds: self.bounds_mm.resolve()?,
+        };
+        boundary.validate(&board.fabrication_coupons)?;
+        board
+            .fabrication_coupons
+            .removal_boundaries
+            .insert(self.id, boundary);
         Ok(())
     }
 }

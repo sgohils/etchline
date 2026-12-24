@@ -760,6 +760,11 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_coupon_removal_boundary",json!({
+            "id":name,"rail_id":name,"coupon_id":name,
+            "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],
+                "properties":{"min":point,"max":point}}
+        }), &["id","rail_id","coupon_id","bounds_mm"]),
         edit("set_coupon_registration",json!({
             "id":name,"pattern":{"type":"object","additionalProperties":false,
                 "required":["rail_id","coupon_id","markers"],"properties":{

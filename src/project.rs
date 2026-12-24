@@ -198,6 +198,7 @@ const COUPON_RAIL_FORMAT: u32 = 176;
 const COUPON_IMPEDANCE_WITNESS_FORMAT: u32 = 177;
 const COUPON_VIA_CHAIN_FORMAT: u32 = 178;
 const COUPON_REGISTRATION_FORMAT: u32 = 179;
+const COUPON_REMOVAL_FORMAT: u32 = 180;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -432,6 +433,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | COUPON_IMPEDANCE_WITNESS_FORMAT
             | COUPON_VIA_CHAIN_FORMAT
             | COUPON_REGISTRATION_FORMAT
+            | COUPON_REMOVAL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -454,7 +456,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 177] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 178] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -638,6 +640,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 177] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            COUPON_REMOVAL_FORMAT,
+            "coupon_removal_boundaries",
+            board.fabrication_coupons.has_removal_boundaries(),
         ),
         (
             COUPON_REGISTRATION_FORMAT,
@@ -6018,6 +6025,7 @@ impl Project {
                 | COUPON_IMPEDANCE_WITNESS_FORMAT
                 | COUPON_VIA_CHAIN_FORMAT
                 | COUPON_REGISTRATION_FORMAT
+                | COUPON_REMOVAL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6309,6 +6317,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < COUPON_REMOVAL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fabrication_coupons.has_removal_boundaries())
+        {
+            return Err("coupon removal boundaries require Etchline project format 180".into());
         }
         if project.format < COUPON_REGISTRATION_FORMAT
             && project
@@ -17902,6 +17918,42 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn coupon_removal_input(bottom_mm: i32) -> serde_json::Value {
+        serde_json::json!({"op":"set_coupon_removal_boundary","id":"trim","rail_id":"north",
+            "coupon_id":"witness","bounds_mm":{"min":[1,bottom_mm],"max":[9,16]}})
+    }
+
+    fn coupon_removal_fixture() -> Project {
+        let mut project = coupon_rail_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(coupon_removal_input(12))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn coupon_removal_boundary_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-coupon-removal-{}.etch",
+            std::process::id()
+        ));
+        let project = coupon_removal_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, COUPON_REMOVAL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().fabrication_coupons).unwrap();
+        assert_eq!(
+            inputs["removal_boundaries"]["trim"],
+            serde_json::json!({
+                "rail_id":"north","coupon_id":"witness","bounds":{"min":[1000,12000],"max":[9000,16000]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
