@@ -19189,6 +19189,30 @@ mod tests {
     }
 
     #[test]
+    fn missing_fixture_support_diameter_leaves_the_project_unchanged() {
+        let mut project = fixture_support_project();
+        let before = project.fixture_support_report(1, "brace").unwrap();
+        let mut input = fixture_support_input([8000, 4000]);
+        input["post"]
+            .as_object_mut()
+            .unwrap()
+            .remove("diameter_um")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `diameter_um`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.fixture_support_report(2, "brace").is_err());
+        assert_eq!(project.fixture_support_report(1, "brace").unwrap(), before);
+    }
+
+    #[test]
     fn fixture_support_post_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-fixture-support-{}.etch",
