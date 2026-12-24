@@ -1090,3 +1090,39 @@ with ZipFile("flat.zip") as evidence:
     assert json.loads(evidence.read("fold-flat-outcome.json")) == report
 PYTHON
 ```
+
+## Review via fill beneath a declared ball land
+
+Associate a via with a solder ball land and record its fill state. The
+inspection checks that the via reaches the land face and that its center lies
+inside the land. When the recorded fill state is open, the report requests
+review and includes the via and ball IDs.
+
+```sh etchline-verify
+cat > hdi.json <<'JSON'
+[
+  {"op":"footprint","id":"BALL","revision":1,"description":"Synthetic ball land","source":"Etchline",
+    "assembly":"smd","pads":{"A1":{"at":[0,0],"diameter":0.8}}},
+  {"op":"place","id":"U1","part":"BALL","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+  {"op":"connect","net":"SIGNAL","pads":["U1.A1"]},
+  {"op":"via","id":"V1","net":"SIGNAL","at":[5,5],"diameter":0.5,"drill":0.2},
+  {"op":"set_hdi_via_fill_requirement","id":"under-ball","requirement":{"via_id":"V1","ball_pad":"U1.A1","fill":"open"}}
+]
+JSON
+etchline apply hdi.etch 0 hdi.json
+etchline tx hdi.etch hdi-via-fill 1 under-ball fill.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["inputs"]["via_id"] == "V1"
+assert report["inputs"]["ball_pad"] == "U1.A1"
+assert report["under_ball"] is True
+assert report["outcome"] == "needs_review"
+with ZipFile("fill.zip") as evidence:
+    assert json.loads(evidence.read("hdi-via-fill-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("hdi-via-fill-outcome.json")) == report
+PYTHON
+```
