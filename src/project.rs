@@ -193,6 +193,7 @@ const HDI_LAMINATION_PLAN_FORMAT: u32 = 171;
 const HDI_LASER_DRILL_FORMAT: u32 = 172;
 const HDI_CAPTURE_STACK_FORMAT: u32 = 173;
 const HDI_STAGGER_CHECK_FORMAT: u32 = 174;
+const HDI_VIA_FILL_FORMAT: u32 = 175;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -422,6 +423,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | HDI_LASER_DRILL_FORMAT
             | HDI_CAPTURE_STACK_FORMAT
             | HDI_STAGGER_CHECK_FORMAT
+            | HDI_VIA_FILL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -444,7 +446,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 172] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 173] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -628,6 +630,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 172] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            HDI_VIA_FILL_FORMAT,
+            "hdi_via_fill_requirements",
+            board.hdi_construction.has_fill_requirements(),
         ),
         (
             HDI_STAGGER_CHECK_FORMAT,
@@ -5865,6 +5872,7 @@ impl Project {
                 | HDI_LASER_DRILL_FORMAT
                 | HDI_CAPTURE_STACK_FORMAT
                 | HDI_STAGGER_CHECK_FORMAT
+                | HDI_VIA_FILL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6156,6 +6164,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < HDI_VIA_FILL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.hdi_construction.has_fill_requirements())
+        {
+            return Err("HDI via fill requirements require Etchline project format 175".into());
         }
         if project.format < HDI_STAGGER_CHECK_FORMAT
             && project
@@ -17372,6 +17388,47 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn hdi_via_fill_input(fill: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_hdi_via_fill_requirement","id":"under-ball","requirement":{
+            "via_id":"V1","ball_pad":"U1.A1","fill":fill,
+        }})
+    }
+
+    fn hdi_via_fill_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                json!({"op":"footprint","id":"BALL","revision":1,"description":"Synthetic ball land","source":"Etchline",
+                    "assembly":"smd","pads":{"A1":{"at":[0,0],"diameter":0.8}}}),
+                json!({"op":"place","id":"U1","part":"BALL","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+                json!({"op":"connect","net":"SIGNAL","pads":["U1.A1"]}),
+                json!({"op":"via","id":"V1","net":"SIGNAL","at":[5,5],"diameter":0.5,"drill":0.2}),
+                hdi_via_fill_input("open"),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn hdi_via_fill_requirement_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-hdi-fill-{}.etch", std::process::id()));
+        let project = hdi_via_fill_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, HDI_VIA_FILL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().hdi_construction).unwrap();
+        assert_eq!(
+            inputs["via_fill_requirements"]["under-ball"],
+            hdi_via_fill_input("open")["requirement"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

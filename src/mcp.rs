@@ -759,6 +759,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_hdi_via_fill_requirement",json!({
+            "id":name,"requirement":{"type":"object","additionalProperties":false,
+                "required":["via_id","ball_pad","fill"],"properties":{
+                    "via_id":name,"ball_pad":text,"fill":{"enum":["open","filled","unspecified"]}
+                }}
+        }), &["id","requirement"]),
         edit("set_hdi_stagger_check",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["drills","centers_um","minimum_um"],"properties":{

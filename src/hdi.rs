@@ -15,6 +15,8 @@ pub struct HdiConstruction {
     capture_stacks: BTreeMap<String, CaptureStack>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     stagger_checks: BTreeMap<String, StaggerCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    via_fill_requirements: BTreeMap<String, ViaFillRequirement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -83,6 +85,7 @@ impl HdiConstruction {
             && !self.has_laser_drills()
             && !self.has_capture_stacks()
             && !self.has_stagger_checks()
+            && !self.has_fill_requirements()
     }
 
     fn plan(&self, name: &str) -> Result<&LaminationPlan> {
@@ -220,6 +223,10 @@ impl HdiConstruction {
         }))
     }
 
+    pub(crate) fn has_fill_requirements(&self) -> bool {
+        !self.via_fill_requirements.is_empty()
+    }
+
     pub(crate) fn has_stagger_checks(&self) -> bool {
         !self.stagger_checks.is_empty()
     }
@@ -252,6 +259,10 @@ impl HdiConstruction {
         for (name, check) in &self.stagger_checks {
             id(name)?;
             check.validate(self)?;
+        }
+        for (name, requirement) in &self.via_fill_requirements {
+            id(name)?;
+            requirement.validate(board)?;
         }
         Ok(())
     }
@@ -433,6 +444,52 @@ impl SetHdiStaggerCheck {
             .hdi_construction
             .stagger_checks
             .insert(self.id, self.check);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ViaFillRequirement {
+    via_id: String,
+    ball_pad: String,
+    fill: ViaFillState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ViaFillState {
+    Open,
+    Filled,
+    Unspecified,
+}
+
+impl ViaFillRequirement {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !board.vias.contains_key(&self.via_id) {
+            return Err(format!("unknown via fill requirement target {:?}", self.via_id).into());
+        }
+        board.pad(&self.ball_pad)?;
+        Ok(())
+    }
+}
+
+/// Record the fill state of a via at a declared solder ball land.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHdiViaFillRequirement {
+    id: String,
+    requirement: ViaFillRequirement,
+}
+
+impl SetHdiViaFillRequirement {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.requirement.validate(board)?;
+        board
+            .hdi_construction
+            .via_fill_requirements
+            .insert(self.id, self.requirement);
         Ok(())
     }
 }
