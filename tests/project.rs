@@ -9612,3 +9612,25 @@ fn cli_probe_coverage_names_the_objective_and_nominated_pads() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_probe_coverage_objectives_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("partial.etch");
+    let second = workspace.join("complete.etch");
+    write_probe_coverage_fixture(&first, false);
+    write_probe_coverage_fixture(&second, true);
+    let partial = inspect_probe_coverage(&first);
+    let complete = inspect_probe_coverage(&second);
+    assert_eq!(partial["objective_id"], complete["objective_id"]);
+    assert_eq!(partial["outcome"], "incomplete");
+    assert_eq!(partial["covered_net_count"], 1);
+    assert_eq!(complete["outcome"], "covered");
+    assert_eq!(complete["covered_net_count"], 2);
+    assert_eq!(
+        complete["covered"][1],
+        serde_json::json!({"net":"SUPPLY","targets":["P1.POS"]})
+    );
+    assert_eq!(inspect_probe_coverage(&first), partial);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
