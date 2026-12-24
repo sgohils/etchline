@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+datamatrix = "0.3.3"
 earcutr = "0.5"
 font8x8 = "0.3.1"
 i_overlay = "9.2.0"

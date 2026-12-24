@@ -4531,6 +4531,11 @@ impl Project {
         Ok(report)
     }
 
+    /// Encode panel serials as Data Matrix symbols and decode the produced modules.
+    pub fn serial_data_matrix_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.board(revision)?.board_serials.matrix_reports(revision)
+    }
+
     /// Compare two revision-local renderings of the same human-readable legend.
     pub fn compare_serial_legends(
         &self,
@@ -18310,6 +18315,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn decoded_data_matrix_modules_reproduce_the_full_board_serial() {
+        let project = serial_matrix_fixture(false);
+        let reports = project.serial_data_matrix_reports(3).unwrap();
+        assert_eq!(reports.len(), 2);
+        for (report, expected) in reports.iter().zip(["PILOT-00007", "PILOT-00008"]) {
+            let modules: Vec<bool> = serde_json::from_value(report["modules"].clone()).unwrap();
+            let width = report["width"].as_u64().unwrap() as usize;
+            let height = report["height"].as_u64().unwrap() as usize;
+            assert_eq!(modules.len(), width * height);
+            let payload = datamatrix::DataMatrix::decode(&modules, width).unwrap();
+            assert_eq!(payload, expected.as_bytes());
+            assert_eq!(report["decoded"], expected);
+        }
     }
 
     #[test]

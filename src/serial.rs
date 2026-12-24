@@ -75,6 +75,27 @@ impl BoardSerials {
             .ok_or_else(|| format!("unknown panel serial mapping {name:?}").into())
     }
 
+    pub(crate) fn matrix_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        use datamatrix::{DataMatrix, SymbolList};
+
+        self.matrix_marks.iter().map(|(name,mark)| {
+            let serial = self.serial_for_cell(&mark.panel_id,&mark.cell_id)?;
+            let symbol = DataMatrix::encode(serial.as_bytes(),SymbolList::default())
+                .map_err(|error| format!("could not encode Data Matrix mark {name:?}: {error:?}"))?;
+            let bitmap = symbol.bitmap();
+            let decoded = DataMatrix::decode(bitmap.bits(),bitmap.width())
+                .map_err(|error| format!("could not decode Data Matrix mark {name:?}: {error:?}"))?;
+            let payload = String::from_utf8(decoded)?;
+            if payload != serial {
+                return Err(format!("Data Matrix mark {name:?} decoded a different serial").into());
+            }
+            Ok(serde_json::json!({
+                "revision":revision,"mark_id":name,"inputs":mark,"serial":serial,"decoded":payload,
+                "width":bitmap.width(),"height":bitmap.height(),"modules":bitmap.bits(),
+            }))
+        }).collect()
+    }
+
     pub(crate) fn legend_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let legend = self
             .legends
