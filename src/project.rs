@@ -18249,6 +18249,30 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_serial_legend_names_its_required_inputs() {
+        let mut project = serial_legend_fixture();
+        let before = project.serial_legend_report(3, "label").unwrap();
+        for field in ["panel_id", "cell_id", "label_prefix", "height_um"] {
+            let mut input = serial_legend_input("Board ");
+            input["legend"].as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(3, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 3);
+            assert!(project.serial_legend_report(4, "label").is_err());
+            assert_eq!(project.serial_legend_report(3, "label").unwrap(), before);
+        }
+    }
+
+    #[test]
     fn human_readable_serial_legend_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-serial-legend-{}.etch",
