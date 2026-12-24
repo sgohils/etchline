@@ -19530,6 +19530,36 @@ mod tests {
     }
 
     #[test]
+    fn flying_probe_lift_follows_undo_and_checkpoint_restore() {
+        let mut project = flying_probe_lift_project(900);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(flying_probe_lift_input(1500))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "high-traverse".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "high-traverse").unwrap();
+        let restored = project.head();
+        for (revision, height) in [(undone, 900), (restored, 1500)] {
+            let fresh = flying_probe_lift_project(height);
+            let mut expected = fresh.flying_probe_lift_report(1, "traverse").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .flying_probe_lift_report(revision, "traverse")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn flying_probe_lift_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-flying-lift-{}.etch", std::process::id()));
