@@ -200,6 +200,7 @@ const COUPON_VIA_CHAIN_FORMAT: u32 = 178;
 const COUPON_REGISTRATION_FORMAT: u32 = 179;
 const COUPON_REMOVAL_FORMAT: u32 = 180;
 const BOARD_SERIAL_BATCH_FORMAT: u32 = 181;
+const PANEL_SERIAL_MAPPING_FORMAT: u32 = 182;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -436,6 +437,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | COUPON_REGISTRATION_FORMAT
             | COUPON_REMOVAL_FORMAT
             | BOARD_SERIAL_BATCH_FORMAT
+            | PANEL_SERIAL_MAPPING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -458,7 +460,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 179] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 180] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -642,6 +644,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 179] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PANEL_SERIAL_MAPPING_FORMAT,
+            "panel_serial_mappings",
+            board.board_serials.has_panel_mappings(),
         ),
         (
             BOARD_SERIAL_BATCH_FORMAT,
@@ -5613,7 +5620,7 @@ impl Project {
         board.fold_inspection.validate(&board)?;
         board.hdi_construction.validate(&board)?;
         board.fabrication_coupons.validate(&board)?;
-        board.board_serials.validate()?;
+        board.board_serials.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6079,6 +6086,7 @@ impl Project {
                 | COUPON_REGISTRATION_FORMAT
                 | COUPON_REMOVAL_FORMAT
                 | BOARD_SERIAL_BATCH_FORMAT
+                | PANEL_SERIAL_MAPPING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6370,6 +6378,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PANEL_SERIAL_MAPPING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.board_serials.has_panel_mappings())
+        {
+            return Err("panel serial mappings require Etchline project format 182".into());
         }
         if project.format < BOARD_SERIAL_BATCH_FORMAT
             && project
@@ -7711,7 +7727,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.fold_inspection.validate(board)?;
     board.hdi_construction.validate(board)?;
     board.fabrication_coupons.validate(board)?;
-    board.board_serials.validate()?;
+    board.board_serials.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -18069,6 +18085,45 @@ mod tests {
             .unwrap_err();
         assert!(error.to_string().contains("overlap"));
         assert_eq!(project.head(), 1);
+    }
+
+    fn panel_serial_input(rotation: u16) -> serde_json::Value {
+        serde_json::json!({"op":"set_panel_serial_mapping","id":"panel-a","panel":{
+            "batch_id":"first","rows":1,"columns":2,"rotations_deg":{"R01C02":rotation},
+            "slots":{"R01C01":0,"R01C02":1},
+        }})
+    }
+
+    fn panel_serial_fixture() -> Project {
+        let mut project = board_serial_batch_fixture();
+        project
+            .apply(1, |board| {
+                for input in [
+                    serde_json::json!({"op":"outline","min":[0,0],"max":[10,10]}),
+                    panel_serial_input(0),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn panel_serial_mapping_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-panel-serial-{}.etch", std::process::id()));
+        let project = panel_serial_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PANEL_SERIAL_MAPPING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().board_serials).unwrap();
+        assert_eq!(
+            inputs["panel_mappings"]["panel-a"],
+            panel_serial_input(0)["panel"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

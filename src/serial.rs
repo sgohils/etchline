@@ -2,13 +2,15 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct BoardSerials {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     batches: BTreeMap<String, SerialBatch>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    panel_mappings: BTreeMap<String, PanelSerialMapping>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -51,7 +53,7 @@ impl SerialBatch {
 
 impl BoardSerials {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_batches()
+        !self.has_batches() && !self.has_panel_mappings()
     }
 
     fn batch(&self, name: &str) -> Result<&SerialBatch> {
@@ -70,16 +72,24 @@ impl BoardSerials {
         }))
     }
 
+    pub(crate) fn has_panel_mappings(&self) -> bool {
+        !self.panel_mappings.is_empty()
+    }
+
     pub(crate) fn has_batches(&self) -> bool {
         !self.batches.is_empty()
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         let mut ordered = Vec::with_capacity(self.batches.len());
         for (name, batch) in &self.batches {
             id(name)?;
             batch.validate()?;
             ordered.push((&batch.prefix, batch.first, name, batch.last()?));
+        }
+        for (name, panel) in &self.panel_mappings {
+            id(name)?;
+            panel.validate(board)?;
         }
         ordered.sort();
         for pair in ordered.windows(2) {
@@ -118,6 +128,62 @@ impl SetBoardSerialBatch {
             }
         }
         batches.insert(self.id, self.batch);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PanelSerialMapping {
+    batch_id: String,
+    rows: u16,
+    columns: u16,
+    rotations_deg: BTreeMap<String, u16>,
+    slots: BTreeMap<String, u32>,
+}
+
+impl PanelSerialMapping {
+    fn cells(&self, board: &Board) -> Result<Vec<crate::fab::panel::SerialCell>> {
+        crate::fab::panel::serial_cells(board, self.rows, self.columns, &self.rotations_deg)
+    }
+
+    fn validate(&self, board: &Board) -> Result<()> {
+        let batch = board.board_serials.batch(&self.batch_id)?;
+        let cells: BTreeSet<_> = self.cells(board)?.into_iter().map(|cell| cell.id).collect();
+        let mut slots = BTreeSet::new();
+        if self.slots.is_empty() {
+            return Err("a panel serial mapping needs at least one cell assignment".into());
+        }
+        for (cell, slot) in &self.slots {
+            if !cells.contains(cell) {
+                return Err(format!("unknown panel serial cell {cell:?}").into());
+            }
+            if *slot >= batch.count || !slots.insert(slot) {
+                return Err(
+                    "panel serial slots must be unique offsets within the selected batch".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Bind stable native panel cell IDs to offsets within a serial batch.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPanelSerialMapping {
+    id: String,
+    panel: PanelSerialMapping,
+}
+
+impl SetPanelSerialMapping {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.panel.validate(board)?;
+        board
+            .board_serials
+            .panel_mappings
+            .insert(self.id, self.panel);
         Ok(())
     }
 }

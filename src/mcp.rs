@@ -760,6 +760,16 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_panel_serial_mapping",json!({
+            "id":name,"panel":{"type":"object","additionalProperties":false,
+                "required":["batch_id","rows","columns","rotations_deg","slots"],"properties":{
+                    "batch_id":name,"rows":{"type":"integer","minimum":1,"maximum":32},
+                    "columns":{"type":"integer","minimum":1,"maximum":32},
+                    "rotations_deg":{"type":"object","additionalProperties":{"enum":[0,90,180,270]}},
+                    "slots":{"type":"object","minProperties":1,"maxProperties":100,
+                        "additionalProperties":{"type":"integer","minimum":0,"maximum":4294967295u64}}
+                }}
+        }), &["id","panel"]),
         edit("set_board_serial_batch",json!({
             "id":name,"batch":{"type":"object","additionalProperties":false,
                 "required":["prefix","first","count","minimum_width"],"properties":{

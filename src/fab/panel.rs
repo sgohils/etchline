@@ -20,7 +20,7 @@ pub fn compare_recipe_records(first: &Value, second: &Value) -> RecipeComparison
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
     #[serde(default)]
@@ -57,6 +57,31 @@ pub(crate) struct Input {
     #[serde(default)]
     instance_offsets_mm: std::collections::BTreeMap<String, [f64; 2]>,
     minimum_joint_coverage_mm: Option<f64>,
+}
+
+pub(crate) struct SerialCell {
+    pub(crate) id: String,
+}
+
+pub(crate) fn serial_cells(
+    board: &Board,
+    rows: u16,
+    columns: u16,
+    rotations: &std::collections::BTreeMap<String, u16>,
+) -> Result<Vec<SerialCell>> {
+    let input = Input {
+        rows,
+        columns,
+        instance_rotations: rotations.clone(),
+        allowed_assembly_rotations_deg: default_assembly_rotations(),
+        ..Default::default()
+    };
+    Ok(input
+        .layout(board)?
+        .instances
+        .into_iter()
+        .map(|instance| SerialCell { id: instance.id })
+        .collect())
 }
 
 fn default_assembly_rotations() -> Vec<u16> {
