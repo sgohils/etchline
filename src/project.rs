@@ -18583,6 +18583,28 @@ mod tests {
     }
 
     #[test]
+    fn probe_tip_clearance_follows_undo_and_checkpoint_restore() {
+        let mut project = probe_coverage_fixture();
+        apply_probe_tip_input(&mut project, 4000);
+        apply_probe_tip_input(&mut project, 500);
+        project.checkpoint(3, "narrow-tip".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project.head();
+        project.restore(undone, "narrow-tip").unwrap();
+        let restored = project.head();
+        for (revision, diameter) in [(undone, 4000), (restored, 500)] {
+            let mut fresh = probe_coverage_fixture();
+            apply_probe_tip_input(&mut fresh, diameter);
+            let mut expected = fresh.probe_tip_report(2, "power-tip").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.probe_tip_report(revision, "power-tip").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn probe_tip_clearance_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-probe-tip-{}.etch", std::process::id()));
