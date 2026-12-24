@@ -1,0 +1,99 @@
+//! Project-local manufacturing serial ranges.
+
+use crate::model::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BoardSerials {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    batches: BTreeMap<String, SerialBatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SerialBatch {
+    prefix: String,
+    first: u64,
+    count: u32,
+    minimum_width: u8,
+}
+
+impl SerialBatch {
+    fn last(&self) -> Result<u64> {
+        let additional = self
+            .count
+            .checked_sub(1)
+            .ok_or("a serial batch must reserve at least one number")?;
+        self.first
+            .checked_add(u64::from(additional))
+            .ok_or_else(|| "serial batch exceeds u64 numbering".into())
+    }
+
+    fn validate(&self) -> Result<()> {
+        id(&self.prefix)?;
+        if !(1..=20).contains(&self.minimum_width) {
+            return Err("serial minimum_width must be from 1 to 20 digits".into());
+        }
+        self.last()?;
+        Ok(())
+    }
+}
+
+impl BoardSerials {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.has_batches()
+    }
+
+    pub(crate) fn has_batches(&self) -> bool {
+        !self.batches.is_empty()
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        let mut ordered = Vec::with_capacity(self.batches.len());
+        for (name, batch) in &self.batches {
+            id(name)?;
+            batch.validate()?;
+            ordered.push((&batch.prefix, batch.first, name, batch.last()?));
+        }
+        ordered.sort();
+        for pair in ordered.windows(2) {
+            let [(prefix, _, earlier, last), (next_prefix, first, later, _)] = pair else {
+                unreachable!("a pair window contains two batches")
+            };
+            if prefix == next_prefix && first <= last {
+                return Err(format!("serial batches {earlier:?} and {later:?} overlap").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Reserve an inclusive manufacturing serial batch.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBoardSerialBatch {
+    id: String,
+    batch: SerialBatch,
+}
+
+impl SetBoardSerialBatch {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.batch.validate()?;
+        let batches = &mut board.board_serials.batches;
+        let last = self.batch.last()?;
+        for (name, batch) in batches.iter() {
+            if name != &self.id
+                && batch.prefix == self.batch.prefix
+                && batch.first <= last
+                && self.batch.first <= batch.last()?
+            {
+                return Err(format!("serial batches {name:?} and {:?} overlap", self.id).into());
+            }
+        }
+        batches.insert(self.id, self.batch);
+        Ok(())
+    }
+}

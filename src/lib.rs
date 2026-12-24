@@ -42,6 +42,7 @@ pub mod route_edit;
 pub mod router;
 pub mod rules;
 pub mod schematic;
+pub mod serial;
 pub mod silk;
 pub mod spice;
 pub mod spice_model;

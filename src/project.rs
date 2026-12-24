@@ -199,6 +199,7 @@ const COUPON_IMPEDANCE_WITNESS_FORMAT: u32 = 177;
 const COUPON_VIA_CHAIN_FORMAT: u32 = 178;
 const COUPON_REGISTRATION_FORMAT: u32 = 179;
 const COUPON_REMOVAL_FORMAT: u32 = 180;
+const BOARD_SERIAL_BATCH_FORMAT: u32 = 181;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -434,6 +435,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | COUPON_VIA_CHAIN_FORMAT
             | COUPON_REGISTRATION_FORMAT
             | COUPON_REMOVAL_FORMAT
+            | BOARD_SERIAL_BATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -456,7 +458,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 178] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 179] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -640,6 +642,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 178] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BOARD_SERIAL_BATCH_FORMAT,
+            "board_serial_batches",
+            board.board_serials.has_batches(),
         ),
         (
             COUPON_REMOVAL_FORMAT,
@@ -5595,6 +5602,7 @@ impl Project {
         board.fold_inspection.validate(&board)?;
         board.hdi_construction.validate(&board)?;
         board.fabrication_coupons.validate(&board)?;
+        board.board_serials.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6059,6 +6067,7 @@ impl Project {
                 | COUPON_VIA_CHAIN_FORMAT
                 | COUPON_REGISTRATION_FORMAT
                 | COUPON_REMOVAL_FORMAT
+                | BOARD_SERIAL_BATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6350,6 +6359,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BOARD_SERIAL_BATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.board_serials.has_batches())
+        {
+            return Err("serial batches require Etchline project format 181".into());
         }
         if project.format < COUPON_REMOVAL_FORMAT
             && project
@@ -7683,6 +7700,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.fold_inspection.validate(board)?;
     board.hdi_construction.validate(board)?;
     board.fabrication_coupons.validate(board)?;
+    board.board_serials.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -17997,6 +18015,49 @@ mod tests {
         let blocked = project.coupon_removal_report(3, "trim").unwrap();
         assert_eq!(blocked["outcome"], "product_overlap");
         assert_eq!(blocked["before"], blocked["after"]);
+    }
+
+    fn board_serial_batch_input(name: &str, first: u64, count: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_board_serial_batch","id":name,
+            "batch":{"prefix":"PILOT","first":first,"count":count,"minimum_width":5}})
+    }
+
+    fn board_serial_batch_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    board_serial_batch_input("first", 7, 3),
+                    board_serial_batch_input("second", 10, 3),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn board_serial_batch_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-serial-batches-{}.etch",
+            std::process::id()
+        ));
+        let project = board_serial_batch_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BOARD_SERIAL_BATCH_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().board_serials).unwrap();
+        assert_eq!(
+            inputs["batches"]["first"],
+            board_serial_batch_input("first", 7, 3)["batch"]
+        );
+        assert_eq!(
+            inputs["batches"]["second"],
+            board_serial_batch_input("second", 10, 3)["batch"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

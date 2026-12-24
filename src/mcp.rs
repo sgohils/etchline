@@ -760,6 +760,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_board_serial_batch",json!({
+            "id":name,"batch":{"type":"object","additionalProperties":false,
+                "required":["prefix","first","count","minimum_width"],"properties":{
+                    "prefix":name,"first":{"type":"integer","minimum":0},
+                    "count":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                    "minimum_width":{"type":"integer","minimum":1,"maximum":20}
+                }}
+        }), &["id","batch"]),
         edit("set_coupon_removal_boundary",json!({
             "id":name,"rail_id":name,"coupon_id":name,
             "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],
