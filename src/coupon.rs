@@ -2,7 +2,7 @@
 
 use crate::model::{Board, LIMIT, Point, Rect, RectInput, Result, Track, id, point};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -11,6 +11,8 @@ pub struct FabricationCoupons {
     rails: BTreeMap<String, CouponRail>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     impedance_witnesses: BTreeMap<String, ImpedanceWitness>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    via_chains: BTreeMap<String, ViaChain>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -52,7 +54,7 @@ impl CouponRail {
 
 impl FabricationCoupons {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_rails() && !self.has_impedance_witnesses()
+        !self.has_rails() && !self.has_impedance_witnesses() && !self.has_via_chains()
     }
 
     fn rail(&self, name: &str) -> Result<&CouponRail> {
@@ -116,6 +118,10 @@ impl FabricationCoupons {
         }))
     }
 
+    pub(crate) fn has_via_chains(&self) -> bool {
+        !self.via_chains.is_empty()
+    }
+
     pub(crate) fn has_impedance_witnesses(&self) -> bool {
         !self.impedance_witnesses.is_empty()
     }
@@ -132,6 +138,10 @@ impl FabricationCoupons {
         for (name, witness) in &self.impedance_witnesses {
             id(name)?;
             witness.validate(board)?;
+        }
+        for (name, chain) in &self.via_chains {
+            id(name)?;
+            chain.validate(board)?;
         }
         Ok(())
     }
@@ -230,6 +240,103 @@ impl SetCouponImpedanceWitness {
             .fabrication_coupons
             .impedance_witnesses
             .insert(self.id, witness);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ViaChain {
+    rail_id: String,
+    coupon_id: String,
+    transitions: Vec<ViaTransition>,
+    links: Vec<CouponLink>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ViaTransition {
+    id: String,
+    at_um: Point,
+    from_layer: String,
+    to_layer: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CouponLink {
+    from_um: Point,
+    to_um: Point,
+    layer: String,
+}
+
+impl ViaChain {
+    fn validate(&self, board: &Board) -> Result<()> {
+        let bounds = board
+            .fabrication_coupons
+            .coupon_bounds(&self.rail_id, &self.coupon_id)?;
+        if !(1..=256).contains(&self.transitions.len())
+            || self.links.len() + 1 != self.transitions.len()
+        {
+            return Err(
+                "a coupon via chain requires 1 to 256 transitions and one link per adjacent pair"
+                    .into(),
+            );
+        }
+        let layers: BTreeSet<_> = board.copper_layer_names().collect();
+        let contains = |point: Point| {
+            (0..2).all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&point[axis]))
+        };
+        let mut ids = BTreeSet::new();
+        for via in &self.transitions {
+            id(&via.id)?;
+            if !ids.insert(&via.id) || !contains(via.at_um) {
+                return Err(
+                    "coupon via transitions require distinct IDs and centers within the coupon"
+                        .into(),
+                );
+            }
+            if via.from_layer == via.to_layer
+                || !layers.contains(via.from_layer.as_str())
+                || !layers.contains(via.to_layer.as_str())
+            {
+                return Err(format!(
+                    "coupon via transition {:?} must join two distinct copper layers",
+                    via.id
+                )
+                .into());
+            }
+        }
+        for link in &self.links {
+            if !layers.contains(link.layer.as_str())
+                || !contains(link.from_um)
+                || !contains(link.to_um)
+            {
+                return Err(
+                    "coupon link endpoints must be on a known layer within the coupon".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Declare ordered coupon via transitions and their straight centerline links.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCouponViaChain {
+    id: String,
+    chain: ViaChain,
+}
+
+impl SetCouponViaChain {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.chain.validate(board)?;
+        board
+            .fabrication_coupons
+            .via_chains
+            .insert(self.id, self.chain);
         Ok(())
     }
 }

@@ -196,6 +196,7 @@ const HDI_STAGGER_CHECK_FORMAT: u32 = 174;
 const HDI_VIA_FILL_FORMAT: u32 = 175;
 const COUPON_RAIL_FORMAT: u32 = 176;
 const COUPON_IMPEDANCE_WITNESS_FORMAT: u32 = 177;
+const COUPON_VIA_CHAIN_FORMAT: u32 = 178;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -428,6 +429,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | HDI_VIA_FILL_FORMAT
             | COUPON_RAIL_FORMAT
             | COUPON_IMPEDANCE_WITNESS_FORMAT
+            | COUPON_VIA_CHAIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -450,7 +452,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 175] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 176] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -634,6 +636,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 175] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            COUPON_VIA_CHAIN_FORMAT,
+            "coupon_via_chains",
+            board.fabrication_coupons.has_via_chains(),
         ),
         (
             COUPON_IMPEDANCE_WITNESS_FORMAT,
@@ -5942,6 +5949,7 @@ impl Project {
                 | HDI_VIA_FILL_FORMAT
                 | COUPON_RAIL_FORMAT
                 | COUPON_IMPEDANCE_WITNESS_FORMAT
+                | COUPON_VIA_CHAIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6233,6 +6241,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < COUPON_VIA_CHAIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fabrication_coupons.has_via_chains())
+        {
+            return Err("coupon via chains require Etchline project format 178".into());
         }
         if project.format < COUPON_IMPEDANCE_WITNESS_FORMAT
             && project
@@ -17646,6 +17662,52 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn coupon_via_chain_input() -> serde_json::Value {
+        use serde_json::json;
+        let transitions: Vec<_> = (0..10).map(|index| {
+            let (from,to) = if index % 2 == 0 { ("top","bottom") } else { ("bottom","top") };
+            json!({"id":format!("V{index}"),"at_um":[2500+500*index,14000],"from_layer":from,"to_layer":to})
+        }).collect();
+        let links: Vec<_> = (0..9)
+            .map(|index| {
+                json!({"from_um":[2500+500*index,14000],"to_um":[3000+500*index,14000],
+                "layer":if index % 2 == 0 { "bottom" } else { "top" }})
+            })
+            .collect();
+        json!({"op":"set_coupon_via_chain","id":"continuity","chain":{
+            "rail_id":"north","coupon_id":"witness","transitions":transitions,"links":links,
+        }})
+    }
+
+    fn coupon_via_chain_fixture() -> Project {
+        let mut project = coupon_rail_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(coupon_via_chain_input())?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn coupon_via_chain_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-coupon-via-chain-{}.etch",
+            std::process::id()
+        ));
+        let project = coupon_via_chain_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, COUPON_VIA_CHAIN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().fabrication_coupons).unwrap();
+        assert_eq!(
+            inputs["via_chains"]["continuity"],
+            coupon_via_chain_input()["chain"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

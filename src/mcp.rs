@@ -60,6 +60,7 @@ fn edit_registry(shapes: Vec<Value>) -> Value {
 }
 
 fn build_full_tools() -> Value {
+    let coupon_point_um = json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":-200000,"maximum":200000}});
     let point = json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2});
     let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
         "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
@@ -759,6 +760,20 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_coupon_via_chain",json!({
+            "id":name,"chain":{"type":"object","additionalProperties":false,
+                "required":["rail_id","coupon_id","transitions","links"],"properties":{
+                    "rail_id":name,"coupon_id":name,
+                    "transitions":{"type":"array","minItems":1,"maxItems":256,"items":{
+                        "type":"object","additionalProperties":false,"required":["id","at_um","from_layer","to_layer"],
+                        "properties":{"id":name,"at_um":coupon_point_um,"from_layer":name,"to_layer":name}
+                    }},
+                    "links":{"type":"array","maxItems":255,"items":{
+                        "type":"object","additionalProperties":false,"required":["from_um","to_um","layer"],
+                        "properties":{"from_um":coupon_point_um,"to_um":coupon_point_um,"layer":name}
+                    }}
+                }}
+        }), &["id","chain"]),
         edit("set_coupon_impedance_witness",json!({
             "id":name,"rail_id":name,"coupon_id":name,"source_track_id":name,"origin_mm":point
         }), &["id","rail_id","coupon_id","source_track_id","origin_mm"]),
