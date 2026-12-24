@@ -135,6 +135,7 @@ impl BoardSerials {
                 Some(serde_json::json!({
                     "cell_id":cell.id,"rotation_deg":cell.rotation_deg,"offset_um":cell.offset_um,
                     "slot":slot,"number":number,"serial":batch.format_number(number),
+                "retired":self.is_retired(&batch.prefix,number),
                 }))
             })
             .collect();
@@ -150,6 +151,27 @@ impl BoardSerials {
             "revision":revision,"batch_id":name,"inputs":batch,"last":last,
             "first_serial":batch.format_number(batch.first),"last_serial":batch.format_number(last),
             "outcome":"reserved",
+        }))
+    }
+
+    fn is_retired(&self, prefix: &str, number: u64) -> bool {
+        self.retirements
+            .values()
+            .any(|entry| entry.prefix == prefix && entry.number == number)
+    }
+
+    pub(crate) fn preserve_retirements_from(&mut self, previous: &Self) {
+        self.retirements.extend(previous.retirements.clone());
+    }
+
+    pub(crate) fn retirement_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let entry = self
+            .retirements
+            .get(name)
+            .ok_or_else(|| format!("unknown serial retirement {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"retirement_id":name,"record":entry,
+            "outcome":"retired","reentry_blocked":true,
         }))
     }
 
@@ -236,8 +258,17 @@ impl SetBoardSerialBatch {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
         self.batch.validate()?;
-        let batches = &mut board.board_serials.batches;
+        let serials = &mut board.board_serials;
         let last = self.batch.last()?;
+        if serials.batches.get(&self.id) != Some(&self.batch)
+            && serials.retirements.values().any(|entry| {
+                entry.prefix == self.batch.prefix
+                    && (self.batch.first..=last).contains(&entry.number)
+            })
+        {
+            return Err("a retired serial cannot reenter batch allocation".into());
+        }
+        let batches = &mut serials.batches;
         for (name, batch) in batches.iter() {
             if name != &self.id
                 && batch.prefix == self.batch.prefix
@@ -300,6 +331,16 @@ impl SetPanelSerialMapping {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
         self.panel.validate(board)?;
+        let serials = &board.board_serials;
+        let batch = serials.batch(&self.panel.batch_id)?;
+        if self
+            .panel
+            .slots
+            .values()
+            .any(|slot| serials.is_retired(&batch.prefix, batch.first + u64::from(*slot)))
+        {
+            return Err("a retired serial cannot reenter panel allocation".into());
+        }
         board
             .board_serials
             .panel_mappings

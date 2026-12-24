@@ -4538,6 +4538,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect an immutable serial retirement at a chosen revision.
+    pub fn serial_retirement_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .board_serials
+            .retirement_report(revision, name)
+    }
+
     /// Attach the verified payload and originating cell to each Data Matrix finding.
     pub fn serial_data_matrix_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.serial_data_matrix_reports(revision)?;
@@ -5720,10 +5727,22 @@ impl Project {
         Ok(())
     }
 
+    fn snapshot_with_serial_retirements(&self, mut snapshot: Arc<Board>) -> Result<Arc<Board>> {
+        let current = &self.board(self.head)?.board_serials;
+        if current.has_retirements() {
+            Arc::make_mut(&mut snapshot)
+                .board_serials
+                .preserve_retirements_from(current);
+        }
+        Ok(snapshot)
+    }
+
     pub fn restore(&mut self, expected: u64, name: &str) -> Result<()> {
         self.check_head(expected)?;
         let revision = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
-        self.append_snapshot(self.entry(revision)?.board.clone(), Some(self.head));
+        let snapshot =
+            self.snapshot_with_serial_retirements(self.entry(revision)?.board.clone())?;
+        self.append_snapshot(snapshot, Some(self.head));
         Ok(())
     }
 
@@ -5731,7 +5750,8 @@ impl Project {
         self.check_head(expected)?;
         let target = self.entry(self.head)?.parent.ok_or("nothing to undo")?;
         let entry = self.entry(target)?;
-        self.append_snapshot(entry.board.clone(), entry.parent);
+        let snapshot = self.snapshot_with_serial_retirements(entry.board.clone())?;
+        self.append_snapshot(snapshot, entry.parent);
         Ok(())
     }
 
@@ -18390,6 +18410,39 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn retired_serial_cannot_reenter_allocation_after_undo_or_restore() {
+        let mut project = serial_retirement_fixture();
+        let report = project.serial_retirement_report(3, "scrap").unwrap();
+        assert_eq!(report["record"]["serial"], "PILOT-00008");
+        assert_eq!(report["reentry_blocked"], true);
+        assert_eq!(
+            project.panel_serial_report(3, "panel-a").unwrap()["cells"][1]["retired"],
+            true
+        );
+        project.checkpoint(3, "retired".into()).unwrap();
+        project.undo(3).unwrap();
+        let head = project.head();
+        let failure = project
+            .apply(head, |board| {
+                let input = serde_json::from_value(panel_serial_input(180))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            failure
+                .to_string()
+                .contains("cannot reenter panel allocation")
+        );
+        assert_eq!(project.head(), head);
+        project.restore(head, "retired").unwrap();
+        let after = project
+            .serial_retirement_report(project.head(), "scrap")
+            .unwrap();
+        assert_eq!(after["record"], report["record"]);
+        assert_eq!(after["outcome"], "retired");
     }
 
     #[test]
