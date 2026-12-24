@@ -4594,6 +4594,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the support post and its courtyard findings across two revisions.
+    pub fn compare_fixture_support(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "post_id":name,"old":self.fixture_support_report(old,name)?,"new":self.fixture_support_report(new,name)?,
+        }))
+    }
+
     /// Check the post's underside footprint against placed component courtyards.
     pub fn fixture_support_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -19146,6 +19158,34 @@ mod tests {
         assert_eq!(first["outcome"], "overlaps_bottom_courtyard");
         assert_eq!(second["affected_components"], serde_json::json!([]));
         assert_eq!(second["outcome"], "clear_of_bottom_courtyards");
+    }
+
+    #[test]
+    fn fixture_support_comparison_swaps_positions_and_findings() {
+        let mut project = fixture_support_project();
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(fixture_support_input([8000, 4000]))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let forward = project.compare_fixture_support(1, 2, "brace").unwrap();
+        let reverse = project.compare_fixture_support(2, 1, "brace").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["inputs"]["at_um"],
+            serde_json::json!([4500, 4000])
+        );
+        assert_eq!(
+            forward["new"]["inputs"]["at_um"],
+            serde_json::json!([8000, 4000])
+        );
+        assert_eq!(forward["old"]["outcome"], "overlaps_bottom_courtyard");
+        assert_eq!(forward["new"]["outcome"], "clear_of_bottom_courtyards");
     }
 
     #[test]
