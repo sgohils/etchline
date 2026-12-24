@@ -19306,6 +19306,27 @@ mod tests {
     }
 
     #[test]
+    fn fixture_force_review_bytes_ignore_independent_budget_order() {
+        let evaluate = |reverse| {
+            let mut budgets = vec![
+                fixture_force_input("alpha", 2, 250),
+                fixture_force_input("beta", 4, 750),
+            ];
+            if reverse {
+                budgets.reverse();
+            }
+            let report = fixture_force_project(budgets)
+                .fixture_force_review(1)
+                .unwrap();
+            assert_eq!(report["findings"][0]["budget_id"], "alpha");
+            assert_eq!(report["findings"][1]["budget_id"], "beta");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn fixture_force_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-fixture-force-{}.etch",
