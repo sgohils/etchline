@@ -11,6 +11,8 @@ pub struct BoundaryScan {
     package_maps: BTreeMap<String, PackageMap>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     scan_chains: BTreeMap<String, ScanChain>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    instruction_lengths: BTreeMap<String, InstructionLengths>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -47,7 +49,7 @@ impl PackageMap {
 
 impl BoundaryScan {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_package_maps() && !self.has_scan_chains()
+        !self.has_package_maps() && !self.has_scan_chains() && !self.has_instruction_lengths()
     }
 
     pub(crate) fn package_report(
@@ -122,6 +124,10 @@ impl BoundaryScan {
         !self.scan_chains.is_empty()
     }
 
+    pub(crate) fn has_instruction_lengths(&self) -> bool {
+        !self.instruction_lengths.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.package_maps {
             id(name)?;
@@ -130,6 +136,10 @@ impl BoundaryScan {
         for (name, chain) in &self.scan_chains {
             id(name)?;
             chain.validate(board)?;
+        }
+        for (name, lengths) in &self.instruction_lengths {
+            id(name)?;
+            lengths.validate(self)?;
         }
         Ok(())
     }
@@ -210,6 +220,61 @@ impl SetBoundaryScanChain {
         id(&self.id)?;
         self.chain.validate(board)?;
         board.boundary_scan.scan_chains.insert(self.id, self.chain);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct InstructionLengths {
+    chain_id: String,
+    bits_by_device: BTreeMap<String, u16>,
+}
+
+impl InstructionLengths {
+    fn validate(&self, scan: &BoundaryScan) -> Result<()> {
+        let chain = scan
+            .scan_chains
+            .get(&self.chain_id)
+            .ok_or_else(|| format!("unknown boundary scan chain {:?}", self.chain_id))?;
+        for device in &chain.devices {
+            let bits = self.bits_by_device.get(&device.component).ok_or_else(|| {
+                format!(
+                    "bits_by_device is missing scan device {:?}",
+                    device.component
+                )
+            })?;
+            if !(1..=1024).contains(bits) {
+                return Err(format!(
+                    "instruction length for {:?} must be 1 to 1024 bits",
+                    device.component
+                )
+                .into());
+            }
+        }
+        if self.bits_by_device.len() != chain.devices.len() {
+            return Err("bits_by_device includes a component outside the named chain".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save the author supplied instruction register widths for one scan chain.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBoundaryScanInstructionLengths {
+    id: String,
+    lengths: InstructionLengths,
+}
+
+impl SetBoundaryScanInstructionLengths {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.lengths.validate(&board.boundary_scan)?;
+        board
+            .boundary_scan
+            .instruction_lengths
+            .insert(self.id, self.lengths);
         Ok(())
     }
 }

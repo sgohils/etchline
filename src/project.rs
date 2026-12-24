@@ -221,6 +221,7 @@ const FLYING_PROBE_CONTINUITY_FORMAT: u32 = 199;
 const FLYING_PROBE_ISOLATION_FORMAT: u32 = 200;
 const BSDL_PACKAGE_MAP_FORMAT: u32 = 201;
 const BOUNDARY_SCAN_CHAIN_FORMAT: u32 = 202;
+const BOUNDARY_SCAN_INSTRUCTION_FORMAT: u32 = 203;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -478,6 +479,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLYING_PROBE_ISOLATION_FORMAT
             | BSDL_PACKAGE_MAP_FORMAT
             | BOUNDARY_SCAN_CHAIN_FORMAT
+            | BOUNDARY_SCAN_INSTRUCTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -500,7 +502,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 200] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 201] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -684,6 +686,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 200] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BOUNDARY_SCAN_INSTRUCTION_FORMAT,
+            "boundary_scan_instruction_lengths",
+            board.boundary_scan.has_instruction_lengths(),
         ),
         (
             BOUNDARY_SCAN_CHAIN_FORMAT,
@@ -6657,6 +6664,7 @@ impl Project {
                 | FLYING_PROBE_ISOLATION_FORMAT
                 | BSDL_PACKAGE_MAP_FORMAT
                 | BOUNDARY_SCAN_CHAIN_FORMAT
+                | BOUNDARY_SCAN_INSTRUCTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6948,6 +6956,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BOUNDARY_SCAN_INSTRUCTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.boundary_scan.has_instruction_lengths())
+        {
+            return Err(
+                "boundary scan instruction lengths require Etchline project format 203".into(),
+            );
         }
         if project.format < BOUNDARY_SCAN_CHAIN_FORMAT
             && project
@@ -20053,6 +20071,43 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn boundary_scan_instruction_input(second_bits: u16) -> serde_json::Value {
+        serde_json::json!({"op":"set_boundary_scan_instruction_lengths","id":"widths","lengths":{
+            "chain_id":"primary","bits_by_device":{"U1":4,"U2":second_bits},
+        }})
+    }
+
+    fn apply_boundary_scan_instruction_input(project: &mut Project, second_bits: u16) {
+        project
+            .apply(project.head(), |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(boundary_scan_instruction_input(second_bits))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn boundary_scan_instruction_lengths_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-boundary-instruction-{}.etch",
+            std::process::id()
+        ));
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        apply_boundary_scan_instruction_input(&mut project, 4);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BOUNDARY_SCAN_INSTRUCTION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().boundary_scan).unwrap();
+        assert_eq!(
+            inputs["instruction_lengths"]["widths"],
+            boundary_scan_instruction_input(4)["lengths"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
