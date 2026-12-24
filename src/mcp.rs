@@ -759,6 +759,9 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_coupon_impedance_witness",json!({
+            "id":name,"rail_id":name,"coupon_id":name,"source_track_id":name,"origin_mm":point
+        }), &["id","rail_id","coupon_id","source_track_id","origin_mm"]),
         edit("set_coupon_rail",json!({
             "id":name,"reserved":boolean,
             "bounds_mm":{"type":"object","additionalProperties":false,"required":["min","max"],

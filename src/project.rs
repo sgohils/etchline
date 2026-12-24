@@ -195,6 +195,7 @@ const HDI_CAPTURE_STACK_FORMAT: u32 = 173;
 const HDI_STAGGER_CHECK_FORMAT: u32 = 174;
 const HDI_VIA_FILL_FORMAT: u32 = 175;
 const COUPON_RAIL_FORMAT: u32 = 176;
+const COUPON_IMPEDANCE_WITNESS_FORMAT: u32 = 177;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -426,6 +427,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | HDI_STAGGER_CHECK_FORMAT
             | HDI_VIA_FILL_FORMAT
             | COUPON_RAIL_FORMAT
+            | COUPON_IMPEDANCE_WITNESS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -448,7 +450,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 174] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 175] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -632,6 +634,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 174] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            COUPON_IMPEDANCE_WITNESS_FORMAT,
+            "coupon_impedance_witnesses",
+            board.fabrication_coupons.has_impedance_witnesses(),
         ),
         (
             COUPON_RAIL_FORMAT,
@@ -5461,7 +5468,7 @@ impl Project {
         board.flex_construction.validate(&board)?;
         board.fold_inspection.validate(&board)?;
         board.hdi_construction.validate(&board)?;
-        board.fabrication_coupons.validate()?;
+        board.fabrication_coupons.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5922,6 +5929,7 @@ impl Project {
                 | HDI_STAGGER_CHECK_FORMAT
                 | HDI_VIA_FILL_FORMAT
                 | COUPON_RAIL_FORMAT
+                | COUPON_IMPEDANCE_WITNESS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6213,6 +6221,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < COUPON_IMPEDANCE_WITNESS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fabrication_coupons.has_impedance_witnesses())
+        {
+            return Err("coupon impedance witnesses require Etchline project format 177".into());
         }
         if project.format < COUPON_RAIL_FORMAT
             && project
@@ -7513,7 +7529,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.flex_construction.validate(board)?;
     board.fold_inspection.validate(board)?;
     board.hdi_construction.validate(board)?;
-    board.fabrication_coupons.validate()?;
+    board.fabrication_coupons.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -17538,6 +17554,48 @@ mod tests {
             outside["outside_coupon_ids"],
             serde_json::json!(["witness"])
         );
+    }
+
+    fn coupon_impedance_input(origin: [i32; 2]) -> serde_json::Value {
+        serde_json::json!({"op":"set_coupon_impedance_witness","id":"trace","rail_id":"north",
+            "coupon_id":"witness","source_track_id":"source","origin_mm":origin})
+    }
+
+    fn coupon_impedance_fixture() -> Project {
+        use serde_json::json;
+        let mut project = coupon_rail_fixture();
+        project.apply(1,|board| {
+            board.nets.insert("SIGNAL".into(),Default::default());
+            for input in [
+                json!({"op":"set_copper_layers","inner":["inner1"]}),
+                json!({"op":"inner_track","id":"source","net":"SIGNAL","layer":"inner1","from":[1,1],"to":[5,1],"width":0.23}),
+                coupon_impedance_input([3,14]),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn coupon_impedance_witness_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-coupon-impedance-{}.etch",
+            std::process::id()
+        ));
+        let project = coupon_impedance_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, COUPON_IMPEDANCE_WITNESS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().fabrication_coupons).unwrap();
+        assert_eq!(
+            inputs["impedance_witnesses"]["trace"],
+            serde_json::json!({
+                "rail_id":"north","coupon_id":"witness","source_track_id":"source","origin_um":[3000,14000],
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

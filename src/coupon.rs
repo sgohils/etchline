@@ -1,6 +1,6 @@
 //! Project-local fabrication coupon allocation and evidence inputs.
 
-use crate::model::{Board, LIMIT, Rect, RectInput, Result, id};
+use crate::model::{Board, LIMIT, Point, Rect, RectInput, Result, Track, id, point};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct FabricationCoupons {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     rails: BTreeMap<String, CouponRail>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    impedance_witnesses: BTreeMap<String, ImpedanceWitness>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -50,7 +52,7 @@ impl CouponRail {
 
 impl FabricationCoupons {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_rails()
+        !self.has_rails() && !self.has_impedance_witnesses()
     }
 
     fn rail(&self, name: &str) -> Result<&CouponRail> {
@@ -80,14 +82,22 @@ impl FabricationCoupons {
         }))
     }
 
+    pub(crate) fn has_impedance_witnesses(&self) -> bool {
+        !self.impedance_witnesses.is_empty()
+    }
+
     pub(crate) fn has_rails(&self) -> bool {
         !self.rails.is_empty()
     }
 
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, rail) in &self.rails {
             id(name)?;
             rail.validate()?;
+        }
+        for (name, witness) in &self.impedance_witnesses {
+            id(name)?;
+            witness.validate(board)?;
         }
         Ok(())
     }
@@ -118,6 +128,74 @@ impl SetCouponRail {
         };
         rail.validate()?;
         board.fabrication_coupons.rails.insert(self.id, rail);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ImpedanceWitness {
+    rail_id: String,
+    coupon_id: String,
+    source_track_id: String,
+    origin_um: Point,
+}
+
+impl FabricationCoupons {
+    fn coupon_bounds(&self, rail: &str, coupon: &str) -> Result<Rect> {
+        self.rail(rail)?
+            .coupons
+            .get(coupon)
+            .copied()
+            .ok_or_else(|| format!("unknown coupon {coupon:?} on rail {rail:?}").into())
+    }
+}
+
+impl ImpedanceWitness {
+    fn source<'a>(&self, board: &'a Board) -> Result<&'a Track> {
+        board.tracks.get(&self.source_track_id).ok_or_else(|| {
+            format!("unknown witness source track {:?}", self.source_track_id).into()
+        })
+    }
+
+    fn validate(&self, board: &Board) -> Result<()> {
+        self.source(board)?;
+        let bounds = board
+            .fabrication_coupons
+            .coupon_bounds(&self.rail_id, &self.coupon_id)?;
+        if (0..2).any(|axis| !(bounds.min[axis]..=bounds.max[axis]).contains(&self.origin_um[axis]))
+        {
+            return Err("impedance witness origin must lie within the named coupon".into());
+        }
+        Ok(())
+    }
+}
+
+/// Choose a product track and a starting point for a corresponding coupon witness.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCouponImpedanceWitness {
+    id: String,
+    rail_id: String,
+    coupon_id: String,
+    source_track_id: String,
+    origin_mm: [f64; 2],
+}
+
+impl SetCouponImpedanceWitness {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let witness = ImpedanceWitness {
+            rail_id: self.rail_id,
+            coupon_id: self.coupon_id,
+            source_track_id: self.source_track_id,
+            origin_um: point(self.origin_mm)?,
+        };
+        witness.validate(board)?;
+        board
+            .fabrication_coupons
+            .impedance_witnesses
+            .insert(self.id, witness);
         Ok(())
     }
 }
