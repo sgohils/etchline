@@ -10222,3 +10222,22 @@ fn cli_bsdl_package_names_the_map_component_and_missing_pin() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_bsdl_package_maps_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("mapped.etch");
+    let second = workspace.join("missing.etch");
+    write_bsdl_package_project(&first, "2");
+    write_bsdl_package_project(&second, "3");
+    let mapped = inspect_bsdl_package(&first);
+    let missing = inspect_bsdl_package(&second);
+    assert_eq!(mapped["map_id"], missing["map_id"]);
+    assert_eq!(mapped["component"], missing["component"]);
+    assert_eq!(mapped["outcome"], "mapped");
+    assert_eq!(mapped["resolved_pins"][1]["endpoint"], "U1.2");
+    assert_eq!(missing["outcome"], "missing_package_pins");
+    assert_eq!(missing["missing_pins"][0]["endpoint"], "U1.3");
+    assert_eq!(inspect_bsdl_package(&first), mapped);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
