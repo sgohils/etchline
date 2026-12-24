@@ -4559,6 +4559,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare fixture access for the same check at two saved revisions.
+    pub fn compare_probe_approaches(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "check_id":name,"old":self.probe_approach_report(old,name)?,"new":self.probe_approach_report(new,name)?,
+        }))
+    }
+
     /// Report which fixture approach sides reach the nominated pad's copper land.
     pub fn probe_approach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -18658,6 +18670,31 @@ mod tests {
         assert_eq!(report["available_sides"], serde_json::json!(["bottom"]));
         assert_eq!(report["excluded_sides"], serde_json::json!(["top"]));
         assert_eq!(report["outcome"], "accessible");
+    }
+
+    #[test]
+    fn fixture_approach_comparison_swaps_direction_and_outcome() {
+        let mut project = probe_approach_fixture();
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(probe_approach_input(&["top"]))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_probe_approaches(1, 2, "resistor-access")
+            .unwrap();
+        let reverse = project
+            .compare_probe_approaches(2, 1, "resistor-access")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["outcome"], "accessible");
+        assert_eq!(forward["new"]["outcome"], "blocked");
+        assert_eq!(
+            forward["old"]["inputs"]["pad"],
+            forward["new"]["inputs"]["pad"]
+        );
     }
 
     #[test]
