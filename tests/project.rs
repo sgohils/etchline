@@ -9763,3 +9763,60 @@ fn probe_selection_archive_preserves_the_source_revision_and_shared_setup() {
     assert_eq!(report["outcome"], "covered");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_fixture_datum_project(path: &std::path::Path, origin: [i32; 2], third: [i32; 2]) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"outline","min":[0,0],"max":[20,20]}),
+                json!({"op":"hole","id":"H1","at":origin,"diameter":1}),
+                json!({"op":"hole","id":"H2","at":[origin[0]+6,origin[1]],"diameter":1}),
+                json!({"op":"hole","id":"H3","at":third,"diameter":1}),
+                json!({"op":"set_fixture_datums","id":"plate","datums":{
+                    "origin_hole":"H1","x_axis_hole":"H2","orientation_hole":"H3",
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_fixture_datums(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["fixture-datums", "1", "plate"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_fixture_datums_name_the_source_holes_and_frame() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("plate.etch");
+    write_fixture_datum_project(&path, [4, 4], [4, 12]);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_fixture_datums(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["datum_id"], "plate");
+    assert_eq!(report["source_holes"], json!(["H1", "H2", "H3"]));
+    assert_eq!(report["origin_um"], json!([4000, 4000]));
+    assert_eq!(
+        report["axis_vectors_um"],
+        json!({"x":[6000,0],"y":[0,6000]})
+    );
+    assert_eq!(report["outcome"], "frame_resolved");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
