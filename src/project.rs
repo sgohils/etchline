@@ -4503,6 +4503,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve coupon isolation using a conservative check against the product outline bounds.
+    pub fn coupon_removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .fabrication_coupons
+            .removal_report(board, revision, name)
+    }
+
     /// Explain registration marker assignments and identify any unmarked copper layers.
     pub fn coupon_registration_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.coupon_registration_reports(revision)?;
@@ -17934,6 +17942,36 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn coupon_removal_leaves_the_product_outline_intact() {
+        let mut project = coupon_removal_fixture();
+        let report = project.coupon_removal_report(2, "trim").unwrap();
+        assert_eq!(report["outcome"], "coupon_removed");
+        assert_eq!(
+            report["before"]["product_outline_um"],
+            serde_json::json!({"min":[0,0],"max":[20000,10000]})
+        );
+        assert_eq!(
+            report["after"]["product_outline_um"],
+            report["before"]["product_outline_um"]
+        );
+        assert_eq!(
+            report["after"]["product_profile"],
+            report["before"]["product_profile"]
+        );
+        assert!(report["before"]["coupons"]["witness"].is_object());
+        assert_eq!(report["after"]["coupons"], serde_json::json!({}));
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(coupon_removal_input(9))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let blocked = project.coupon_removal_report(3, "trim").unwrap();
+        assert_eq!(blocked["outcome"], "product_overlap");
+        assert_eq!(blocked["before"], blocked["after"]);
     }
 
     #[test]

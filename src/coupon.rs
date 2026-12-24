@@ -42,6 +42,10 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
     (0..2).all(|axis| outer.min[axis] <= inner.min[axis] && outer.max[axis] >= inner.max[axis])
 }
 
+fn rects_overlap(a: Rect, b: Rect) -> bool {
+    (0..2).all(|axis| a.min[axis] < b.max[axis] && b.min[axis] < a.max[axis])
+}
+
 impl CouponRail {
     fn validate(&self) -> Result<()> {
         validate_rect(self.bounds)?;
@@ -69,6 +73,53 @@ impl FabricationCoupons {
         self.rails
             .get(name)
             .ok_or_else(|| format!("unknown coupon rail {name:?}").into())
+    }
+
+    pub(crate) fn removal_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let removal = self
+            .removal_boundaries
+            .get(name)
+            .ok_or_else(|| format!("unknown coupon removal boundary {name:?}"))?;
+        let outline = board
+            .outline
+            .ok_or("coupon removal review needs a product outline")?;
+        let rail = self.rail(&removal.rail_id)?;
+        let coupon = self.coupon_bounds(&removal.rail_id, &removal.coupon_id)?;
+        let other_coupons: Vec<_> = rail
+            .coupons
+            .iter()
+            .filter(|(key, bounds)| {
+                key.as_str() != removal.coupon_id.as_str()
+                    && rects_overlap(removal.bounds, **bounds)
+            })
+            .map(|(key, _)| key)
+            .collect();
+        let outcome = if rects_overlap(outline, removal.bounds) {
+            "product_overlap"
+        } else if !contains_rect(rail.bounds, removal.bounds)
+            || !contains_rect(removal.bounds, coupon)
+        {
+            "boundary_mismatch"
+        } else if !other_coupons.is_empty() {
+            "other_coupon_overlap"
+        } else {
+            "coupon_removed"
+        };
+        let mut remaining = rail.coupons.clone();
+        if outcome == "coupon_removed" {
+            remaining.remove(&removal.coupon_id);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"boundary_id":name,"rail_id":removal.rail_id,"coupon_id":removal.coupon_id,
+            "boundary_um":removal.bounds,"outcome":outcome,"other_coupon_ids":other_coupons,
+            "before":{"product_outline_um":outline,"product_profile":board.profile,"coupons":rail.coupons},
+            "after":{"product_outline_um":outline,"product_profile":board.profile,"coupons":remaining},
+        }))
     }
 
     pub(crate) fn registration_reports(
