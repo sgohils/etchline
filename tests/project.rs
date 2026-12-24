@@ -9689,3 +9689,77 @@ fn offline_probe_spacing_finding_links_to_the_affected_pair() {
     assert_eq!(report["selected_um"], json!([[4000, 3500], [4000, 7040]]));
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn probe_selection_archive_preserves_the_source_revision_and_shared_setup() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("selection.etch");
+    write_probe_coverage_fixture(&path, false);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(
+                json!({"op":"set_probe_selection","id":"power-cycle","plan":{
+                    "required_pads":["P1.GND","P1.POS"],"setups":{
+                        "ground-only":{"cost_units":10,"pads":["P1.GND"]},
+                        "power-only":{"cost_units":10,"pads":["P1.POS"]},
+                        "shared":{"cost_units":12,"pads":["P1.GND","P1.POS"]},
+                    },
+                }}),
+            )?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let identity = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        identity.status.success(),
+        "{}",
+        String::from_utf8_lossy(&identity.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&identity.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("selection.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["probe-selection", "2", "power-cycle"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("probe-selection-source.json");
+    let report = read("probe-selection-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 2);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["selected_setups"][0]["setup_id"], "shared");
+    assert_eq!(report["total_cost_units"], 12);
+    assert_eq!(report["outcome"], "covered");
+    fs::remove_dir_all(offline).unwrap();
+}

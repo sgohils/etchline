@@ -4573,6 +4573,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Archive the selected setup report and the identity of the source snapshot.
+    pub fn export_probe_selection(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.probe_selection_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "probe-selection-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "probe-selection-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Minimize the total candidate setup cost needed to reach every required pad.
     pub fn probe_selection_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
