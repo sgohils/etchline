@@ -4636,6 +4636,16 @@ impl Project {
         Ok(report)
     }
 
+    /// Plan a continuity measurement from the anchor to each other endpoint on the net.
+    pub fn flying_probe_continuity_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.flying_probe.continuity_report(board, revision, name)
+    }
+
     /// Compare resolved visit order across two saved project revisions.
     pub fn compare_flying_probe_visits(
         &self,
@@ -19730,6 +19740,24 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn flying_probe_continuity_pairs_include_every_branched_net_endpoint() {
+        let project = flying_probe_continuity_project(vec![flying_probe_continuity_input(
+            "branch", "P2.POS",
+        )]);
+        let report = project.flying_probe_continuity_report(1, "branch").unwrap();
+        assert_eq!(report["resolved_net"], "POWER");
+        assert_eq!(
+            report["endpoints"],
+            serde_json::json!(["P1.POS", "P2.POS", "P3.POS"])
+        );
+        assert_eq!(
+            report["pairs"],
+            serde_json::json!([["P2.POS", "P1.POS"], ["P2.POS", "P3.POS"]])
+        );
+        assert_eq!(report["outcome"], "pairs_planned");
     }
 
     #[test]

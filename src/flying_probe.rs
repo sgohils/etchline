@@ -188,6 +188,42 @@ impl FlyingProbe {
         !self.visit_plans.is_empty()
     }
 
+    pub(crate) fn continuity_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let check = self
+            .continuity_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown flying probe continuity check {name:?}"))?;
+        let aliases = board.resolved_net_names();
+        let net = aliases.get(&check.net).unwrap_or(&check.net);
+        let all = board.resolved_nets();
+        let endpoints = all
+            .get(net)
+            .ok_or_else(|| format!("unknown resolved net {net:?}"))?;
+        let mut pairs = Vec::new();
+        let outcome = if !endpoints.contains(&check.anchor_pad) {
+            "anchor_not_on_net"
+        } else if endpoints.len() < 2 {
+            "no_peer_endpoint"
+        } else {
+            pairs.extend(
+                endpoints
+                    .iter()
+                    .filter(|pad| **pad != check.anchor_pad)
+                    .map(|pad| [&check.anchor_pad, pad]),
+            );
+            "pairs_planned"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,"resolved_net":net,
+            "endpoints":endpoints,"pairs":pairs,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_continuity_checks(&self) -> bool {
         !self.continuity_checks.is_empty()
     }
