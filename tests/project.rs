@@ -9258,3 +9258,23 @@ fn cli_coupon_rail_report_names_the_reservation_and_assigned_coupon() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_coupon_rail_allocations_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("inside.etch");
+    let second = workspace.join("outside.etch");
+    write_coupon_rail_fixture(&first, 8);
+    write_coupon_rail_fixture(&second, 22);
+    let inside = inspect_coupon_rail(&first);
+    let outside = inspect_coupon_rail(&second);
+    assert_eq!(inside["rail_id"], outside["rail_id"]);
+    assert_eq!(inside["outcome"], "allocated");
+    assert_eq!(outside["outcome"], "outside_rail");
+    assert_eq!(
+        outside["outside_coupon_ids"],
+        serde_json::json!(["witness"])
+    );
+    assert_eq!(inspect_coupon_rail(&first), inside);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
