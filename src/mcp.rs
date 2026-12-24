@@ -760,6 +760,11 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("retire_board_serial",json!({
+            "id":name,"batch_id":name,
+            "slot":{"type":"integer","minimum":0,"maximum":4294967295u64},
+            "reason":{"type":"string","minLength":1}
+        }), &["id","batch_id","slot","reason"]),
         edit("set_serial_data_matrix",json!({
             "id":name,"mark":{"type":"object","additionalProperties":false,
                 "required":["panel_id","cell_id","module_um"],"properties":{

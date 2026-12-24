@@ -203,6 +203,7 @@ const BOARD_SERIAL_BATCH_FORMAT: u32 = 181;
 const PANEL_SERIAL_MAPPING_FORMAT: u32 = 182;
 const SERIAL_LEGEND_FORMAT: u32 = 183;
 const SERIAL_DATA_MATRIX_FORMAT: u32 = 184;
+const SERIAL_RETIREMENT_FORMAT: u32 = 185;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -442,6 +443,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PANEL_SERIAL_MAPPING_FORMAT
             | SERIAL_LEGEND_FORMAT
             | SERIAL_DATA_MATRIX_FORMAT
+            | SERIAL_RETIREMENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -464,7 +466,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 182] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 183] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -648,6 +650,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 182] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SERIAL_RETIREMENT_FORMAT,
+            "serial_retirements",
+            board.board_serials.has_retirements(),
         ),
         (
             SERIAL_DATA_MATRIX_FORMAT,
@@ -6148,6 +6155,7 @@ impl Project {
                 | PANEL_SERIAL_MAPPING_FORMAT
                 | SERIAL_LEGEND_FORMAT
                 | SERIAL_DATA_MATRIX_FORMAT
+                | SERIAL_RETIREMENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6439,6 +6447,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SERIAL_RETIREMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.board_serials.has_retirements())
+        {
+            return Err("serial retirements require Etchline project format 185".into());
         }
         if project.format < SERIAL_DATA_MATRIX_FORMAT
             && project
@@ -18358,6 +18374,43 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(false), review(true));
+    }
+
+    fn serial_retirement_input() -> serde_json::Value {
+        serde_json::json!({"op":"retire_board_serial","id":"scrap","batch_id":"first","slot":1,
+            "reason":"Rejected after inspection"})
+    }
+
+    fn serial_retirement_fixture() -> Project {
+        let mut project = panel_serial_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serial_retirement_input())?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn retired_board_serial_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-serial-retirement-{}.etch",
+            std::process::id()
+        ));
+        let project = serial_retirement_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERIAL_RETIREMENT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().board_serials).unwrap();
+        assert_eq!(
+            inputs["retirements"]["scrap"],
+            serde_json::json!({
+                "batch_id":"first","prefix":"PILOT","number":8,"serial":"PILOT-00008",
+                "reason":"Rejected after inspection",
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

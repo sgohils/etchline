@@ -15,6 +15,8 @@ pub struct BoardSerials {
     legends: BTreeMap<String, SerialLegend>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     matrix_marks: BTreeMap<String, MatrixMark>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    retirements: BTreeMap<String, RetiredSerial>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -61,6 +63,7 @@ impl BoardSerials {
             && !self.has_panel_mappings()
             && !self.has_legends()
             && !self.has_matrix_marks()
+            && !self.has_retirements()
     }
 
     fn batch(&self, name: &str) -> Result<&SerialBatch> {
@@ -150,6 +153,10 @@ impl BoardSerials {
         }))
     }
 
+    pub(crate) fn has_retirements(&self) -> bool {
+        !self.retirements.is_empty()
+    }
+
     pub(crate) fn has_matrix_marks(&self) -> bool {
         !self.matrix_marks.is_empty()
     }
@@ -194,6 +201,15 @@ impl BoardSerials {
         for (name, mark) in &self.matrix_marks {
             id(name)?;
             mark.validate(self)?;
+        }
+        let mut retired = BTreeSet::new();
+        for (name, entry) in &self.retirements {
+            id(name)?;
+            id(&entry.batch_id)?;
+            id(&entry.prefix)?;
+            if entry.reason.trim().is_empty() || !retired.insert((&entry.prefix, entry.number)) {
+                return Err("retired serials need a reason and unique prefix and number".into());
+            }
         }
         ordered.sort();
         for pair in ordered.windows(2) {
@@ -369,6 +385,63 @@ impl SetSerialDataMatrix {
         id(&self.id)?;
         self.mark.validate(&board.board_serials)?;
         board.board_serials.matrix_marks.insert(self.id, self.mark);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RetiredSerial {
+    batch_id: String,
+    prefix: String,
+    number: u64,
+    serial: String,
+    reason: String,
+}
+
+/// Record the retirement of one reserved serial number.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetireBoardSerial {
+    id: String,
+    batch_id: String,
+    slot: u32,
+    reason: String,
+}
+
+impl RetireBoardSerial {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.reason.trim().is_empty() {
+            return Err("serial retirement requires a reason".into());
+        }
+        let batch = board.board_serials.batch(&self.batch_id)?;
+        if self.slot >= batch.count {
+            return Err("retired serial slot must lie within the selected batch".into());
+        }
+        let number = batch.first + u64::from(self.slot);
+        let retired = RetiredSerial {
+            batch_id: self.batch_id,
+            number,
+            serial: batch.format_number(number),
+            prefix: batch.prefix.clone(),
+            reason: self.reason,
+        };
+        let records = &mut board.board_serials.retirements;
+        if let Some(existing) = records.get(&self.id) {
+            return if existing == &retired {
+                Ok(())
+            } else {
+                Err("serial retirement IDs are immutable".into())
+            };
+        }
+        if records
+            .values()
+            .any(|entry| entry.prefix == retired.prefix && entry.number == number)
+        {
+            return Err("serial number is already retired".into());
+        }
+        records.insert(self.id, retired);
         Ok(())
     }
 }
