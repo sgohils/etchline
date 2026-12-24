@@ -4608,6 +4608,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish a chart and the source snapshot identity together.
+    pub fn export_fixture_drill_chart(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.fixture_drill_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "fixture-drill-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "fixture-drill-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Number one hole at the selected pad center for every nominated probe.
     pub fn fixture_drill_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;

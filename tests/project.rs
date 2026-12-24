@@ -9897,3 +9897,76 @@ fn offline_fixture_force_finding_links_to_the_affected_budget() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fixture_drill_chart_archive_reopens_with_the_source_revision_and_holes() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("plate.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"set_fixture_spring_check","id":"pin-a","check":{
+                "pad":"P1.POS","free_height_um":6000,"working_height_um":5300,
+                "minimum_compression_um":500,"maximum_compression_um":1100,
+            }}),
+            json!({"op":"set_fixture_drill_chart","id":"pilot","chart":{"probe_diameters_um":{"pin-a":700}}}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let revision_output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        revision_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revision_output.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&revision_output.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("plate.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["fixture-drill-chart", "1", "pilot"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("fixture-drill-source.json");
+    let report = read("fixture-drill-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["outcome"], "holes_numbered");
+    assert_eq!(
+        report["holes"],
+        json!([{"number":1,"probe_id":"pin-a","pad":"P1.POS","at_um":[4000,4000],"diameter_um":700}])
+    );
+    fs::remove_dir_all(offline).unwrap();
+}
