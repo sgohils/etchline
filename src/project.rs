@@ -18817,6 +18817,27 @@ mod tests {
     }
 
     #[test]
+    fn probe_spacing_review_bytes_ignore_independent_check_order() {
+        let evaluate = |reverse| {
+            let mut project = probe_coverage_fixture();
+            let mut records = vec![
+                probe_spacing_input("pair-a", ["P1.POS", "P1.GND"]),
+                probe_spacing_input("pair-b", ["P2.POS", "P2.GND"]),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            apply_probe_spacing_inputs(&mut project, records);
+            let report = project.probe_spacing_review(2).unwrap();
+            assert_eq!(report["findings"][0]["check_id"], "pair-a");
+            assert_eq!(report["findings"][1]["check_id"], "pair-b");
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn probe_spacing_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-probe-spacing-{}.etch",
