@@ -13,6 +13,8 @@ pub struct BoardSerials {
     panel_mappings: BTreeMap<String, PanelSerialMapping>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     legends: BTreeMap<String, SerialLegend>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    matrix_marks: BTreeMap<String, MatrixMark>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,7 +57,10 @@ impl SerialBatch {
 
 impl BoardSerials {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_batches() && !self.has_panel_mappings() && !self.has_legends()
+        !self.has_batches()
+            && !self.has_panel_mappings()
+            && !self.has_legends()
+            && !self.has_matrix_marks()
     }
 
     fn batch(&self, name: &str) -> Result<&SerialBatch> {
@@ -124,6 +129,10 @@ impl BoardSerials {
         }))
     }
 
+    pub(crate) fn has_matrix_marks(&self) -> bool {
+        !self.matrix_marks.is_empty()
+    }
+
     pub(crate) fn has_legends(&self) -> bool {
         !self.legends.is_empty()
     }
@@ -160,6 +169,10 @@ impl BoardSerials {
         for (name, legend) in &self.legends {
             id(name)?;
             legend.validate(self)?;
+        }
+        for (name, mark) in &self.matrix_marks {
+            id(name)?;
+            mark.validate(self)?;
         }
         ordered.sort();
         for pair in ordered.windows(2) {
@@ -300,6 +313,41 @@ impl SetSerialLegend {
         id(&self.id)?;
         self.legend.validate(&board.board_serials)?;
         board.board_serials.legends.insert(self.id, self.legend);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MatrixMark {
+    panel_id: String,
+    cell_id: String,
+    module_um: u32,
+}
+
+impl MatrixMark {
+    fn validate(&self, serials: &BoardSerials) -> Result<()> {
+        serials.serial_for_cell(&self.panel_id, &self.cell_id)?;
+        if !(1..=10_000).contains(&self.module_um) {
+            return Err("Data Matrix module_um must be from 1 to 10000".into());
+        }
+        Ok(())
+    }
+}
+
+/// Declare a Data Matrix mark sourced from one panel cell's serial.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSerialDataMatrix {
+    id: String,
+    mark: MatrixMark,
+}
+
+impl SetSerialDataMatrix {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.mark.validate(&board.board_serials)?;
+        board.board_serials.matrix_marks.insert(self.id, self.mark);
         Ok(())
     }
 }

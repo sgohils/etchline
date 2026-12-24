@@ -202,6 +202,7 @@ const COUPON_REMOVAL_FORMAT: u32 = 180;
 const BOARD_SERIAL_BATCH_FORMAT: u32 = 181;
 const PANEL_SERIAL_MAPPING_FORMAT: u32 = 182;
 const SERIAL_LEGEND_FORMAT: u32 = 183;
+const SERIAL_DATA_MATRIX_FORMAT: u32 = 184;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -440,6 +441,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BOARD_SERIAL_BATCH_FORMAT
             | PANEL_SERIAL_MAPPING_FORMAT
             | SERIAL_LEGEND_FORMAT
+            | SERIAL_DATA_MATRIX_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -462,7 +464,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 181] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 182] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -646,6 +648,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 181] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SERIAL_DATA_MATRIX_FORMAT,
+            "serial_data_matrix_marks",
+            board.board_serials.has_matrix_marks(),
         ),
         (
             SERIAL_LEGEND_FORMAT,
@@ -6120,6 +6127,7 @@ impl Project {
                 | BOARD_SERIAL_BATCH_FORMAT
                 | PANEL_SERIAL_MAPPING_FORMAT
                 | SERIAL_LEGEND_FORMAT
+                | SERIAL_DATA_MATRIX_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6411,6 +6419,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SERIAL_DATA_MATRIX_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.board_serials.has_matrix_marks())
+        {
+            return Err("serial Data Matrix marks require Etchline project format 184".into());
         }
         if project.format < SERIAL_LEGEND_FORMAT
             && project
@@ -18270,6 +18286,52 @@ mod tests {
             assert!(project.serial_legend_report(4, "label").is_err());
             assert_eq!(project.serial_legend_report(3, "label").unwrap(), before);
         }
+    }
+
+    fn serial_matrix_input(name: &str, cell: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_serial_data_matrix","id":name,"mark":{
+            "panel_id":"panel-a","cell_id":cell,"module_um":250,
+        }})
+    }
+
+    fn serial_matrix_fixture(reverse: bool) -> Project {
+        let mut project = panel_serial_fixture();
+        project
+            .apply(2, |board| {
+                let mut marks = [("mark-a", "R01C01"), ("mark-b", "R01C02")];
+                if reverse {
+                    marks.reverse();
+                }
+                for (name, cell) in marks {
+                    let input = serde_json::from_value(serial_matrix_input(name, cell))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn serial_data_matrix_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-serial-matrix-{}.etch",
+            std::process::id()
+        ));
+        let project = serial_matrix_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERIAL_DATA_MATRIX_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().board_serials).unwrap();
+        assert_eq!(
+            inputs["matrix_marks"]["mark-a"],
+            serial_matrix_input("mark-a", "R01C01")["mark"]
+        );
+        assert_eq!(
+            inputs["matrix_marks"]["mark-b"],
+            serial_matrix_input("mark-b", "R01C02")["mark"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

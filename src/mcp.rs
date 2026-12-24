@@ -760,6 +760,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_serial_data_matrix",json!({
+            "id":name,"mark":{"type":"object","additionalProperties":false,
+                "required":["panel_id","cell_id","module_um"],"properties":{
+                    "panel_id":name,"cell_id":name,"module_um":{"type":"integer","minimum":1,"maximum":10000}
+                }}
+        }), &["id","mark"]),
         edit("set_serial_legend",json!({
             "id":name,"legend":{"type":"object","additionalProperties":false,
                 "required":["panel_id","cell_id","label_prefix","height_um"],"properties":{
