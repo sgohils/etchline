@@ -4580,6 +4580,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the frame from the datum hole centers at the requested revision.
+    pub fn fixture_datum_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.test_fixture.datum_report(board, revision, name)
+    }
+
     /// Archive the selected setup report and the identity of the source snapshot.
     pub fn export_probe_selection(
         &self,
@@ -18970,6 +18976,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn three_tooling_holes_define_one_fixture_plate_frame() {
+        let project = fixture_plate_project([4, 12]);
+        let report = project.fixture_datum_report(1, "plate").unwrap();
+        assert_eq!(
+            report["source_holes"],
+            serde_json::json!(["H1", "H2", "H3"])
+        );
+        assert_eq!(report["origin_um"], serde_json::json!([4000, 4000]));
+        assert_eq!(
+            report["axis_vectors_um"],
+            serde_json::json!({"x":[6000,0],"y":[0,6000]})
+        );
+        assert_eq!(report["outcome"], "frame_resolved");
+        let collinear = fixture_plate_project([14, 4]);
+        let failure = collinear.fixture_datum_report(1, "plate").unwrap_err();
+        assert!(failure.to_string().contains("collinear hole centers"));
     }
 
     #[test]

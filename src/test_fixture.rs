@@ -43,6 +43,41 @@ impl TestFixture {
         !self.has_datums()
     }
 
+    pub(crate) fn datum_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let datums = self
+            .datum_sets
+            .get(name)
+            .ok_or_else(|| format!("unknown fixture datum set {name:?}"))?;
+        datums.validate(board)?;
+        let holes = datums.hole_ids();
+        let [origin, axis, orientation] = holes.map(|name| board.holes[name].center());
+        let vector = |point: crate::model::Point| -> [i64; 2] {
+            std::array::from_fn(|index| i64::from(point[index]) - i64::from(origin[index]))
+        };
+        let x_axis = vector(axis);
+        let third = vector(orientation);
+        let cross = i128::from(x_axis[0]) * i128::from(third[1])
+            - i128::from(x_axis[1]) * i128::from(third[0]);
+        if cross == 0 {
+            return Err(format!(
+                "fixture datum set {name:?} has coincident or collinear hole centers"
+            )
+            .into());
+        }
+        let orientation_sign = if cross > 0 { 1 } else { -1 };
+        let y_axis = [-orientation_sign * x_axis[1], orientation_sign * x_axis[0]];
+        Ok(serde_json::json!({
+            "revision":revision,"datum_id":name,"inputs":datums,"source_holes":holes,
+            "origin_um":origin,"axis_vectors_um":{"x":x_axis,"y":y_axis},
+            "orientation_hole_um":orientation,"outcome":"frame_resolved",
+        }))
+    }
+
     pub(crate) fn has_datums(&self) -> bool {
         !self.datum_sets.is_empty()
     }
