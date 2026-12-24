@@ -219,6 +219,7 @@ const FLYING_PROBE_LIFT_FORMAT: u32 = 197;
 const FLYING_PROBE_VISIT_FORMAT: u32 = 198;
 const FLYING_PROBE_CONTINUITY_FORMAT: u32 = 199;
 const FLYING_PROBE_ISOLATION_FORMAT: u32 = 200;
+const BSDL_PACKAGE_MAP_FORMAT: u32 = 201;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -474,6 +475,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLYING_PROBE_VISIT_FORMAT
             | FLYING_PROBE_CONTINUITY_FORMAT
             | FLYING_PROBE_ISOLATION_FORMAT
+            | BSDL_PACKAGE_MAP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -496,7 +498,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 198] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 199] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -680,6 +682,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 198] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BSDL_PACKAGE_MAP_FORMAT,
+            "bsdl_package_maps",
+            board.boundary_scan.has_package_maps(),
         ),
         (
             FLYING_PROBE_ISOLATION_FORMAT,
@@ -6127,6 +6134,7 @@ impl Project {
         board.probe_planning.validate(&board)?;
         board.test_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
+        board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6624,6 +6632,7 @@ impl Project {
                 | FLYING_PROBE_VISIT_FORMAT
                 | FLYING_PROBE_CONTINUITY_FORMAT
                 | FLYING_PROBE_ISOLATION_FORMAT
+                | BSDL_PACKAGE_MAP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6915,6 +6924,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BSDL_PACKAGE_MAP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.boundary_scan.has_package_maps())
+        {
+            return Err("BSDL package maps require Etchline project format 201".into());
         }
         if project.format < FLYING_PROBE_ISOLATION_FORMAT
             && project
@@ -8412,6 +8429,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.probe_planning.validate(board)?;
     board.test_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
+    board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -19884,6 +19902,48 @@ mod tests {
         assert_eq!(separate["outcome"], "isolation_pair_planned");
         assert_eq!(shared["outcome"], "same_resolved_net");
         assert!(shared["measurement"].is_null());
+    }
+
+    fn bsdl_package_input(second_pad: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_bsdl_package_map","id":"device-map","map":{
+            "component":"U1","package":"DEMO-2","pins":{
+                "1":{"pad":"1","cell":0},"2":{"pad":second_pad,"cell":3},
+            },
+        }})
+    }
+
+    fn bsdl_package_project(second_pad: &str) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    bsdl_package_input(second_pad),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn bsdl_package_map_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-bsdl-map-{}.etch", std::process::id()));
+        let project = bsdl_package_project("2");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BSDL_PACKAGE_MAP_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().boundary_scan).unwrap();
+        assert_eq!(
+            inputs["package_maps"]["device-map"],
+            bsdl_package_input("2")["map"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

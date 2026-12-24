@@ -760,6 +760,19 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_bsdl_package_map",json!({
+            "id":name,"map":{"type":"object","additionalProperties":false,
+                "required":["component","package","pins"],"properties":{
+                    "component":name,"package":name,
+                    "pins":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["pad","cell"],"properties":{
+                                "pad":name,"cell":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                            }}
+                    }
+                }
+            }
+        }), &["id","map"]),
         edit("set_flying_probe_isolation",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["first_pad","second_pad"],

@@ -1457,6 +1457,11 @@ pub struct Board {
         skip_serializing_if = "crate::flying_probe::FlyingProbe::is_empty"
     )]
     pub flying_probe: crate::flying_probe::FlyingProbe,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::boundary_scan::BoundaryScan::is_empty"
+    )]
+    pub boundary_scan: crate::boundary_scan::BoundaryScan,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2189,6 +2194,7 @@ pub enum Edit {
     SetFlyingProbeVisits(crate::flying_probe::SetFlyingProbeVisits),
     SetFlyingProbeContinuity(crate::flying_probe::SetFlyingProbeContinuity),
     SetFlyingProbeIsolation(crate::flying_probe::SetFlyingProbeIsolation),
+    SetBsdlPackageMap(crate::boundary_scan::SetBsdlPackageMap),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2853,6 +2859,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFlyingProbeVisits(plan) => plan.put(board)?,
         Edit::SetFlyingProbeContinuity(check) => check.put(board)?,
         Edit::SetFlyingProbeIsolation(check) => check.put(board)?,
+        Edit::SetBsdlPackageMap(map) => map.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,
