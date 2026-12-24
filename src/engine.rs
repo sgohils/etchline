@@ -389,6 +389,10 @@ enum Transaction {
         revision: u64,
         mapping_id: String,
     },
+    BoundaryScanChain {
+        revision: u64,
+        chain_id: String,
+    },
     FlyingProbeLift {
         revision: u64,
         plan_id: String,
@@ -1848,6 +1852,7 @@ impl Engine {
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
                             | Transaction::PanelSerialMapping { .. }
+                            | Transaction::BoundaryScanChain { .. }
                             | Transaction::FlyingProbeLift { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
@@ -1942,6 +1947,9 @@ impl Engine {
                                 mapping_id,
                             } => {
                                 return p.panel_serial_report(revision, &mapping_id);
+                            }
+                            Transaction::BoundaryScanChain { revision, chain_id } => {
+                                return p.boundary_scan_chain_report(revision, &chain_id);
                             }
                             Transaction::FlyingProbeLift { revision, plan_id } => {
                                 return p.flying_probe_lift_report(revision, &plan_id);

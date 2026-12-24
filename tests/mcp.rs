@@ -3657,3 +3657,38 @@ fn mcp_flying_probe_lift_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_boundary_scan_chain_uses_the_requested_device_order() {
+    let dir = temporary("boundary-scan-chain");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let chain = |order: [&str; 2]| {
+        let devices =
+            order.map(|component| json!({"component":component,"tdi_pad":"1","tdo_pad":"2"}));
+        json!({"op":"set_boundary_scan_chain","id":"primary","chain":{"devices":devices}})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"U2","part":"R-0805","library_revision":1,"at":[8,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"SCAN_LINK","pads":["U1.2","U2.1"]},
+        chain(["U1","U2"]),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[chain(["U2","U1"])]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, first, connected) in [(1, "U1", true), (2, "U2", false)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"boundary_scan_chain","revision":revision,"chain_id":"primary",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["chain_id"], "primary");
+        assert_eq!(report["devices"][0]["component"], first);
+        assert_eq!(report["links"][0]["connected"], connected);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
