@@ -4664,6 +4664,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Compute the aggregate instruction register length in recorded chain order.
+    pub fn boundary_scan_instruction_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .boundary_scan
+            .instruction_report(revision, name)
+    }
+
     /// Check that each device's TDO shares a resolved net with the next device's TDI.
     pub fn boundary_scan_chain_report(
         &self,
@@ -20089,6 +20100,24 @@ mod tests {
                 )
             })
             .unwrap();
+    }
+
+    #[test]
+    fn two_four_bit_boundary_scan_devices_shift_eight_instruction_bits() {
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        apply_boundary_scan_instruction_input(&mut project, 4);
+        let report = project
+            .boundary_scan_instruction_report(2, "widths")
+            .unwrap();
+        assert_eq!(report["total_bits"], 8);
+        assert_eq!(
+            report["devices"],
+            serde_json::json!([
+                {"component":"U1","bits":4,"offset_bits":0},
+                {"component":"U2","bits":4,"offset_bits":4},
+            ])
+        );
+        assert_eq!(report["outcome"], "instruction_length_resolved");
     }
 
     #[test]

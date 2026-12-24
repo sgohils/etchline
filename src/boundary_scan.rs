@@ -124,6 +124,31 @@ impl BoundaryScan {
         !self.scan_chains.is_empty()
     }
 
+    pub(crate) fn instruction_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let lengths = self
+            .instruction_lengths
+            .get(name)
+            .ok_or_else(|| format!("unknown boundary scan instruction lengths {name:?}"))?;
+        let chain = &self.scan_chains[&lengths.chain_id];
+        let mut total = 0_u64;
+        let mut devices = Vec::with_capacity(chain.devices.len());
+        for device in &chain.devices {
+            let bits = lengths.bits_by_device[&device.component];
+            devices.push(
+                serde_json::json!({"component":device.component,"bits":bits,"offset_bits":total}),
+            );
+            total += u64::from(bits);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"lengths_id":name,"chain_id":lengths.chain_id,
+            "devices":devices,"total_bits":total,"outcome":"instruction_length_resolved",
+        }))
+    }
+
     pub(crate) fn has_instruction_lengths(&self) -> bool {
         !self.instruction_lengths.is_empty()
     }
