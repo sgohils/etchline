@@ -4468,6 +4468,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish the result of the via fill inspection with its selected input revision.
+    pub fn export_hdi_via_fill(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.hdi_via_fill_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "hdi-via-fill-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "hdi-via-fill-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Check whether a declared ball land covers a via that still needs fill review.
     pub fn hdi_via_fill_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;

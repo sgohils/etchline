@@ -9143,3 +9143,66 @@ fn offline_hdi_stagger_finding_points_to_the_drills_and_saved_policy() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn hdi_via_fill_archive_preserves_revision_and_open_via_outcome() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("hdi.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"footprint","id":"BALL","revision":1,"description":"Synthetic ball land","source":"Etchline",
+                "assembly":"smd","pads":{"A1":{"at":[0,0],"diameter":0.8}}}),
+            json!({"op":"place","id":"U1","part":"BALL","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+            json!({"op":"connect","net":"SIGNAL","pads":["U1.A1"]}),
+            json!({"op":"via","id":"V1","net":"SIGNAL","at":[5,5],"diameter":0.5,"drill":0.2}),
+            json!({"op":"set_hdi_via_fill_requirement","id":"under-ball","requirement":{
+                "via_id":"V1","ball_pad":"U1.A1","fill":"open",
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("fill.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["hdi-via-fill", "1", "under-ball"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("hdi-via-fill-source.json");
+    let report = read("hdi-via-fill-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 1);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["requirement_id"], "under-ball");
+    assert_eq!(report["inputs"]["via_id"], "V1");
+    assert_eq!(report["inputs"]["ball_pad"], "U1.A1");
+    assert_eq!(report["under_ball"], true);
+    assert_eq!(report["outcome"], "needs_review");
+    fs::remove_dir_all(offline).unwrap();
+}
