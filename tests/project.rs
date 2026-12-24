@@ -9556,3 +9556,59 @@ fn serial_retirement_archive_preserves_input_revision_and_blocked_identity() {
     assert_eq!(report["reentry_blocked"], true);
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_probe_coverage_fixture(path: &std::path::Path, include_supply: bool) {
+    use serde_json::json;
+    let mut targets = vec!["P2.GND", "P1.GND"];
+    if include_supply {
+        targets.push("P1.POS");
+    }
+    with_project(path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+            json!({"op":"connect","net":"GND","pads":["P1.GND","P2.GND"]}),
+            json!({"op":"connect","net":"SUPPLY","pads":["P1.POS"]}),
+            json!({"op":"set_probe_coverage","id":"production","objective":{
+                "nets":["SUPPLY","GND"],"targets":targets,
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+}
+
+fn inspect_probe_coverage(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["probe-coverage", "1", "production"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_probe_coverage_names_the_objective_and_nominated_pads() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("probe.etch");
+    write_probe_coverage_fixture(&path, false);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_probe_coverage(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["objective_id"], "production");
+    assert_eq!(
+        report["covered"],
+        serde_json::json!([{"net":"GND","targets":["P1.GND","P2.GND"]}])
+    );
+    assert_eq!(report["missing_nets"], serde_json::json!(["SUPPLY"]));
+    assert_eq!(report["outcome"], "incomplete");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
