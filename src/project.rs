@@ -4573,6 +4573,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Minimize the total candidate setup cost needed to reach every required pad.
+    pub fn probe_selection_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .probe_planning
+            .selection_report(revision, name)
+    }
+
     /// Generate a portable review with spacing findings linked to the input checks.
     pub fn probe_spacing_review(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -18869,6 +18876,31 @@ mod tests {
                 crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_shared_probe_setup_costs_less_than_two_single_pad_setups() {
+        let mut project = probe_coverage_fixture();
+        let input = probe_selection_input();
+        apply_probe_selection_input(&mut project, input.clone());
+        let shared = project.probe_selection_report(2, "power-cycle").unwrap();
+        assert_eq!(
+            shared["selected_setups"],
+            serde_json::json!([
+                {"setup_id":"shared","cost_units":12,"pads":["P1.GND","P1.POS"]},
+            ])
+        );
+        assert_eq!(shared["total_cost_units"], 12);
+        let mut split_only = input;
+        split_only["plan"]["setups"]
+            .as_object_mut()
+            .unwrap()
+            .remove("shared");
+        apply_probe_selection_input(&mut project, split_only);
+        let split = project.probe_selection_report(3, "power-cycle").unwrap();
+        assert_eq!(split["selected_setups"].as_array().unwrap().len(), 2);
+        assert_eq!(split["total_cost_units"], 20);
+        assert_eq!(split["outcome"], "covered");
     }
 
     #[test]

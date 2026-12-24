@@ -258,6 +258,58 @@ impl ProbePlanning {
         !self.spacing_checks.is_empty()
     }
 
+    pub(crate) fn selection_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let plan = self
+            .selection_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown probe selection plan {name:?}"))?;
+        let required: Vec<_> = plan.required_pads.iter().collect();
+        let mut best = vec![None; 1 << required.len()];
+        best[0] = Some((0_u64, Vec::<&str>::new()));
+        for (setup_id, setup) in &plan.setups {
+            let cover = required.iter().enumerate().fold(0, |mask, (index, pad)| {
+                mask | (usize::from(setup.pads.contains(*pad)) << index)
+            });
+            for (covered, solution) in best.clone().into_iter().enumerate() {
+                let Some((cost, mut ids)) = solution else {
+                    continue;
+                };
+                let combined = covered | cover;
+                if combined == covered {
+                    continue;
+                }
+                ids.push(setup_id);
+                let cost = cost + u64::from(setup.cost_units);
+                if best[combined]
+                    .as_ref()
+                    .is_none_or(|(current_cost, current_ids)| {
+                        (cost, ids.len(), &ids) < (*current_cost, current_ids.len(), current_ids)
+                    })
+                {
+                    best[combined] = Some((cost, ids));
+                }
+            }
+        }
+        let uncovered: Vec<_> = required
+            .into_iter()
+            .filter(|pad| !plan.setups.values().any(|setup| setup.pads.contains(*pad)))
+            .collect();
+        let result = best.last().and_then(Option::as_ref);
+        let selected: Vec<_> = result
+            .iter()
+            .flat_map(|(_, ids)| ids.iter())
+            .map(|id| {
+                let setup = &plan.setups[*id];
+                serde_json::json!({"setup_id":id,"cost_units":setup.cost_units,"pads":setup.pads})
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"inputs":plan,"selected_setups":selected,
+            "total_cost_units":result.map(|(cost,_)| cost),"uncovered_pads":uncovered,
+            "outcome":if result.is_some() { "covered" } else { "blocked" },
+        }))
+    }
+
     pub(crate) fn has_selection_plans(&self) -> bool {
         !self.selection_plans.is_empty()
     }
