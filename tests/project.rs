@@ -9634,3 +9634,58 @@ fn cli_probe_coverage_objectives_are_isolated_across_projects() {
     assert_eq!(inspect_probe_coverage(&first), partial);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_probe_spacing_finding_links_to_the_affected_pair() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("spacing.etch");
+    write_probe_coverage_fixture(&path, false);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(
+                json!({"op":"set_probe_spacing","id":"power-pair","check":{
+                    "side":"top","minimum_um":3400,"targets":[
+                        {"pad":"P1.POS","alternate_offsets_um":[[0,-500]]},
+                        {"pad":"P1.GND","alternate_offsets_um":[[0,500]]},
+                    ],
+                }}),
+            )?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["probe-spacing-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["check_id"], report["check_id"]);
+    assert_eq!(finding["check_id"], "power-pair");
+    assert_eq!(finding["target_pads"], json!(["P1.POS", "P1.GND"]));
+    assert_eq!(finding["minimum_um"], report["inputs"]["minimum_um"]);
+    assert_eq!(finding["outcome"], "alternate_locations");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("pad centers are too close")
+    );
+    assert_eq!(report["selected_um"], json!([[4000, 3500], [4000, 7040]]));
+    fs::remove_dir_all(workspace).unwrap();
+}

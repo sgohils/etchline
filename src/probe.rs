@@ -247,6 +247,10 @@ impl ProbePlanning {
         }))
     }
 
+    pub(crate) fn spacing_ids(&self) -> impl Iterator<Item = &str> {
+        self.spacing_checks.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_spacing_checks(&self) -> bool {
         !self.spacing_checks.is_empty()
     }

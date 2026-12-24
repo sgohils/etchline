@@ -4566,6 +4566,36 @@ impl Project {
         Ok(report)
     }
 
+    /// Generate a portable review with spacing findings linked to the input checks.
+    pub fn probe_spacing_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.probe_planning.spacing_ids() {
+            let report = board.probe_planning.spacing_report(board, revision, name)?;
+            let message = match report["outcome"].as_str() {
+                Some("blocked") => Some(
+                    "The nominated pad lands and alternate offsets offer no pair at the minimum spacing.",
+                ),
+                Some("alternate_locations") => Some(
+                    "The pad centers are too close. The selected alternate locations meet the minimum spacing.",
+                ),
+                _ => None,
+            };
+            if let Some(message) = message {
+                findings.push(serde_json::json!({
+                    "check_id":name,"outcome":report["outcome"],"minimum_um":report["inputs"]["minimum_um"],
+                    "target_pads":[report["inputs"]["targets"][0]["pad"],report["inputs"]["targets"][1]["pad"]],
+                    "message":message,
+                }));
+            }
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,"reports":reports,"findings":findings,
+        }))
+    }
+
     /// Select a feasible pair of probe contact points, preferring the pad centers.
     pub fn probe_spacing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
