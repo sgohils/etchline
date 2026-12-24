@@ -18135,6 +18135,36 @@ mod tests {
     }
 
     #[test]
+    fn panel_serial_mapping_follows_undo_and_checkpoint_redo() {
+        let mut project = panel_serial_fixture();
+        let first = project.panel_serial_report(2, "panel-a").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(panel_serial_input(180))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.panel_serial_report(3, "panel-a").unwrap();
+        assert_eq!(first["cells"][1]["rotation_deg"], 0);
+        assert_eq!(second["cells"][1]["rotation_deg"], 180);
+        project.checkpoint(3, "reviewed-panel".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .panel_serial_report(project.head(), "panel-a")
+            .unwrap();
+        project.restore(project.head(), "reviewed-panel").unwrap();
+        let redone = project
+            .panel_serial_report(project.head(), "panel-a")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn panel_serial_mapping_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-panel-serial-{}.etch", std::process::id()));
