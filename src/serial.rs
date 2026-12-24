@@ -70,6 +70,25 @@ impl BoardSerials {
             .ok_or_else(|| format!("unknown panel serial mapping {name:?}").into())
     }
 
+    pub(crate) fn legend_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let legend = self
+            .legends
+            .get(name)
+            .ok_or_else(|| format!("unknown serial legend {name:?}"))?;
+        let serial = self.serial_for_cell(&legend.panel_id, &legend.cell_id)?;
+        let text = format!("{}{serial}", legend.label_prefix);
+        let escaped = crate::visual::svg::escape(&text);
+        let h = legend.height_um;
+        let width = text.len() as u64 * u64::from(h);
+        let height = h * 2;
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}"><text x="0" y="{h}" font-family="monospace" font-size="{h}">{escaped}</text></svg>"#
+        );
+        Ok(serde_json::json!({
+            "revision":revision,"legend_id":name,"inputs":legend,"serial":serial,"text":text,"svg":svg,
+        }))
+    }
+
     pub(crate) fn panel_report(
         &self,
         board: &Board,

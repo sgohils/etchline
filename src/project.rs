@@ -4524,6 +4524,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Render the original formatted serial as escaped human-readable SVG text.
+    pub fn serial_legend_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .board_serials
+            .legend_report(revision, name)
+    }
+
     /// Resolve serial assignments against the native panel layout for one revision.
     pub fn panel_serial_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -18195,6 +18202,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn human_readable_serial_legend_preserves_leading_zeros_in_svg() {
+        let project = serial_legend_fixture();
+        let report = project.serial_legend_report(3, "label").unwrap();
+        assert_eq!(report["serial"], "PILOT-00008");
+        let svg = roxmltree::Document::parse(report["svg"].as_str().unwrap()).unwrap();
+        let text = svg
+            .descendants()
+            .find(|node| node.has_tag_name("text"))
+            .unwrap();
+        assert_eq!(text.text(), Some("Unit & PILOT-00008"));
+        assert_eq!(text.attribute("font-size"), Some("1200"));
     }
 
     #[test]
