@@ -11,6 +11,8 @@ pub struct BoardSerials {
     batches: BTreeMap<String, SerialBatch>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     panel_mappings: BTreeMap<String, PanelSerialMapping>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    legends: BTreeMap<String, SerialLegend>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -53,7 +55,7 @@ impl SerialBatch {
 
 impl BoardSerials {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_batches() && !self.has_panel_mappings()
+        !self.has_batches() && !self.has_panel_mappings() && !self.has_legends()
     }
 
     fn batch(&self, name: &str) -> Result<&SerialBatch> {
@@ -103,6 +105,20 @@ impl BoardSerials {
         }))
     }
 
+    pub(crate) fn has_legends(&self) -> bool {
+        !self.legends.is_empty()
+    }
+
+    fn serial_for_cell(&self, panel_id: &str, cell_id: &str) -> Result<String> {
+        let panel = self.panel(panel_id)?;
+        let slot = panel
+            .slots
+            .get(cell_id)
+            .ok_or_else(|| format!("unassigned serial panel cell {cell_id:?}"))?;
+        let batch = self.batch(&panel.batch_id)?;
+        Ok(batch.format_number(batch.first + u64::from(*slot)))
+    }
+
     pub(crate) fn has_panel_mappings(&self) -> bool {
         !self.panel_mappings.is_empty()
     }
@@ -121,6 +137,10 @@ impl BoardSerials {
         for (name, panel) in &self.panel_mappings {
             id(name)?;
             panel.validate(board)?;
+        }
+        for (name, legend) in &self.legends {
+            id(name)?;
+            legend.validate(self)?;
         }
         ordered.sort();
         for pair in ordered.windows(2) {
@@ -215,6 +235,52 @@ impl SetPanelSerialMapping {
             .board_serials
             .panel_mappings
             .insert(self.id, self.panel);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SerialLegend {
+    panel_id: String,
+    cell_id: String,
+    label_prefix: String,
+    height_um: u32,
+}
+
+impl SerialLegend {
+    fn validate(&self, serials: &BoardSerials) -> Result<()> {
+        serials.serial_for_cell(&self.panel_id, &self.cell_id)?;
+        if self.label_prefix.len() > 64
+            || self
+                .label_prefix
+                .bytes()
+                .any(|byte| !(b' '..=b'~').contains(&byte))
+        {
+            return Err(
+                "serial legend prefix must contain at most 64 printable ASCII characters".into(),
+            );
+        }
+        if !(1..=200_000).contains(&self.height_um) {
+            return Err("serial legend height_um must be from 1 to 200000".into());
+        }
+        Ok(())
+    }
+}
+
+/// Attach a human-readable legend and font height to an assigned panel cell.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSerialLegend {
+    id: String,
+    legend: SerialLegend,
+}
+
+impl SetSerialLegend {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.legend.validate(&board.board_serials)?;
+        board.board_serials.legends.insert(self.id, self.legend);
         Ok(())
     }
 }

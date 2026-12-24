@@ -760,6 +760,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_serial_legend",json!({
+            "id":name,"legend":{"type":"object","additionalProperties":false,
+                "required":["panel_id","cell_id","label_prefix","height_um"],"properties":{
+                    "panel_id":name,"cell_id":name,"label_prefix":{"type":"string","maxLength":64},
+                    "height_um":{"type":"integer","minimum":1,"maximum":200000}
+                }}
+        }), &["id","legend"]),
         edit("set_panel_serial_mapping",json!({
             "id":name,"panel":{"type":"object","additionalProperties":false,
                 "required":["batch_id","rows","columns","rotations_deg","slots"],"properties":{

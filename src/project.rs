@@ -201,6 +201,7 @@ const COUPON_REGISTRATION_FORMAT: u32 = 179;
 const COUPON_REMOVAL_FORMAT: u32 = 180;
 const BOARD_SERIAL_BATCH_FORMAT: u32 = 181;
 const PANEL_SERIAL_MAPPING_FORMAT: u32 = 182;
+const SERIAL_LEGEND_FORMAT: u32 = 183;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -438,6 +439,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | COUPON_REMOVAL_FORMAT
             | BOARD_SERIAL_BATCH_FORMAT
             | PANEL_SERIAL_MAPPING_FORMAT
+            | SERIAL_LEGEND_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -460,7 +462,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 180] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 181] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -644,6 +646,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 180] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SERIAL_LEGEND_FORMAT,
+            "serial_legends",
+            board.board_serials.has_legends(),
         ),
         (
             PANEL_SERIAL_MAPPING_FORMAT,
@@ -6093,6 +6100,7 @@ impl Project {
                 | COUPON_REMOVAL_FORMAT
                 | BOARD_SERIAL_BATCH_FORMAT
                 | PANEL_SERIAL_MAPPING_FORMAT
+                | SERIAL_LEGEND_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6384,6 +6392,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SERIAL_LEGEND_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.board_serials.has_legends())
+        {
+            return Err("serial legends require Etchline project format 183".into());
         }
         if project.format < PANEL_SERIAL_MAPPING_FORMAT
             && project
@@ -18162,6 +18178,41 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn serial_legend_input(prefix: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_serial_legend","id":"label","legend":{
+            "panel_id":"panel-a","cell_id":"R01C02","label_prefix":prefix,"height_um":1200,
+        }})
+    }
+
+    fn serial_legend_fixture() -> Project {
+        let mut project = panel_serial_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serial_legend_input("Unit & "))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn human_readable_serial_legend_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-serial-legend-{}.etch",
+            std::process::id()
+        ));
+        let project = serial_legend_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERIAL_LEGEND_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().board_serials).unwrap();
+        assert_eq!(
+            inputs["legends"]["label"],
+            serial_legend_input("Unit & ")["legend"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
