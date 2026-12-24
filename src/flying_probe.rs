@@ -157,6 +157,28 @@ impl FlyingProbe {
         !self.lift_plans.is_empty()
     }
 
+    pub(crate) fn visit_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let plan = self
+            .visit_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown flying probe visit plan {name:?}"))?;
+        let reach = &self.reach_plans[&plan.reach_plan];
+        let mut seen = std::collections::BTreeSet::new();
+        let mut visits = Vec::new();
+        for target in &plan.targets {
+            if seen.insert(target) {
+                let point = &reach.targets[target];
+                visits.push(serde_json::json!({
+                    "target_id":target,"at_um":point.at_um,"side":point.side,
+                }));
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"inputs":plan,"duplicate_count":plan.targets.len() - visits.len(),
+            "visits":visits,"outcome":"visit_order_resolved",
+        }))
+    }
+
     pub(crate) fn has_visit_plans(&self) -> bool {
         !self.visit_plans.is_empty()
     }

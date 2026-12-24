@@ -4629,6 +4629,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the authored visit order, keeping the first occurrence of each target.
+    pub fn flying_probe_visit_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .flying_probe
+            .visit_report(revision, name)
+    }
+
     /// Estimate the required lift from the tallest modeled body on the requested face.
     pub fn flying_probe_lift_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -19594,6 +19605,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_repeated_flying_probe_target_needs_only_one_visit() {
+        let project = flying_probe_visit_project(&["corner", "center", "corner"]);
+        let report = project.flying_probe_visit_report(1, "program").unwrap();
+        assert_eq!(
+            report["inputs"]["targets"],
+            serde_json::json!(["corner", "center", "corner"])
+        );
+        assert_eq!(
+            report["visits"],
+            serde_json::json!([
+                {"target_id":"corner","at_um":[12000,10000],"side":"top"},
+                {"target_id":"center","at_um":[6000,5000],"side":"top"},
+            ])
+        );
+        assert_eq!(report["duplicate_count"], 1);
     }
 
     #[test]
