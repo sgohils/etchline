@@ -13,6 +13,8 @@ pub struct TestFixture {
     spring_checks: BTreeMap<String, SpringCheck>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     support_posts: BTreeMap<String, SupportPost>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    force_budgets: BTreeMap<String, ForceBudget>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -44,7 +46,10 @@ impl DatumSet {
 
 impl TestFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_datums() && !self.has_spring_checks() && !self.has_support_posts()
+        !self.has_datums()
+            && !self.has_spring_checks()
+            && !self.has_support_posts()
+            && !self.has_force_budgets()
     }
 
     pub(crate) fn datum_report(
@@ -165,6 +170,10 @@ impl TestFixture {
         !self.support_posts.is_empty()
     }
 
+    pub(crate) fn has_force_budgets(&self) -> bool {
+        !self.force_budgets.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, datums) in &self.datum_sets {
             id(name)?;
@@ -177,6 +186,10 @@ impl TestFixture {
         for (name, post) in &self.support_posts {
             id(name)?;
             post.validate()?;
+        }
+        for (name, budget) in &self.force_budgets {
+            id(name)?;
+            budget.validate(self)?;
         }
         Ok(())
     }
@@ -279,6 +292,47 @@ impl SetFixtureSupportPost {
         id(&self.id)?;
         self.post.validate()?;
         board.test_fixture.support_posts.insert(self.id, self.post);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ForceBudget {
+    limit_mn: u64,
+    spring_forces_mn: BTreeMap<String, u32>,
+}
+
+impl ForceBudget {
+    fn validate(&self, fixture: &TestFixture) -> Result<()> {
+        if !(1..=1000).contains(&self.spring_forces_mn.len()) {
+            return Err("fixture force budget requires 1 to 1000 spring forces".into());
+        }
+        for spring in self.spring_forces_mn.keys() {
+            if !fixture.spring_checks.contains_key(spring) {
+                return Err(format!("unknown fixture spring {spring:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the force limit and each nominated spring's force at operating travel.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFixtureForceBudget {
+    id: String,
+    budget: ForceBudget,
+}
+
+impl SetFixtureForceBudget {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.budget.validate(&board.test_fixture)?;
+        board
+            .test_fixture
+            .force_budgets
+            .insert(self.id, self.budget);
         Ok(())
     }
 }

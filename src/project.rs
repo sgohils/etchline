@@ -212,6 +212,7 @@ const PROBE_SELECTION_FORMAT: u32 = 190;
 const FIXTURE_DATUM_FORMAT: u32 = 191;
 const FIXTURE_SPRING_FORMAT: u32 = 192;
 const FIXTURE_SUPPORT_FORMAT: u32 = 193;
+const FIXTURE_FORCE_FORMAT: u32 = 194;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -460,6 +461,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIXTURE_DATUM_FORMAT
             | FIXTURE_SPRING_FORMAT
             | FIXTURE_SUPPORT_FORMAT
+            | FIXTURE_FORCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -482,7 +484,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 191] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 192] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -666,6 +668,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 191] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIXTURE_FORCE_FORMAT,
+            "fixture_probe_force",
+            board.test_fixture.has_force_budgets(),
         ),
         (
             FIXTURE_SUPPORT_FORMAT,
@@ -6396,6 +6403,7 @@ impl Project {
                 | FIXTURE_DATUM_FORMAT
                 | FIXTURE_SPRING_FORMAT
                 | FIXTURE_SUPPORT_FORMAT
+                | FIXTURE_FORCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6687,6 +6695,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIXTURE_FORCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_fixture.has_force_budgets())
+        {
+            return Err("fixture probe force budgets require Etchline project format 194".into());
         }
         if project.format < FIXTURE_SUPPORT_FORMAT
             && project
@@ -19210,6 +19226,55 @@ mod tests {
         assert_eq!(project.head(), 1);
         assert!(project.fixture_support_report(2, "brace").is_err());
         assert_eq!(project.fixture_support_report(1, "brace").unwrap(), before);
+    }
+
+    fn fixture_force_input(name: &str, count: usize, limit_mn: u64) -> serde_json::Value {
+        let forces: BTreeMap<_, _> = (0..count)
+            .map(|index| (format!("spring-{index:02}"), 250))
+            .collect();
+        serde_json::json!({"op":"set_fixture_force_budget","id":name,"budget":{
+            "limit_mn":limit_mn,"spring_forces_mn":forces,
+        }})
+    }
+
+    fn fixture_force_project(inputs: Vec<serde_json::Value>) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for index in 0..10 {
+                    let part = format!("P{index}");
+                    let place = json!({"op":"place","id":part,"part":"POWER-2","library_revision":1,
+                    "at":[4+3*index,4],"rotation":0,"side":"top"});
+                    crate::model::edit(board, serde_json::from_value(place)?, crate::parts::get)?;
+                    let mut spring = fixture_spring_input(6000);
+                    spring["id"] = json!(format!("spring-{index:02}"));
+                    spring["check"]["pad"] = json!(format!("{part}.POS"));
+                    crate::model::edit(board, serde_json::from_value(spring)?, crate::parts::get)?;
+                }
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn fixture_force_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fixture-force-{}.etch",
+            std::process::id()
+        ));
+        let input = fixture_force_input("loaded", 10, 2250);
+        let project = fixture_force_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIXTURE_FORCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_fixture).unwrap();
+        assert_eq!(inputs["force_budgets"]["loaded"], input["budget"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

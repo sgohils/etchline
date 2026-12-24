@@ -760,6 +760,15 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fixture_force_budget",json!({
+            "id":name,"budget":{"type":"object","additionalProperties":false,
+                "required":["limit_mn","spring_forces_mn"],"properties":{
+                    "limit_mn":{"type":"integer","minimum":0},
+                    "spring_forces_mn":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"integer","minimum":0,"maximum":4294967295_u64}},
+                }
+            }
+        }), &["id","budget"]),
         edit("set_fixture_support_post",json!({
             "id":name,"post":{"type":"object","additionalProperties":false,
                 "required":["at_um","diameter_um"],"properties":{
