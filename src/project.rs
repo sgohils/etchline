@@ -4496,6 +4496,37 @@ impl Project {
         Ok(report)
     }
 
+    /// Explain registration marker assignments and identify any unmarked copper layers.
+    pub fn coupon_registration_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.coupon_registration_reports(revision)?;
+        let mut findings = Vec::new();
+        for report in &reports {
+            for marker in report["markers"]
+                .as_array()
+                .ok_or("missing registration report markers")?
+            {
+                findings.push(serde_json::json!({
+                    "kind":"layer_registration_marker","pattern_id":report["pattern_id"],
+                    "marker_id":marker["marker_id"],"layer":marker["layer"],
+                    "message":"This marker is assigned to the declared copper layer in the coupon pattern.",
+                }));
+            }
+            for layer in report["missing_layers"]
+                .as_array()
+                .ok_or("missing registration layer list")?
+            {
+                findings.push(serde_json::json!({
+                    "kind":"missing_registration_marker","pattern_id":report["pattern_id"],"layer":layer,
+                    "message":"The coupon pattern has no recorded marker on this copper layer.",
+                }));
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve one marker per copper layer in stack order.
     pub fn coupon_registration_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         let board = self.board(revision)?;

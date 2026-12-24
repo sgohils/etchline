@@ -9278,3 +9278,55 @@ fn cli_coupon_rail_allocations_are_isolated_across_projects() {
     assert_eq!(inspect_coupon_rail(&first), inside);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_coupon_registration_finding_links_to_the_layer_marker() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("registration.etch");
+    write_coupon_rail_fixture(&path, 8);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_coupon_registration","id":"markers","pattern":{
+                    "rail_id":"north","coupon_id":"witness",
+                    "markers":{"top-marker":{"layer":"top","at_um":[3000,14000],"diameter_um":400}},
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["coupon-registration-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let pattern = &review["reports"][0];
+    assert_eq!(finding["pattern_id"], pattern["pattern_id"]);
+    assert_eq!(finding["marker_id"], pattern["markers"][0]["marker_id"]);
+    assert_eq!(finding["layer"], "top");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("declared copper layer")
+    );
+    assert_eq!(review["findings"][1]["layer"], "bottom");
+    assert_eq!(review["findings"][1]["kind"], "missing_registration_marker");
+    fs::remove_dir_all(workspace).unwrap();
+}
