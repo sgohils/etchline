@@ -9970,3 +9970,56 @@ fn fixture_drill_chart_archive_reopens_with_the_source_revision_and_holes() {
     );
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_flying_probe_reach_project(path: &std::path::Path, corner: [i32; 2]) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(
+                json!({"op":"set_flying_probe_reach","id":"station","plan":{
+                    "heads":{
+                        "west":{"side":"top","bounds_um":{"min":[0,0],"max":[7000,10000]}},
+                        "east":{"side":"top","bounds_um":{"min":[5000,0],"max":[12000,10000]}},
+                    },
+                    "targets":{"corner":{"side":"top","at_um":corner}},
+                }}),
+            )?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_flying_probe_reach(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["flying-probe-reach", "1", "station"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_flying_probe_reach_names_the_plan_target_and_reachable_head() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("reach.etch");
+    write_flying_probe_reach_project(&path, [12000, 10000]);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_flying_probe_reach(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["plan_id"], "station");
+    assert_eq!(
+        report["targets"],
+        json!([{"target_id":"corner","at_um":[12000,10000],"side":"top","reachable_heads":["east"]}])
+    );
+    assert_eq!(report["outcome"], "reachable");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
