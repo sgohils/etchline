@@ -1297,3 +1297,41 @@ with ZipFile("plate.zip") as evidence:
     assert json.loads(evidence.read("fixture-drill-outcome.json")) == chart
 PYTHON
 ```
+
+## Plan a flying probe isolation check
+
+The planner resolves the nominated pads through the project's electrical net
+identities. Two distinct nets produce a planned isolation measurement. Two
+pads on the same resolved net are reported separately. The archive captures
+the input revision and the model outcome for offline review.
+
+```sh etchline-verify
+cat > isolation.json <<'JSON'
+[
+  {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[8,4],"rotation":0,"side":"top"},
+  {"op":"connect","net":"POWER","pads":["P1.POS","P2.POS"]},
+  {"op":"connect","net":"RETURN","pads":["P2.GND"]},
+  {"op":"set_flying_probe_isolation","id":"separate","check":{"first_pad":"P1.POS","second_pad":"P2.GND"}},
+  {"op":"set_flying_probe_isolation","id":"shared","check":{"first_pad":"P1.POS","second_pad":"P2.POS"}}
+]
+JSON
+etchline apply isolation.etch 0 isolation.json
+etchline tx isolation.etch flying-isolation 1 separate isolation.zip > separate.json
+etchline tx isolation.etch flying-isolation 1 shared > shared.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+separate = json.loads(Path("separate.json").read_text())
+shared = json.loads(Path("shared.json").read_text())
+assert separate["measurement"] == {"kind": "isolation", "pads": ["P1.POS", "P2.GND"], "nets": ["POWER", "RETURN"]}
+assert separate["outcome"] == "isolation_pair_planned"
+assert shared["outcome"] == "same_resolved_net"
+assert shared["measurement"] is None
+with ZipFile("isolation.zip") as evidence:
+    assert json.loads(evidence.read("flying-isolation-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("flying-isolation-outcome.json")) == separate
+PYTHON
+```
