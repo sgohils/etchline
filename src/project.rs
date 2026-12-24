@@ -19788,6 +19788,27 @@ mod tests {
     }
 
     #[test]
+    fn flying_probe_continuity_review_bytes_ignore_independent_check_order() {
+        let evaluate = |reverse| {
+            let mut inputs = vec![
+                flying_probe_continuity_input("alpha", "P1.POS"),
+                flying_probe_continuity_input("beta", "P2.POS"),
+            ];
+            if reverse {
+                inputs.reverse();
+            }
+            let report = flying_probe_continuity_project(inputs)
+                .flying_probe_continuity_review(1)
+                .unwrap();
+            assert_eq!(report["findings"][0]["check_id"], "alpha");
+            assert_eq!(report["findings"][1]["check_id"], "beta");
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn flying_probe_continuity_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-flying-continuity-{}.etch",
