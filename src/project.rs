@@ -4594,6 +4594,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Check the post's underside footprint against placed component courtyards.
+    pub fn fixture_support_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.test_fixture.support_report(board, revision, name)
+    }
+
     /// Compare the available spring travel with the declared compression range.
     pub fn fixture_spring_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -19120,6 +19126,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_relocated_support_post_avoids_the_bottom_component() {
+        let mut project = fixture_support_project();
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(fixture_support_input([8000, 4000]))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let first = project.fixture_support_report(1, "brace").unwrap();
+        let second = project.fixture_support_report(2, "brace").unwrap();
+        assert_eq!(first["affected_components"], serde_json::json!(["R1"]));
+        assert_eq!(first["outcome"], "overlaps_bottom_courtyard");
+        assert_eq!(second["affected_components"], serde_json::json!([]));
+        assert_eq!(second["outcome"], "clear_of_bottom_courtyards");
     }
 
     #[test]

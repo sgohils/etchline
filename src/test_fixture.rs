@@ -111,6 +111,56 @@ impl TestFixture {
         !self.spring_checks.is_empty()
     }
 
+    pub(crate) fn support_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::{
+            geometry::point_distance,
+            model::Side,
+            profile::{contains, edges},
+        };
+        let post = self
+            .support_posts
+            .get(name)
+            .ok_or_else(|| format!("unknown fixture support post {name:?}"))?;
+        let radius = f64::from(post.diameter_um) / 2.0;
+        let courtyards = crate::placement::courtyards(board);
+        let touched: Vec<_> = courtyards
+            .outlines
+            .iter()
+            .filter_map(|(component, faces)| {
+                let contours = faces.get(&Side::Bottom)?;
+                contours
+                    .iter()
+                    .any(|contour| {
+                        contains(contour, post.at_um)
+                            || edges(contour)
+                                .any(|(a, b)| point_distance(post.at_um, a, b) <= radius)
+                    })
+                    .then_some(*component)
+            })
+            .collect();
+        let unknown: Vec<_> = courtyards
+            .missing
+            .into_iter()
+            .filter(|component| board.components[*component].side == Side::Bottom)
+            .collect();
+        let outcome = if !touched.is_empty() {
+            "overlaps_bottom_courtyard"
+        } else if !unknown.is_empty() {
+            "incomplete_courtyard_data"
+        } else {
+            "clear_of_bottom_courtyards"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"post_id":name,"inputs":post,"affected_components":touched,
+            "components_missing_courtyard":unknown,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_support_posts(&self) -> bool {
         !self.support_posts.is_empty()
     }
