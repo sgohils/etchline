@@ -202,6 +202,38 @@ impl TestFixture {
         !self.force_budgets.is_empty()
     }
 
+    pub(crate) fn drill_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let chart = self
+            .drill_charts
+            .get(name)
+            .ok_or_else(|| format!("unknown fixture drill chart {name:?}"))?;
+        let mut centers = BTreeMap::new();
+        let mut holes = Vec::with_capacity(chart.probe_diameters_um.len());
+        for (index, (probe, diameter)) in chart.probe_diameters_um.iter().enumerate() {
+            let pad_id = &self.spring_checks[probe].pad;
+            let pad = board.pad(pad_id)?;
+            let center: crate::model::Point =
+                std::array::from_fn(|axis| i32::midpoint(pad.a[axis], pad.b[axis]));
+            if let Some(other) = centers.insert(center, probe) {
+                return Err(format!(
+                    "fixture probes {other:?} and {probe:?} share one drill center"
+                )
+                .into());
+            }
+            holes.push(serde_json::json!({
+                "number":index+1,"probe_id":probe,"pad":pad_id,"at_um":center,"diameter_um":diameter,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"chart_id":name,"inputs":chart,"holes":holes,"outcome":"holes_numbered",
+        }))
+    }
+
     pub(crate) fn has_drill_charts(&self) -> bool {
         !self.drill_charts.is_empty()
     }

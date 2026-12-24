@@ -4608,6 +4608,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Number one hole at the selected pad center for every nominated probe.
+    pub fn fixture_drill_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.test_fixture.drill_report(board, revision, name)
+    }
+
     /// Collect per-spring contributions and explain budgets that exceed the force limit.
     pub fn fixture_force_review(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -19346,6 +19352,20 @@ mod tests {
         serde_json::json!({"op":"set_fixture_drill_chart","id":"pilot-plate","chart":{
             "probe_diameters_um":{"spring-02":850,"spring-00":700},
         }})
+    }
+
+    #[test]
+    fn each_selected_fixture_probe_has_one_numbered_hole() {
+        let project = fixture_force_project(vec![fixture_drill_input()]);
+        let report = project.fixture_drill_report(1, "pilot-plate").unwrap();
+        assert_eq!(report["outcome"], "holes_numbered");
+        assert_eq!(
+            report["holes"],
+            serde_json::json!([
+                {"number":1,"probe_id":"spring-00","pad":"P0.POS","at_um":[4000,4000],"diameter_um":700},
+                {"number":2,"probe_id":"spring-02","pad":"P2.POS","at_um":[10000,4000],"diameter_um":850},
+            ])
+        );
     }
 
     #[test]
