@@ -4503,6 +4503,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Export the coupon removal preview and the source revision identity.
+    pub fn export_coupon_removal(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.coupon_removal_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "coupon-removal-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "coupon-removal-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve coupon isolation using a conservative check against the product outline bounds.
     pub fn coupon_removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;

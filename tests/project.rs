@@ -9330,3 +9330,63 @@ fn offline_coupon_registration_finding_links_to_the_layer_marker() {
     assert_eq!(review["findings"][1]["kind"], "missing_registration_marker");
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn coupon_removal_archive_preserves_revision_and_the_product_outline() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("coupon.etch");
+    write_coupon_rail_fixture(&path, 8);
+    with_project(&path, true, |project| {
+        project.apply(1,|board| {
+        let input = serde_json::from_value(json!({
+            "op":"set_coupon_removal_boundary","id":"trim","rail_id":"north","coupon_id":"witness",
+            "bounds_mm":{"min":[1,12],"max":[9,16]},
+        }))?;
+        edit(board,input,etchline::parts::get)
+    })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("coupon.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["coupon-removal", "2", "trim"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("coupon-removal-source.json");
+    let report = read("coupon-removal-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 2);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["outcome"], "coupon_removed");
+    assert_eq!(
+        report["before"]["product_outline_um"],
+        report["after"]["product_outline_um"]
+    );
+    assert_eq!(report["after"]["coupons"], json!({}));
+    fs::remove_dir_all(offline).unwrap();
+}
