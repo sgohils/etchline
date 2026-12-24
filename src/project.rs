@@ -209,6 +209,7 @@ const PROBE_TIP_FORMAT: u32 = 187;
 const PROBE_APPROACH_FORMAT: u32 = 188;
 const PROBE_SPACING_FORMAT: u32 = 189;
 const PROBE_SELECTION_FORMAT: u32 = 190;
+const FIXTURE_DATUM_FORMAT: u32 = 191;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -454,6 +455,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROBE_APPROACH_FORMAT
             | PROBE_SPACING_FORMAT
             | PROBE_SELECTION_FORMAT
+            | FIXTURE_DATUM_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -476,7 +478,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 188] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 189] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -660,6 +662,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 188] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIXTURE_DATUM_FORMAT,
+            "fixture_plate_datums",
+            board.test_fixture.has_datums(),
         ),
         (
             PROBE_SELECTION_FORMAT,
@@ -5853,6 +5860,7 @@ impl Project {
         board.fabrication_coupons.validate(&board)?;
         board.board_serials.validate(&board)?;
         board.probe_planning.validate(&board)?;
+        board.test_fixture.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -6340,6 +6348,7 @@ impl Project {
                 | PROBE_APPROACH_FORMAT
                 | PROBE_SPACING_FORMAT
                 | PROBE_SELECTION_FORMAT
+                | FIXTURE_DATUM_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6631,6 +6640,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIXTURE_DATUM_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_fixture.has_datums())
+        {
+            return Err("fixture plate datums require Etchline project format 191".into());
         }
         if project.format < PROBE_SELECTION_FORMAT
             && project
@@ -8046,6 +8063,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.fabrication_coupons.validate(board)?;
     board.board_serials.validate(board)?;
     board.probe_planning.validate(board)?;
+    board.test_fixture.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -18926,6 +18944,52 @@ mod tests {
         assert_eq!(split["selected_setups"].as_array().unwrap().len(), 2);
         assert_eq!(split["total_cost_units"], 20);
         assert_eq!(split["outcome"], "covered");
+    }
+
+    fn fixture_datum_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_fixture_datums","id":"plate","datums":{
+            "origin_hole":"H1","x_axis_hole":"H2","orientation_hole":"H3",
+        }})
+    }
+
+    fn fixture_plate_project(third: [i32; 2]) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"outline","min":[0,0],"max":[20,20]}),
+                    json!({"op":"hole","id":"H1","at":[4,4],"diameter":1}),
+                    json!({"op":"hole","id":"H2","at":[10,4],"diameter":1}),
+                    json!({"op":"hole","id":"H3","at":third,"diameter":1}),
+                    fixture_datum_input(),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn fixture_plate_datums_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fixture-datums-{}.etch",
+            std::process::id()
+        ));
+        let project = fixture_plate_project([4, 12]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIXTURE_DATUM_FORMAT);
+        let board = reopened.board(1).unwrap();
+        let inputs = serde_json::to_value(&board.test_fixture).unwrap();
+        assert_eq!(
+            inputs["datum_sets"]["plate"],
+            fixture_datum_input()["datums"]
+        );
+        assert_eq!(board.holes, project.board(1).unwrap().holes);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

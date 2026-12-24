@@ -760,6 +760,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fixture_datums",json!({
+            "id":name,"datums":{"type":"object","additionalProperties":false,
+                "required":["origin_hole","x_axis_hole","orientation_hole"],"properties":{
+                    "origin_hole":name,"x_axis_hole":name,"orientation_hole":name,
+                }}
+        }), &["id","datums"]),
         edit("set_probe_selection",json!({
             "id":name,"plan":{"type":"object","additionalProperties":false,
                 "required":["required_pads","setups"],"properties":{

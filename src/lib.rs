@@ -49,6 +49,7 @@ pub mod spice;
 pub mod spice_model;
 mod stackup;
 mod stitch;
+pub mod test_fixture;
 pub mod thermal;
 pub mod tolerance;
 pub mod viewer;

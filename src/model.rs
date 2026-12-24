@@ -1447,6 +1447,11 @@ pub struct Board {
     pub board_serials: crate::serial::BoardSerials,
     #[serde(default, skip_serializing_if = "crate::probe::ProbePlanning::is_empty")]
     pub probe_planning: crate::probe::ProbePlanning,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::test_fixture::TestFixture::is_empty"
+    )]
+    pub test_fixture: crate::test_fixture::TestFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2169,6 +2174,7 @@ pub enum Edit {
     SetProbeApproach(crate::probe::SetProbeApproach),
     SetProbeSpacing(crate::probe::SetProbeSpacing),
     SetProbeSelection(crate::probe::SetProbeSelection),
+    SetFixtureDatums(crate::test_fixture::SetFixtureDatums),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2823,6 +2829,7 @@ pub(crate) fn edit_with_report(
         Edit::SetProbeApproach(check) => check.put(board)?,
         Edit::SetProbeSpacing(check) => check.put(board)?,
         Edit::SetProbeSelection(plan) => plan.put(board)?,
+        Edit::SetFixtureDatums(datums) => datums.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,
