@@ -213,6 +213,7 @@ const FIXTURE_DATUM_FORMAT: u32 = 191;
 const FIXTURE_SPRING_FORMAT: u32 = 192;
 const FIXTURE_SUPPORT_FORMAT: u32 = 193;
 const FIXTURE_FORCE_FORMAT: u32 = 194;
+const FIXTURE_DRILL_FORMAT: u32 = 195;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -462,6 +463,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIXTURE_SPRING_FORMAT
             | FIXTURE_SUPPORT_FORMAT
             | FIXTURE_FORCE_FORMAT
+            | FIXTURE_DRILL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -484,7 +486,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 192] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 193] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -668,6 +670,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 192] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIXTURE_DRILL_FORMAT,
+            "fixture_drill_charts",
+            board.test_fixture.has_drill_charts(),
         ),
         (
             FIXTURE_FORCE_FORMAT,
@@ -6432,6 +6439,7 @@ impl Project {
                 | FIXTURE_SPRING_FORMAT
                 | FIXTURE_SUPPORT_FORMAT
                 | FIXTURE_FORCE_FORMAT
+                | FIXTURE_DRILL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6723,6 +6731,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIXTURE_DRILL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_fixture.has_drill_charts())
+        {
+            return Err("fixture drill charts require Etchline project format 195".into());
         }
         if project.format < FIXTURE_FORCE_FORMAT
             && project
@@ -19324,6 +19340,28 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    fn fixture_drill_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_fixture_drill_chart","id":"pilot-plate","chart":{
+            "probe_diameters_um":{"spring-02":850,"spring-00":700},
+        }})
+    }
+
+    #[test]
+    fn fixture_drill_chart_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fixture-drill-{}.etch",
+            std::process::id()
+        ));
+        let input = fixture_drill_input();
+        let project = fixture_force_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIXTURE_DRILL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_fixture).unwrap();
+        assert_eq!(inputs["drill_charts"]["pilot-plate"], input["chart"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

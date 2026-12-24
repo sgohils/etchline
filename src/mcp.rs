@@ -760,6 +760,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fixture_drill_chart",json!({
+            "id":name,"chart":{"type":"object","additionalProperties":false,
+                "required":["probe_diameters_um"],"properties":{
+                    "probe_diameters_um":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"integer","minimum":1,"maximum":25000}},
+                }
+            }
+        }), &["id","chart"]),
         edit("set_fixture_force_budget",json!({
             "id":name,"budget":{"type":"object","additionalProperties":false,
                 "required":["limit_mn","spring_forces_mn"],"properties":{

@@ -15,6 +15,8 @@ pub struct TestFixture {
     support_posts: BTreeMap<String, SupportPost>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     force_budgets: BTreeMap<String, ForceBudget>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    drill_charts: BTreeMap<String, DrillChart>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -50,6 +52,7 @@ impl TestFixture {
             && !self.has_spring_checks()
             && !self.has_support_posts()
             && !self.has_force_budgets()
+            && !self.has_drill_charts()
     }
 
     pub(crate) fn datum_report(
@@ -199,6 +202,10 @@ impl TestFixture {
         !self.force_budgets.is_empty()
     }
 
+    pub(crate) fn has_drill_charts(&self) -> bool {
+        !self.drill_charts.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, datums) in &self.datum_sets {
             id(name)?;
@@ -215,6 +222,10 @@ impl TestFixture {
         for (name, budget) in &self.force_budgets {
             id(name)?;
             budget.validate(self)?;
+        }
+        for (name, chart) in &self.drill_charts {
+            id(name)?;
+            chart.validate(self)?;
         }
         Ok(())
     }
@@ -358,6 +369,49 @@ impl SetFixtureForceBudget {
             .test_fixture
             .force_budgets
             .insert(self.id, self.budget);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DrillChart {
+    probe_diameters_um: BTreeMap<String, u32>,
+}
+
+impl DrillChart {
+    fn validate(&self, fixture: &TestFixture) -> Result<()> {
+        if !(1..=1000).contains(&self.probe_diameters_um.len()) {
+            return Err("a fixture drill chart requires 1 to 1000 nominated probes".into());
+        }
+        for (probe, diameter) in &self.probe_diameters_um {
+            if !fixture.spring_checks.contains_key(probe) {
+                return Err(format!("unknown fixture probe {probe:?}").into());
+            }
+            if !(1..=25_000).contains(diameter) {
+                return Err(format!(
+                    "fixture drill diameter for {probe:?} must be 1 to 25000 micrometers"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the selected fixture probes and their plate-drill diameters.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFixtureDrillChart {
+    id: String,
+    chart: DrillChart,
+}
+
+impl SetFixtureDrillChart {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.chart.validate(&board.test_fixture)?;
+        board.test_fixture.drill_charts.insert(self.id, self.chart);
         Ok(())
     }
 }
