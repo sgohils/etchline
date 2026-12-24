@@ -109,6 +109,48 @@ impl FlyingProbe {
         !self.reach_plans.is_empty()
     }
 
+    pub(crate) fn lift_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let plan = self
+            .lift_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown flying probe lift plan {name:?}"))?;
+        let mut heights = BTreeMap::new();
+        let mut missing = Vec::new();
+        for (id, component) in &board.components {
+            if component.side != plan.side {
+                continue;
+            }
+            let footprint = board.footprint(
+                &component.part,
+                component.library_revision,
+                crate::parts::get,
+            )?;
+            if let Some(body) = footprint.geometry.body {
+                heights.insert(id, body.height);
+            } else {
+                missing.push(id);
+            }
+        }
+        let maximum = heights.values().copied().max().unwrap_or_default();
+        let limiting: Vec<_> = heights
+            .iter()
+            .filter_map(|(id, height)| (*height == maximum).then_some(*id))
+            .collect();
+        let lift = missing.is_empty().then(|| {
+            (i64::from(maximum) + i64::from(plan.clearance_um)).max(i64::from(plan.minimum_lift_um))
+        });
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"inputs":plan,"component_heights_um":heights,
+            "tallest_components":limiting,"missing_body_heights":missing,"modeled_lift_um":lift,
+            "outcome":if lift.is_some() { "modeled_clearance" } else { "incomplete_body_heights" },
+        }))
+    }
+
     pub(crate) fn has_lift_plans(&self) -> bool {
         !self.lift_plans.is_empty()
     }

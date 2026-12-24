@@ -4622,6 +4622,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Estimate the required lift from the tallest modeled body on the requested face.
+    pub fn flying_probe_lift_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.flying_probe.lift_report(board, revision, name)
+    }
+
     /// Report the heads that can reach each nominated point on the same board face.
     pub fn flying_probe_reach_report(
         &self,
@@ -19502,6 +19508,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_tall_connector_increases_the_modeled_flying_probe_clearance() {
+        let mut project = flying_probe_lift_project(900);
+        project
+            .apply(1, |board| {
+                let connector = serde_json::json!({"op":"place","id":"J1","part":"B2B-PH-K-S",
+                "library_revision":1,"at":[10,10],"rotation":0,"side":"top"});
+                crate::model::edit(board, serde_json::from_value(connector)?, crate::parts::get)
+            })
+            .unwrap();
+        let low = project.flying_probe_lift_report(1, "traverse").unwrap();
+        let high = project.flying_probe_lift_report(2, "traverse").unwrap();
+        assert_eq!(low["modeled_lift_um"], 900);
+        assert_eq!(high["component_heights_um"]["J1"], 6000);
+        assert_eq!(high["tallest_components"], serde_json::json!(["J1"]));
+        assert_eq!(high["modeled_lift_um"], 6250);
+        assert_eq!(high["outcome"], "modeled_clearance");
     }
 
     #[test]
