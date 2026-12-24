@@ -389,6 +389,10 @@ enum Transaction {
         revision: u64,
         mapping_id: String,
     },
+    ProbeTipClearance {
+        revision: u64,
+        check_id: String,
+    },
     CouponImpedanceWitness {
         revision: u64,
         witness_id: String,
@@ -1836,6 +1840,7 @@ impl Engine {
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
                             | Transaction::PanelSerialMapping { .. }
+                            | Transaction::ProbeTipClearance { .. }
                             | Transaction::CouponImpedanceWitness { .. }
                             | Transaction::HdiLaserDrill { .. }
                             | Transaction::FoldPose { .. }
@@ -1927,6 +1932,9 @@ impl Engine {
                                 mapping_id,
                             } => {
                                 return p.panel_serial_report(revision, &mapping_id);
+                            }
+                            Transaction::ProbeTipClearance { revision, check_id } => {
+                                return p.probe_tip_report(revision, &check_id);
                             }
                             Transaction::CouponImpedanceWitness {
                                 revision,

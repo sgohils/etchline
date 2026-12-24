@@ -3552,3 +3552,36 @@ fn mcp_panel_serial_reports_follow_revision_without_reassigning_rotated_cells() 
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_probe_tip_clearance_uses_each_requested_revision() {
+    let dir = temporary("probe-tip");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let check = |diameter_um| {
+        json!({"op":"set_probe_tip_check","id":"power-tip","check":{
+            "pad":"P1.POS","side":"top","diameter_um":diameter_um,
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        check(4000),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[check(500)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, diameter, outcome) in [(1, 4000, "overlap"), (2, 500, "clear")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"probe_tip_clearance","revision":revision,"check_id":"power-tip",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["check_id"], "power-tip");
+        assert_eq!(report["inputs"]["diameter_um"], diameter);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
