@@ -17893,6 +17893,18 @@ mod tests {
     }
 
     #[test]
+    fn coupon_registration_review_bytes_ignore_independent_pattern_order() {
+        let review = |reverse| {
+            let report = coupon_registration_fixture(reverse)
+                .coupon_registration_review(2)
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 8);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn coupon_registration_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-coupon-registration-{}.etch",
