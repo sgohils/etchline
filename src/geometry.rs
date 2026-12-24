@@ -339,8 +339,14 @@ fn copper_clearance_gap(board: &Board, a: &Item<'_>, b: &Item<'_>, clearance: f6
         .min_by(f64::total_cmp)
 }
 
-pub fn items(board: &Board) -> Vec<Item<'_>> {
-    let resolved = board.resolved_net_names();
+pub(crate) fn pad_items(board: &Board) -> Vec<Item<'_>> {
+    pad_items_with_net_names(board, &board.resolved_net_names())
+}
+
+fn pad_items_with_net_names<'a>(
+    board: &'a Board,
+    resolved: &BTreeMap<String, String>,
+) -> Vec<Item<'a>> {
     let assignments: BTreeMap<_, _> = board
         .nets
         .iter()
@@ -365,6 +371,12 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             });
         }
     }
+    result
+}
+
+pub fn items(board: &Board) -> Vec<Item<'_>> {
+    let resolved = board.resolved_net_names();
+    let mut result = pad_items_with_net_names(board, &resolved);
     for (id, track) in &board.tracks {
         let taper = track.taper_land().expect("validated track taper");
         let centerline = track

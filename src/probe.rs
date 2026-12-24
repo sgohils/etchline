@@ -93,6 +93,51 @@ impl ProbePlanning {
         !self.coverage_objectives.is_empty()
     }
 
+    pub(crate) fn tip_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::geometry::{Copper, CopperLayer, LayerSet};
+        use crate::model::Side;
+        let check = self
+            .tip_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown probe tip check {name:?}"))?;
+        let pad = board.pad(&check.pad)?;
+        let layer = match check.side {
+            Side::Top => CopperLayer::Top,
+            Side::Bottom => CopperLayer::Bottom,
+        };
+        let center = std::array::from_fn(|axis| (pad.a[axis] + pad.b[axis]) / 2);
+        let tip = Copper {
+            land: None,
+            a: center,
+            b: center,
+            radius: f64::from(check.diameter_um) / 2.0,
+            layers: LayerSet::Single(layer),
+        };
+        let pads = crate::geometry::pad_items(board);
+        let target_present = pads
+            .iter()
+            .any(|item| item.id == check.pad && item.copper_on_layer(layer).is_some());
+        let neighbors: Vec<_> = pads
+            .iter()
+            .filter(|item| item.id != check.pad)
+            .filter(|item| {
+                item.copper_on_layer(layer)
+                    .is_some_and(|land| tip.near(land, 0.0) && tip.gap(land) <= 0.0)
+            })
+            .map(|item| item.id.as_str())
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,"center_um":center,
+            "neighbor_pads":neighbors,
+            "outcome":if !target_present { "target_unavailable" } else if neighbors.is_empty() { "clear" } else { "overlap" },
+        }))
+    }
+
     pub(crate) fn has_tip_checks(&self) -> bool {
         !self.tip_checks.is_empty()
     }

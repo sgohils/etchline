@@ -4552,6 +4552,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Check a circular tip against neighboring pad lands on the selected face.
+    pub fn probe_tip_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.probe_planning.tip_report(board, revision, name)
+    }
+
     /// Resolve nominated probe pads against requested electrical net identities.
     pub fn probe_coverage_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -18560,6 +18566,20 @@ mod tests {
                 )
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_wide_probe_tip_overlaps_the_neighboring_pad() {
+        let mut project = probe_coverage_fixture();
+        apply_probe_tip_input(&mut project, 4000);
+        apply_probe_tip_input(&mut project, 500);
+        let wide = project.probe_tip_report(2, "power-tip").unwrap();
+        let narrow = project.probe_tip_report(3, "power-tip").unwrap();
+        assert_eq!(wide["center_um"], serde_json::json!([4000, 4000]));
+        assert_eq!(wide["neighbor_pads"], serde_json::json!(["P1.GND"]));
+        assert_eq!(wide["outcome"], "overlap");
+        assert_eq!(narrow["neighbor_pads"], serde_json::json!([]));
+        assert_eq!(narrow["outcome"], "clear");
     }
 
     #[test]
