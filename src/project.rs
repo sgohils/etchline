@@ -4496,6 +4496,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve one marker per copper layer in stack order.
+    pub fn coupon_registration_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        let board = self.board(revision)?;
+        Ok(board
+            .fabrication_coupons
+            .registration_reports(board, revision))
+    }
+
     /// Compare the same coupon via chain across two saved revisions.
     pub fn compare_coupon_via_chains(
         &self,
@@ -17829,6 +17837,28 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn each_copper_layer_gets_its_own_coupon_registration_marker() {
+        let project = coupon_registration_fixture(false);
+        let reports = project.coupon_registration_reports(2).unwrap();
+        let primary = &reports[1];
+        assert_eq!(primary["pattern_id"], "primary");
+        assert_eq!(primary["outcome"], "all_layers_marked");
+        let markers = primary["markers"].as_array().unwrap();
+        let layers: Vec<_> = markers
+            .iter()
+            .map(|marker| marker["layer"].as_str().unwrap())
+            .collect();
+        let ids: Vec<_> = markers
+            .iter()
+            .map(|marker| marker["marker_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(layers, ["top", "inner1", "inner2", "bottom"]);
+        assert_eq!(ids, ["mark-a", "mark-b", "mark-c", "mark-d"]);
+        assert_eq!(markers[0]["at_um"], serde_json::json!([3000, 14000]));
+        assert_eq!(markers[3]["at_um"], serde_json::json!([6000, 14000]));
     }
 
     #[test]

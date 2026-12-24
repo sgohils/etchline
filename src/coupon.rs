@@ -68,6 +68,31 @@ impl FabricationCoupons {
             .ok_or_else(|| format!("unknown coupon rail {name:?}").into())
     }
 
+    pub(crate) fn registration_reports(
+        &self,
+        board: &Board,
+        revision: u64,
+    ) -> Vec<serde_json::Value> {
+        self.registration_patterns.iter().map(|(name,pattern)| {
+            let by_layer: BTreeMap<_,_> = pattern.markers.iter().map(|(id,marker)| (marker.layer.as_str(),(id,marker))).collect();
+            let mut markers = Vec::new();
+            let mut missing = Vec::new();
+            for layer in board.copper_layer_names() {
+                if let Some((id,marker)) = by_layer.get(layer) {
+                    markers.push(serde_json::json!({"marker_id":id,"layer":layer,"at_um":marker.at_um,
+                        "diameter_um":marker.diameter_um}));
+                } else {
+                    missing.push(layer);
+                }
+            }
+            serde_json::json!({
+                "revision":revision,"pattern_id":name,"rail_id":pattern.rail_id,"coupon_id":pattern.coupon_id,
+                "markers":markers,"missing_layers":missing,
+                "outcome":if missing.is_empty() { "all_layers_marked" } else { "missing_markers" },
+            })
+        }).collect()
+    }
+
     pub(crate) fn via_chain_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let chain = self
             .via_chains
