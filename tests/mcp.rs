@@ -3623,3 +3623,37 @@ fn mcp_fixture_spring_travel_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_flying_probe_lift_reports_each_requested_revision() {
+    let dir = temporary("flying-lift");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let lift = |minimum_lift_um| {
+        json!({"op":"set_flying_probe_lift","id":"traverse","plan":{
+            "side":"top","clearance_um":250,"minimum_lift_um":minimum_lift_um,
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        lift(900),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[lift(1500)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, height) in [(1, 900), (2, 1500)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"flying_probe_lift","revision":revision,"plan_id":"traverse",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["plan_id"], "traverse");
+        assert_eq!(report["inputs"]["minimum_lift_um"], height);
+        assert_eq!(report["modeled_lift_um"], height);
+        assert_eq!(report["outcome"], "modeled_clearance");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

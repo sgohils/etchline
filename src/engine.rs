@@ -389,6 +389,10 @@ enum Transaction {
         revision: u64,
         mapping_id: String,
     },
+    FlyingProbeLift {
+        revision: u64,
+        plan_id: String,
+    },
     FixtureSpringTravel {
         revision: u64,
         check_id: String,
@@ -1844,6 +1848,7 @@ impl Engine {
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
                             | Transaction::PanelSerialMapping { .. }
+                            | Transaction::FlyingProbeLift { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
                             | Transaction::CouponImpedanceWitness { .. }
@@ -1937,6 +1942,9 @@ impl Engine {
                                 mapping_id,
                             } => {
                                 return p.panel_serial_report(revision, &mapping_id);
+                            }
+                            Transaction::FlyingProbeLift { revision, plan_id } => {
+                                return p.flying_probe_lift_report(revision, &plan_id);
                             }
                             Transaction::FixtureSpringTravel { revision, check_id } => {
                                 return p.fixture_spring_report(revision, &check_id);
