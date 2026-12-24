@@ -760,6 +760,18 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fixture_spring_check",json!({
+            "id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["pad","free_height_um","working_height_um","minimum_compression_um","maximum_compression_um"],
+                "properties":{
+                    "pad":{"type":"string","minLength":1},
+                    "free_height_um":{"type":"integer","minimum":1,"maximum":4294967295_u64},
+                    "working_height_um":{"type":"integer","minimum":1,"maximum":4294967295_u64},
+                    "minimum_compression_um":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "maximum_compression_um":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                }
+            }
+        }), &["id","check"]),
         edit("set_fixture_datums",json!({
             "id":name,"datums":{"type":"object","additionalProperties":false,
                 "required":["origin_hole","x_axis_hole","orientation_hole"],"properties":{

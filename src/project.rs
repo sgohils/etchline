@@ -210,6 +210,7 @@ const PROBE_APPROACH_FORMAT: u32 = 188;
 const PROBE_SPACING_FORMAT: u32 = 189;
 const PROBE_SELECTION_FORMAT: u32 = 190;
 const FIXTURE_DATUM_FORMAT: u32 = 191;
+const FIXTURE_SPRING_FORMAT: u32 = 192;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -456,6 +457,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROBE_SPACING_FORMAT
             | PROBE_SELECTION_FORMAT
             | FIXTURE_DATUM_FORMAT
+            | FIXTURE_SPRING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -478,7 +480,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 189] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 190] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -662,6 +664,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 189] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIXTURE_SPRING_FORMAT,
+            "fixture_spring_travel",
+            board.test_fixture.has_spring_checks(),
         ),
         (
             FIXTURE_DATUM_FORMAT,
@@ -6355,6 +6362,7 @@ impl Project {
                 | PROBE_SPACING_FORMAT
                 | PROBE_SELECTION_FORMAT
                 | FIXTURE_DATUM_FORMAT
+                | FIXTURE_SPRING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6646,6 +6654,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIXTURE_SPRING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_fixture.has_spring_checks())
+        {
+            return Err("fixture spring travel requires Etchline project format 192".into());
         }
         if project.format < FIXTURE_DATUM_FORMAT
             && project
@@ -18995,6 +19011,44 @@ mod tests {
         let collinear = fixture_plate_project([14, 4]);
         let failure = collinear.fixture_datum_report(1, "plate").unwrap_err();
         assert!(failure.to_string().contains("collinear hole centers"));
+    }
+
+    fn fixture_spring_input(height: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_fixture_spring_check","id":"spring-P1","check":{
+            "pad":"P1.POS","free_height_um":height,"working_height_um":5300,
+            "minimum_compression_um":500,"maximum_compression_um":1100,
+        }})
+    }
+
+    fn apply_fixture_spring_input(project: &mut Project, height: u32) {
+        project
+            .apply(project.head(), |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(fixture_spring_input(height))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn fixture_spring_travel_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-fixture-spring-{}.etch",
+            std::process::id()
+        ));
+        let mut project = probe_coverage_fixture();
+        apply_fixture_spring_input(&mut project, 5500);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIXTURE_SPRING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().test_fixture).unwrap();
+        assert_eq!(
+            inputs["spring_checks"]["spring-P1"],
+            fixture_spring_input(5500)["check"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

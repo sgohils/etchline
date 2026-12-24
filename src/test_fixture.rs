@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct TestFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     datum_sets: BTreeMap<String, DatumSet>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    spring_checks: BTreeMap<String, SpringCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl DatumSet {
 
 impl TestFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_datums()
+        !self.has_datums() && !self.has_spring_checks()
     }
 
     pub(crate) fn datum_report(
@@ -82,10 +84,18 @@ impl TestFixture {
         !self.datum_sets.is_empty()
     }
 
+    pub(crate) fn has_spring_checks(&self) -> bool {
+        !self.spring_checks.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, datums) in &self.datum_sets {
             id(name)?;
             datums.validate(board)?;
+        }
+        for (name, check) in &self.spring_checks {
+            id(name)?;
+            check.validate(board)?;
         }
         Ok(())
     }
@@ -104,6 +114,50 @@ impl SetFixtureDatums {
         id(&self.id)?;
         self.datums.validate(board)?;
         board.test_fixture.datum_sets.insert(self.id, self.datums);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SpringCheck {
+    pad: String,
+    free_height_um: u32,
+    working_height_um: u32,
+    minimum_compression_um: u32,
+    maximum_compression_um: u32,
+}
+
+impl SpringCheck {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.pad(&self.pad)?;
+        if self.free_height_um == 0 || self.working_height_um == 0 {
+            return Err("spring free and working heights must be positive".into());
+        }
+        if self.minimum_compression_um > self.maximum_compression_um
+            || self.maximum_compression_um > self.free_height_um
+        {
+            return Err(
+                "spring compression bounds must be ordered and fit within the free height".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Store the spring heights and allowable compression at a test pad.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFixtureSpringCheck {
+    id: String,
+    check: SpringCheck,
+}
+
+impl SetFixtureSpringCheck {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(board)?;
+        board.test_fixture.spring_checks.insert(self.id, self.check);
         Ok(())
     }
 }
