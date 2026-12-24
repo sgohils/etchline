@@ -1126,3 +1126,39 @@ with ZipFile("fill.zip") as evidence:
     assert json.loads(evidence.read("hdi-via-fill-outcome.json")) == report
 PYTHON
 ```
+
+## Preview coupon removal outside the product outline
+
+Choose a boundary within the reserved rail and around a named coupon. The
+inspection compares the boundary with the product outline bounds and shows
+the remaining coupon footprints. Its ZIP records the source snapshot and
+before and after geometry.
+
+```sh etchline-verify
+cat > coupon.json <<'JSON'
+[
+  {"op":"outline","min":[0,0],"max":[20,10]},
+  {"op":"set_coupon_rail","id":"north","reserved":true,"bounds_mm":{"min":[0,12],"max":[20,16]},
+    "coupons_mm":{"witness":{"min":[2,13],"max":[8,15]}}},
+  {"op":"set_coupon_removal_boundary","id":"trim","rail_id":"north","coupon_id":"witness",
+    "bounds_mm":{"min":[1,12],"max":[9,16]}}
+]
+JSON
+etchline apply coupon.etch 0 coupon.json
+etchline tx coupon.etch coupon-removal 1 trim coupon.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["outcome"] == "coupon_removed"
+assert report["before"]["product_outline_um"] == report["after"]["product_outline_um"]
+assert report["before"]["product_profile"] == report["after"]["product_profile"]
+assert "witness" in report["before"]["coupons"]
+assert report["after"]["coupons"] == {}
+with ZipFile("coupon.zip") as evidence:
+    assert json.loads(evidence.read("coupon-removal-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("coupon-removal-outcome.json")) == report
+PYTHON
+```
