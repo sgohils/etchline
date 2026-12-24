@@ -41,6 +41,52 @@ impl ProbePlanning {
         !self.has_coverage_objectives()
     }
 
+    pub(crate) fn coverage_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let objective = self
+            .coverage_objectives
+            .get(name)
+            .ok_or_else(|| format!("unknown probe coverage objective {name:?}"))?;
+        let aliases = board.resolved_net_names();
+        let requested: BTreeSet<_> = objective
+            .nets
+            .iter()
+            .map(|net| aliases.get(net).unwrap_or(net))
+            .collect();
+        let mut matched = BTreeSet::new();
+        let mut covered = Vec::new();
+        let mut missing = Vec::new();
+        let nets = board.resolved_nets();
+        for net in &requested {
+            let pads: Vec<_> = nets
+                .get(*net)
+                .into_iter()
+                .flat_map(|pads| pads.intersection(&objective.targets))
+                .collect();
+            if pads.is_empty() {
+                missing.push(*net);
+            } else {
+                matched.extend(pads.iter().copied());
+                covered.push(serde_json::json!({"net":net,"targets":pads}));
+            }
+        }
+        let other_targets: Vec<_> = objective
+            .targets
+            .iter()
+            .filter(|target| !matched.contains(*target))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"objective_id":name,"inputs":objective,
+            "requested_net_count":requested.len(),"covered_net_count":covered.len(),"covered":covered,
+            "missing_nets":missing,"other_targets":other_targets,
+            "outcome":if missing.is_empty() { "covered" } else { "incomplete" },
+        }))
+    }
+
     pub(crate) fn has_coverage_objectives(&self) -> bool {
         !self.coverage_objectives.is_empty()
     }

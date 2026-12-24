@@ -4545,6 +4545,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve nominated probe pads against requested electrical net identities.
+    pub fn probe_coverage_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.probe_planning.coverage_report(board, revision, name)
+    }
+
     /// Publish the serial retirement and the selected source snapshot.
     pub fn export_serial_retirement(
         &self,
@@ -18506,6 +18512,20 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn redundant_ground_probe_targets_count_as_one_covered_net() {
+        let project = probe_coverage_fixture();
+        let report = project.probe_coverage_report(1, "production").unwrap();
+        assert_eq!(report["requested_net_count"], 2);
+        assert_eq!(report["covered_net_count"], 1);
+        assert_eq!(
+            report["covered"],
+            serde_json::json!([{"net":"GND","targets":["P1.GND","P2.GND"]}])
+        );
+        assert_eq!(report["missing_nets"], serde_json::json!(["SUPPLY"]));
+        assert_eq!(report["outcome"], "incomplete");
     }
 
     #[test]
