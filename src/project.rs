@@ -18349,6 +18349,18 @@ mod tests {
     }
 
     #[test]
+    fn serial_data_matrix_review_bytes_ignore_independent_mark_order() {
+        let review = |reverse| {
+            let report = serial_matrix_fixture(reverse)
+                .serial_data_matrix_review(3)
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn serial_data_matrix_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-serial-matrix-{}.etch",
