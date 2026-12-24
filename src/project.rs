@@ -4629,6 +4629,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare resolved visit order across two saved project revisions.
+    pub fn compare_flying_probe_visits(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "plan_id":name,"old":self.flying_probe_visit_report(old,name)?,"new":self.flying_probe_visit_report(new,name)?,
+        }))
+    }
+
     /// Resolve the authored visit order, keeping the first occurrence of each target.
     pub fn flying_probe_visit_report(
         &self,
@@ -19623,6 +19635,32 @@ mod tests {
             ])
         );
         assert_eq!(report["duplicate_count"], 1);
+    }
+
+    #[test]
+    fn flying_probe_visit_comparison_swaps_the_saved_orders() {
+        let mut project = flying_probe_visit_project(&["corner", "center"]);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(flying_probe_visit_input(&["center", "corner"]))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let forward = project
+            .compare_flying_probe_visits(1, 2, "program")
+            .unwrap();
+        let reverse = project
+            .compare_flying_probe_visits(2, 1, "program")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["visits"][0], forward["new"]["visits"][1]);
+        assert_eq!(forward["old"]["visits"][1], forward["new"]["visits"][0]);
+        assert_eq!(forward["old"]["visits"][0]["target_id"], "corner");
+        assert_eq!(forward["new"]["visits"][0]["target_id"], "center");
     }
 
     #[test]
