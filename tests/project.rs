@@ -10023,3 +10023,24 @@ fn cli_flying_probe_reach_names_the_plan_target_and_reachable_head() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_flying_probe_reach_plans_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("east.etch");
+    let second = workspace.join("west.etch");
+    write_flying_probe_reach_project(&first, [12000, 10000]);
+    write_flying_probe_reach_project(&second, [1000, 10000]);
+    let east = inspect_flying_probe_reach(&first);
+    let west = inspect_flying_probe_reach(&second);
+    assert_eq!(east["plan_id"], west["plan_id"]);
+    assert_eq!(
+        east["targets"][0]["target_id"],
+        west["targets"][0]["target_id"]
+    );
+    assert_eq!(east["targets"][0]["reachable_heads"], json!(["east"]));
+    assert_eq!(west["targets"][0]["reachable_heads"], json!(["west"]));
+    assert_eq!(inspect_flying_probe_reach(&first), east);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
