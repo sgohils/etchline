@@ -4524,6 +4524,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare two revision-local renderings of the same human-readable legend.
+    pub fn compare_serial_legends(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "legend_id":name,"old":self.serial_legend_report(old,name)?,"new":self.serial_legend_report(new,name)?,
+        }))
+    }
+
     /// Render the original formatted serial as escaped human-readable SVG text.
     pub fn serial_legend_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -18216,6 +18228,24 @@ mod tests {
             .unwrap();
         assert_eq!(text.text(), Some("Unit & PILOT-00008"));
         assert_eq!(text.attribute("font-size"), Some("1200"));
+    }
+
+    #[test]
+    fn human_readable_legend_comparison_swaps_prefixes_and_rendering() {
+        let mut project = serial_legend_fixture();
+        project
+            .apply(3, |board| {
+                let input = serde_json::from_value(serial_legend_input("Board "))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_serial_legends(3, 4, "label").unwrap();
+        let reverse = project.compare_serial_legends(4, 3, "label").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["serial"], forward["new"]["serial"]);
+        assert_eq!(forward["old"]["text"], "Unit & PILOT-00008");
+        assert_eq!(forward["new"]["text"], "Board PILOT-00008");
     }
 
     #[test]
