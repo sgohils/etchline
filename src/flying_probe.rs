@@ -235,6 +235,39 @@ impl FlyingProbe {
         !self.continuity_checks.is_empty()
     }
 
+    pub(crate) fn isolation_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let check = self
+            .isolation_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown flying probe isolation check {name:?}"))?;
+        let nets = board.resolved_nets();
+        let net_for = |pad: &str| {
+            nets.iter()
+                .find_map(|(net, endpoints)| endpoints.contains(pad).then_some(net))
+        };
+        let first = net_for(&check.first_pad);
+        let second = net_for(&check.second_pad);
+        let outcome = match (first, second) {
+            (Some(a), Some(b)) if a != b => "isolation_pair_planned",
+            (Some(_), Some(_)) => "same_resolved_net",
+            _ => "unassigned_endpoint",
+        };
+        let measurement = (outcome == "isolation_pair_planned").then(|| {
+            serde_json::json!({
+                "kind":"isolation","pads":[check.first_pad,check.second_pad],"nets":[first,second],
+            })
+        });
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,"resolved_nets":[first,second],
+            "measurement":measurement,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_isolation_checks(&self) -> bool {
         !self.isolation_checks.is_empty()
     }

@@ -4643,6 +4643,16 @@ impl Project {
         Ok(report)
     }
 
+    /// Plan an isolation check only when the two pad endpoints belong to different nets.
+    pub fn flying_probe_isolation_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.flying_probe.isolation_report(board, revision, name)
+    }
+
     /// Record the reason for each continuity plan outcome and link it to its source check.
     pub fn flying_probe_continuity_review(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -19828,6 +19838,27 @@ mod tests {
         serde_json::json!({"op":"set_flying_probe_isolation","id":name,"check":{
             "first_pad":"P1.POS","second_pad":second_pad,
         }})
+    }
+
+    #[test]
+    fn unrelated_nets_receive_a_separate_flying_probe_isolation_check() {
+        let project = flying_probe_continuity_project(vec![
+            flying_probe_isolation_input("separate", "P2.GND"),
+            flying_probe_isolation_input("shared", "P2.POS"),
+        ]);
+        let separate = project
+            .flying_probe_isolation_report(1, "separate")
+            .unwrap();
+        let shared = project.flying_probe_isolation_report(1, "shared").unwrap();
+        assert_eq!(
+            separate["measurement"],
+            serde_json::json!({
+                "kind":"isolation","pads":["P1.POS","P2.GND"],"nets":["POWER","RETURN"],
+            })
+        );
+        assert_eq!(separate["outcome"], "isolation_pair_planned");
+        assert_eq!(shared["outcome"], "same_resolved_net");
+        assert!(shared["measurement"].is_null());
     }
 
     #[test]
