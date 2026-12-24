@@ -144,6 +144,36 @@ impl ProbePlanning {
         !self.tip_checks.is_empty()
     }
 
+    pub(crate) fn approach_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::geometry::CopperLayer;
+        let check = self
+            .approach_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown probe approach check {name:?}"))?;
+        let pads = crate::geometry::pad_items(board);
+        let item = pads
+            .iter()
+            .find(|pad| pad.id == check.pad)
+            .ok_or_else(|| format!("unknown pad {:?}", check.pad))?;
+        let (available, excluded): (Vec<_>, Vec<_>) =
+            check.approach_sides.iter().copied().partition(|side| {
+                let layer = match side {
+                    Side::Top => CopperLayer::Top,
+                    Side::Bottom => CopperLayer::Bottom,
+                };
+                item.copper_on_layer(layer).is_some()
+            });
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,"available_sides":available,"excluded_sides":excluded,
+            "outcome":if available.is_empty() { "blocked" } else { "accessible" },
+        }))
+    }
+
     pub(crate) fn has_approach_checks(&self) -> bool {
         !self.approach_checks.is_empty()
     }

@@ -4559,6 +4559,12 @@ impl Project {
         Ok(report)
     }
 
+    /// Report which fixture approach sides reach the nominated pad's copper land.
+    pub fn probe_approach_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.probe_planning.approach_report(board, revision, name)
+    }
+
     /// Check a circular tip against neighboring pad lands on the selected face.
     pub fn probe_tip_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -18642,6 +18648,16 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn bottom_only_probe_pad_excludes_top_approach() {
+        let project = probe_approach_fixture();
+        let report = project.probe_approach_report(1, "resistor-access").unwrap();
+        assert_eq!(report["inputs"]["pad"], "R1.1");
+        assert_eq!(report["available_sides"], serde_json::json!(["bottom"]));
+        assert_eq!(report["excluded_sides"], serde_json::json!(["top"]));
+        assert_eq!(report["outcome"], "accessible");
     }
 
     #[test]
