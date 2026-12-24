@@ -1162,3 +1162,50 @@ with ZipFile("coupon.zip") as evidence:
     assert json.loads(evidence.read("coupon-removal-outcome.json")) == report
 PYTHON
 ```
+
+## Retire a rejected board serial
+
+Choose the batch and its zero-based slot, then record the inspection reason.
+The project preserves retirement records when restoring or undoing a design
+revision. A new panel assignment for a retired number is rejected.
+
+```sh etchline-verify
+cat > batch.json <<'JSON'
+[
+  {"op":"outline","min":[0,0],"max":[10,10]},
+  {"op":"set_board_serial_batch","id":"pilot","batch":{"prefix":"LOT","first":7,"count":3,"minimum_width":5}}
+]
+JSON
+cat > reject.json <<'JSON'
+[
+  {"op":"retire_board_serial","id":"reject","batch_id":"pilot","slot":1,"reason":"Failed inspection"}
+]
+JSON
+cat > reassign.json <<'JSON'
+[
+  {"op":"set_panel_serial_mapping","id":"new-panel","panel":{
+    "batch_id":"pilot","rows":1,"columns":1,"rotations_deg":{},"slots":{"R01C01":1}
+  }}
+]
+JSON
+etchline apply serials.etch 0 batch.json
+etchline apply serials.etch 1 reject.json
+if etchline apply serials.etch 2 reassign.json > rejection.log 2>&1; then
+  exit 1
+fi
+grep -q "retired serial cannot reenter panel allocation" rejection.log
+etchline tx serials.etch serial-retirement 2 reject retirement.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["record"]["serial"] == "LOT-00008"
+assert report["outcome"] == "retired"
+assert report["reentry_blocked"] is True
+with ZipFile("retirement.zip") as evidence:
+    assert json.loads(evidence.read("serial-retirement-source.json"))["revision"] == 2
+    assert json.loads(evidence.read("serial-retirement-outcome.json")) == report
+PYTHON
+```
