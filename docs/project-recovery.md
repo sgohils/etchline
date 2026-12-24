@@ -1209,3 +1209,51 @@ with ZipFile("retirement.zip") as evidence:
     assert json.loads(evidence.read("serial-retirement-outcome.json")) == report
 PYTHON
 ```
+
+## Compare probe setup costs
+
+Use common cost units for the candidate setups. Each selected setup is charged
+once and can cover several nominated pads. The checker finds the least
+expensive combination that covers every required pad. This example uses
+synthetic costs of 10 units for either individual setup and 12 for the shared
+setup.
+
+```sh etchline-verify
+cat > probes.json <<'JSON'
+[
+  {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"set_probe_selection","id":"split","plan":{
+    "required_pads":["P1.GND","P1.POS"],"setups":{
+      "ground-only":{"cost_units":10,"pads":["P1.GND"]},
+      "power-only":{"cost_units":10,"pads":["P1.POS"]}
+    }
+  }},
+  {"op":"set_probe_selection","id":"shared-option","plan":{
+    "required_pads":["P1.GND","P1.POS"],"setups":{
+      "ground-only":{"cost_units":10,"pads":["P1.GND"]},
+      "power-only":{"cost_units":10,"pads":["P1.POS"]},
+      "shared":{"cost_units":12,"pads":["P1.GND","P1.POS"]}
+    }
+  }}
+]
+JSON
+etchline apply probes.etch 0 probes.json
+etchline tx probes.etch probe-selection 1 split > split.json
+etchline tx probes.etch probe-selection 1 shared-option selection.zip > shared.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+split = json.loads(Path("split.json").read_text())
+shared = json.loads(Path("shared.json").read_text())
+assert split["total_cost_units"] == 20
+assert len(split["selected_setups"]) == 2
+assert shared["total_cost_units"] == 12
+assert [setup["setup_id"] for setup in shared["selected_setups"]] == ["shared"]
+assert shared["outcome"] == "covered"
+with ZipFile("selection.zip") as evidence:
+    assert json.loads(evidence.read("probe-selection-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("probe-selection-outcome.json")) == shared
+PYTHON
+```
