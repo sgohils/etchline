@@ -171,6 +171,20 @@ impl TestResults {
         !self.failure_localizations.is_empty()
     }
 
+    pub(crate) fn retest_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .retest_lineages
+            .get(name)
+            .ok_or_else(|| format!("unknown retest lineage record {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "unit_serial":record.unit_serial,
+            "runs":[{"role":"original","run_id":record.original_run},
+                    {"role":"retest","run_id":record.retest_run}],
+            "outcome":"runs_linked",
+        }))
+    }
+
     pub(crate) fn has_retest_lineages(&self) -> bool {
         !self.retest_lineages.is_empty()
     }

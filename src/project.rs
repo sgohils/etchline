@@ -4910,6 +4910,13 @@ impl Project {
         }))
     }
 
+    /// Link the original and retest runs for a repaired unit.
+    pub fn retest_lineage_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .retest_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21362,6 +21369,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_repaired_unit_links_both_runs() {
+        let project = retest_lineage_project("unit-042");
+        let report = project.retest_lineage_report(1, "repair-1").unwrap();
+        assert_eq!(report["unit_serial"], "unit-042");
+        assert_eq!(
+            report["runs"],
+            serde_json::json!([
+                {"role":"original","run_id":"run-100"},
+                {"role":"retest","run_id":"run-205"},
+            ])
+        );
+        assert_eq!(report["outcome"], "runs_linked");
+        assert_eq!(report["inputs"]["retest_run"], "run-205");
     }
 
     #[test]
