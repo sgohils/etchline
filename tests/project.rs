@@ -11206,3 +11206,26 @@ fn cli_thermocouple_assignment_reports_the_board_site() {
     assert_eq!(report["site"], json!("P1.POS"));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_thermocouple_assignments_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("reflow-a.etch");
+    let second = workspace.join("reflow-b.etch");
+    write_thermocouple_project(&first, "P1.POS", 2);
+    write_thermocouple_project(&second, "P1.GND", 5);
+    let a = inspect_thermocouple_assignment(&first);
+    let b = inspect_thermocouple_assignment(&second);
+    assert_eq!(a["assignment_id"], b["assignment_id"]);
+    assert_eq!(a["sensor"], b["sensor"]);
+    assert_eq!(a["site"], "P1.POS");
+    assert_eq!(b["site"], "P1.GND");
+    assert_eq!(a["channel"], json!(2));
+    assert_eq!(b["channel"], json!(5));
+    assert_eq!(a["outcome"], "site_assigned");
+    assert_eq!(b["outcome"], "site_assigned");
+    assert_eq!(inspect_thermocouple_assignment(&first), a);
+    assert_eq!(inspect_thermocouple_assignment(&second), b);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
