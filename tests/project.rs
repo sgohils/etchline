@@ -10811,3 +10811,25 @@ fn cli_line_feeder_assignment_reports_the_source_reels_and_outcome() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_line_feeder_assignments_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("line-a.etch");
+    let second = workspace.join("line-b.etch");
+    write_feeder_slot_project(&first, "slot-2");
+    write_feeder_slot_project(&second, "slot-1");
+    let a = inspect_feeder_slot_assignment(&first);
+    let b = inspect_feeder_slot_assignment(&second);
+    assert_eq!(a["assignment_id"], b["assignment_id"]);
+    assert_eq!(a["reels"][0], b["reels"][0]);
+    assert_eq!(a["reels"][1]["slot"], "slot-2");
+    assert_eq!(b["reels"][1]["slot"], "slot-1");
+    assert_eq!(a["outcome"], "slots_available");
+    assert_eq!(b["outcome"], "slot_conflict");
+    assert_eq!(a["contested_slots"], json!([]));
+    assert_eq!(b["contested_slots"], json!(["slot-1"]));
+    assert_eq!(inspect_feeder_slot_assignment(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
