@@ -111,6 +111,30 @@ impl ReflowFixture {
         !self.soaks.is_empty()
     }
 
+    pub(crate) fn liquidus_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .liquidus
+            .get(name)
+            .ok_or_else(|| format!("unknown time above liquidus {name:?}"))?;
+        let (above_ms, outcome) = if record.pre_c >= record.liquidus_c {
+            (u64::from(record.interval_ms), "fully_above")
+        } else if record.post_c <= record.liquidus_c {
+            (0, "below_liquidus")
+        } else {
+            (
+                u64::from(record.interval_ms) * u64::from(record.post_c - record.liquidus_c)
+                    / u64::from(record.post_c - record.pre_c),
+                "crossing_fractional",
+            )
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"zone":record.zone,
+            "liquidus_c":record.liquidus_c,"pre_c":record.pre_c,"post_c":record.post_c,
+            "interval_ms":record.interval_ms,"time_above_liquidus_ms":above_ms,
+            "outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_liquidus_intervals(&self) -> bool {
         !self.liquidus.is_empty()
     }

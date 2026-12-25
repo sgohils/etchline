@@ -5266,6 +5266,17 @@ impl Project {
         }))
     }
 
+    /// Resolve time above liquidus for a reflow temperature segment.
+    pub fn time_above_liquidus_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reflow_fixture
+            .liquidus_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22933,6 +22944,27 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_crossing_between_samples_contributes_fractional_time() {
+        let crossing = liquidus_project(200, 234, 100);
+        let report = crossing
+            .time_above_liquidus_report(1, "liquidus-1")
+            .unwrap();
+        assert_eq!(report["time_above_liquidus_ms"], 50);
+        assert_eq!(report["interval_ms"], 100);
+        let above = report["time_above_liquidus_ms"].as_u64().unwrap();
+        assert!(above > 0 && above < 100);
+        assert_eq!(report["outcome"], "crossing_fractional");
+        let fully = liquidus_project(220, 240, 100);
+        let fully_report = fully.time_above_liquidus_report(1, "liquidus-1").unwrap();
+        assert_eq!(fully_report["time_above_liquidus_ms"], 100);
+        assert_eq!(fully_report["outcome"], "fully_above");
+        let below = liquidus_project(190, 210, 100);
+        let below_report = below.time_above_liquidus_report(1, "liquidus-1").unwrap();
+        assert_eq!(below_report["time_above_liquidus_ms"], 0);
+        assert_eq!(below_report["outcome"], "below_liquidus");
     }
 
     #[test]
