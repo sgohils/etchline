@@ -241,6 +241,7 @@ const LINE_TRAY_FORMAT: u32 = 219;
 const LINE_CHANGEOVER_FORMAT: u32 = 220;
 const PRINTING_SQUEEGEE_FORMAT: u32 = 221;
 const PRINTING_VOLUME_FORMAT: u32 = 222;
+const PRINTING_TRANSFER_FORMAT: u32 = 223;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -518,6 +519,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LINE_CHANGEOVER_FORMAT
             | PRINTING_SQUEEGEE_FORMAT
             | PRINTING_VOLUME_FORMAT
+            | PRINTING_TRANSFER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -540,7 +542,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 220] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 221] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -724,6 +726,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 220] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PRINTING_TRANSFER_FORMAT,
+            "printing_transfer_efficiency",
+            board.printing_fixture.has_transfer_efficiencies(),
         ),
         (
             PRINTING_VOLUME_FORMAT,
@@ -7213,6 +7220,7 @@ impl Project {
                 | LINE_CHANGEOVER_FORMAT
                 | PRINTING_SQUEEGEE_FORMAT
                 | PRINTING_VOLUME_FORMAT
+                | PRINTING_TRANSFER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7504,6 +7512,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PRINTING_TRANSFER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.printing_fixture.has_transfer_efficiencies())
+        {
+            return Err("printing transfer efficiency requires Etchline project format 223".into());
         }
         if project.format < PRINTING_VOLUME_FORMAT
             && project
@@ -22170,6 +22186,49 @@ mod tests {
         assert_eq!(
             inputs["paste_volumes"]["volume-1"]["stencil_thickness_um"],
             100
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn transfer_efficiency_input(transfer_percent: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_transfer_efficiency","id":"transfer-1","record":{
+            "aperture":"aperture-1","ideal_volume_nl":400,"transfer_percent":transfer_percent,
+        }})
+    }
+
+    fn transfer_efficiency_project(transfer_percent: u32) -> Project {
+        let inputs = vec![transfer_efficiency_input(transfer_percent)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn transfer_efficiency_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-transfer-efficiency-{}.etch",
+            std::process::id()
+        ));
+        let input = transfer_efficiency_input(50);
+        let project = transfer_efficiency_project(50);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PRINTING_TRANSFER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().printing_fixture).unwrap();
+        assert_eq!(
+            inputs["transfer_efficiencies"]["transfer-1"],
+            input["record"]
+        );
+        assert_eq!(
+            inputs["transfer_efficiencies"]["transfer-1"]["transfer_percent"],
+            50
         );
         fs::remove_file(path).unwrap();
     }

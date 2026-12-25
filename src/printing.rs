@@ -11,6 +11,8 @@ pub struct PrintingFixture {
     squeegee_limits: BTreeMap<String, SqueegeeTravelLimit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     paste_volumes: BTreeMap<String, PasteVolumeEstimate>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    transfer_efficiencies: BTreeMap<String, TransferEfficiency>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,9 @@ impl SqueegeeTravelLimit {
 
 impl PrintingFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_squeegee_limits() && !self.has_paste_volumes()
+        !self.has_squeegee_limits()
+            && !self.has_paste_volumes()
+            && !self.has_transfer_efficiencies()
     }
 
     pub(crate) fn squeegee_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -89,12 +93,20 @@ impl PrintingFixture {
         !self.paste_volumes.is_empty()
     }
 
+    pub(crate) fn has_transfer_efficiencies(&self) -> bool {
+        !self.transfer_efficiencies.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.squeegee_limits {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.paste_volumes {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.transfer_efficiencies {
             id(name)?;
             record.validate()?;
         }
@@ -158,6 +170,47 @@ impl SetPasteVolumeEstimate {
         board
             .printing_fixture
             .paste_volumes
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TransferEfficiency {
+    aperture: String,
+    ideal_volume_nl: u32,
+    transfer_percent: u32,
+}
+
+impl TransferEfficiency {
+    fn validate(&self) -> Result<()> {
+        id(&self.aperture)?;
+        if self.ideal_volume_nl == 0 || self.ideal_volume_nl > 1_000_000 {
+            return Err("ideal paste volume must be 1 to 1000000 nanolitres".into());
+        }
+        if !(1..=100).contains(&self.transfer_percent) {
+            return Err("paste transfer percent must be 1 to 100".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the ideal paste volume and transfer efficiency for an aperture.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetTransferEfficiency {
+    id: String,
+    record: TransferEfficiency,
+}
+
+impl SetTransferEfficiency {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .printing_fixture
+            .transfer_efficiencies
             .insert(self.id, self.record);
         Ok(())
     }

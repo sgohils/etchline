@@ -845,6 +845,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_transfer_efficiency",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["aperture","ideal_volume_nl","transfer_percent"],"properties":{
+                    "aperture":name,
+                    "ideal_volume_nl":{"type":"integer","minimum":1,"maximum":1000000},
+                    "transfer_percent":{"type":"integer","minimum":1,"maximum":100}
+                }
+            }
+        }), &["id","record"]),
         edit("set_paste_volume_estimate",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["aperture","aperture_area_mm2","stencil_thickness_um"],"properties":{
