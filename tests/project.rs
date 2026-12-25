@@ -10434,3 +10434,57 @@ fn cli_functional_resource_bindings_are_isolated_across_projects() {
     assert_eq!(inspect_functional_resource_binding(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_functional_retry_finding_records_the_first_failure() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("retry.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_functional_retry_rule","id":"pilot","rule":{
+                "attempts":[
+                    {"outcome":"failed","detail":"probe_no_contact"},
+                    {"outcome":"passed","detail":"probe_contact"},
+                ],
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["functional-retry-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("retry-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["rule_id"], report["rule_id"]);
+    assert_eq!(finding["rule_id"], "pilot");
+    assert_eq!(finding["first_failure"], report["first_failure"]);
+    assert_eq!(finding["first_failure"], report["attempts"][0]);
+    assert_eq!(report["attempts"][0]["outcome"], "failed");
+    assert_eq!(finding["failed_attempt"], 1);
+    assert_eq!(report["outcome"], "retry_succeeded");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("failed attempt")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

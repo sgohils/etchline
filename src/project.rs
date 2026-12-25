@@ -4718,6 +4718,28 @@ impl Project {
         }))
     }
 
+    /// Collect retry results and explain rules that retained a failed attempt.
+    pub fn functional_retry_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.functional_fixture.retry_rule_ids() {
+            let report = board.functional_fixture.retry_report(revision, name)?;
+            if !report["first_failure"].is_null() {
+                findings.push(serde_json::json!({
+                    "rule_id":name,"failed_attempt":report["first_failure"]["attempt"],
+                    "first_failure":report["first_failure"],
+                    "message":"A functional retry recorded a failed attempt that remains part of the run history.",
+                }));
+            }
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Report each retry attempt and retain the first recorded failure.
     pub fn functional_retry_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

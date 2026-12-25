@@ -164,6 +164,10 @@ impl FunctionalFixture {
         }))
     }
 
+    pub(crate) fn retry_rule_ids(&self) -> impl Iterator<Item = &str> {
+        self.retry_rules.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_retry_rules(&self) -> bool {
         !self.retry_rules.is_empty()
     }
