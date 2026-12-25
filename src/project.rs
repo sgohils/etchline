@@ -22861,6 +22861,30 @@ mod tests {
     }
 
     #[test]
+    fn missing_soak_duration_input_leaves_the_project_unchanged() {
+        let mut project = soak_project_with_excursion(30, 200);
+        let before = project.soak_duration_report(1, "soak-1").unwrap();
+        let mut input = soak_input_with_excursion(60, 200);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("excursion_s")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `excursion_s`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.soak_duration_report(2, "soak-1").is_err());
+        assert_eq!(project.soak_duration_report(1, "soak-1").unwrap(), before);
+    }
+
+    #[test]
     fn soak_duration_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-soak-duration-{}.etch",
