@@ -4981,6 +4981,13 @@ impl Project {
             .nozzle_report(revision, name)
     }
 
+    /// Resolve the pickup angle of a reel after applying its quarter-turn offset.
+    pub fn reel_offset_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .line_fixture
+            .reel_offset_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21645,6 +21652,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_quarter_turn_changes_the_reel_pickup_angle_by_ninety_degrees() {
+        let base = reel_offset_project(0);
+        let start = base.reel_offset_report(1, "reel-8").unwrap();
+        let turned = reel_offset_project(1);
+        let quarter = turned.reel_offset_report(1, "reel-8").unwrap();
+        assert_eq!(start["angle_degrees"], 30);
+        assert_eq!(quarter["angle_degrees"], 120);
+        assert_eq!(
+            quarter["angle_degrees"].as_u64().unwrap() - start["angle_degrees"].as_u64().unwrap(),
+            90
+        );
+        assert_eq!(quarter["outcome"], "pickup_angle_resolved");
+        let full = reel_offset_project(3);
+        let wrapped = full.reel_offset_report(1, "reel-8").unwrap();
+        assert_eq!(wrapped["angle_degrees"], 300);
     }
 
     #[test]

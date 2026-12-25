@@ -91,6 +91,24 @@ impl LineFixture {
         !self.nozzles.is_empty()
     }
 
+    pub(crate) fn reel_offset_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .reel_offsets
+            .get(name)
+            .ok_or_else(|| format!("unknown reel orientation offset {name:?}"))?;
+        let angle = (record.base_angle_degrees + record.quarter_turns * 90) % 360;
+        Ok(serde_json::json!({
+            "revision":revision,"offset_id":name,"inputs":record,"reel":record.reel,
+            "base_angle_degrees":record.base_angle_degrees,
+            "quarter_turns":record.quarter_turns,"angle_degrees":angle,
+            "outcome":"pickup_angle_resolved",
+        }))
+    }
+
     pub(crate) fn has_reel_offsets(&self) -> bool {
         !self.reel_offsets.is_empty()
     }
