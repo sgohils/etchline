@@ -845,6 +845,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_time_above_liquidus",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["zone","liquidus_c","pre_c","post_c","interval_ms"],
+                "properties":{
+                    "zone":name,
+                    "liquidus_c":{"type":"integer","minimum":1,"maximum":1000},
+                    "pre_c":{"type":"integer","minimum":0,"maximum":1000},
+                    "post_c":{"type":"integer","minimum":1,"maximum":1000},
+                    "interval_ms":{"type":"integer","minimum":1,"maximum":100000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_soak_duration",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["zone","soak_low_c","soak_high_c","first_segment_s",

@@ -13,6 +13,8 @@ pub struct ReflowFixture {
     ramp_limits: BTreeMap<String, RampRateLimit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     soaks: BTreeMap<String, SoakDuration>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    liquidus: BTreeMap<String, TimeAboveLiquidus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,7 +38,10 @@ impl ThermocoupleAssignment {
 
 impl ReflowFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_thermocouples() && !self.has_ramp_rate_limits() && !self.has_soak_durations()
+        !self.has_thermocouples()
+            && !self.has_ramp_rate_limits()
+            && !self.has_soak_durations()
+            && !self.has_liquidus_intervals()
     }
 
     pub(crate) fn thermocouple_report(
@@ -106,6 +111,10 @@ impl ReflowFixture {
         !self.soaks.is_empty()
     }
 
+    pub(crate) fn has_liquidus_intervals(&self) -> bool {
+        !self.liquidus.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.thermocouples {
             id(name)?;
@@ -116,6 +125,10 @@ impl ReflowFixture {
             record.validate()?;
         }
         for (name, record) in &self.soaks {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.liquidus {
             id(name)?;
             record.validate()?;
         }
@@ -238,6 +251,49 @@ impl SetSoakDuration {
         id(&self.id)?;
         self.record.validate()?;
         board.reflow_fixture.soaks.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TimeAboveLiquidus {
+    zone: String,
+    liquidus_c: u32,
+    pre_c: u32,
+    post_c: u32,
+    interval_ms: u32,
+}
+
+impl TimeAboveLiquidus {
+    fn validate(&self) -> Result<()> {
+        id(&self.zone)?;
+        if self.pre_c >= self.post_c {
+            return Err("liquidus pre temperature must be below post temperature".into());
+        }
+        if self.post_c > 1000 || !(1..=1000).contains(&self.liquidus_c) {
+            return Err("liquidus temperatures must lie between 1 and 1000 degrees Celsius".into());
+        }
+        if !(1..=100_000).contains(&self.interval_ms) {
+            return Err("liquidus sample interval must be 1 to 100000 milliseconds".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a reflow temperature segment and its liquidus threshold.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetTimeAboveLiquidus {
+    id: String,
+    record: TimeAboveLiquidus,
+}
+
+impl SetTimeAboveLiquidus {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.reflow_fixture.liquidus.insert(self.id, self.record);
         Ok(())
     }
 }

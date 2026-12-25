@@ -247,6 +247,7 @@ const PRINTING_INSPECTION_FORMAT: u32 = 225;
 const REFLOW_THERMOCOUPLE_FORMAT: u32 = 226;
 const REFLOW_RAMP_FORMAT: u32 = 227;
 const REFLOW_SOAK_FORMAT: u32 = 228;
+const REFLOW_LIQUIDUS_FORMAT: u32 = 229;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -530,6 +531,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REFLOW_THERMOCOUPLE_FORMAT
             | REFLOW_RAMP_FORMAT
             | REFLOW_SOAK_FORMAT
+            | REFLOW_LIQUIDUS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -552,7 +554,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 226] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 227] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -776,6 +778,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 226] {
             REFLOW_SOAK_FORMAT,
             "reflow_soak_duration",
             board.reflow_fixture.has_soak_durations(),
+        ),
+        (
+            REFLOW_LIQUIDUS_FORMAT,
+            "reflow_time_above_liquidus",
+            board.reflow_fixture.has_liquidus_intervals(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7378,6 +7385,7 @@ impl Project {
                 | REFLOW_THERMOCOUPLE_FORMAT
                 | REFLOW_RAMP_FORMAT
                 | REFLOW_SOAK_FORMAT
+                | REFLOW_LIQUIDUS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7669,6 +7677,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REFLOW_LIQUIDUS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reflow_fixture.has_liquidus_intervals())
+        {
+            return Err("reflow time above liquidus requires Etchline project format 229".into());
         }
         if project.format < REFLOW_SOAK_FORMAT
             && project
@@ -22898,6 +22914,39 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
         assert_eq!(inputs["soaks"]["soak-1"], input["record"]);
         assert_eq!(inputs["soaks"]["soak-1"]["second_segment_s"], 30);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn liquidus_input(pre_c: u32, post_c: u32, interval_ms: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_time_above_liquidus","id":"liquidus-1","record":{
+            "zone":"zone-a","liquidus_c":217,"pre_c":pre_c,"post_c":post_c,
+            "interval_ms":interval_ms,
+        }})
+    }
+
+    fn liquidus_project(pre_c: u32, post_c: u32, interval_ms: u32) -> Project {
+        let input = liquidus_input(pre_c, post_c, interval_ms);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn time_above_liquidus_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-liquidus-{}.etch", std::process::id()));
+        let input = liquidus_input(200, 234, 100);
+        let project = liquidus_project(200, 234, 100);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REFLOW_LIQUIDUS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
+        assert_eq!(inputs["liquidus"]["liquidus-1"], input["record"]);
+        assert_eq!(inputs["liquidus"]["liquidus-1"]["interval_ms"], 100);
         fs::remove_file(path).unwrap();
     }
 
