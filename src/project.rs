@@ -5226,6 +5226,13 @@ impl Project {
             .thermocouple_report(revision, name)
     }
 
+    /// Resolve a reflow ramp against its configured slope limit.
+    pub fn ramp_rate_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reflow_fixture
+            .ramp_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22704,6 +22711,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_steep_ramp_exceeds_the_configured_slope() {
+        let steep = ramp_project(25, 225, 10, 15);
+        let exceeded = steep.ramp_rate_report(1, "ramp-1").unwrap();
+        assert_eq!(exceeded["zone"], "zone-a");
+        assert_eq!(exceeded["rise_c_per_s"], 20);
+        assert_eq!(exceeded["max_rise_c_per_s"], 15);
+        assert_eq!(exceeded["outcome"], "ramp_exceeded");
+        let gentle = ramp_project(25, 225, 10, 25);
+        let accepted = gentle.ramp_rate_report(1, "ramp-1").unwrap();
+        assert_eq!(accepted["rise_c_per_s"], 20);
+        assert_eq!(accepted["max_rise_c_per_s"], 25);
+        assert_eq!(accepted["outcome"], "ramp_within_limit");
     }
 
     #[test]

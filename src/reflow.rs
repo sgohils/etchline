@@ -57,6 +57,22 @@ impl ReflowFixture {
         !self.thermocouples.is_empty()
     }
 
+    pub(crate) fn ramp_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .ramp_limits
+            .get(name)
+            .ok_or_else(|| format!("unknown ramp rate limit {name:?}"))?;
+        let rise_c = record.end_c - record.start_c;
+        let rise_c_per_s = rise_c / record.duration_s;
+        let exceeds = rise_c_per_s > record.max_rise_c_per_s;
+        Ok(serde_json::json!({
+            "revision":revision,"limit_id":name,"inputs":record,"zone":record.zone,
+            "start_c":record.start_c,"end_c":record.end_c,"duration_s":record.duration_s,
+            "max_rise_c_per_s":record.max_rise_c_per_s,"rise_c_per_s":rise_c_per_s,
+            "outcome":if exceeds { "ramp_exceeded" } else { "ramp_within_limit" },
+        }))
+    }
+
     pub(crate) fn has_ramp_rate_limits(&self) -> bool {
         !self.ramp_limits.is_empty()
     }
