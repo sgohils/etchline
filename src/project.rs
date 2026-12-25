@@ -5240,6 +5240,13 @@ impl Project {
             .ramp_report(revision, name)
     }
 
+    /// Resolve reflow soak intervals and split them on an excursion.
+    pub fn soak_duration_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reflow_fixture
+            .soak_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22801,6 +22808,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_brief_excursion_splits_the_soak_interval() {
+        let split = soak_project_with_excursion(30, 200);
+        let report = split.soak_duration_report(1, "soak-1").unwrap();
+        assert_eq!(report["soak_segments_s"], serde_json::json!([20, 30]));
+        assert_eq!(report["soak_segments_s"].as_array().unwrap().len(), 2);
+        assert_eq!(report["excursion_c"], 200);
+        assert_eq!(report["outcome"], "soak_split");
+        let continuous = soak_project_with_excursion(30, 160);
+        let accepted = continuous.soak_duration_report(1, "soak-1").unwrap();
+        assert_eq!(accepted["soak_segments_s"], serde_json::json!([53]));
+        assert_eq!(accepted["excursion_c"], 160);
+        assert_eq!(accepted["outcome"], "soak_continuous");
     }
 
     #[test]

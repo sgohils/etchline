@@ -79,6 +79,29 @@ impl ReflowFixture {
         !self.ramp_limits.is_empty()
     }
 
+    pub(crate) fn soak_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .soaks
+            .get(name)
+            .ok_or_else(|| format!("unknown soak duration {name:?}"))?;
+        let outside =
+            record.excursion_c < record.soak_low_c || record.excursion_c > record.soak_high_c;
+        let soak_segments_s = if outside {
+            serde_json::json!([record.first_segment_s, record.second_segment_s])
+        } else {
+            serde_json::json!([record.first_segment_s
+                + record.excursion_s
+                + record.second_segment_s])
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"soak_id":name,"inputs":record,"zone":record.zone,
+            "soak_low_c":record.soak_low_c,"soak_high_c":record.soak_high_c,
+            "excursion_c":record.excursion_c,"excursion_s":record.excursion_s,
+            "soak_segments_s":soak_segments_s,
+            "outcome":if outside { "soak_split" } else { "soak_continuous" },
+        }))
+    }
+
     pub(crate) fn has_soak_durations(&self) -> bool {
         !self.soaks.is_empty()
     }
