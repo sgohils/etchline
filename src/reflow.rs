@@ -146,6 +146,26 @@ impl ReflowFixture {
         !self.liquidus.is_empty()
     }
 
+    pub(crate) fn peak_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .peak_reviews
+            .get(name)
+            .ok_or_else(|| format!("unknown peak temperature review {name:?}"))?;
+        let governing = record
+            .ceilings
+            .iter()
+            .min_by_key(|ceiling| ceiling.ceiling_c)
+            .ok_or_else(|| format!("peak temperature review {name:?} has no ceiling"))?;
+        let lowest = governing.ceiling_c;
+        let exceeded = record.measured_peak_c > lowest;
+        Ok(serde_json::json!({
+            "revision":revision,"review_id":name,"inputs":record,"profile":record.profile,
+            "measured_peak_c":record.measured_peak_c,
+            "governing_component":governing.component,"lowest_ceiling_c":lowest,
+            "outcome":if exceeded { "ceiling_exceeded" } else { "within_ceiling" },
+        }))
+    }
+
     pub(crate) fn has_peak_reviews(&self) -> bool {
         !self.peak_reviews.is_empty()
     }

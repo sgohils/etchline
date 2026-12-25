@@ -5306,6 +5306,13 @@ impl Project {
         }))
     }
 
+    /// Resolve a reflow peak against the lowest component ceiling.
+    pub fn peak_temperature_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reflow_fixture
+            .peak_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23079,6 +23086,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn the_lowest_component_ceiling_governs_the_reflow_run() {
+        let hot = peak_review_project(245);
+        let exceeded = hot.peak_temperature_report(1, "peak-1").unwrap();
+        assert_eq!(exceeded["governing_component"], "U2");
+        assert_eq!(exceeded["lowest_ceiling_c"], 240);
+        assert_eq!(exceeded["measured_peak_c"], 245);
+        assert_eq!(exceeded["outcome"], "ceiling_exceeded");
+        let safe = peak_review_project(235);
+        let accepted = safe.peak_temperature_report(1, "peak-1").unwrap();
+        assert_eq!(accepted["governing_component"], "U2");
+        assert_eq!(accepted["lowest_ceiling_c"], 240);
+        assert_eq!(accepted["measured_peak_c"], 235);
+        assert_eq!(accepted["outcome"], "within_ceiling");
     }
 
     #[test]
