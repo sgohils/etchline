@@ -10615,3 +10615,24 @@ fn cli_station_identity_reports_the_source_stations_and_outcome() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_station_identities_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("stations-a.etch");
+    let second = workspace.join("stations-b.etch");
+    write_station_identity_project(&first, "station-beta");
+    write_station_identity_project(&second, "station-alpha");
+    let a = inspect_station_identity(&first);
+    let b = inspect_station_identity(&second);
+    assert_eq!(a["record_id"], b["record_id"]);
+    assert_eq!(a["stations"][0]["identifier"], "station-beta");
+    assert_eq!(b["stations"][0]["identifier"], "station-alpha");
+    assert_eq!(a["outcome"], "identifiers_distinct");
+    assert_eq!(b["outcome"], "identifier_conflict");
+    assert_eq!(a["duplicate_identifiers"], json!([]));
+    assert_eq!(b["duplicate_identifiers"], json!(["station-alpha"]));
+    assert_eq!(inspect_station_identity(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
