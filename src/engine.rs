@@ -409,6 +409,10 @@ enum Transaction {
         revision: u64,
         estimate_id: String,
     },
+    ReflowRampRate {
+        revision: u64,
+        ramp_limit_id: String,
+    },
     FunctionalStimulusLimit {
         revision: u64,
         limit_id: String,
@@ -1873,6 +1877,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::ReflowRampRate { .. }
                             | Transaction::FunctionalStimulusLimit { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
@@ -1991,6 +1996,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::ReflowRampRate {
+                                revision,
+                                ramp_limit_id,
+                            } => {
+                                return p.ramp_rate_report(revision, &ramp_limit_id);
                             }
                             Transaction::FunctionalStimulusLimit { revision, limit_id } => {
                                 return p.functional_stimulus_report(revision, &limit_id);

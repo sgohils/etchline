@@ -3835,3 +3835,37 @@ fn mcp_printing_paste_volume_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_reflow_ramp_rate_reports_each_requested_revision() {
+    let dir = temporary("reflow-ramp");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let limit = |max_rise_c_per_s| {
+        json!({
+            "op":"set_ramp_rate_limit","id":"ramp-1","record":{
+                "zone":"zone-a","start_c":25,"end_c":225,
+                "duration_s":10,"max_rise_c_per_s":max_rise_c_per_s,
+            }
+        })
+    };
+    session.tool("apply", json!({"revision":0,"edits":[limit(15)]}));
+    session.tool("apply", json!({"revision":1,"edits":[limit(25)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, max_rise, outcome) in [(1, 15, "ramp_exceeded"), (2, 25, "ramp_within_limit")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"reflow_ramp_rate","revision":revision,"ramp_limit_id":"ramp-1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["limit_id"], "ramp-1");
+        assert_eq!(report["inputs"]["max_rise_c_per_s"], max_rise);
+        assert_eq!(report["rise_c_per_s"], 20);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
