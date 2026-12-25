@@ -5173,6 +5173,13 @@ impl Project {
         }))
     }
 
+    /// Resolve a measured print deposit to its aperture.
+    pub fn print_inspection_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .printing_fixture
+            .inspection_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22504,6 +22511,17 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_measured_deposit_resolves_to_its_aperture() {
+        let project = print_inspection_project(180);
+        let report = project.print_inspection_report(1, "inspect-1").unwrap();
+        assert_eq!(report["pad"], "P1.POS");
+        assert_eq!(report["aperture"], "aperture-3");
+        assert_eq!(report["measured_deposit_nl"], 180);
+        assert_eq!(report["outcome"], "aperture_resolved");
+        assert_eq!(report["inputs"]["aperture"], "aperture-3");
     }
 
     #[test]

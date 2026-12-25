@@ -147,6 +147,19 @@ impl PrintingFixture {
         !self.deposit_imbalances.is_empty()
     }
 
+    pub(crate) fn inspection_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .print_inspections
+            .get(name)
+            .ok_or_else(|| format!("unknown print inspection record {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "pad":record.pad,"aperture":record.aperture,
+            "measured_deposit_nl":record.measured_deposit_nl,
+            "outcome":"aperture_resolved",
+        }))
+    }
+
     pub(crate) fn has_print_inspections(&self) -> bool {
         !self.print_inspections.is_empty()
     }
