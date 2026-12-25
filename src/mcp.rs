@@ -807,6 +807,19 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_unit_result_ingestion",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["unit_serial","receipts"],"properties":{
+                    "unit_serial":name,
+                    "receipts":{"type":"array","minItems":1,"maxItems":1000,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["receipt_id","outcome"],"properties":{
+                            "receipt_id":name,"outcome":{"enum":["passed","failed"]}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_calibration_expiry",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["calibration_day","valid_days","measurement_day"],"properties":{

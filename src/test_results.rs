@@ -11,6 +11,8 @@ pub struct TestResults {
     station_identities: BTreeMap<String, StationIdentity>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_expiries: BTreeMap<String, CalibrationExpiry>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    unit_results: BTreeMap<String, UnitResultIngestion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,9 @@ impl StationIdentity {
 
 impl TestResults {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_station_identities() && !self.has_calibration_expiries()
+        !self.has_station_identities()
+            && !self.has_calibration_expiries()
+            && !self.has_unit_results()
     }
 
     pub(crate) fn station_identity_report(
@@ -98,12 +102,20 @@ impl TestResults {
         !self.calibration_expiries.is_empty()
     }
 
+    pub(crate) fn has_unit_results(&self) -> bool {
+        !self.unit_results.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.station_identities {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.calibration_expiries {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.unit_results {
             id(name)?;
             record.validate()?;
         }
@@ -170,6 +182,57 @@ impl SetCalibrationExpiry {
             .test_results
             .calibration_expiries
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum IngestOutcome {
+    Passed,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UnitReceipt {
+    receipt_id: String,
+    outcome: IngestOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UnitResultIngestion {
+    unit_serial: String,
+    receipts: Vec<UnitReceipt>,
+}
+
+impl UnitResultIngestion {
+    fn validate(&self) -> Result<()> {
+        id(&self.unit_serial)?;
+        if !(1..=1000).contains(&self.receipts.len()) {
+            return Err("a unit result ingestion record requires 1 to 1000 receipts".into());
+        }
+        for receipt in &self.receipts {
+            id(&receipt.receipt_id)?;
+        }
+        Ok(())
+    }
+}
+
+/// Store the ordered result receipts presented for one unit serial.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetUnitResultIngestion {
+    id: String,
+    record: UnitResultIngestion,
+}
+
+impl SetUnitResultIngestion {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.test_results.unit_results.insert(self.id, self.record);
         Ok(())
     }
 }
