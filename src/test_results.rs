@@ -34,6 +34,15 @@ impl StationIdentity {
     }
 }
 
+impl IngestOutcome {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+        }
+    }
+}
+
 impl TestResults {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_station_identities()
@@ -100,6 +109,37 @@ impl TestResults {
 
     pub(crate) fn has_calibration_expiries(&self) -> bool {
         !self.calibration_expiries.is_empty()
+    }
+
+    pub(crate) fn unit_result_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .unit_results
+            .get(name)
+            .ok_or_else(|| format!("unknown unit result ingestion record {name:?}"))?;
+        let mut unique: BTreeMap<&str, IngestOutcome> = BTreeMap::new();
+        let mut duplicates_ignored = 0usize;
+        for receipt in &record.receipts {
+            if unique.contains_key(receipt.receipt_id.as_str()) {
+                duplicates_ignored += 1;
+            } else {
+                unique.insert(&receipt.receipt_id, receipt.outcome);
+            }
+        }
+        let receipts: Vec<_> = unique
+            .iter()
+            .map(|(receipt, outcome)| {
+                serde_json::json!({"receipt_id":receipt,"outcome":outcome.label()})
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"unit_serial":record.unit_serial,
+            "receipts":receipts,"ingested_count":receipts.len(),
+            "duplicates_ignored":duplicates_ignored,"outcome":"receipts_ingested",
+        }))
     }
 
     pub(crate) fn has_unit_results(&self) -> bool {

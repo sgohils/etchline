@@ -4847,6 +4847,13 @@ impl Project {
             .calibration_expiry_report(revision, name)
     }
 
+    /// Resolve unit result receipts, ignoring repeated copies of a receipt.
+    pub fn unit_result_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .unit_result_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21063,6 +21070,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_repeated_unit_receipt_stays_idempotent() {
+        let single = unit_result_project(vec![unit_result_input(vec![("receipt-1", "passed")])]);
+        let repeated = unit_result_project(vec![unit_result_input(vec![
+            ("receipt-1", "passed"),
+            ("receipt-1", "passed"),
+        ])]);
+        let once = single.unit_result_report(1, "unit-001").unwrap();
+        let twice = repeated.unit_result_report(1, "unit-001").unwrap();
+        assert_eq!(once["receipts"], twice["receipts"]);
+        assert_eq!(once["ingested_count"], 1);
+        assert_eq!(twice["ingested_count"], 1);
+        assert_eq!(once["duplicates_ignored"], 0);
+        assert_eq!(twice["duplicates_ignored"], 1);
+        assert_eq!(once["outcome"], twice["outcome"]);
+        assert_eq!(once["outcome"], "receipts_ingested");
     }
 
     #[test]
