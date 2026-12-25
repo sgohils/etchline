@@ -10362,3 +10362,53 @@ fn boundary_output_states_archive_preserves_the_revision_and_withheld_outcome() 
     assert_eq!(report["uncontrolled_pads"], json!(["U2.2"]));
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_functional_resource_project(path: &std::path::Path, second: &str) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_functional_resource_binding","id":"pilot","binding":{
+                "steps":{"step-a":"meter-1","step-b":second},
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_functional_resource_binding(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["functional-resource-binding", "1", "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_functional_resource_binding_names_conflicting_steps() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("functional.etch");
+    write_functional_resource_project(&path, "meter-1");
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_functional_resource_binding(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["binding_id"], "pilot");
+    assert_eq!(report["inputs"]["steps"]["step-a"], "meter-1");
+    assert_eq!(
+        report["steps"][0],
+        json!({"step":"step-a","resource":"meter-1"})
+    );
+    assert_eq!(report["contested_resources"], json!(["meter-1"]));
+    assert_eq!(report["outcome"], "resource_conflict");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
