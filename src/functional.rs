@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct FunctionalFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     resource_bindings: BTreeMap<String, ResourceBinding>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    stimulus_limits: BTreeMap<String, StimulusLimits>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,7 +34,7 @@ impl ResourceBinding {
 
 impl FunctionalFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_resource_bindings()
+        !self.has_resource_bindings() && !self.has_stimulus_limits()
     }
 
     pub(crate) fn resource_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -65,10 +67,18 @@ impl FunctionalFixture {
         !self.resource_bindings.is_empty()
     }
 
-    pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+    pub(crate) fn has_stimulus_limits(&self) -> bool {
+        !self.stimulus_limits.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, binding) in &self.resource_bindings {
             id(name)?;
             binding.validate()?;
+        }
+        for (name, limits) in &self.stimulus_limits {
+            id(name)?;
+            limits.validate(board)?;
         }
         Ok(())
     }
@@ -90,6 +100,47 @@ impl SetFunctionalResourceBinding {
             .functional_fixture
             .resource_bindings
             .insert(self.id, self.binding);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StimulusLimits {
+    pad: String,
+    maximum_mv: u32,
+    requested_mv: u32,
+}
+
+impl StimulusLimits {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.pad(&self.pad)?;
+        if !(1..=100_000).contains(&self.maximum_mv) {
+            return Err("functional stimulus limit must be 1 to 100000 millivolts".into());
+        }
+        if !(1..=100_000).contains(&self.requested_mv) {
+            return Err("requested functional stimulus must be 1 to 100000 millivolts".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the permitted stimulus ceiling and requested level at a functional pad.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFunctionalStimulusLimit {
+    id: String,
+    limits: StimulusLimits,
+}
+
+impl SetFunctionalStimulusLimit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.limits.validate(board)?;
+        board
+            .functional_fixture
+            .stimulus_limits
+            .insert(self.id, self.limits);
         Ok(())
     }
 }

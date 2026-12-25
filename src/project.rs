@@ -225,6 +225,7 @@ const BOUNDARY_SCAN_INSTRUCTION_FORMAT: u32 = 203;
 const BOUNDARY_SCAN_BYPASS_FORMAT: u32 = 204;
 const BOUNDARY_SCAN_OUTPUT_STATES_FORMAT: u32 = 205;
 const FUNCTIONAL_RESOURCE_FORMAT: u32 = 206;
+const FUNCTIONAL_STIMULUS_FORMAT: u32 = 207;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -486,6 +487,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BOUNDARY_SCAN_BYPASS_FORMAT
             | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
             | FUNCTIONAL_RESOURCE_FORMAT
+            | FUNCTIONAL_STIMULUS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -508,7 +510,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 204] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 205] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -692,6 +694,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 204] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FUNCTIONAL_STIMULUS_FORMAT,
+            "functional_stimulus_limits",
+            board.functional_fixture.has_stimulus_limits(),
         ),
         (
             FUNCTIONAL_RESOURCE_FORMAT,
@@ -6778,6 +6785,7 @@ impl Project {
                 | BOUNDARY_SCAN_BYPASS_FORMAT
                 | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
                 | FUNCTIONAL_RESOURCE_FORMAT
+                | FUNCTIONAL_STIMULUS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7069,6 +7077,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FUNCTIONAL_STIMULUS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.functional_fixture.has_stimulus_limits())
+        {
+            return Err("functional stimulus limits require Etchline project format 207".into());
         }
         if project.format < FUNCTIONAL_RESOURCE_FORMAT
             && project
@@ -20382,6 +20398,46 @@ mod tests {
         let available = distinct.functional_resource_report(1, "pilot").unwrap();
         assert_eq!(available["contested_resources"], serde_json::json!([]));
         assert_eq!(available["outcome"], "resources_available");
+    }
+
+    fn functional_stimulus_input(requested_mv: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_functional_stimulus_limit","id":"pilot","limits":{
+            "pad":"P1.POS","maximum_mv":3300,"requested_mv":requested_mv,
+        }})
+    }
+
+    fn functional_stimulus_project(requested_mv: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    functional_stimulus_input(requested_mv),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn functional_stimulus_limit_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-functional-stimulus-{}.etch",
+            std::process::id()
+        ));
+        let input = functional_stimulus_input(5000);
+        let project = functional_stimulus_project(5000);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FUNCTIONAL_STIMULUS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().functional_fixture).unwrap();
+        assert_eq!(inputs["stimulus_limits"]["pilot"], input["limits"]);
+        assert_eq!(inputs["stimulus_limits"]["pilot"]["requested_mv"], 5000);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
