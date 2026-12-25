@@ -20449,6 +20449,33 @@ mod tests {
     }
 
     #[test]
+    fn functional_stimulus_limits_follow_undo_and_redo() {
+        let mut project = functional_stimulus_project(3300);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(functional_stimulus_input(5000))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-limits".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-limits").unwrap();
+        let redone = project.head();
+        for (revision, requested) in [(undone, 3300), (redone, 5000)] {
+            let fresh = functional_stimulus_project(requested);
+            let mut expected = fresh.functional_stimulus_report(1, "pilot").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .functional_stimulus_report(revision, "pilot")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn functional_stimulus_limit_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-functional-stimulus-{}.etch",
