@@ -148,6 +148,26 @@ impl LineFixture {
         !self.tray_pockets.is_empty()
     }
 
+    pub(crate) fn changeover_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .changeovers
+            .get(name)
+            .ok_or_else(|| format!("unknown changeover count record {name:?}"))?;
+        let first: std::collections::BTreeSet<&str> =
+            record.first_feeders.iter().map(String::as_str).collect();
+        let second: std::collections::BTreeSet<&str> =
+            record.second_feeders.iter().map(String::as_str).collect();
+        let retained: Vec<_> = first.intersection(&second).copied().collect();
+        let added: Vec<_> = second.difference(&first).copied().collect();
+        let removed: Vec<_> = first.difference(&second).copied().collect();
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "line":record.line,"first_job":record.first_job,"second_job":record.second_job,
+            "retained_feeders":retained,"added_feeders":added,"removed_feeders":removed,
+            "outcome":if retained.is_empty() { "changeover_required" } else { "shared_feeder_retained" },
+        }))
+    }
+
     pub(crate) fn has_changeovers(&self) -> bool {
         !self.changeovers.is_empty()
     }

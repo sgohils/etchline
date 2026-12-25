@@ -5041,6 +5041,13 @@ impl Project {
         }))
     }
 
+    /// Report the feeders retained, added and removed between two jobs.
+    pub fn changeover_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .line_fixture
+            .changeover_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21904,6 +21911,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_shared_feeder_stays_loaded_across_jobs() {
+        let project =
+            changeover_project(vec!["feeder-8", "feeder-3"], vec!["feeder-8", "feeder-5"]);
+        let report = project.changeover_report(1, "pilot").unwrap();
+        assert_eq!(report["retained_feeders"], serde_json::json!(["feeder-8"]));
+        assert_eq!(report["added_feeders"], serde_json::json!(["feeder-5"]));
+        assert_eq!(report["removed_feeders"], serde_json::json!(["feeder-3"]));
+        assert_eq!(report["outcome"], "shared_feeder_retained");
+        let disjoint = changeover_project(vec!["feeder-1"], vec!["feeder-2"]);
+        let required = disjoint.changeover_report(1, "pilot").unwrap();
+        assert_eq!(required["retained_feeders"], serde_json::json!([]));
+        assert_eq!(required["outcome"], "changeover_required");
     }
 
     #[test]
