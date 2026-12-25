@@ -10764,3 +10764,50 @@ fn test_result_retest_archive_reopens_with_the_linked_runs() {
     );
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_feeder_slot_project(path: &std::path::Path, second_slot: &str) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_feeder_slot_assignment","id":"pilot","assignment":{
+                "reels":{"reel-1":"slot-1","reel-2":second_slot},
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_feeder_slot_assignment(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["line-feeder-assignment", "1", "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_line_feeder_assignment_reports_the_source_reels_and_outcome() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("line.etch");
+    write_feeder_slot_project(&path, "slot-1");
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_feeder_slot_assignment(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["assignment_id"], "pilot");
+    assert_eq!(report["inputs"]["reels"]["reel-1"], "slot-1");
+    assert_eq!(report["reels"][0], json!({"reel":"reel-1","slot":"slot-1"}));
+    assert_eq!(report["contested_slots"], json!(["slot-1"]));
+    assert_eq!(report["outcome"], "slot_conflict");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
