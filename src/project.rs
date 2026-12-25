@@ -21130,6 +21130,31 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_unit_result_ingestion_leaves_the_project_unchanged() {
+        let mut project =
+            unit_result_project(vec![unit_result_input(vec![("receipt-1", "passed")])]);
+        let before = project.unit_result_report(1, "unit-001").unwrap();
+        let mut input = unit_result_input(vec![("receipt-1", "passed"), ("receipt-2", "failed")]);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("receipts")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `receipts`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.unit_result_report(2, "unit-001").is_err());
+        assert_eq!(project.unit_result_report(1, "unit-001").unwrap(), before);
+    }
+
+    #[test]
     fn unit_result_ingestion_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-unit-result-{}.etch", std::process::id()));
