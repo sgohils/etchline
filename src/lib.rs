@@ -19,6 +19,7 @@ pub mod firmware;
 pub mod flex;
 pub mod flying_probe;
 pub mod fold;
+pub mod functional;
 pub mod geometry;
 pub mod hdi;
 mod import;

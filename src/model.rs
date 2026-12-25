@@ -1462,6 +1462,11 @@ pub struct Board {
         skip_serializing_if = "crate::boundary_scan::BoundaryScan::is_empty"
     )]
     pub boundary_scan: crate::boundary_scan::BoundaryScan,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::functional::FunctionalFixture::is_empty"
+    )]
+    pub functional_fixture: crate::functional::FunctionalFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2198,6 +2203,7 @@ pub enum Edit {
     SetBoundaryScanChain(crate::boundary_scan::SetBoundaryScanChain),
     SetBoundaryScanInstructionLengths(crate::boundary_scan::SetBoundaryScanInstructionLengths),
     SetBoundaryScanBypassPlan(crate::boundary_scan::SetBoundaryScanBypassPlan),
+    SetFunctionalResourceBinding(crate::functional::SetFunctionalResourceBinding),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2867,6 +2873,7 @@ pub(crate) fn edit_with_report(
         Edit::SetBoundaryScanChain(chain) => chain.put(board)?,
         Edit::SetBoundaryScanInstructionLengths(lengths) => lengths.put(board)?,
         Edit::SetBoundaryScanBypassPlan(plan) => plan.put(board)?,
+        Edit::SetFunctionalResourceBinding(binding) => binding.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

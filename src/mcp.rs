@@ -768,6 +768,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","states"]),
+        edit("set_functional_resource_binding",json!({
+            "id":name,"binding":{"type":"object","additionalProperties":false,
+                "required":["steps"],"properties":{
+                    "steps":{"type":"object","minProperties":1,"maxProperties":1024,
+                        "additionalProperties":name}
+                }
+            }
+        }), &["id","binding"]),
         edit("set_boundary_scan_bypass_plan",json!({
             "id":name,"plan":{"type":"object","additionalProperties":false,
                 "required":["chain_id","by_device"],"properties":{

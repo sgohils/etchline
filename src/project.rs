@@ -224,6 +224,7 @@ const BOUNDARY_SCAN_CHAIN_FORMAT: u32 = 202;
 const BOUNDARY_SCAN_INSTRUCTION_FORMAT: u32 = 203;
 const BOUNDARY_SCAN_BYPASS_FORMAT: u32 = 204;
 const BOUNDARY_SCAN_OUTPUT_STATES_FORMAT: u32 = 205;
+const FUNCTIONAL_RESOURCE_FORMAT: u32 = 206;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -484,6 +485,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BOUNDARY_SCAN_INSTRUCTION_FORMAT
             | BOUNDARY_SCAN_BYPASS_FORMAT
             | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
+            | FUNCTIONAL_RESOURCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -506,7 +508,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 203] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 204] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -690,6 +692,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 203] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FUNCTIONAL_RESOURCE_FORMAT,
+            "functional_resource_bindings",
+            board.functional_fixture.has_resource_bindings(),
         ),
         (
             BOUNDARY_SCAN_OUTPUT_STATES_FORMAT,
@@ -6254,6 +6261,7 @@ impl Project {
         board.board_serials.validate(&board)?;
         board.probe_planning.validate(&board)?;
         board.test_fixture.validate(&board)?;
+        board.functional_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -6758,6 +6766,7 @@ impl Project {
                 | BOUNDARY_SCAN_INSTRUCTION_FORMAT
                 | BOUNDARY_SCAN_BYPASS_FORMAT
                 | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
+                | FUNCTIONAL_RESOURCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7049,6 +7058,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FUNCTIONAL_RESOURCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.functional_fixture.has_resource_bindings())
+        {
+            return Err("functional resource bindings require Etchline project format 206".into());
         }
         if project.format < BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
             && project
@@ -8587,6 +8604,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.board_serials.validate(board)?;
     board.probe_planning.validate(board)?;
     board.test_fixture.validate(board)?;
+    board.functional_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -20313,6 +20331,45 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    fn functional_resource_input(name: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_functional_resource_binding","id":name,"binding":{
+            "steps":{"step-a":"meter-1","step-b":"meter-1"},
+        }})
+    }
+
+    fn functional_resource_project(inputs: Vec<serde_json::Value>) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn functional_resource_binding_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-functional-resource-{}.etch",
+            std::process::id()
+        ));
+        let input = functional_resource_input("pilot");
+        let project = functional_resource_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FUNCTIONAL_RESOURCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().functional_fixture).unwrap();
+        assert_eq!(inputs["resource_bindings"]["pilot"], input["binding"]);
+        assert_eq!(
+            inputs["resource_bindings"]["pilot"]["steps"]["step-a"],
+            "meter-1"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
