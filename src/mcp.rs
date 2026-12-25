@@ -845,6 +845,21 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_peak_temperature_review",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["profile","measured_peak_c","ceilings"],"properties":{
+                    "profile":name,
+                    "measured_peak_c":{"type":"integer","minimum":1,"maximum":1000},
+                    "ceilings":{"type":"array","minItems":1,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["component","ceiling_c"],"properties":{
+                            "component":name,
+                            "ceiling_c":{"type":"integer","minimum":1,"maximum":1000}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_time_above_liquidus",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["zone","liquidus_c","pre_c","post_c","interval_ms"],

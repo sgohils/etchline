@@ -15,6 +15,8 @@ pub struct ReflowFixture {
     soaks: BTreeMap<String, SoakDuration>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     liquidus: BTreeMap<String, TimeAboveLiquidus>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    peak_reviews: BTreeMap<String, PeakTemperatureReview>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,6 +44,7 @@ impl ReflowFixture {
             && !self.has_ramp_rate_limits()
             && !self.has_soak_durations()
             && !self.has_liquidus_intervals()
+            && !self.has_peak_reviews()
     }
 
     pub(crate) fn thermocouple_report(
@@ -143,6 +146,10 @@ impl ReflowFixture {
         !self.liquidus.is_empty()
     }
 
+    pub(crate) fn has_peak_reviews(&self) -> bool {
+        !self.peak_reviews.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.thermocouples {
             id(name)?;
@@ -157,6 +164,10 @@ impl ReflowFixture {
             record.validate()?;
         }
         for (name, record) in &self.liquidus {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.peak_reviews {
             id(name)?;
             record.validate()?;
         }
@@ -322,6 +333,67 @@ impl SetTimeAboveLiquidus {
         id(&self.id)?;
         self.record.validate()?;
         board.reflow_fixture.liquidus.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ComponentCeiling {
+    component: String,
+    ceiling_c: u32,
+}
+
+impl ComponentCeiling {
+    fn validate(&self) -> Result<()> {
+        id(&self.component)?;
+        if !(1..=1000).contains(&self.ceiling_c) {
+            return Err("component temperature ceiling must be 1 to 1000 degrees Celsius".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PeakTemperatureReview {
+    profile: String,
+    measured_peak_c: u32,
+    ceilings: Vec<ComponentCeiling>,
+}
+
+impl PeakTemperatureReview {
+    fn validate(&self) -> Result<()> {
+        id(&self.profile)?;
+        if !(1..=1000).contains(&self.measured_peak_c) {
+            return Err("measured reflow peak must be 1 to 1000 degrees Celsius".into());
+        }
+        if self.ceilings.is_empty() {
+            return Err("peak temperature review requires at least one component ceiling".into());
+        }
+        for ceiling in &self.ceilings {
+            ceiling.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Record a measured reflow peak and the component temperature ceilings.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPeakTemperatureReview {
+    id: String,
+    record: PeakTemperatureReview,
+}
+
+impl SetPeakTemperatureReview {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .reflow_fixture
+            .peak_reviews
+            .insert(self.id, self.record);
         Ok(())
     }
 }

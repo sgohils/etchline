@@ -248,6 +248,7 @@ const REFLOW_THERMOCOUPLE_FORMAT: u32 = 226;
 const REFLOW_RAMP_FORMAT: u32 = 227;
 const REFLOW_SOAK_FORMAT: u32 = 228;
 const REFLOW_LIQUIDUS_FORMAT: u32 = 229;
+const REFLOW_PEAK_FORMAT: u32 = 230;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -532,6 +533,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REFLOW_RAMP_FORMAT
             | REFLOW_SOAK_FORMAT
             | REFLOW_LIQUIDUS_FORMAT
+            | REFLOW_PEAK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -554,7 +556,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 227] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 228] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -783,6 +785,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 227] {
             REFLOW_LIQUIDUS_FORMAT,
             "reflow_time_above_liquidus",
             board.reflow_fixture.has_liquidus_intervals(),
+        ),
+        (
+            REFLOW_PEAK_FORMAT,
+            "reflow_peak_temperature_review",
+            board.reflow_fixture.has_peak_reviews(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7419,6 +7426,7 @@ impl Project {
                 | REFLOW_RAMP_FORMAT
                 | REFLOW_SOAK_FORMAT
                 | REFLOW_LIQUIDUS_FORMAT
+                | REFLOW_PEAK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7710,6 +7718,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REFLOW_PEAK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reflow_fixture.has_peak_reviews())
+        {
+            return Err(
+                "reflow peak temperature review requires Etchline project format 230".into(),
+            );
         }
         if project.format < REFLOW_LIQUIDUS_FORMAT
             && project
@@ -23038,6 +23056,47 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
         assert_eq!(inputs["liquidus"]["liquidus-1"], input["record"]);
         assert_eq!(inputs["liquidus"]["liquidus-1"]["interval_ms"], 100);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn peak_review_input(measured_peak_c: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_peak_temperature_review","id":"peak-1","record":{
+            "profile":"profile-a","measured_peak_c":measured_peak_c,
+            "ceilings":[
+                {"component":"U1","ceiling_c":260},
+                {"component":"U2","ceiling_c":240},
+                {"component":"U3","ceiling_c":250},
+            ],
+        }})
+    }
+
+    fn peak_review_project(measured_peak_c: u32) -> Project {
+        let input = peak_review_input(measured_peak_c);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn peak_temperature_review_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-peak-review-{}.etch", std::process::id()));
+        let input = peak_review_input(245);
+        let project = peak_review_project(245);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REFLOW_PEAK_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
+        assert_eq!(inputs["peak_reviews"]["peak-1"], input["record"]);
+        assert_eq!(inputs["peak_reviews"]["peak-1"]["measured_peak_c"], 245);
+        assert_eq!(
+            inputs["peak_reviews"]["peak-1"]["ceilings"][1]["component"],
+            "U2"
+        );
         fs::remove_file(path).unwrap();
     }
 
