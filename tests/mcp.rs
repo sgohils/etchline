@@ -3801,3 +3801,37 @@ fn mcp_line_nozzle_compatibility_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_printing_paste_volume_reports_each_requested_revision() {
+    let dir = temporary("printing-paste");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let estimate = |stencil_thickness_um| {
+        json!({
+            "op":"set_paste_volume_estimate","id":"volume-1","record":{
+                "aperture":"aperture-1","aperture_area_mm2":4,
+                "stencil_thickness_um":stencil_thickness_um,
+            }
+        })
+    };
+    session.tool("apply", json!({"revision":0,"edits":[estimate(100)]}));
+    session.tool("apply", json!({"revision":1,"edits":[estimate(200)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, thickness, ideal) in [(1, 100, 400), (2, 200, 800)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"printing_paste_volume","revision":revision,"estimate_id":"volume-1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["estimate_id"], "volume-1");
+        assert_eq!(report["inputs"]["stencil_thickness_um"], thickness);
+        assert_eq!(report["ideal_volume_nl"], ideal);
+        assert_eq!(report["outcome"], "volume_estimated");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

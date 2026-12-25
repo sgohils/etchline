@@ -405,6 +405,10 @@ enum Transaction {
         revision: u64,
         compatibility_id: String,
     },
+    PrintingPasteVolume {
+        revision: u64,
+        estimate_id: String,
+    },
     FunctionalStimulusLimit {
         revision: u64,
         limit_id: String,
@@ -1868,6 +1872,7 @@ impl Engine {
                             | Transaction::FlyingProbeLift { .. }
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
+                            | Transaction::PrintingPasteVolume { .. }
                             | Transaction::FunctionalStimulusLimit { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
@@ -1980,6 +1985,12 @@ impl Engine {
                                 compatibility_id,
                             } => {
                                 return p.nozzle_compatibility_report(revision, &compatibility_id);
+                            }
+                            Transaction::PrintingPasteVolume {
+                                revision,
+                                estimate_id,
+                            } => {
+                                return p.paste_volume_report(revision, &estimate_id);
                             }
                             Transaction::FunctionalStimulusLimit { revision, limit_id } => {
                                 return p.functional_stimulus_report(revision, &limit_id);
