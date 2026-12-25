@@ -250,6 +250,7 @@ const REFLOW_SOAK_FORMAT: u32 = 228;
 const REFLOW_LIQUIDUS_FORMAT: u32 = 229;
 const REFLOW_PEAK_FORMAT: u32 = 230;
 const AOI_CAMERA_FORMAT: u32 = 231;
+const AOI_POLARITY_FORMAT: u32 = 232;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -536,6 +537,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REFLOW_LIQUIDUS_FORMAT
             | REFLOW_PEAK_FORMAT
             | AOI_CAMERA_FORMAT
+            | AOI_POLARITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -558,7 +560,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 229] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 230] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -797,6 +799,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 229] {
             AOI_CAMERA_FORMAT,
             "aoi_camera_field_coverage",
             board.aoi_fixture.has_camera_coverages(),
+        ),
+        (
+            AOI_POLARITY_FORMAT,
+            "aoi_polarity_inspection_regions",
+            board.aoi_fixture.has_polarity_regions(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7475,6 +7482,7 @@ impl Project {
                 | REFLOW_LIQUIDUS_FORMAT
                 | REFLOW_PEAK_FORMAT
                 | AOI_CAMERA_FORMAT
+                | AOI_POLARITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7766,6 +7774,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < AOI_POLARITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.aoi_fixture.has_polarity_regions())
+        {
+            return Err(
+                "aoi polarity inspection regions require Etchline project format 232".into(),
+            );
         }
         if project.format < AOI_CAMERA_FORMAT
             && project
@@ -23223,6 +23241,44 @@ mod tests {
         assert_eq!(inputs["camera_coverages"]["coverage-1"], input["record"]);
         assert_eq!(inputs["camera_coverages"]["coverage-1"]["panel"], "panel-a");
         assert_eq!(inputs["camera_coverages"]["coverage-1"]["overlap_mm"], 10);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn polarity_input(mirrored: bool) -> serde_json::Value {
+        serde_json::json!({"op":"set_polarity_inspection_region","id":"polarity-1","record":{
+            "region":"region-a","diode":"D1","base_side":"left","mirrored":mirrored,
+        }})
+    }
+
+    fn polarity_project(mirrored: bool) -> Project {
+        let input = polarity_input(mirrored);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn polarity_inspection_region_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-polarity-region-{}.etch",
+            std::process::id()
+        ));
+        let input = polarity_input(true);
+        let project = polarity_project(true);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, AOI_POLARITY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().aoi_fixture).unwrap();
+        assert_eq!(inputs["polarity_regions"]["polarity-1"], input["record"]);
+        assert_eq!(
+            inputs["polarity_regions"]["polarity-1"]["base_side"],
+            "left"
+        );
+        assert_eq!(inputs["polarity_regions"]["polarity-1"]["mirrored"], true);
         fs::remove_file(path).unwrap();
     }
 

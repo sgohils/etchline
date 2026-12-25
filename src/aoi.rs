@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct AoiFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     camera_coverages: BTreeMap<String, CameraFieldCoverage>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    polarity_regions: BTreeMap<String, PolarityInspectionRegion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,7 @@ impl CameraFieldCoverage {
 
 impl AoiFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_camera_coverages()
+        !self.has_camera_coverages() && !self.has_polarity_regions()
     }
 
     pub(crate) fn camera_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -69,8 +71,16 @@ impl AoiFixture {
         !self.camera_coverages.is_empty()
     }
 
+    pub(crate) fn has_polarity_regions(&self) -> bool {
+        !self.polarity_regions.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.camera_coverages {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.polarity_regions {
             id(name)?;
             record.validate()?;
         }
@@ -93,6 +103,46 @@ impl SetCameraFieldCoverage {
         board
             .aoi_fixture
             .camera_coverages
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PolarityInspectionRegion {
+    region: String,
+    diode: String,
+    base_side: String,
+    mirrored: bool,
+}
+
+impl PolarityInspectionRegion {
+    fn validate(&self) -> Result<()> {
+        id(&self.region)?;
+        id(&self.diode)?;
+        if self.base_side != "left" && self.base_side != "right" {
+            return Err("polarity base side must be left or right".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a polarity inspection region for a diode and its mirror state.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPolarityInspectionRegion {
+    id: String,
+    record: PolarityInspectionRegion,
+}
+
+impl SetPolarityInspectionRegion {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .aoi_fixture
+            .polarity_regions
             .insert(self.id, self.record);
         Ok(())
     }

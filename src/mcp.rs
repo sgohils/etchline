@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_polarity_inspection_region",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["region","diode","base_side","mirrored"],"properties":{
+                    "region":name,
+                    "diode":name,
+                    "base_side":{"enum":["left","right"]},
+                    "mirrored":boolean
+                }
+            }
+        }), &["id","record"]),
         edit("set_camera_field_coverage",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["panel","panel_width_mm","field_width_mm","overlap_mm"],
