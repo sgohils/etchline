@@ -4747,6 +4747,17 @@ impl Project {
         }))
     }
 
+    /// Resolve cleanup steps that must run after the recorded functional result.
+    pub fn functional_cleanup_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .functional_fixture
+            .cleanup_report(revision, name)
+    }
+
     /// Report each retry attempt and retain the first recorded failure.
     pub fn functional_retry_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -20760,6 +20771,25 @@ mod tests {
             "shutdown"
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn an_aborted_functional_run_still_schedules_supply_shutdown() {
+        let aborted = functional_cleanup_project("aborted");
+        let report = aborted.functional_cleanup_report(1, "pilot").unwrap();
+        assert_eq!(report["run_status"], "aborted");
+        assert_eq!(report["outcome"], "shutdown_scheduled");
+        assert_eq!(
+            report["scheduled_steps"],
+            serde_json::json!([
+                {"supply":"supply-3v3","action":"discharge"},
+                {"supply":"supply-5v","action":"shutdown"},
+            ])
+        );
+        let completed = functional_cleanup_project("completed");
+        let finished = completed.functional_cleanup_report(1, "pilot").unwrap();
+        assert_eq!(finished["outcome"], "shutdown_not_required");
+        assert_eq!(finished["scheduled_steps"], serde_json::json!([]));
     }
 
     #[test]

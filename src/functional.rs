@@ -47,6 +47,24 @@ impl RetryOutcome {
     }
 }
 
+impl RunStatus {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Aborted => "aborted",
+        }
+    }
+}
+
+impl SupplyAction {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Shutdown => "shutdown",
+            Self::Discharge => "discharge",
+        }
+    }
+}
+
 impl FunctionalFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_resource_bindings()
@@ -173,6 +191,30 @@ impl FunctionalFixture {
 
     pub(crate) fn has_retry_rules(&self) -> bool {
         !self.retry_rules.is_empty()
+    }
+
+    pub(crate) fn cleanup_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let cleanup = self
+            .cleanup_steps
+            .get(name)
+            .ok_or_else(|| format!("unknown functional cleanup steps {name:?}"))?;
+        let aborted = matches!(cleanup.run_status, RunStatus::Aborted);
+        let scheduled: Vec<_> = if aborted {
+            cleanup
+                .supplies
+                .iter()
+                .map(
+                    |(supply, action)| serde_json::json!({"supply":supply,"action":action.label()}),
+                )
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"cleanup_id":name,"inputs":cleanup,
+            "run_status":cleanup.run_status.label(),"scheduled_steps":scheduled,
+            "outcome":if aborted { "shutdown_scheduled" } else { "shutdown_not_required" },
+        }))
     }
 
     pub(crate) fn has_cleanup_steps(&self) -> bool {
