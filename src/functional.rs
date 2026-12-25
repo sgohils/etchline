@@ -89,6 +89,25 @@ impl FunctionalFixture {
         !self.stimulus_limits.is_empty()
     }
 
+    pub(crate) fn window_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let window = self
+            .measurement_windows
+            .get(name)
+            .ok_or_else(|| format!("unknown functional measurement window {name:?}"))?;
+        let outcome = if window.reading_mv < window.minimum_mv {
+            "below_window"
+        } else if window.reading_mv > window.maximum_mv {
+            "above_window"
+        } else {
+            "within_window"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"window_id":name,"inputs":window,"channel":window.channel,
+            "minimum_mv":window.minimum_mv,"maximum_mv":window.maximum_mv,
+            "reading_mv":window.reading_mv,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_measurement_windows(&self) -> bool {
         !self.measurement_windows.is_empty()
     }

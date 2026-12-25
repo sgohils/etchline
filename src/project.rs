@@ -4699,6 +4699,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Judge a functional reading against its declared measurement window.
+    pub fn functional_window_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .functional_fixture
+            .window_report(revision, name)
+    }
+
     /// Compare the requested stimulus level with the declared ceiling.
     pub fn functional_stimulus_report(
         &self,
@@ -20509,6 +20516,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_functional_measurement_at_the_upper_bound_passes() {
+        let upper = functional_window_project(3300);
+        let report = upper.functional_window_report(1, "pilot").unwrap();
+        assert_eq!(report["minimum_mv"], 900);
+        assert_eq!(report["maximum_mv"], 3300);
+        assert_eq!(report["reading_mv"], 3300);
+        assert_eq!(report["outcome"], "within_window");
+        let above = functional_window_project(3301);
+        assert_eq!(
+            above.functional_window_report(1, "pilot").unwrap()["outcome"],
+            "above_window"
+        );
+        let below = functional_window_project(899);
+        assert_eq!(
+            below.functional_window_report(1, "pilot").unwrap()["outcome"],
+            "below_window"
+        );
     }
 
     #[test]
