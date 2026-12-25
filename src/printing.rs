@@ -136,6 +136,10 @@ impl PrintingFixture {
         }))
     }
 
+    pub(crate) fn deposit_imbalance_ids(&self) -> impl Iterator<Item = &str> {
+        self.deposit_imbalances.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_deposit_imbalances(&self) -> bool {
         !self.deposit_imbalances.is_empty()
     }

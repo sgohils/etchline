@@ -11024,3 +11024,58 @@ fn cli_squeegee_limits_are_isolated_across_projects() {
     assert_eq!(inspect_squeegee_limit(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_deposit_imbalance_finding_identifies_the_flagged_pad() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("deposits.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                "at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"set_deposit_imbalance","id":"pair-1","record":{
+                    "pad":"P1.POS","paired_pad":"P1.GND",
+                    "deposit_nl":100,"paired_deposit_nl":250,
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["printing-deposit-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("deposit-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["record_id"], report["record_id"]);
+    assert_eq!(finding["record_id"], "pair-1");
+    assert_eq!(finding["flagged_pad"], report["flagged_pad"]);
+    assert_eq!(finding["flagged_pad"], "P1.POS");
+    assert_eq!(report["outcome"], "under_deposit");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("undersized printing deposit")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

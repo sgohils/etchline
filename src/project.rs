@@ -5145,6 +5145,27 @@ impl Project {
             .deposit_report(revision, name)
     }
 
+    /// Collect deposit imbalance reports and flag undersized pads.
+    pub fn printing_deposit_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.printing_fixture.deposit_imbalance_ids() {
+            let report = board.printing_fixture.deposit_report(revision, name)?;
+            if report["outcome"] == "under_deposit" {
+                findings.push(serde_json::json!({
+                    "record_id":name,"flagged_pad":report["flagged_pad"],
+                    "message":"An undersized printing deposit flags the paired pad.",
+                }));
+            }
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
