@@ -5108,6 +5108,17 @@ impl Project {
             .paste_report(revision, name)
     }
 
+    /// Resolve the deposited paste volume from transfer efficiency.
+    pub fn transfer_efficiency_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .printing_fixture
+            .transfer_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22208,6 +22219,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn half_transfer_halves_the_deposited_volume() {
+        let full = transfer_efficiency_project(100);
+        let complete = full.transfer_efficiency_report(1, "transfer-1").unwrap();
+        assert_eq!(complete["deposited_volume_nl"], 400);
+        assert_eq!(complete["transfer_percent"], 100);
+        assert_eq!(complete["outcome"], "deposit_resolved");
+        let half = transfer_efficiency_project(50);
+        let reduced = half.transfer_efficiency_report(1, "transfer-1").unwrap();
+        assert_eq!(reduced["deposited_volume_nl"], 200);
+        assert_eq!(reduced["transfer_percent"], 50);
+        assert_eq!(
+            reduced["deposited_volume_nl"].as_u64().unwrap(),
+            complete["deposited_volume_nl"].as_u64().unwrap() / 2
+        );
     }
 
     #[test]

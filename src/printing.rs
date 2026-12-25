@@ -93,6 +93,22 @@ impl PrintingFixture {
         !self.paste_volumes.is_empty()
     }
 
+    pub(crate) fn transfer_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .transfer_efficiencies
+            .get(name)
+            .ok_or_else(|| format!("unknown transfer efficiency {name:?}"))?;
+        let deposited_volume_nl =
+            u64::from(record.ideal_volume_nl) * u64::from(record.transfer_percent) / 100;
+        Ok(serde_json::json!({
+            "revision":revision,"efficiency_id":name,"inputs":record,
+            "aperture":record.aperture,"ideal_volume_nl":record.ideal_volume_nl,
+            "transfer_percent":record.transfer_percent,
+            "deposited_volume_nl":deposited_volume_nl,
+            "outcome":"deposit_resolved",
+        }))
+    }
+
     pub(crate) fn has_transfer_efficiencies(&self) -> bool {
         !self.transfer_efficiencies.is_empty()
     }
