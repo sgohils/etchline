@@ -15,6 +15,8 @@ pub struct FunctionalFixture {
     measurement_windows: BTreeMap<String, MeasurementWindow>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     retry_rules: BTreeMap<String, RetryRule>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    cleanup_steps: BTreeMap<String, CleanupSteps>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -51,6 +53,7 @@ impl FunctionalFixture {
             && !self.has_stimulus_limits()
             && !self.has_measurement_windows()
             && !self.has_retry_rules()
+            && !self.has_cleanup_steps()
     }
 
     pub(crate) fn resource_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -172,6 +175,10 @@ impl FunctionalFixture {
         !self.retry_rules.is_empty()
     }
 
+    pub(crate) fn has_cleanup_steps(&self) -> bool {
+        !self.cleanup_steps.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, binding) in &self.resource_bindings {
             id(name)?;
@@ -188,6 +195,10 @@ impl FunctionalFixture {
         for (name, rule) in &self.retry_rules {
             id(name)?;
             rule.validate()?;
+        }
+        for (name, cleanup) in &self.cleanup_steps {
+            id(name)?;
+            cleanup.validate()?;
         }
         Ok(())
     }
@@ -343,6 +354,59 @@ impl SetFunctionalRetryRule {
             .functional_fixture
             .retry_rules
             .insert(self.id, self.rule);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RunStatus {
+    Completed,
+    Aborted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SupplyAction {
+    Shutdown,
+    Discharge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CleanupSteps {
+    run_status: RunStatus,
+    supplies: BTreeMap<String, SupplyAction>,
+}
+
+impl CleanupSteps {
+    fn validate(&self) -> Result<()> {
+        if !(1..=32).contains(&self.supplies.len()) {
+            return Err("functional cleanup requires 1 to 32 supply steps".into());
+        }
+        for supply in self.supplies.keys() {
+            id(supply)?;
+        }
+        Ok(())
+    }
+}
+
+/// Store the cleanup supplies scheduled for the recorded functional run status.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFunctionalCleanupSteps {
+    id: String,
+    cleanup: CleanupSteps,
+}
+
+impl SetFunctionalCleanupSteps {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.cleanup.validate()?;
+        board
+            .functional_fixture
+            .cleanup_steps
+            .insert(self.id, self.cleanup);
         Ok(())
     }
 }

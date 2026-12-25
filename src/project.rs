@@ -228,6 +228,7 @@ const FUNCTIONAL_RESOURCE_FORMAT: u32 = 206;
 const FUNCTIONAL_STIMULUS_FORMAT: u32 = 207;
 const FUNCTIONAL_WINDOW_FORMAT: u32 = 208;
 const FUNCTIONAL_RETRY_FORMAT: u32 = 209;
+const FUNCTIONAL_CLEANUP_FORMAT: u32 = 210;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -492,6 +493,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FUNCTIONAL_STIMULUS_FORMAT
             | FUNCTIONAL_WINDOW_FORMAT
             | FUNCTIONAL_RETRY_FORMAT
+            | FUNCTIONAL_CLEANUP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -514,7 +516,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 207] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 208] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -698,6 +700,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 207] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FUNCTIONAL_CLEANUP_FORMAT,
+            "functional_cleanup_steps",
+            board.functional_fixture.has_cleanup_steps(),
         ),
         (
             FUNCTIONAL_RETRY_FORMAT,
@@ -6861,6 +6868,7 @@ impl Project {
                 | FUNCTIONAL_STIMULUS_FORMAT
                 | FUNCTIONAL_WINDOW_FORMAT
                 | FUNCTIONAL_RETRY_FORMAT
+                | FUNCTIONAL_CLEANUP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7152,6 +7160,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FUNCTIONAL_CLEANUP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.functional_fixture.has_cleanup_steps())
+        {
+            return Err("functional cleanup steps require Etchline project format 210".into());
         }
         if project.format < FUNCTIONAL_RETRY_FORMAT
             && project
@@ -20699,6 +20715,51 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    fn functional_cleanup_input(status: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_functional_cleanup_steps","id":"pilot","cleanup":{
+            "run_status":status,
+            "supplies":{"supply-5v":"shutdown","supply-3v3":"discharge"},
+        }})
+    }
+
+    fn functional_cleanup_project(status: &str) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    functional_cleanup_input(status),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn functional_cleanup_step_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-functional-cleanup-{}.etch",
+            std::process::id()
+        ));
+        let input = functional_cleanup_input("aborted");
+        let project = functional_cleanup_project("aborted");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FUNCTIONAL_CLEANUP_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().functional_fixture).unwrap();
+        assert_eq!(inputs["cleanup_steps"]["pilot"], input["cleanup"]);
+        assert_eq!(inputs["cleanup_steps"]["pilot"]["run_status"], "aborted");
+        assert_eq!(
+            inputs["cleanup_steps"]["pilot"]["supplies"]["supply-5v"],
+            "shutdown"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

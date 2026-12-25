@@ -768,6 +768,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","states"]),
+        edit("set_functional_cleanup_steps",json!({
+            "id":name,"cleanup":{"type":"object","additionalProperties":false,
+                "required":["run_status","supplies"],"properties":{
+                    "run_status":{"enum":["completed","aborted"]},
+                    "supplies":{"type":"object","minProperties":1,"maxProperties":32,
+                        "additionalProperties":{"enum":["shutdown","discharge"]}}
+                }
+            }
+        }), &["id","cleanup"]),
         edit("set_functional_retry_rule",json!({
             "id":name,"rule":{"type":"object","additionalProperties":false,
                 "required":["attempts"],"properties":{
