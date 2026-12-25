@@ -5247,6 +5247,18 @@ impl Project {
             .soak_report(revision, name)
     }
 
+    /// Compare soak duration and split intervals across two revisions.
+    pub fn compare_soak_duration(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "soak_id":name,"old":self.soak_duration_report(old,name)?,"new":self.soak_duration_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22823,6 +22835,29 @@ mod tests {
         assert_eq!(accepted["soak_segments_s"], serde_json::json!([53]));
         assert_eq!(accepted["excursion_c"], 160);
         assert_eq!(accepted["outcome"], "soak_continuous");
+    }
+
+    #[test]
+    fn soak_duration_comparison_exchanges_old_and_new_values() {
+        let mut project = soak_project_with_excursion(30, 200);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(soak_input_with_excursion(60, 200))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_soak_duration(1, 2, "soak-1").unwrap();
+        let reverse = project.compare_soak_duration(2, 1, "soak-1").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["soak_segments_s"],
+            serde_json::json!([20, 30])
+        );
+        assert_eq!(
+            forward["new"]["soak_segments_s"],
+            serde_json::json!([20, 60])
+        );
     }
 
     #[test]
