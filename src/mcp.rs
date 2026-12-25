@@ -760,6 +760,18 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_boundary_scan_bypass_plan",json!({
+            "id":name,"plan":{"type":"object","additionalProperties":false,
+                "required":["chain_id","by_device"],"properties":{
+                    "chain_id":name,"by_device":{"type":"object","minProperties":1,"maxProperties":128,
+                        "additionalProperties":{"oneOf":[
+                            {"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"const":"bypass"}}},
+                            {"type":"object","additionalProperties":false,"required":["mode","bits"],
+                                "properties":{"mode":{"const":"register"},"bits":{"type":"integer","minimum":1,"maximum":65535}}}
+                        ]}}
+                }
+            }
+        }), &["id","plan"]),
         edit("set_boundary_scan_instruction_lengths",json!({
             "id":name,"lengths":{"type":"object","additionalProperties":false,
                 "required":["chain_id","bits_by_device"],"properties":{

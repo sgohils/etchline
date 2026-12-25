@@ -222,6 +222,7 @@ const FLYING_PROBE_ISOLATION_FORMAT: u32 = 200;
 const BSDL_PACKAGE_MAP_FORMAT: u32 = 201;
 const BOUNDARY_SCAN_CHAIN_FORMAT: u32 = 202;
 const BOUNDARY_SCAN_INSTRUCTION_FORMAT: u32 = 203;
+const BOUNDARY_SCAN_BYPASS_FORMAT: u32 = 204;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -480,6 +481,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BSDL_PACKAGE_MAP_FORMAT
             | BOUNDARY_SCAN_CHAIN_FORMAT
             | BOUNDARY_SCAN_INSTRUCTION_FORMAT
+            | BOUNDARY_SCAN_BYPASS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -502,7 +504,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 201] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 202] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -686,6 +688,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 201] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BOUNDARY_SCAN_BYPASS_FORMAT,
+            "boundary_scan_bypass_plans",
+            board.boundary_scan.has_bypass_plans(),
         ),
         (
             BOUNDARY_SCAN_INSTRUCTION_FORMAT,
@@ -6689,6 +6696,7 @@ impl Project {
                 | BSDL_PACKAGE_MAP_FORMAT
                 | BOUNDARY_SCAN_CHAIN_FORMAT
                 | BOUNDARY_SCAN_INSTRUCTION_FORMAT
+                | BOUNDARY_SCAN_BYPASS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6980,6 +6988,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BOUNDARY_SCAN_BYPASS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.boundary_scan.has_bypass_plans())
+        {
+            return Err("boundary scan bypass plans require Etchline project format 204".into());
         }
         if project.format < BOUNDARY_SCAN_INSTRUCTION_FORMAT
             && project
@@ -20190,6 +20206,41 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    fn boundary_scan_bypass_input(name: &str, active_bits: u16) -> serde_json::Value {
+        serde_json::json!({"op":"set_boundary_scan_bypass_plan","id":name,"plan":{
+            "chain_id":"primary","by_device":{"U1":{"mode":"register","bits":active_bits},"U2":{"mode":"bypass"}},
+        }})
+    }
+
+    fn boundary_scan_bypass_project(plans: Vec<serde_json::Value>) -> Project {
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        project
+            .apply(1, |board| {
+                for input in plans {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn boundary_scan_bypass_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-boundary-bypass-{}.etch",
+            std::process::id()
+        ));
+        let input = boundary_scan_bypass_input("mixed", 12);
+        let project = boundary_scan_bypass_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BOUNDARY_SCAN_BYPASS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().boundary_scan).unwrap();
+        assert_eq!(inputs["bypass_plans"]["mixed"], input["plan"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

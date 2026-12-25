@@ -13,6 +13,8 @@ pub struct BoundaryScan {
     scan_chains: BTreeMap<String, ScanChain>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     instruction_lengths: BTreeMap<String, InstructionLengths>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    bypass_plans: BTreeMap<String, BypassPlan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -49,7 +51,10 @@ impl PackageMap {
 
 impl BoundaryScan {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_package_maps() && !self.has_scan_chains() && !self.has_instruction_lengths()
+        !self.has_package_maps()
+            && !self.has_scan_chains()
+            && !self.has_instruction_lengths()
+            && !self.has_bypass_plans()
     }
 
     pub(crate) fn package_report(
@@ -153,6 +158,10 @@ impl BoundaryScan {
         !self.instruction_lengths.is_empty()
     }
 
+    pub(crate) fn has_bypass_plans(&self) -> bool {
+        !self.bypass_plans.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.package_maps {
             id(name)?;
@@ -165,6 +174,10 @@ impl BoundaryScan {
         for (name, lengths) in &self.instruction_lengths {
             id(name)?;
             lengths.validate(self)?;
+        }
+        for (name, plan) in &self.bypass_plans {
+            id(name)?;
+            plan.validate(self)?;
         }
         Ok(())
     }
@@ -300,6 +313,62 @@ impl SetBoundaryScanInstructionLengths {
             .boundary_scan
             .instruction_lengths
             .insert(self.id, self.lengths);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+enum DataRegister {
+    Bypass,
+    Register { bits: u16 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BypassPlan {
+    chain_id: String,
+    by_device: BTreeMap<String, DataRegister>,
+}
+
+impl BypassPlan {
+    fn validate(&self, scan: &BoundaryScan) -> Result<()> {
+        let chain = scan
+            .scan_chains
+            .get(&self.chain_id)
+            .ok_or_else(|| format!("unknown boundary scan chain {:?}", self.chain_id))?;
+        for device in &chain.devices {
+            let register = self.by_device.get(&device.component).ok_or_else(|| {
+                format!("by_device is missing scan device {:?}", device.component)
+            })?;
+            if matches!(register, DataRegister::Register { bits: 0 }) {
+                return Err(format!(
+                    "data register for {:?} must have a positive width",
+                    device.component
+                )
+                .into());
+            }
+        }
+        if self.by_device.len() != chain.devices.len() {
+            return Err("by_device includes a component outside the named chain".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the data register or BYPASS selection for each device in a chain.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBoundaryScanBypassPlan {
+    id: String,
+    plan: BypassPlan,
+}
+
+impl SetBoundaryScanBypassPlan {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.plan.validate(&board.boundary_scan)?;
+        board.boundary_scan.bypass_plans.insert(self.id, self.plan);
         Ok(())
     }
 }
