@@ -1376,3 +1376,38 @@ with ZipFile("outputs.zip") as evidence:
     assert json.loads(evidence.read("boundary-output-states-outcome.json")) == report
 PYTHON
 ```
+
+## Schedule supply shutdown after an aborted functional run
+
+A functional cleanup record names the supplies and the action required after
+the recorded run status. When the run is aborted, every listed supply step is
+scheduled even though the normal test sequence did not complete. The report
+and the archived evidence identify the cleanup record and the source revision.
+
+```sh etchline-verify
+cat > cleanup.json <<'JSON'
+[
+  {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"set_functional_cleanup_steps","id":"pilot","cleanup":{
+    "run_status":"aborted",
+    "supplies":{"supply-5v":"shutdown","supply-3v3":"discharge"}
+  }}
+]
+JSON
+etchline apply cleanup.etch 0 cleanup.json
+etchline tx cleanup.etch functional-cleanup 1 pilot cleanup.zip > cleanup-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("cleanup-report.json").read_text())
+assert report["cleanup_id"] == "pilot"
+assert report["run_status"] == "aborted"
+assert report["outcome"] == "shutdown_scheduled"
+assert {"supply": "supply-5v", "action": "shutdown"} in report["scheduled_steps"]
+with ZipFile("cleanup.zip") as evidence:
+    assert json.loads(evidence.read("functional-cleanup-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("functional-cleanup-outcome.json")) == report
+PYTHON
+```
