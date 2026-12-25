@@ -213,6 +213,63 @@ impl BoundaryScan {
         !self.bypass_plans.is_empty()
     }
 
+    pub(crate) fn output_states_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let states = self
+            .output_states
+            .get(name)
+            .ok_or_else(|| format!("unknown boundary scan output states {name:?}"))?;
+        let nets = board.resolved_nets();
+        let resolved_net = |pad: &str| {
+            nets.iter()
+                .find_map(|(net, pads)| pads.contains(pad).then_some(net))
+                .cloned()
+        };
+        let mut entries = Vec::with_capacity(states.by_pad.len());
+        let mut controlled = Vec::new();
+        let mut uncontrolled = Vec::new();
+        let mut driven_nets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (pad, state) in &states.by_pad {
+            let component = pad.split('.').next().unwrap_or(pad).to_string();
+            let net = resolved_net(pad);
+            let (label, driven) = match state {
+                OutputState::High => ("high", true),
+                OutputState::Low => ("low", true),
+                OutputState::Uncontrolled => ("uncontrolled", false),
+            };
+            entries.push(serde_json::json!({
+                "component":&component,"pad":pad,"net":&net,"state":label,
+            }));
+            if driven {
+                controlled.push(serde_json::json!({"pad":pad,"net":&net,"level":label}));
+                if let Some(net) = net {
+                    driven_nets.entry(net).or_default().push(pad.clone());
+                }
+            } else {
+                uncontrolled.push(pad.clone());
+            }
+        }
+        let mut unsafe_reasons = Vec::new();
+        if !uncontrolled.is_empty() {
+            unsafe_reasons.push("uncontrolled_output");
+        }
+        if driven_nets.values().any(|pads| pads.len() > 1) {
+            unsafe_reasons.push("drive_contention");
+        }
+        let safe = unsafe_reasons.is_empty();
+        Ok(serde_json::json!({
+            "revision":revision,"states_id":name,"chain_id":states.chain_id,
+            "states":entries,"uncontrolled_pads":uncontrolled,
+            "drive_vector":if safe { serde_json::json!(controlled) } else { serde_json::Value::Null },
+            "unsafe_reasons":unsafe_reasons,
+            "outcome":if safe { "drive_vector_resolved" } else { "unsafe_drive_withheld" },
+        }))
+    }
+
     pub(crate) fn has_output_states(&self) -> bool {
         !self.output_states.is_empty()
     }

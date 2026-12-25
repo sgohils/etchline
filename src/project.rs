@@ -4678,6 +4678,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve scan output states into a safe drive vector or withhold it.
+    pub fn boundary_scan_output_states_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .boundary_scan
+            .output_states_report(board, revision, name)
+    }
+
     /// Explain each bypassed device contributing one data bit to its chain.
     pub fn boundary_scan_bypass_review(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?.boundary_scan.bypass_review(revision)
@@ -20276,6 +20288,47 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn unsafe_boundary_scan_drive_vector_is_withheld() {
+        let mixed = boundary_scan_output_states_project(vec![boundary_scan_output_states_input(
+            "unsafe",
+            "uncontrolled",
+        )]);
+        let withheld = mixed
+            .boundary_scan_output_states_report(2, "unsafe")
+            .unwrap();
+        assert_eq!(withheld["outcome"], "unsafe_drive_withheld");
+        assert!(withheld["drive_vector"].is_null());
+        assert_eq!(withheld["uncontrolled_pads"], serde_json::json!(["U2.2"]));
+        assert_eq!(
+            withheld["unsafe_reasons"],
+            serde_json::json!(["uncontrolled_output"])
+        );
+        assert_eq!(
+            withheld["states"][1],
+            serde_json::json!({
+                "component":"U2","pad":"U2.2","net":null,"state":"uncontrolled",
+            })
+        );
+
+        let controlled =
+            boundary_scan_output_states_project(vec![boundary_scan_output_states_input(
+                "safe", "low",
+            )]);
+        let resolved = controlled
+            .boundary_scan_output_states_report(2, "safe")
+            .unwrap();
+        assert_eq!(resolved["outcome"], "drive_vector_resolved");
+        assert_eq!(
+            resolved["drive_vector"],
+            serde_json::json!([
+                {"pad":"U1.1","net":null,"level":"high"},
+                {"pad":"U2.2","net":null,"level":"low"},
+            ])
+        );
+        assert!(resolved["uncontrolled_pads"].as_array().unwrap().is_empty());
     }
 
     #[test]
