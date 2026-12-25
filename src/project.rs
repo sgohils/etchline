@@ -4917,6 +4917,31 @@ impl Project {
             .retest_report(revision, name)
     }
 
+    /// Publish a retest lineage report with the source snapshot identity.
+    pub fn export_retest_lineage(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.retest_lineage_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "test-results-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "test-results-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
