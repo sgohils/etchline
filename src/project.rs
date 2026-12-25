@@ -4884,6 +4884,25 @@ impl Project {
             .failure_report(revision, name)
     }
 
+    /// Collect failure localizations and explain each failed probe's pad.
+    pub fn test_result_failure_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.test_results.failure_localization_ids() {
+            let report = board.test_results.failure_report(revision, name)?;
+            findings.push(serde_json::json!({
+                "record_id":name,"pad":report["pad"],
+                "message":"A failed production probe is localized to the reported pad.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,

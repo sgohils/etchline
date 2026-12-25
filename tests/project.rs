@@ -10636,3 +10636,57 @@ fn cli_station_identities_are_isolated_across_projects() {
     assert_eq!(inspect_station_identity(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_failure_localization_finding_identifies_the_affected_pad() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("failures.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                "at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"set_failure_localization","id":"probe-4","record":{
+                    "probe":"probe-4","pad":"P1.POS",
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["test-result-failure-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("failure-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["record_id"], report["record_id"]);
+    assert_eq!(finding["record_id"], "probe-4");
+    assert_eq!(finding["pad"], report["pad"]);
+    assert_eq!(finding["pad"], "P1.POS");
+    assert_eq!(report["outcome"], "pad_resolved");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("failed production probe")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

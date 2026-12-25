@@ -160,6 +160,10 @@ impl TestResults {
         }))
     }
 
+    pub(crate) fn failure_localization_ids(&self) -> impl Iterator<Item = &str> {
+        self.failure_localizations.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_failure_localizations(&self) -> bool {
         !self.failure_localizations.is_empty()
     }
