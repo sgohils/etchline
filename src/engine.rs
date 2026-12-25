@@ -397,6 +397,10 @@ enum Transaction {
         revision: u64,
         plan_id: String,
     },
+    CalibrationExpiry {
+        revision: u64,
+        record_id: String,
+    },
     FunctionalStimulusLimit {
         revision: u64,
         limit_id: String,
@@ -1858,6 +1862,7 @@ impl Engine {
                             | Transaction::PanelSerialMapping { .. }
                             | Transaction::BoundaryScanChain { .. }
                             | Transaction::FlyingProbeLift { .. }
+                            | Transaction::CalibrationExpiry { .. }
                             | Transaction::FunctionalStimulusLimit { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
@@ -1958,6 +1963,12 @@ impl Engine {
                             }
                             Transaction::FlyingProbeLift { revision, plan_id } => {
                                 return p.flying_probe_lift_report(revision, &plan_id);
+                            }
+                            Transaction::CalibrationExpiry {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.calibration_expiry_report(revision, &record_id);
                             }
                             Transaction::FunctionalStimulusLimit { revision, limit_id } => {
                                 return p.functional_stimulus_report(revision, &limit_id);

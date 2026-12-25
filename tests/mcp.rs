@@ -3729,3 +3729,41 @@ fn mcp_functional_stimulus_limit_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_calibration_expiry_reports_each_requested_revision() {
+    let dir = temporary("calibration-expiry");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let expiry = |measurement_day| {
+        json!({"op":"set_calibration_expiry","id":"meter-7","record":{
+            "calibration_day":10,"valid_days":30,"measurement_day":measurement_day,
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        expiry(45),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[expiry(40)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, measurement, late, outcome) in [
+        (1, 45, 5, "marked_for_review"),
+        (2, 40, 0, "calibration_current"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"calibration_expiry","revision":revision,"record_id":"meter-7",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["record_id"], "meter-7");
+        assert_eq!(report["inputs"]["measurement_day"], measurement);
+        assert_eq!(report["expires_day"], 40);
+        assert_eq!(report["days_late"], late);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
