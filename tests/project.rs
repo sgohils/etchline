@@ -10954,3 +10954,51 @@ fn line_changeover_archive_reopens_with_the_retained_feeder() {
     assert_eq!(report["removed_feeders"], json!(["feeder-3"]));
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_squeegee_limit_project(path: &std::path::Path, stroke_mm: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_squeegee_travel_limit","id":"squeegee-1","record":{
+                "frame":"frame-a","start_mm":70,"stroke_mm":stroke_mm,"frame_edge_mm":100,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_squeegee_limit(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["squeegee-limit", "1", "squeegee-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_squeegee_limit_reports_the_source_frame_and_outcome() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("printing.etch");
+    write_squeegee_limit_project(&path, 50);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_squeegee_limit(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["limit_id"], "squeegee-1");
+    assert_eq!(report["inputs"]["frame"], "frame-a");
+    assert_eq!(report["start_mm"], 70);
+    assert_eq!(report["bounded_stroke_mm"], 30);
+    assert_eq!(report["end_mm"], json!(100));
+    assert_eq!(report["outcome"], "stroke_bounded");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
