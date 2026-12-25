@@ -397,6 +397,10 @@ enum Transaction {
         revision: u64,
         plan_id: String,
     },
+    FunctionalStimulusLimit {
+        revision: u64,
+        limit_id: String,
+    },
     FixtureSpringTravel {
         revision: u64,
         check_id: String,
@@ -1854,6 +1858,7 @@ impl Engine {
                             | Transaction::PanelSerialMapping { .. }
                             | Transaction::BoundaryScanChain { .. }
                             | Transaction::FlyingProbeLift { .. }
+                            | Transaction::FunctionalStimulusLimit { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
                             | Transaction::CouponImpedanceWitness { .. }
@@ -1953,6 +1958,9 @@ impl Engine {
                             }
                             Transaction::FlyingProbeLift { revision, plan_id } => {
                                 return p.flying_probe_lift_report(revision, &plan_id);
+                            }
+                            Transaction::FunctionalStimulusLimit { revision, limit_id } => {
+                                return p.functional_stimulus_report(revision, &limit_id);
                             }
                             Transaction::FixtureSpringTravel { revision, check_id } => {
                                 return p.fixture_spring_report(revision, &check_id);

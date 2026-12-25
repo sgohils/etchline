@@ -3692,3 +3692,40 @@ fn mcp_boundary_scan_chain_uses_the_requested_device_order() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_functional_stimulus_limit_reports_each_requested_revision() {
+    let dir = temporary("functional-stimulus");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let limit = |requested_mv| {
+        json!({"op":"set_functional_stimulus_limit","id":"pilot","limits":{
+            "pad":"P1.POS","maximum_mv":3300,"requested_mv":requested_mv,
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        limit(5000),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[limit(3300)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, requested, excess, outcome) in [
+        (1, 5000, 1700, "stimulus_blocked"),
+        (2, 3300, 0, "stimulus_allowed"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"functional_stimulus_limit","revision":revision,"limit_id":"pilot",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["limit_id"], "pilot");
+        assert_eq!(report["inputs"]["requested_mv"], requested);
+        assert_eq!(report["excess_mv"], excess);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
