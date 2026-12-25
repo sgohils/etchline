@@ -845,6 +845,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_thermocouple_assignment",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["sensor","site","channel"],"properties":{
+                    "sensor":name,
+                    "site":{"type":"string","minLength":1},
+                    "channel":{"type":"integer","minimum":1,"maximum":16}
+                }
+            }
+        }), &["id","record"]),
         edit("set_print_inspection",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["pad","aperture","measured_deposit_nl"],"properties":{

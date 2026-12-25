@@ -244,6 +244,7 @@ const PRINTING_VOLUME_FORMAT: u32 = 222;
 const PRINTING_TRANSFER_FORMAT: u32 = 223;
 const PRINTING_IMBALANCE_FORMAT: u32 = 224;
 const PRINTING_INSPECTION_FORMAT: u32 = 225;
+const REFLOW_THERMOCOUPLE_FORMAT: u32 = 226;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -524,6 +525,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PRINTING_TRANSFER_FORMAT
             | PRINTING_IMBALANCE_FORMAT
             | PRINTING_INSPECTION_FORMAT
+            | REFLOW_THERMOCOUPLE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -546,7 +548,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 223] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 224] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -755,6 +757,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 223] {
             PRINTING_SQUEEGEE_FORMAT,
             "printing_squeegee_travel_limits",
             board.printing_fixture.has_squeegee_limits(),
+        ),
+        (
+            REFLOW_THERMOCOUPLE_FORMAT,
+            "reflow_thermocouple_assignments",
+            board.reflow_fixture.has_thermocouples(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -6796,6 +6803,7 @@ impl Project {
         board.test_results.validate(&board)?;
         board.line_fixture.validate(&board)?;
         board.printing_fixture.validate(&board)?;
+        board.reflow_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7320,6 +7328,7 @@ impl Project {
                 | PRINTING_TRANSFER_FORMAT
                 | PRINTING_IMBALANCE_FORMAT
                 | PRINTING_INSPECTION_FORMAT
+                | REFLOW_THERMOCOUPLE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7611,6 +7620,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REFLOW_THERMOCOUPLE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reflow_fixture.has_thermocouples())
+        {
+            return Err(
+                "reflow thermocouple assignments require Etchline project format 226".into(),
+            );
         }
         if project.format < PRINTING_INSPECTION_FORMAT
             && project
@@ -9327,6 +9346,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.test_results.validate(board)?;
     board.line_fixture.validate(board)?;
     board.printing_fixture.validate(board)?;
+    board.reflow_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -22566,6 +22586,46 @@ mod tests {
             inputs["print_inspections"]["inspect-1"]["aperture"],
             "aperture-3"
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn thermocouple_input(site: &str, channel: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_thermocouple_assignment","id":"tc-1","record":{
+            "sensor":"sensor-1","site":site,"channel":channel,
+        }})
+    }
+
+    fn thermocouple_project(site: &str, channel: u32) -> Project {
+        let input = thermocouple_input(site, channel);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for item in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2",
+                        "library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                    input,
+                ] {
+                    crate::model::edit(board, serde_json::from_value(item)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn thermocouple_assignment_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-thermocouple-{}.etch", std::process::id()));
+        let input = thermocouple_input("P1.POS", 2);
+        let project = thermocouple_project("P1.POS", 2);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REFLOW_THERMOCOUPLE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
+        assert_eq!(inputs["thermocouples"]["tc-1"], input["record"]);
+        assert_eq!(inputs["thermocouples"]["tc-1"]["site"], "P1.POS");
+        assert_eq!(inputs["thermocouples"]["tc-1"]["channel"], 2);
         fs::remove_file(path).unwrap();
     }
 

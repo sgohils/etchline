@@ -1479,6 +1479,11 @@ pub struct Board {
         skip_serializing_if = "crate::printing::PrintingFixture::is_empty"
     )]
     pub printing_fixture: crate::printing::PrintingFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::reflow::ReflowFixture::is_empty"
+    )]
+    pub reflow_fixture: crate::reflow::ReflowFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2235,6 +2240,7 @@ pub enum Edit {
     SetTransferEfficiency(crate::printing::SetTransferEfficiency),
     SetDepositImbalance(crate::printing::SetDepositImbalance),
     SetPrintInspection(crate::printing::SetPrintInspection),
+    SetThermocoupleAssignment(crate::reflow::SetThermocoupleAssignment),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2924,6 +2930,7 @@ pub(crate) fn edit_with_report(
         Edit::SetTransferEfficiency(record) => record.put(board)?,
         Edit::SetDepositImbalance(record) => record.put(board)?,
         Edit::SetPrintInspection(record) => record.put(board)?,
+        Edit::SetThermocoupleAssignment(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
