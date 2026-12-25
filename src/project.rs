@@ -21274,6 +21274,44 @@ mod tests {
     }
 
     #[test]
+    fn failure_localization_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut inputs = vec![cleanup_place_p1(), failure_localization_input("P1.POS")];
+            let mut second = failure_localization_input("P1.POS");
+            second["id"] = serde_json::json!("probe-9");
+            second["record"]["probe"] = serde_json::json!("probe-9");
+            inputs.push(second);
+            if reverse {
+                inputs.swap(1, 2);
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in inputs {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.test_result_failure_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "probe-4");
+            assert_eq!(report["findings"][1]["record_id"], "probe-9");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    fn cleanup_place_p1() -> serde_json::Value {
+        serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+            "at":[4,4],"rotation":0,"side":"top"})
+    }
+
+    #[test]
     fn failure_localization_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-failure-localization-{}.etch",
