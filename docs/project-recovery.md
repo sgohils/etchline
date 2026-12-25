@@ -1335,3 +1335,44 @@ with ZipFile("isolation.zip") as evidence:
     assert json.loads(evidence.read("flying-isolation-outcome.json")) == separate
 PYTHON
 ```
+
+## Withhold an unsafe boundary scan drive vector
+
+The boundary scan output state record lists each nominated pad as driven high,
+driven low, or uncontrolled. The resolver produces a drive vector only when
+every listed output is controlled and no resolved net is driven by more than
+one pad. Otherwise the unsafe vector is withheld. The archive records the
+input snapshot identity alongside the reported outcome.
+
+```sh etchline-verify
+cat > outputs.json <<'JSON'
+[
+  {"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"place","id":"U2","part":"R-0805","library_revision":1,"at":[8,4],"rotation":0,"side":"top"},
+  {"op":"connect","net":"SCAN_LINK","pads":["U1.2","U2.1"]},
+  {"op":"set_boundary_scan_chain","id":"primary","chain":{"devices":[
+    {"component":"U1","tdi_pad":"1","tdo_pad":"2"},
+    {"component":"U2","tdi_pad":"1","tdo_pad":"2"}
+  ]}},
+  {"op":"set_boundary_scan_output_states","id":"unsafe","states":{
+    "chain_id":"primary","by_pad":{"U1.1":"high","U2.2":"uncontrolled"}
+  }}
+]
+JSON
+etchline apply outputs.etch 0 outputs.json
+etchline tx outputs.etch boundary-output-states 1 unsafe outputs.zip > unsafe.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("unsafe.json").read_text())
+assert report["states_id"] == "unsafe"
+assert report["outcome"] == "unsafe_drive_withheld"
+assert report["drive_vector"] is None
+assert report["uncontrolled_pads"] == ["U2.2"]
+with ZipFile("outputs.zip") as evidence:
+    assert json.loads(evidence.read("boundary-output-states-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("boundary-output-states-outcome.json")) == report
+PYTHON
+```
