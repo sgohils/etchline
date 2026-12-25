@@ -69,6 +69,22 @@ impl PrintingFixture {
         !self.squeegee_limits.is_empty()
     }
 
+    pub(crate) fn paste_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .paste_volumes
+            .get(name)
+            .ok_or_else(|| format!("unknown paste volume estimate {name:?}"))?;
+        let ideal_volume_nl =
+            u64::from(record.aperture_area_mm2) * u64::from(record.stencil_thickness_um);
+        Ok(serde_json::json!({
+            "revision":revision,"estimate_id":name,"inputs":record,
+            "aperture":record.aperture,"aperture_area_mm2":record.aperture_area_mm2,
+            "stencil_thickness_um":record.stencil_thickness_um,
+            "ideal_volume_nl":ideal_volume_nl,
+            "outcome":"volume_estimated",
+        }))
+    }
+
     pub(crate) fn has_paste_volumes(&self) -> bool {
         !self.paste_volumes.is_empty()
     }

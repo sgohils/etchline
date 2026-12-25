@@ -5094,6 +5094,13 @@ impl Project {
             .squeegee_report(revision, name)
     }
 
+    /// Estimate the ideal paste volume for a stencil aperture.
+    pub fn paste_volume_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .printing_fixture
+            .paste_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22105,6 +22112,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn twice_the_stencil_thickness_doubles_the_ideal_paste_volume() {
+        let thin = paste_volume_project(100);
+        let single = thin.paste_volume_report(1, "volume-1").unwrap();
+        assert_eq!(single["aperture_area_mm2"], 4);
+        assert_eq!(single["stencil_thickness_um"], 100);
+        assert_eq!(single["ideal_volume_nl"], 400);
+        assert_eq!(single["outcome"], "volume_estimated");
+        let thick = paste_volume_project(200);
+        let doubled = thick.paste_volume_report(1, "volume-1").unwrap();
+        assert_eq!(doubled["ideal_volume_nl"], 800);
+        assert_eq!(
+            doubled["ideal_volume_nl"].as_u64().unwrap(),
+            single["ideal_volume_nl"].as_u64().unwrap() * 2
+        );
     }
 
     #[test]
