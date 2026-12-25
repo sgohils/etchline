@@ -67,6 +67,24 @@ impl LineFixture {
         !self.feeder_slots.is_empty()
     }
 
+    pub(crate) fn nozzle_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .nozzles
+            .get(name)
+            .ok_or_else(|| format!("unknown nozzle compatibility record {name:?}"))?;
+        let shortfall = record
+            .package_size_mm
+            .saturating_sub(record.nozzle_capacity_mm);
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":record,
+            "package":record.package,"nozzle":record.nozzle,
+            "package_size_mm":record.package_size_mm,
+            "nozzle_capacity_mm":record.nozzle_capacity_mm,
+            "shortfall_mm":shortfall,
+            "outcome":if shortfall > 0 { "nozzle_too_small" } else { "nozzle_compatible" },
+        }))
+    }
+
     pub(crate) fn has_nozzles(&self) -> bool {
         !self.nozzles.is_empty()
     }

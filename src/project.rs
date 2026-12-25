@@ -4963,6 +4963,17 @@ impl Project {
             .feeder_report(revision, name)
     }
 
+    /// Compare a package size with the nozzle capacity assigned to it.
+    pub fn nozzle_compatibility_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .line_fixture
+            .nozzle_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21534,6 +21545,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_large_package_rejects_a_small_nozzle() {
+        let rejected = nozzle_compatibility_project(60, 12);
+        let report = rejected
+            .nozzle_compatibility_report(1, "nozzle-check")
+            .unwrap();
+        assert_eq!(report["package_size_mm"], 60);
+        assert_eq!(report["nozzle_capacity_mm"], 12);
+        assert_eq!(report["shortfall_mm"], 48);
+        assert_eq!(report["outcome"], "nozzle_too_small");
+        let accepted = nozzle_compatibility_project(10, 12);
+        let compatible = accepted
+            .nozzle_compatibility_report(1, "nozzle-check")
+            .unwrap();
+        assert_eq!(compatible["shortfall_mm"], 0);
+        assert_eq!(compatible["outcome"], "nozzle_compatible");
     }
 
     #[test]
