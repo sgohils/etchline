@@ -15,6 +15,8 @@ pub struct TestResults {
     unit_results: BTreeMap<String, UnitResultIngestion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     failure_localizations: BTreeMap<String, FailureLocalization>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    retest_lineages: BTreeMap<String, RetestLineage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -51,6 +53,7 @@ impl TestResults {
             && !self.has_calibration_expiries()
             && !self.has_unit_results()
             && !self.has_failure_localizations()
+            && !self.has_retest_lineages()
     }
 
     pub(crate) fn station_identity_report(
@@ -168,6 +171,10 @@ impl TestResults {
         !self.failure_localizations.is_empty()
     }
 
+    pub(crate) fn has_retest_lineages(&self) -> bool {
+        !self.retest_lineages.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.station_identities {
             id(name)?;
@@ -184,6 +191,10 @@ impl TestResults {
         for (name, record) in &self.failure_localizations {
             id(name)?;
             record.validate(board)?;
+        }
+        for (name, record) in &self.retest_lineages {
+            id(name)?;
+            record.validate()?;
         }
         Ok(())
     }
@@ -333,6 +344,43 @@ impl SetFailureLocalization {
         board
             .test_results
             .failure_localizations
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RetestLineage {
+    unit_serial: String,
+    original_run: String,
+    retest_run: String,
+}
+
+impl RetestLineage {
+    fn validate(&self) -> Result<()> {
+        id(&self.unit_serial)?;
+        id(&self.original_run)?;
+        id(&self.retest_run)?;
+        Ok(())
+    }
+}
+
+/// Link the original and retest runs recorded for one repaired unit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetRetestLineage {
+    id: String,
+    record: RetestLineage,
+}
+
+impl SetRetestLineage {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .retest_lineages
             .insert(self.id, self.record);
         Ok(())
     }

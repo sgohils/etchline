@@ -233,6 +233,7 @@ const TEST_RESULT_STATION_FORMAT: u32 = 211;
 const TEST_RESULT_CALIBRATION_FORMAT: u32 = 212;
 const TEST_RESULT_INGESTION_FORMAT: u32 = 213;
 const TEST_RESULT_FAILURE_FORMAT: u32 = 214;
+const TEST_RESULT_RETEST_FORMAT: u32 = 215;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -502,6 +503,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TEST_RESULT_CALIBRATION_FORMAT
             | TEST_RESULT_INGESTION_FORMAT
             | TEST_RESULT_FAILURE_FORMAT
+            | TEST_RESULT_RETEST_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -524,7 +526,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 212] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 213] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -708,6 +710,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 212] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TEST_RESULT_RETEST_FORMAT,
+            "test_result_retest_lineages",
+            board.test_results.has_retest_lineages(),
         ),
         (
             TEST_RESULT_FAILURE_FORMAT,
@@ -7005,6 +7012,7 @@ impl Project {
                 | TEST_RESULT_CALIBRATION_FORMAT
                 | TEST_RESULT_INGESTION_FORMAT
                 | TEST_RESULT_FAILURE_FORMAT
+                | TEST_RESULT_RETEST_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7296,6 +7304,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TEST_RESULT_RETEST_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_retest_lineages())
+        {
+            return Err("test result retest lineages require Etchline project format 215".into());
         }
         if project.format < TEST_RESULT_FAILURE_FORMAT
             && project
@@ -21325,6 +21341,46 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_results).unwrap();
         assert_eq!(inputs["failure_localizations"]["probe-4"], input["record"]);
         assert_eq!(inputs["failure_localizations"]["probe-4"]["pad"], "P1.POS");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn retest_lineage_input(unit_serial: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_retest_lineage","id":"repair-1","record":{
+            "unit_serial":unit_serial,"original_run":"run-100","retest_run":"run-205",
+        }})
+    }
+
+    fn retest_lineage_project(unit_serial: &str) -> Project {
+        let inputs = vec![retest_lineage_input(unit_serial)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn retest_lineage_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-retest-lineage-{}.etch",
+            std::process::id()
+        ));
+        let input = retest_lineage_input("unit-042");
+        let project = retest_lineage_project("unit-042");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TEST_RESULT_RETEST_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_results).unwrap();
+        assert_eq!(inputs["retest_lineages"]["repair-1"], input["record"]);
+        assert_eq!(
+            inputs["retest_lineages"]["repair-1"]["retest_run"],
+            "run-205"
+        );
         fs::remove_file(path).unwrap();
     }
 

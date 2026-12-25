@@ -807,6 +807,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_retest_lineage",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["unit_serial","original_run","retest_run"],"properties":{
+                    "unit_serial":name,"original_run":name,"retest_run":name
+                }
+            }
+        }), &["id","record"]),
         edit("set_failure_localization",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["probe","pad"],"properties":{
