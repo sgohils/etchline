@@ -20681,6 +20681,27 @@ mod tests {
     }
 
     #[test]
+    fn functional_retry_review_bytes_ignore_independent_rule_order() {
+        let evaluate = |reverse| {
+            let mut rules = vec![
+                functional_retry_input("alpha"),
+                functional_retry_input("beta"),
+            ];
+            if reverse {
+                rules.reverse();
+            }
+            let report = functional_retry_project(rules)
+                .functional_retry_review(1)
+                .unwrap();
+            assert_eq!(report["findings"][0]["rule_id"], "alpha");
+            assert_eq!(report["findings"][1]["rule_id"], "beta");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn functional_retry_rule_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-functional-retry-{}.etch",
