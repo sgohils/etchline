@@ -135,6 +135,10 @@ impl ReflowFixture {
         }))
     }
 
+    pub(crate) fn liquidus_ids(&self) -> impl Iterator<Item = &str> {
+        self.liquidus.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_liquidus_intervals(&self) -> bool {
         !self.liquidus.is_empty()
     }

@@ -11229,3 +11229,59 @@ fn cli_thermocouple_assignments_are_isolated_across_projects() {
     assert_eq!(inspect_thermocouple_assignment(&second), b);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_liquidus_project(path: &std::path::Path, pre_c: u32, post_c: u32, interval_ms: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_time_above_liquidus","id":"liquidus-1","record":{
+                "zone":"zone-a","liquidus_c":217,"pre_c":pre_c,"post_c":post_c,
+                "interval_ms":interval_ms,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn offline_time_above_liquidus_finding_explains_the_crossing() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("liquidus.etch");
+    write_liquidus_project(&path, 200, 234, 100);
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["time-above-liquidus-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("liquidus-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(&offline).unwrap()).unwrap();
+    let report = &review["reports"][0];
+    let finding = &review["findings"][0];
+    assert_eq!(finding["record_id"], report["record_id"]);
+    assert_eq!(finding["record_id"], "liquidus-1");
+    assert_eq!(finding["zone"], report["zone"]);
+    assert_eq!(finding["outcome"], report["outcome"]);
+    assert_eq!(finding["outcome"], "crossing_fractional");
+    assert_eq!(report["time_above_liquidus_ms"], json!(50));
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("fractional time above liquidus")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

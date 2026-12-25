@@ -5277,6 +5277,28 @@ impl Project {
             .liquidus_report(revision, name)
     }
 
+    /// Collect time above liquidus reports and explain temperature crossings.
+    pub fn time_above_liquidus_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.reflow_fixture.liquidus_ids() {
+            let report = board.reflow_fixture.liquidus_report(revision, name)?;
+            if report["outcome"] == "crossing_fractional" {
+                findings.push(serde_json::json!({
+                    "record_id":name,"zone":report["zone"],
+                    "outcome":report["outcome"],
+                    "message":"A temperature crossing contributes fractional time above liquidus.",
+                }));
+            }
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
