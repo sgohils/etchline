@@ -5180,6 +5180,31 @@ impl Project {
             .inspection_report(revision, name)
     }
 
+    /// Publish a print inspection report with the source snapshot identity.
+    pub fn export_print_inspection(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.print_inspection_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "printing-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "printing-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
