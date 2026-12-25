@@ -118,6 +118,25 @@ impl LineFixture {
         !self.reel_offsets.is_empty()
     }
 
+    pub(crate) fn tray_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .tray_pockets
+            .get(name)
+            .ok_or_else(|| format!("unknown tray pocket index {name:?}"))?;
+        let advanced = record.requested_index == record.skipped_index;
+        let pickup_index = if advanced {
+            record.requested_index + 1
+        } else {
+            record.requested_index
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"tray":record.tray,
+            "requested_index":record.requested_index,"skipped_index":record.skipped_index,
+            "pickup_index":pickup_index,
+            "outcome":if advanced { "pickup_advanced" } else { "pickup_direct" },
+        }))
+    }
+
     pub(crate) fn has_tray_pockets(&self) -> bool {
         !self.tray_pockets.is_empty()
     }

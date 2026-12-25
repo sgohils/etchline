@@ -5007,6 +5007,13 @@ impl Project {
         }))
     }
 
+    /// Resolve the pickup pocket after skipping a tray position.
+    pub fn tray_pocket_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .line_fixture
+            .tray_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21780,6 +21787,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_skipped_tray_pocket_advances_the_pickup_location() {
+        let skipped = tray_pocket_project(4, 4);
+        let report = skipped.tray_pocket_report(1, "tray-1").unwrap();
+        assert_eq!(report["requested_index"], 4);
+        assert_eq!(report["skipped_index"], 4);
+        assert_eq!(report["pickup_index"], 5);
+        assert_eq!(report["outcome"], "pickup_advanced");
+        let direct = tray_pocket_project(4, 5);
+        let unchanged = direct.tray_pocket_report(1, "tray-1").unwrap();
+        assert_eq!(unchanged["pickup_index"], 4);
+        assert_eq!(unchanged["outcome"], "pickup_direct");
     }
 
     #[test]
