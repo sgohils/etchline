@@ -4699,6 +4699,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the functional measurement window and its judgement across two revisions.
+    pub fn compare_functional_windows(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "window_id":name,"old":self.functional_window_report(old,name)?,"new":self.functional_window_report(new,name)?,
+        }))
+    }
+
     /// Judge a functional reading against its declared measurement window.
     pub fn functional_window_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -20536,6 +20548,25 @@ mod tests {
             below.functional_window_report(1, "pilot").unwrap()["outcome"],
             "below_window"
         );
+    }
+
+    #[test]
+    fn functional_window_comparison_exchanges_old_and_new_values() {
+        let mut project = functional_window_project(800);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(functional_window_input(3300))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_functional_windows(1, 2, "pilot").unwrap();
+        let reverse = project.compare_functional_windows(2, 1, "pilot").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["reading_mv"], 800);
+        assert_eq!(forward["new"]["reading_mv"], 3300);
+        assert_eq!(forward["old"]["outcome"], "below_window");
+        assert_eq!(forward["new"]["outcome"], "within_window");
     }
 
     #[test]
