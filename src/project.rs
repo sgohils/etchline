@@ -22274,6 +22274,35 @@ mod tests {
     }
 
     #[test]
+    fn missing_transfer_percent_leaves_the_project_unchanged() {
+        let mut project = transfer_efficiency_project(50);
+        let before = project.transfer_efficiency_report(1, "transfer-1").unwrap();
+        let mut input = transfer_efficiency_input(100);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("transfer_percent")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("missing field `transfer_percent`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.transfer_efficiency_report(2, "transfer-1").is_err());
+        assert_eq!(
+            project.transfer_efficiency_report(1, "transfer-1").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn transfer_efficiency_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-transfer-efficiency-{}.etch",
