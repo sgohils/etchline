@@ -5345,6 +5345,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve AOI camera views and their overlap for a panel.
+    pub fn camera_field_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .aoi_fixture
+            .camera_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23182,6 +23189,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_wide_panel_requires_overlapping_views() {
+        let wide = camera_project(200, 10);
+        let report = wide.camera_field_report(1, "coverage-1").unwrap();
+        assert_eq!(report["panel"], "panel-a");
+        assert_eq!(report["views_required"], 2);
+        assert_eq!(report["overlap_mm"], 10);
+        assert_eq!(report["total_coverage_mm"], 230);
+        assert!(report["total_coverage_mm"].as_u64().unwrap() >= 200);
+        assert_eq!(report["outcome"], "overlapping_views");
+        let narrow = camera_project(100, 10);
+        let accepted = narrow.camera_field_report(1, "coverage-1").unwrap();
+        assert_eq!(accepted["views_required"], 1);
+        assert_eq!(accepted["total_coverage_mm"], 120);
+        assert_eq!(accepted["outcome"], "single_view");
     }
 
     #[test]

@@ -41,6 +41,30 @@ impl AoiFixture {
         !self.has_camera_coverages()
     }
 
+    pub(crate) fn camera_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .camera_coverages
+            .get(name)
+            .ok_or_else(|| format!("unknown camera field coverage {name:?}"))?;
+        let usable = record.field_width_mm - record.overlap_mm;
+        let span = record.panel_width_mm.saturating_sub(record.overlap_mm);
+        let views = span.div_ceil(usable).max(1);
+        let total_coverage_mm = views * record.field_width_mm - (views - 1) * record.overlap_mm;
+        let outcome = if views == 1 {
+            "single_view"
+        } else if record.overlap_mm > 0 {
+            "overlapping_views"
+        } else {
+            "adjacent_views"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"coverage_id":name,"inputs":record,"panel":record.panel,
+            "panel_width_mm":record.panel_width_mm,"field_width_mm":record.field_width_mm,
+            "overlap_mm":record.overlap_mm,"views_required":views,
+            "total_coverage_mm":total_coverage_mm,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_camera_coverages(&self) -> bool {
         !self.camera_coverages.is_empty()
     }
