@@ -20570,6 +20570,33 @@ mod tests {
     }
 
     #[test]
+    fn missing_functional_window_maximum_leaves_the_project_unchanged() {
+        let mut project = functional_window_project(3300);
+        let before = project.functional_window_report(1, "pilot").unwrap();
+        let mut input = functional_window_input(3300);
+        input["window"]
+            .as_object_mut()
+            .unwrap()
+            .remove("maximum_mv")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `maximum_mv`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.functional_window_report(2, "pilot").is_err());
+        assert_eq!(
+            project.functional_window_report(1, "pilot").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn functional_measurement_window_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-functional-window-{}.etch",
