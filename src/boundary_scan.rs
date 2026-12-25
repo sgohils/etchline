@@ -15,6 +15,8 @@ pub struct BoundaryScan {
     instruction_lengths: BTreeMap<String, InstructionLengths>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     bypass_plans: BTreeMap<String, BypassPlan>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    output_states: BTreeMap<String, OutputStates>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,6 +57,7 @@ impl BoundaryScan {
             && !self.has_scan_chains()
             && !self.has_instruction_lengths()
             && !self.has_bypass_plans()
+            && !self.has_output_states()
     }
 
     pub(crate) fn package_report(
@@ -210,6 +213,10 @@ impl BoundaryScan {
         !self.bypass_plans.is_empty()
     }
 
+    pub(crate) fn has_output_states(&self) -> bool {
+        !self.output_states.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.package_maps {
             id(name)?;
@@ -226,6 +233,10 @@ impl BoundaryScan {
         for (name, plan) in &self.bypass_plans {
             id(name)?;
             plan.validate(self)?;
+        }
+        for (name, states) in &self.output_states {
+            id(name)?;
+            states.validate(self, board)?;
         }
         Ok(())
     }
@@ -417,6 +428,66 @@ impl SetBoundaryScanBypassPlan {
         id(&self.id)?;
         self.plan.validate(&board.boundary_scan)?;
         board.boundary_scan.bypass_plans.insert(self.id, self.plan);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum OutputState {
+    High,
+    Low,
+    Uncontrolled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OutputStates {
+    chain_id: String,
+    by_pad: BTreeMap<String, OutputState>,
+}
+
+impl OutputStates {
+    fn validate(&self, scan: &BoundaryScan, board: &Board) -> Result<()> {
+        let chain = scan
+            .scan_chains
+            .get(&self.chain_id)
+            .ok_or_else(|| format!("unknown boundary scan chain {:?}", self.chain_id))?;
+        if !(1..=1024).contains(&self.by_pad.len()) {
+            return Err("boundary scan output states require 1 to 1024 pad states".into());
+        }
+        for pad in self.by_pad.keys() {
+            if !chain
+                .devices
+                .iter()
+                .any(|device| pad.starts_with(&format!("{}.", device.component)))
+            {
+                return Err(
+                    format!("output state pad {pad:?} is outside the named scan chain").into(),
+                );
+            }
+            board.pad(pad)?;
+        }
+        Ok(())
+    }
+}
+
+/// Record the requested drive state or uncontrolled state of scan output pads.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBoundaryScanOutputStates {
+    id: String,
+    states: OutputStates,
+}
+
+impl SetBoundaryScanOutputStates {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.states.validate(&board.boundary_scan, board)?;
+        board
+            .boundary_scan
+            .output_states
+            .insert(self.id, self.states);
         Ok(())
     }
 }

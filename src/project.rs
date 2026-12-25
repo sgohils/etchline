@@ -223,6 +223,7 @@ const BSDL_PACKAGE_MAP_FORMAT: u32 = 201;
 const BOUNDARY_SCAN_CHAIN_FORMAT: u32 = 202;
 const BOUNDARY_SCAN_INSTRUCTION_FORMAT: u32 = 203;
 const BOUNDARY_SCAN_BYPASS_FORMAT: u32 = 204;
+const BOUNDARY_SCAN_OUTPUT_STATES_FORMAT: u32 = 205;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -482,6 +483,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BOUNDARY_SCAN_CHAIN_FORMAT
             | BOUNDARY_SCAN_INSTRUCTION_FORMAT
             | BOUNDARY_SCAN_BYPASS_FORMAT
+            | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -504,7 +506,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 202] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 203] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -688,6 +690,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 202] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BOUNDARY_SCAN_OUTPUT_STATES_FORMAT,
+            "boundary_scan_output_states",
+            board.boundary_scan.has_output_states(),
         ),
         (
             BOUNDARY_SCAN_BYPASS_FORMAT,
@@ -6713,6 +6720,7 @@ impl Project {
                 | BOUNDARY_SCAN_CHAIN_FORMAT
                 | BOUNDARY_SCAN_INSTRUCTION_FORMAT
                 | BOUNDARY_SCAN_BYPASS_FORMAT
+                | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7004,6 +7012,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.boundary_scan.has_output_states())
+        {
+            return Err("boundary scan output states require Etchline project format 205".into());
         }
         if project.format < BOUNDARY_SCAN_BYPASS_FORMAT
             && project
@@ -20241,6 +20257,46 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    fn boundary_scan_output_states_input(name: &str, second_state: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_boundary_scan_output_states","id":name,"states":{
+            "chain_id":"primary","by_pad":{"U1.1":"high","U2.2":second_state},
+        }})
+    }
+
+    fn boundary_scan_output_states_project(inputs: Vec<serde_json::Value>) -> Project {
+        let mut project = boundary_scan_chain_project(&["U1", "U2"]);
+        project
+            .apply(1, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn boundary_scan_output_states_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-boundary-output-{}.etch",
+            std::process::id()
+        ));
+        let input = boundary_scan_output_states_input("drive", "uncontrolled");
+        let project = boundary_scan_output_states_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BOUNDARY_SCAN_OUTPUT_STATES_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().boundary_scan).unwrap();
+        assert_eq!(inputs["output_states"]["drive"], input["states"]);
+        assert_eq!(inputs["output_states"]["drive"]["chain_id"], "primary");
+        assert_eq!(
+            inputs["output_states"]["drive"]["by_pad"]["U2.2"],
+            "uncontrolled"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
