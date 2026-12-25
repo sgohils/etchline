@@ -10565,3 +10565,53 @@ fn functional_cleanup_archive_reopens_with_the_aborted_outcome() {
     );
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_station_identity_project(path: &std::path::Path, second: &str) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_station_identity","id":"incoming","record":{
+                "stations":{"ict-1":"station-alpha","fct-1":second},
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_station_identity(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["station-identity", "1", "incoming"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_station_identity_reports_the_source_stations_and_outcome() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stations.etch");
+    write_station_identity_project(&path, "station-beta");
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_station_identity(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["record_id"], "incoming");
+    assert_eq!(report["inputs"]["stations"]["ict-1"], "station-alpha");
+    assert_eq!(
+        report["stations"][0],
+        json!({"station":"fct-1","identifier":"station-beta"})
+    );
+    assert_eq!(report["duplicate_identifiers"], json!([]));
+    assert_eq!(report["outcome"], "identifiers_distinct");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
