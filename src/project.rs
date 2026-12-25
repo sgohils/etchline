@@ -21566,6 +21566,35 @@ mod tests {
     }
 
     #[test]
+    fn nozzle_compatibility_follows_undo_and_redo() {
+        let mut project = nozzle_compatibility_project(10, 12);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(nozzle_compatibility_input(60, 12))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-nozzles".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-nozzles").unwrap();
+        let redone = project.head();
+        for (revision, package_size) in [(undone, 10), (redone, 60)] {
+            let fresh = nozzle_compatibility_project(package_size, 12);
+            let mut expected = fresh
+                .nozzle_compatibility_report(1, "nozzle-check")
+                .unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .nozzle_compatibility_report(revision, "nozzle-check")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn nozzle_compatibility_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-nozzle-compatibility-{}.etch",
