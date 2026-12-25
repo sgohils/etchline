@@ -26,6 +26,7 @@ mod import;
 mod kicad_export;
 pub mod land;
 pub mod library;
+pub mod line;
 pub mod mcp;
 mod mechanical;
 pub mod model;

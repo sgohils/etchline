@@ -1472,6 +1472,8 @@ pub struct Board {
         skip_serializing_if = "crate::test_results::TestResults::is_empty"
     )]
     pub test_results: crate::test_results::TestResults,
+    #[serde(default, skip_serializing_if = "crate::line::LineFixture::is_empty")]
+    pub line_fixture: crate::line::LineFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2218,6 +2220,7 @@ pub enum Edit {
     SetUnitResultIngestion(crate::test_results::SetUnitResultIngestion),
     SetFailureLocalization(crate::test_results::SetFailureLocalization),
     SetRetestLineage(crate::test_results::SetRetestLineage),
+    SetFeederSlotAssignment(crate::line::SetFeederSlotAssignment),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2897,6 +2900,7 @@ pub(crate) fn edit_with_report(
         Edit::SetUnitResultIngestion(record) => record.put(board)?,
         Edit::SetFailureLocalization(record) => record.put(board)?,
         Edit::SetRetestLineage(record) => record.put(board)?,
+        Edit::SetFeederSlotAssignment(assignment) => assignment.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

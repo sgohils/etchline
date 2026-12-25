@@ -234,6 +234,7 @@ const TEST_RESULT_CALIBRATION_FORMAT: u32 = 212;
 const TEST_RESULT_INGESTION_FORMAT: u32 = 213;
 const TEST_RESULT_FAILURE_FORMAT: u32 = 214;
 const TEST_RESULT_RETEST_FORMAT: u32 = 215;
+const LINE_FEEDER_FORMAT: u32 = 216;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -504,6 +505,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TEST_RESULT_INGESTION_FORMAT
             | TEST_RESULT_FAILURE_FORMAT
             | TEST_RESULT_RETEST_FORMAT
+            | LINE_FEEDER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -526,7 +528,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 213] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 214] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -710,6 +712,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 213] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            LINE_FEEDER_FORMAT,
+            "line_feeder_slots",
+            board.line_fixture.has_feeder_slots(),
         ),
         (
             TEST_RESULT_RETEST_FORMAT,
@@ -6531,6 +6538,7 @@ impl Project {
         board.test_fixture.validate(&board)?;
         board.functional_fixture.validate(&board)?;
         board.test_results.validate(&board)?;
+        board.line_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7045,6 +7053,7 @@ impl Project {
                 | TEST_RESULT_INGESTION_FORMAT
                 | TEST_RESULT_FAILURE_FORMAT
                 | TEST_RESULT_RETEST_FORMAT
+                | LINE_FEEDER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7336,6 +7345,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LINE_FEEDER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.line_fixture.has_feeder_slots())
+        {
+            return Err("line feeder slot assignments require Etchline project format 216".into());
         }
         if project.format < TEST_RESULT_RETEST_FORMAT
             && project
@@ -8964,6 +8981,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.test_fixture.validate(board)?;
     board.functional_fixture.validate(board)?;
     board.test_results.validate(board)?;
+    board.line_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -21429,6 +21447,41 @@ mod tests {
             inputs["retest_lineages"]["repair-1"]["retest_run"],
             "run-205"
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn feeder_slot_input(second_slot: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_feeder_slot_assignment","id":"pilot","assignment":{
+            "reels":{"reel-1":"slot-1","reel-2":second_slot},
+        }})
+    }
+
+    fn feeder_slot_project(second_slot: &str) -> Project {
+        let inputs = vec![feeder_slot_input(second_slot)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn feeder_slot_assignment_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-feeder-slot-{}.etch", std::process::id()));
+        let input = feeder_slot_input("slot-2");
+        let project = feeder_slot_project("slot-2");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LINE_FEEDER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
+        assert_eq!(inputs["feeder_slots"]["pilot"], input["assignment"]);
+        assert_eq!(inputs["feeder_slots"]["pilot"]["reels"]["reel-2"], "slot-2");
         fs::remove_file(path).unwrap();
     }
 

@@ -807,6 +807,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_feeder_slot_assignment",json!({
+            "id":name,"assignment":{"type":"object","additionalProperties":false,
+                "required":["reels"],"properties":{
+                    "reels":{"type":"object","minProperties":1,"maxProperties":32,
+                        "additionalProperties":name}
+                }
+            }
+        }), &["id","assignment"]),
         edit("set_retest_lineage",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["unit_serial","original_run","retest_run"],"properties":{
