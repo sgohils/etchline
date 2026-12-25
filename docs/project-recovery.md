@@ -1442,3 +1442,38 @@ with ZipFile("retests.zip") as evidence:
     assert json.loads(evidence.read("test-results-outcome.json")) == report
 PYTHON
 ```
+
+## Keep a shared feeder loaded across jobs
+
+A changeover count compares the feeders loaded for two consecutive jobs. Any
+feeder present in both jobs stays loaded, and the report lists the added and
+removed feeders alongside the archived source revision.
+
+```sh etchline-verify
+cat > changeover.json <<'JSON'
+[
+  {"op":"set_changeover_count","id":"pilot","record":{
+    "line":"line-a","first_job":"job-100","second_job":"job-200",
+    "first_feeders":["feeder-8","feeder-3"],
+    "second_feeders":["feeder-8","feeder-5"]
+  }}
+]
+JSON
+etchline apply changeover.etch 0 changeover.json
+etchline tx changeover.etch line-changeover 1 pilot changeover.zip > changeover-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("changeover-report.json").read_text())
+assert report["record_id"] == "pilot"
+assert report["outcome"] == "shared_feeder_retained"
+assert report["retained_feeders"] == ["feeder-8"]
+assert report["added_feeders"] == ["feeder-5"]
+assert report["removed_feeders"] == ["feeder-3"]
+with ZipFile("changeover.zip") as evidence:
+    assert json.loads(evidence.read("line-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("line-outcome.json")) == report
+PYTHON
+```
