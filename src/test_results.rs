@@ -13,6 +13,8 @@ pub struct TestResults {
     calibration_expiries: BTreeMap<String, CalibrationExpiry>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     unit_results: BTreeMap<String, UnitResultIngestion>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    failure_localizations: BTreeMap<String, FailureLocalization>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl TestResults {
         !self.has_station_identities()
             && !self.has_calibration_expiries()
             && !self.has_unit_results()
+            && !self.has_failure_localizations()
     }
 
     pub(crate) fn station_identity_report(
@@ -146,7 +149,11 @@ impl TestResults {
         !self.unit_results.is_empty()
     }
 
-    pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+    pub(crate) fn has_failure_localizations(&self) -> bool {
+        !self.failure_localizations.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.station_identities {
             id(name)?;
             record.validate()?;
@@ -158,6 +165,10 @@ impl TestResults {
         for (name, record) in &self.unit_results {
             id(name)?;
             record.validate()?;
+        }
+        for (name, record) in &self.failure_localizations {
+            id(name)?;
+            record.validate(board)?;
         }
         Ok(())
     }
@@ -273,6 +284,41 @@ impl SetUnitResultIngestion {
         id(&self.id)?;
         self.record.validate()?;
         board.test_results.unit_results.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FailureLocalization {
+    probe: String,
+    pad: String,
+}
+
+impl FailureLocalization {
+    fn validate(&self, board: &Board) -> Result<()> {
+        id(&self.probe)?;
+        board.pad(&self.pad)?;
+        Ok(())
+    }
+}
+
+/// Record the pad where a failed production probe was localized.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFailureLocalization {
+    id: String,
+    record: FailureLocalization,
+}
+
+impl SetFailureLocalization {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(board)?;
+        board
+            .test_results
+            .failure_localizations
+            .insert(self.id, self.record);
         Ok(())
     }
 }

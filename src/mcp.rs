@@ -807,6 +807,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_failure_localization",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["probe","pad"],"properties":{
+                    "probe":name,"pad":{"type":"string","minLength":1}
+                }
+            }
+        }), &["id","record"]),
         edit("set_unit_result_ingestion",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["unit_serial","receipts"],"properties":{

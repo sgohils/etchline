@@ -232,6 +232,7 @@ const FUNCTIONAL_CLEANUP_FORMAT: u32 = 210;
 const TEST_RESULT_STATION_FORMAT: u32 = 211;
 const TEST_RESULT_CALIBRATION_FORMAT: u32 = 212;
 const TEST_RESULT_INGESTION_FORMAT: u32 = 213;
+const TEST_RESULT_FAILURE_FORMAT: u32 = 214;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -500,6 +501,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TEST_RESULT_STATION_FORMAT
             | TEST_RESULT_CALIBRATION_FORMAT
             | TEST_RESULT_INGESTION_FORMAT
+            | TEST_RESULT_FAILURE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -522,7 +524,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 211] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 212] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -706,6 +708,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 211] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TEST_RESULT_FAILURE_FORMAT,
+            "test_result_failure_localizations",
+            board.test_results.has_failure_localizations(),
         ),
         (
             TEST_RESULT_INGESTION_FORMAT,
@@ -6967,6 +6974,7 @@ impl Project {
                 | TEST_RESULT_STATION_FORMAT
                 | TEST_RESULT_CALIBRATION_FORMAT
                 | TEST_RESULT_INGESTION_FORMAT
+                | TEST_RESULT_FAILURE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7258,6 +7266,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TEST_RESULT_FAILURE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_failure_localizations())
+        {
+            return Err(
+                "test result failure localizations require Etchline project format 214".into(),
+            );
         }
         if project.format < TEST_RESULT_INGESTION_FORMAT
             && project
@@ -21189,6 +21207,46 @@ mod tests {
             inputs["calibration_expiries"]["meter-7"]["measurement_day"],
             45
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn failure_localization_input(pad: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_failure_localization","id":"probe-4","record":{
+            "probe":"probe-4","pad":pad,
+        }})
+    }
+
+    fn failure_localization_project(pad: &str) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    failure_localization_input(pad),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn failure_localization_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-failure-localization-{}.etch",
+            std::process::id()
+        ));
+        let input = failure_localization_input("P1.POS");
+        let project = failure_localization_project("P1.POS");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TEST_RESULT_FAILURE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_results).unwrap();
+        assert_eq!(inputs["failure_localizations"]["probe-4"], input["record"]);
+        assert_eq!(inputs["failure_localizations"]["probe-4"]["pad"], "P1.POS");
         fs::remove_file(path).unwrap();
     }
 
