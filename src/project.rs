@@ -22990,6 +22990,43 @@ mod tests {
     }
 
     #[test]
+    fn time_above_liquidus_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = [
+                serde_json::json!({"op":"set_time_above_liquidus","id":"liquidus-1","record":{
+                    "zone":"zone-a","liquidus_c":217,"pre_c":200,"post_c":234,"interval_ms":100,
+                }}),
+                serde_json::json!({"op":"set_time_above_liquidus","id":"liquidus-2","record":{
+                    "zone":"zone-b","liquidus_c":220,"pre_c":210,"post_c":240,"interval_ms":120,
+                }}),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in records {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.time_above_liquidus_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "liquidus-1");
+            assert_eq!(report["findings"][1]["record_id"], "liquidus-2");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn time_above_liquidus_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-liquidus-{}.etch", std::process::id()));
