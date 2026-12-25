@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct ReflowFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     thermocouples: BTreeMap<String, ThermocoupleAssignment>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    ramp_limits: BTreeMap<String, RampRateLimit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,7 +34,7 @@ impl ThermocoupleAssignment {
 
 impl ReflowFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_thermocouples()
+        !self.has_thermocouples() && !self.has_ramp_rate_limits()
     }
 
     pub(crate) fn thermocouple_report(
@@ -55,10 +57,18 @@ impl ReflowFixture {
         !self.thermocouples.is_empty()
     }
 
+    pub(crate) fn has_ramp_rate_limits(&self) -> bool {
+        !self.ramp_limits.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.thermocouples {
             id(name)?;
             record.validate(board)?;
+        }
+        for (name, record) in &self.ramp_limits {
+            id(name)?;
+            record.validate()?;
         }
         Ok(())
     }
@@ -79,6 +89,55 @@ impl SetThermocoupleAssignment {
         board
             .reflow_fixture
             .thermocouples
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RampRateLimit {
+    zone: String,
+    start_c: u32,
+    end_c: u32,
+    duration_s: u32,
+    max_rise_c_per_s: u32,
+}
+
+impl RampRateLimit {
+    fn validate(&self) -> Result<()> {
+        id(&self.zone)?;
+        if self.start_c >= self.end_c {
+            return Err("ramp start temperature must be below its end temperature".into());
+        }
+        if self.end_c > 1000 {
+            return Err("ramp end temperature must be at most 1000 degrees Celsius".into());
+        }
+        if !(1..=3600).contains(&self.duration_s) {
+            return Err("ramp duration must be 1 to 3600 seconds".into());
+        }
+        if !(1..=1000).contains(&self.max_rise_c_per_s) {
+            return Err("ramp limit must be 1 to 1000 degrees per second".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a reflow zone ramp and its maximum allowed slope.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetRampRateLimit {
+    id: String,
+    record: RampRateLimit,
+}
+
+impl SetRampRateLimit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .reflow_fixture
+            .ramp_limits
             .insert(self.id, self.record);
         Ok(())
     }

@@ -845,6 +845,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_ramp_rate_limit",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["zone","start_c","end_c","duration_s","max_rise_c_per_s"],
+                "properties":{
+                    "zone":name,
+                    "start_c":{"type":"integer","minimum":0,"maximum":1000},
+                    "end_c":{"type":"integer","minimum":1,"maximum":1000},
+                    "duration_s":{"type":"integer","minimum":1,"maximum":3600},
+                    "max_rise_c_per_s":{"type":"integer","minimum":1,"maximum":1000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_thermocouple_assignment",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["sensor","site","channel"],"properties":{

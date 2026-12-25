@@ -245,6 +245,7 @@ const PRINTING_TRANSFER_FORMAT: u32 = 223;
 const PRINTING_IMBALANCE_FORMAT: u32 = 224;
 const PRINTING_INSPECTION_FORMAT: u32 = 225;
 const REFLOW_THERMOCOUPLE_FORMAT: u32 = 226;
+const REFLOW_RAMP_FORMAT: u32 = 227;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -526,6 +527,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PRINTING_IMBALANCE_FORMAT
             | PRINTING_INSPECTION_FORMAT
             | REFLOW_THERMOCOUPLE_FORMAT
+            | REFLOW_RAMP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -548,7 +550,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 224] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 225] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -762,6 +764,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 224] {
             REFLOW_THERMOCOUPLE_FORMAT,
             "reflow_thermocouple_assignments",
             board.reflow_fixture.has_thermocouples(),
+        ),
+        (
+            REFLOW_RAMP_FORMAT,
+            "reflow_ramp_rate_limits",
+            board.reflow_fixture.has_ramp_rate_limits(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7336,6 +7343,7 @@ impl Project {
                 | PRINTING_IMBALANCE_FORMAT
                 | PRINTING_INSPECTION_FORMAT
                 | REFLOW_THERMOCOUPLE_FORMAT
+                | REFLOW_RAMP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7627,6 +7635,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REFLOW_RAMP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reflow_fixture.has_ramp_rate_limits())
+        {
+            return Err("reflow ramp rate limits require Etchline project format 227".into());
         }
         if project.format < REFLOW_THERMOCOUPLE_FORMAT
             && project
@@ -22664,6 +22680,44 @@ mod tests {
         assert_eq!(inputs["thermocouples"]["tc-1"], input["record"]);
         assert_eq!(inputs["thermocouples"]["tc-1"]["site"], "P1.POS");
         assert_eq!(inputs["thermocouples"]["tc-1"]["channel"], 2);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn ramp_limit_input(
+        start_c: u32,
+        end_c: u32,
+        duration_s: u32,
+        max_rise_c_per_s: u32,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_ramp_rate_limit","id":"ramp-1","record":{
+            "zone":"zone-a","start_c":start_c,"end_c":end_c,
+            "duration_s":duration_s,"max_rise_c_per_s":max_rise_c_per_s,
+        }})
+    }
+
+    fn ramp_project(start_c: u32, end_c: u32, duration_s: u32, max_rise_c_per_s: u32) -> Project {
+        let input = ramp_limit_input(start_c, end_c, duration_s, max_rise_c_per_s);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn ramp_rate_limit_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-ramp-limit-{}.etch", std::process::id()));
+        let input = ramp_limit_input(25, 225, 10, 15);
+        let project = ramp_project(25, 225, 10, 15);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REFLOW_RAMP_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
+        assert_eq!(inputs["ramp_limits"]["ramp-1"], input["record"]);
+        assert_eq!(inputs["ramp_limits"]["ramp-1"]["max_rise_c_per_s"], 15);
         fs::remove_file(path).unwrap();
     }
 
