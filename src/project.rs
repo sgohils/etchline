@@ -22412,6 +22412,40 @@ mod tests {
     }
 
     #[test]
+    fn deposit_imbalance_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = [
+                deposit_imbalance_input(100, 250),
+                serde_json::json!({"op":"set_deposit_imbalance","id":"pair-2","record":{
+                    "pad":"P1.POS","paired_pad":"P1.GND",
+                    "deposit_nl":300,"paired_deposit_nl":200,
+                }}),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project.apply(0,|board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                        "at":[4,4],"rotation":0,"side":"top"}),
+                    records[0].clone(),
+                    records[1].clone(),
+                ] {
+                    crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+                }
+                Ok(())
+            }).unwrap();
+            let report = project.printing_deposit_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "pair-1");
+            assert_eq!(report["findings"][1]["record_id"], "pair-2");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn deposit_imbalance_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-deposit-imbalance-{}.etch",
