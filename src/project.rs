@@ -5313,6 +5313,31 @@ impl Project {
             .peak_report(revision, name)
     }
 
+    /// Publish a peak temperature review with the source snapshot identity.
+    pub fn export_peak_temperature_review(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.peak_temperature_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "reflow-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "reflow-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
