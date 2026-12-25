@@ -20259,6 +20259,25 @@ mod tests {
     }
 
     #[test]
+    fn boundary_scan_bypass_review_bytes_ignore_independent_input_order() {
+        fn review(ids: [&str; 2]) -> Vec<u8> {
+            let inputs = ids
+                .iter()
+                .map(|id| boundary_scan_bypass_input(id, 12))
+                .collect();
+            let project = boundary_scan_bypass_project(inputs);
+            let report = project.boundary_scan_bypass_review(2).unwrap();
+            assert_eq!(report["plans"][0]["plan_id"], "alpha");
+            assert_eq!(report["plans"][1]["plan_id"], "beta");
+            assert_eq!(report["findings"][0]["plan_id"], "alpha");
+            assert_eq!(report["findings"][1]["plan_id"], "beta");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        }
+        assert_eq!(review(["alpha", "beta"]), review(["beta", "alpha"]));
+    }
+
+    #[test]
     fn boundary_scan_bypass_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-boundary-bypass-{}.etch",
