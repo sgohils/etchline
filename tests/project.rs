@@ -11002,3 +11002,25 @@ fn cli_squeegee_limit_reports_the_source_frame_and_outcome() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_squeegee_limits_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("printing-a.etch");
+    let second = workspace.join("printing-b.etch");
+    write_squeegee_limit_project(&first, 20);
+    write_squeegee_limit_project(&second, 50);
+    let a = inspect_squeegee_limit(&first);
+    let b = inspect_squeegee_limit(&second);
+    assert_eq!(a["limit_id"], b["limit_id"]);
+    assert_eq!(a["frame_edge_mm"], b["frame_edge_mm"]);
+    assert_eq!(a["bounded_stroke_mm"], 20);
+    assert_eq!(b["bounded_stroke_mm"], 30);
+    assert_eq!(a["outcome"], "stroke_within_frame");
+    assert_eq!(b["outcome"], "stroke_bounded");
+    assert_eq!(a["end_mm"], json!(90));
+    assert_eq!(b["end_mm"], json!(100));
+    assert_eq!(inspect_squeegee_limit(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
