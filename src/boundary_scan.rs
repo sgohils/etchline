@@ -186,6 +186,26 @@ impl BoundaryScan {
         }))
     }
 
+    pub(crate) fn bypass_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let mut plans = Vec::with_capacity(self.bypass_plans.len());
+        let mut findings = Vec::new();
+        for (name, plan) in &self.bypass_plans {
+            let report = self.bypass_report(revision, name)?;
+            for (component, register) in &plan.by_device {
+                if matches!(register, DataRegister::Bypass) {
+                    findings.push(serde_json::json!({
+                        "plan_id":name,"component":component,"code":"bypass_cell_accounted",
+                        "explanation":"A bypassed boundary scan device contributes one data bit to the chain data register.",
+                    }));
+                }
+            }
+            plans.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"plans":plans,"findings":findings,
+        }))
+    }
+
     pub(crate) fn has_bypass_plans(&self) -> bool {
         !self.bypass_plans.is_empty()
     }

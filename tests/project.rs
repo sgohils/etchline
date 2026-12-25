@@ -10241,3 +10241,61 @@ fn cli_bsdl_package_maps_are_isolated_across_projects() {
     assert_eq!(inspect_bsdl_package(&first), mapped);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_boundary_bypass_finding_identifies_the_bypassed_device() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("bypass.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"place","id":"U2","part":"R-0805","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+                json!({"op":"connect","net":"SCAN_LINK","pads":["U1.2","U2.1"]}),
+                json!({"op":"set_boundary_scan_chain","id":"primary","chain":{"devices":[
+                    {"component":"U1","tdi_pad":"1","tdo_pad":"2"},
+                    {"component":"U2","tdi_pad":"1","tdo_pad":"2"},
+                ]}}),
+                json!({"op":"set_boundary_scan_bypass_plan","id":"mixed","plan":{
+                    "chain_id":"primary",
+                    "by_device":{"U1":{"mode":"register","bits":12},"U2":{"mode":"bypass"}},
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    }).unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["boundary-bypass-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("bypass-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["plans"][0];
+    assert_eq!(finding["plan_id"], report["plan_id"]);
+    assert_eq!(finding["plan_id"], "mixed");
+    assert_eq!(finding["component"], "U2");
+    assert_eq!(report["devices"][1]["component"], finding["component"]);
+    assert_eq!(report["devices"][1]["mode"], "bypass");
+    assert_eq!(report["total_data_bits"], 13);
+    assert_eq!(
+        finding["explanation"],
+        "A bypassed boundary scan device contributes one data bit to the chain data register."
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

@@ -4671,6 +4671,11 @@ impl Project {
         Ok(report)
     }
 
+    /// Explain each bypassed device contributing one data bit to its chain.
+    pub fn boundary_scan_bypass_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?.boundary_scan.bypass_review(revision)
+    }
+
     /// Calculate the data length including one bit for each bypassed device.
     pub fn boundary_scan_bypass_report(
         &self,
