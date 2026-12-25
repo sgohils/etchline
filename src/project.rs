@@ -4692,6 +4692,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the requested stimulus level with the declared ceiling.
+    pub fn functional_stimulus_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .functional_fixture
+            .stimulus_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -20421,6 +20432,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_request_above_the_functional_stimulus_limit_is_blocked() {
+        let blocked = functional_stimulus_project(5000);
+        let report = blocked.functional_stimulus_report(1, "pilot").unwrap();
+        assert_eq!(report["maximum_mv"], 3300);
+        assert_eq!(report["requested_mv"], 5000);
+        assert_eq!(report["excess_mv"], 1700);
+        assert_eq!(report["outcome"], "stimulus_blocked");
+        let allowed = functional_stimulus_project(3300);
+        let accepted = allowed.functional_stimulus_report(1, "pilot").unwrap();
+        assert_eq!(accepted["excess_mv"], 0);
+        assert_eq!(accepted["outcome"], "stimulus_allowed");
     }
 
     #[test]

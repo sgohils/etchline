@@ -67,6 +67,20 @@ impl FunctionalFixture {
         !self.resource_bindings.is_empty()
     }
 
+    pub(crate) fn stimulus_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let limits = self
+            .stimulus_limits
+            .get(name)
+            .ok_or_else(|| format!("unknown functional stimulus limit {name:?}"))?;
+        let excess = i64::from(limits.requested_mv) - i64::from(limits.maximum_mv);
+        Ok(serde_json::json!({
+            "revision":revision,"limit_id":name,"inputs":limits,"pad":limits.pad,
+            "maximum_mv":limits.maximum_mv,"requested_mv":limits.requested_mv,
+            "excess_mv":excess.max(0),
+            "outcome":if excess > 0 { "stimulus_blocked" } else { "stimulus_allowed" },
+        }))
+    }
+
     pub(crate) fn has_stimulus_limits(&self) -> bool {
         !self.stimulus_limits.is_empty()
     }
