@@ -4873,6 +4873,17 @@ impl Project {
         }))
     }
 
+    /// Localize a failed production probe to its declared pad.
+    pub fn failure_localization_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .failure_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21231,6 +21242,16 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_failed_probe_resolves_to_one_pad() {
+        let project = failure_localization_project("P1.POS");
+        let report = project.failure_localization_report(1, "probe-4").unwrap();
+        assert_eq!(report["probe"], "probe-4");
+        assert_eq!(report["pad"], "P1.POS");
+        assert_eq!(report["outcome"], "pad_resolved");
+        assert_eq!(report["inputs"]["pad"], "P1.POS");
     }
 
     #[test]

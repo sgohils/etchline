@@ -149,6 +149,17 @@ impl TestResults {
         !self.unit_results.is_empty()
     }
 
+    pub(crate) fn failure_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .failure_localizations
+            .get(name)
+            .ok_or_else(|| format!("unknown failure localization record {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "probe":record.probe,"pad":record.pad,"outcome":"pad_resolved",
+        }))
+    }
+
     pub(crate) fn has_failure_localizations(&self) -> bool {
         !self.failure_localizations.is_empty()
     }
