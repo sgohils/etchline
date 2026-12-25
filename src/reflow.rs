@@ -35,6 +35,22 @@ impl ReflowFixture {
         !self.has_thermocouples()
     }
 
+    pub(crate) fn thermocouple_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .thermocouples
+            .get(name)
+            .ok_or_else(|| format!("unknown thermocouple assignment {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"assignment_id":name,"inputs":record,
+            "sensor":record.sensor,"site":record.site,"channel":record.channel,
+            "outcome":"site_assigned",
+        }))
+    }
+
     pub(crate) fn has_thermocouples(&self) -> bool {
         !self.thermocouples.is_empty()
     }

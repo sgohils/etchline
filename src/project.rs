@@ -5212,6 +5212,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve a thermocouple assignment to its board site.
+    pub fn thermocouple_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reflow_fixture
+            .thermocouple_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22611,6 +22618,37 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_sensors_identify_distinct_board_sites() {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2",
+                        "library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                    serde_json::json!({"op":"set_thermocouple_assignment","id":"tc-1","record":{
+                        "sensor":"sensor-1","site":"P1.POS","channel":1,
+                    }}),
+                    serde_json::json!({"op":"set_thermocouple_assignment","id":"tc-2","record":{
+                        "sensor":"sensor-2","site":"P1.GND","channel":2,
+                    }}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let first = project.thermocouple_report(1, "tc-1").unwrap();
+        let second = project.thermocouple_report(1, "tc-2").unwrap();
+        assert_eq!(first["sensor"], "sensor-1");
+        assert_eq!(second["sensor"], "sensor-2");
+        assert_eq!(first["site"], "P1.POS");
+        assert_eq!(second["site"], "P1.GND");
+        assert_ne!(first["site"], second["site"]);
+        assert_eq!(first["outcome"], "site_assigned");
+        assert_eq!(second["outcome"], "site_assigned");
     }
 
     #[test]
