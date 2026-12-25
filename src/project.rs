@@ -237,6 +237,7 @@ const TEST_RESULT_RETEST_FORMAT: u32 = 215;
 const LINE_FEEDER_FORMAT: u32 = 216;
 const LINE_NOZZLE_FORMAT: u32 = 217;
 const LINE_REEL_FORMAT: u32 = 218;
+const LINE_TRAY_FORMAT: u32 = 219;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -510,6 +511,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LINE_FEEDER_FORMAT
             | LINE_NOZZLE_FORMAT
             | LINE_REEL_FORMAT
+            | LINE_TRAY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -532,7 +534,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 216] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 217] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -716,6 +718,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 216] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            LINE_TRAY_FORMAT,
+            "line_tray_pocket_indexing",
+            board.line_fixture.has_tray_pockets(),
         ),
         (
             LINE_REEL_FORMAT,
@@ -7107,6 +7114,7 @@ impl Project {
                 | LINE_FEEDER_FORMAT
                 | LINE_NOZZLE_FORMAT
                 | LINE_REEL_FORMAT
+                | LINE_TRAY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7398,6 +7406,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LINE_TRAY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.line_fixture.has_tray_pockets())
+        {
+            return Err("line tray pocket indexing requires Etchline project format 219".into());
         }
         if project.format < LINE_REEL_FORMAT
             && project
@@ -21743,6 +21759,41 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
         assert_eq!(inputs["reel_offsets"]["reel-8"], input["record"]);
         assert_eq!(inputs["reel_offsets"]["reel-8"]["quarter_turns"], 1);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn tray_pocket_input(requested_index: u32, skipped_index: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_tray_pocket_index","id":"tray-1","record":{
+            "tray":"tray-1","requested_index":requested_index,"skipped_index":skipped_index,
+        }})
+    }
+
+    fn tray_pocket_project(requested_index: u32, skipped_index: u32) -> Project {
+        let inputs = vec![tray_pocket_input(requested_index, skipped_index)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn tray_pocket_index_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-tray-pocket-{}.etch", std::process::id()));
+        let input = tray_pocket_input(4, 4);
+        let project = tray_pocket_project(4, 4);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LINE_TRAY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
+        assert_eq!(inputs["tray_pockets"]["tray-1"], input["record"]);
+        assert_eq!(inputs["tray_pockets"]["tray-1"]["skipped_index"], 4);
         fs::remove_file(path).unwrap();
     }
 

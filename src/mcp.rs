@@ -807,6 +807,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_tray_pocket_index",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["tray","requested_index","skipped_index"],"properties":{
+                    "tray":name,
+                    "requested_index":{"type":"integer","minimum":1,"maximum":1000},
+                    "skipped_index":{"type":"integer","minimum":1,"maximum":1000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_reel_orientation_offset",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["reel","base_angle_degrees","quarter_turns"],"properties":{
