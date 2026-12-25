@@ -10412,3 +10412,25 @@ fn cli_functional_resource_binding_names_conflicting_steps() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_functional_resource_bindings_are_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("plan-a.etch");
+    let second = workspace.join("plan-b.etch");
+    write_functional_resource_project(&first, "meter-2");
+    write_functional_resource_project(&second, "meter-1");
+    let a = inspect_functional_resource_binding(&first);
+    let b = inspect_functional_resource_binding(&second);
+    assert_eq!(a["binding_id"], b["binding_id"]);
+    assert_eq!(a["steps"][0], b["steps"][0]);
+    assert_eq!(a["steps"][1]["resource"], "meter-2");
+    assert_eq!(b["steps"][1]["resource"], "meter-1");
+    assert_eq!(a["outcome"], "resources_available");
+    assert_eq!(b["outcome"], "resource_conflict");
+    assert_eq!(a["contested_resources"], json!([]));
+    assert_eq!(b["contested_resources"], json!(["meter-1"]));
+    assert_eq!(inspect_functional_resource_binding(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
