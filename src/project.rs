@@ -5119,6 +5119,18 @@ impl Project {
             .transfer_report(revision, name)
     }
 
+    /// Compare transfer efficiency and deposited volume across two revisions.
+    pub fn compare_transfer_efficiency(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "efficiency_id":name,"old":self.transfer_efficiency_report(old,name)?,"new":self.transfer_efficiency_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22236,6 +22248,29 @@ mod tests {
             reduced["deposited_volume_nl"].as_u64().unwrap(),
             complete["deposited_volume_nl"].as_u64().unwrap() / 2
         );
+    }
+
+    #[test]
+    fn transfer_efficiency_comparison_exchanges_old_and_new_values() {
+        let mut project = transfer_efficiency_project(50);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(transfer_efficiency_input(100))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_transfer_efficiency(1, 2, "transfer-1")
+            .unwrap();
+        let reverse = project
+            .compare_transfer_efficiency(2, 1, "transfer-1")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["transfer_percent"], 50);
+        assert_eq!(forward["new"]["transfer_percent"], 100);
+        assert_eq!(forward["old"]["deposited_volume_nl"], 200);
+        assert_eq!(forward["new"]["deposited_volume_nl"], 400);
     }
 
     #[test]
