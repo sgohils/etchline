@@ -807,6 +807,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_nozzle_compatibility",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["package","nozzle","package_size_mm","nozzle_capacity_mm"],
+                "properties":{
+                    "package":name,"nozzle":name,
+                    "package_size_mm":{"type":"integer","minimum":1,"maximum":1000},
+                    "nozzle_capacity_mm":{"type":"integer","minimum":1,"maximum":1000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_feeder_slot_assignment",json!({
             "id":name,"assignment":{"type":"object","additionalProperties":false,
                 "required":["reels"],"properties":{

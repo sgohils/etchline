@@ -235,6 +235,7 @@ const TEST_RESULT_INGESTION_FORMAT: u32 = 213;
 const TEST_RESULT_FAILURE_FORMAT: u32 = 214;
 const TEST_RESULT_RETEST_FORMAT: u32 = 215;
 const LINE_FEEDER_FORMAT: u32 = 216;
+const LINE_NOZZLE_FORMAT: u32 = 217;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -506,6 +507,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TEST_RESULT_FAILURE_FORMAT
             | TEST_RESULT_RETEST_FORMAT
             | LINE_FEEDER_FORMAT
+            | LINE_NOZZLE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -528,7 +530,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 214] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 215] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -712,6 +714,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 214] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            LINE_NOZZLE_FORMAT,
+            "line_nozzle_compatibility",
+            board.line_fixture.has_nozzles(),
         ),
         (
             LINE_FEEDER_FORMAT,
@@ -7061,6 +7068,7 @@ impl Project {
                 | TEST_RESULT_FAILURE_FORMAT
                 | TEST_RESULT_RETEST_FORMAT
                 | LINE_FEEDER_FORMAT
+                | LINE_NOZZLE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7352,6 +7360,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LINE_NOZZLE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.line_fixture.has_nozzles())
+        {
+            return Err("line nozzle compatibility requires Etchline project format 217".into());
         }
         if project.format < LINE_FEEDER_FORMAT
             && project
@@ -21491,6 +21507,50 @@ mod tests {
         let available = distinct.feeder_slot_report(1, "pilot").unwrap();
         assert_eq!(available["contested_slots"], serde_json::json!([]));
         assert_eq!(available["outcome"], "slots_available");
+    }
+
+    fn nozzle_compatibility_input(
+        package_size_mm: u32,
+        nozzle_capacity_mm: u32,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_nozzle_compatibility","id":"nozzle-check","record":{
+            "package":"qfn-32","nozzle":"nz-01",
+            "package_size_mm":package_size_mm,"nozzle_capacity_mm":nozzle_capacity_mm,
+        }})
+    }
+
+    fn nozzle_compatibility_project(package_size_mm: u32, nozzle_capacity_mm: u32) -> Project {
+        let inputs = vec![nozzle_compatibility_input(
+            package_size_mm,
+            nozzle_capacity_mm,
+        )];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn nozzle_compatibility_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-nozzle-compatibility-{}.etch",
+            std::process::id()
+        ));
+        let input = nozzle_compatibility_input(60, 12);
+        let project = nozzle_compatibility_project(60, 12);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LINE_NOZZLE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
+        assert_eq!(inputs["nozzles"]["nozzle-check"], input["record"]);
+        assert_eq!(inputs["nozzles"]["nozzle-check"]["package_size_mm"], 60);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

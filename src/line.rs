@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct LineFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     feeder_slots: BTreeMap<String, FeederSlotAssignment>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    nozzles: BTreeMap<String, NozzleCompatibility>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,7 +34,7 @@ impl FeederSlotAssignment {
 
 impl LineFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_feeder_slots()
+        !self.has_feeder_slots() && !self.has_nozzles()
     }
 
     pub(crate) fn feeder_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -65,10 +67,18 @@ impl LineFixture {
         !self.feeder_slots.is_empty()
     }
 
+    pub(crate) fn has_nozzles(&self) -> bool {
+        !self.nozzles.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, assignment) in &self.feeder_slots {
             id(name)?;
             assignment.validate()?;
+        }
+        for (name, record) in &self.nozzles {
+            id(name)?;
+            record.validate()?;
         }
         Ok(())
     }
@@ -90,6 +100,46 @@ impl SetFeederSlotAssignment {
             .line_fixture
             .feeder_slots
             .insert(self.id, self.assignment);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct NozzleCompatibility {
+    package: String,
+    nozzle: String,
+    package_size_mm: u32,
+    nozzle_capacity_mm: u32,
+}
+
+impl NozzleCompatibility {
+    fn validate(&self) -> Result<()> {
+        id(&self.package)?;
+        id(&self.nozzle)?;
+        if !(1..=1000).contains(&self.package_size_mm) {
+            return Err("package size must be 1 to 1000 millimetres".into());
+        }
+        if !(1..=1000).contains(&self.nozzle_capacity_mm) {
+            return Err("nozzle capacity must be 1 to 1000 millimetres".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the package size and nozzle capacity to test for compatibility.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetNozzleCompatibility {
+    id: String,
+    record: NozzleCompatibility,
+}
+
+impl SetNozzleCompatibility {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.line_fixture.nozzles.insert(self.id, self.record);
         Ok(())
     }
 }
