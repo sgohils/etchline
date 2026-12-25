@@ -240,6 +240,7 @@ const LINE_REEL_FORMAT: u32 = 218;
 const LINE_TRAY_FORMAT: u32 = 219;
 const LINE_CHANGEOVER_FORMAT: u32 = 220;
 const PRINTING_SQUEEGEE_FORMAT: u32 = 221;
+const PRINTING_VOLUME_FORMAT: u32 = 222;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -516,6 +517,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LINE_TRAY_FORMAT
             | LINE_CHANGEOVER_FORMAT
             | PRINTING_SQUEEGEE_FORMAT
+            | PRINTING_VOLUME_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -538,7 +540,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 219] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 220] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -722,6 +724,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 219] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PRINTING_VOLUME_FORMAT,
+            "printing_paste_volume_estimates",
+            board.printing_fixture.has_paste_volumes(),
         ),
         (
             PRINTING_SQUEEGEE_FORMAT,
@@ -7198,6 +7205,7 @@ impl Project {
                 | LINE_TRAY_FORMAT
                 | LINE_CHANGEOVER_FORMAT
                 | PRINTING_SQUEEGEE_FORMAT
+                | PRINTING_VOLUME_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7489,6 +7497,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PRINTING_VOLUME_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.printing_fixture.has_paste_volumes())
+        {
+            return Err(
+                "printing paste volume estimates require Etchline project format 222".into(),
+            );
         }
         if project.format < PRINTING_SQUEEGEE_FORMAT
             && project
@@ -22065,6 +22083,45 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().printing_fixture).unwrap();
         assert_eq!(inputs["squeegee_limits"]["squeegee-1"], input["record"]);
         assert_eq!(inputs["squeegee_limits"]["squeegee-1"]["stroke_mm"], 50);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn paste_volume_input(stencil_thickness_um: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_paste_volume_estimate","id":"volume-1","record":{
+            "aperture":"aperture-1","aperture_area_mm2":4,
+            "stencil_thickness_um":stencil_thickness_um,
+        }})
+    }
+
+    fn paste_volume_project(stencil_thickness_um: u32) -> Project {
+        let inputs = vec![paste_volume_input(stencil_thickness_um)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn paste_volume_estimate_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-paste-volume-{}.etch", std::process::id()));
+        let input = paste_volume_input(100);
+        let project = paste_volume_project(100);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PRINTING_VOLUME_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().printing_fixture).unwrap();
+        assert_eq!(inputs["paste_volumes"]["volume-1"], input["record"]);
+        assert_eq!(
+            inputs["paste_volumes"]["volume-1"]["stencil_thickness_um"],
+            100
+        );
         fs::remove_file(path).unwrap();
     }
 

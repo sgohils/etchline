@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct PrintingFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     squeegee_limits: BTreeMap<String, SqueegeeTravelLimit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    paste_volumes: BTreeMap<String, PasteVolumeEstimate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,7 @@ impl SqueegeeTravelLimit {
 
 impl PrintingFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_squeegee_limits()
+        !self.has_squeegee_limits() && !self.has_paste_volumes()
     }
 
     pub(crate) fn squeegee_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -67,8 +69,16 @@ impl PrintingFixture {
         !self.squeegee_limits.is_empty()
     }
 
+    pub(crate) fn has_paste_volumes(&self) -> bool {
+        !self.paste_volumes.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.squeegee_limits {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.paste_volumes {
             id(name)?;
             record.validate()?;
         }
@@ -91,6 +101,47 @@ impl SetSqueegeeTravelLimit {
         board
             .printing_fixture
             .squeegee_limits
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PasteVolumeEstimate {
+    aperture: String,
+    aperture_area_mm2: u32,
+    stencil_thickness_um: u32,
+}
+
+impl PasteVolumeEstimate {
+    fn validate(&self) -> Result<()> {
+        id(&self.aperture)?;
+        if !(1..=1000).contains(&self.aperture_area_mm2) {
+            return Err("paste aperture area must be 1 to 1000 square millimetres".into());
+        }
+        if !(1..=1000).contains(&self.stencil_thickness_um) {
+            return Err("stencil thickness must be 1 to 1000 micrometres".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the aperture area and stencil thickness for an ideal paste volume.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPasteVolumeEstimate {
+    id: String,
+    record: PasteVolumeEstimate,
+}
+
+impl SetPasteVolumeEstimate {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .printing_fixture
+            .paste_volumes
             .insert(self.id, self.record);
         Ok(())
     }
