@@ -5080,6 +5080,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Bound a squeegee stroke by the printing frame edge.
+    pub fn squeegee_travel_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .printing_fixture
+            .squeegee_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22025,6 +22032,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_frame_edge_bounds_the_squeegee_stroke() {
+        let bounded = squeegee_limit_project(50);
+        let report = bounded.squeegee_travel_report(1, "squeegee-1").unwrap();
+        assert_eq!(report["start_mm"], 70);
+        assert_eq!(report["stroke_mm"], 50);
+        assert_eq!(report["frame_edge_mm"], 100);
+        assert_eq!(report["bounded_stroke_mm"], 30);
+        assert_eq!(report["end_mm"], 100);
+        assert_eq!(report["outcome"], "stroke_bounded");
+        let inside = squeegee_limit_project(20);
+        let accepted = inside.squeegee_travel_report(1, "squeegee-1").unwrap();
+        assert_eq!(accepted["bounded_stroke_mm"], 20);
+        assert_eq!(accepted["end_mm"], 90);
+        assert_eq!(accepted["outcome"], "stroke_within_frame");
     }
 
     #[test]

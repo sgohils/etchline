@@ -41,6 +41,28 @@ impl PrintingFixture {
         !self.has_squeegee_limits()
     }
 
+    pub(crate) fn squeegee_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .squeegee_limits
+            .get(name)
+            .ok_or_else(|| format!("unknown squeegee travel limit {name:?}"))?;
+        let requested_end = record.start_mm.saturating_add(record.stroke_mm);
+        let bounded = requested_end > record.frame_edge_mm;
+        let bounded_stroke_mm = if bounded {
+            record.frame_edge_mm - record.start_mm
+        } else {
+            record.stroke_mm
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"limit_id":name,"inputs":record,"frame":record.frame,
+            "start_mm":record.start_mm,"stroke_mm":record.stroke_mm,
+            "frame_edge_mm":record.frame_edge_mm,
+            "bounded_stroke_mm":bounded_stroke_mm,
+            "end_mm":record.start_mm + bounded_stroke_mm,
+            "outcome":if bounded { "stroke_bounded" } else { "stroke_within_frame" },
+        }))
+    }
+
     pub(crate) fn has_squeegee_limits(&self) -> bool {
         !self.squeegee_limits.is_empty()
     }
