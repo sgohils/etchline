@@ -4695,6 +4695,31 @@ impl Project {
         self.board(revision)?.boundary_scan.bypass_review(revision)
     }
 
+    /// Publish the resolved or withheld output vector with the source snapshot.
+    pub fn export_boundary_scan_output_states(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.boundary_scan_output_states_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "boundary-output-states-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "boundary-output-states-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Calculate the data length including one bit for each bypassed device.
     pub fn boundary_scan_bypass_report(
         &self,

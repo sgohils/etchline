@@ -10299,3 +10299,66 @@ fn offline_boundary_bypass_finding_identifies_the_bypassed_device() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn boundary_output_states_archive_preserves_the_revision_and_withheld_outcome() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("outputs.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"place","id":"U2","part":"R-0805","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+            json!({"op":"connect","net":"SCAN_LINK","pads":["U1.2","U2.1"]}),
+            json!({"op":"set_boundary_scan_chain","id":"primary","chain":{"devices":[
+                {"component":"U1","tdi_pad":"1","tdo_pad":"2"},
+                {"component":"U2","tdi_pad":"1","tdo_pad":"2"},
+            ]}}),
+            json!({"op":"set_boundary_scan_output_states","id":"unsafe","states":{
+                "chain_id":"primary","by_pad":{"U1.1":"high","U2.2":"uncontrolled"},
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("outputs.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["boundary-output-states", "1", "unsafe"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("boundary-output-states-source.json");
+    let report = read("boundary-output-states-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["states_id"], "unsafe");
+    assert_eq!(report["outcome"], "unsafe_drive_withheld");
+    assert!(report["drive_vector"].is_null());
+    assert_eq!(report["uncontrolled_pads"], json!(["U2.2"]));
+    fs::remove_dir_all(offline).unwrap();
+}
