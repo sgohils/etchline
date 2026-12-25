@@ -21708,6 +21708,30 @@ mod tests {
     }
 
     #[test]
+    fn missing_reel_quarter_turns_leaves_the_project_unchanged() {
+        let mut project = reel_offset_project(1);
+        let before = project.reel_offset_report(1, "reel-8").unwrap();
+        let mut input = reel_offset_input(1);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("quarter_turns")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `quarter_turns`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.reel_offset_report(2, "reel-8").is_err());
+        assert_eq!(project.reel_offset_report(1, "reel-8").unwrap(), before);
+    }
+
+    #[test]
     fn reel_orientation_offset_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-reel-offset-{}.etch", std::process::id()));
