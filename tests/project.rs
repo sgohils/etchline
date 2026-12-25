@@ -10488,3 +10488,80 @@ fn offline_functional_retry_finding_records_the_first_failure() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn functional_cleanup_archive_reopens_with_the_aborted_outcome() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("cleanup.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"set_functional_cleanup_steps","id":"pilot","cleanup":{
+                "run_status":"aborted",
+                "supplies":{"supply-5v":"shutdown","supply-3v3":"discharge"},
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let revision_output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        revision_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revision_output.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&revision_output.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("cleanup.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["functional-cleanup", "1", "pilot"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("functional-cleanup-source.json");
+    let report = read("functional-cleanup-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["cleanup_id"], "pilot");
+    assert_eq!(report["run_status"], "aborted");
+    assert_eq!(report["outcome"], "shutdown_scheduled");
+    assert_eq!(
+        report["scheduled_steps"],
+        json!([
+            {"supply":"supply-3v3","action":"discharge"},
+            {"supply":"supply-5v","action":"shutdown"},
+        ])
+    );
+    fs::remove_dir_all(offline).unwrap();
+}

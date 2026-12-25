@@ -4758,6 +4758,31 @@ impl Project {
             .cleanup_report(revision, name)
     }
 
+    /// Publish cleanup steps and the source snapshot identity together.
+    pub fn export_functional_cleanup(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.functional_cleanup_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "functional-cleanup-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "functional-cleanup-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Report each retry attempt and retain the first recorded failure.
     pub fn functional_retry_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
