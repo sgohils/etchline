@@ -1484,6 +1484,8 @@ pub struct Board {
         skip_serializing_if = "crate::reflow::ReflowFixture::is_empty"
     )]
     pub reflow_fixture: crate::reflow::ReflowFixture,
+    #[serde(default, skip_serializing_if = "crate::aoi::AoiFixture::is_empty")]
+    pub aoi_fixture: crate::aoi::AoiFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2245,6 +2247,7 @@ pub enum Edit {
     SetSoakDuration(crate::reflow::SetSoakDuration),
     SetTimeAboveLiquidus(crate::reflow::SetTimeAboveLiquidus),
     SetPeakTemperatureReview(crate::reflow::SetPeakTemperatureReview),
+    SetCameraFieldCoverage(crate::aoi::SetCameraFieldCoverage),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2939,6 +2942,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSoakDuration(record) => record.put(board)?,
         Edit::SetTimeAboveLiquidus(record) => record.put(board)?,
         Edit::SetPeakTemperatureReview(record) => record.put(board)?,
+        Edit::SetCameraFieldCoverage(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

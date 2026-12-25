@@ -1,5 +1,6 @@
 #![recursion_limit = "256"]
 
+pub mod aoi;
 pub mod apertures;
 pub mod battery;
 pub mod boundary_scan;

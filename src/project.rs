@@ -249,6 +249,7 @@ const REFLOW_RAMP_FORMAT: u32 = 227;
 const REFLOW_SOAK_FORMAT: u32 = 228;
 const REFLOW_LIQUIDUS_FORMAT: u32 = 229;
 const REFLOW_PEAK_FORMAT: u32 = 230;
+const AOI_CAMERA_FORMAT: u32 = 231;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -534,6 +535,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REFLOW_SOAK_FORMAT
             | REFLOW_LIQUIDUS_FORMAT
             | REFLOW_PEAK_FORMAT
+            | AOI_CAMERA_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -556,7 +558,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 228] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 229] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -790,6 +792,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 228] {
             REFLOW_PEAK_FORMAT,
             "reflow_peak_temperature_review",
             board.reflow_fixture.has_peak_reviews(),
+        ),
+        (
+            AOI_CAMERA_FORMAT,
+            "aoi_camera_field_coverage",
+            board.aoi_fixture.has_camera_coverages(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -6930,6 +6937,7 @@ impl Project {
         board.line_fixture.validate(&board)?;
         board.printing_fixture.validate(&board)?;
         board.reflow_fixture.validate(&board)?;
+        board.aoi_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7459,6 +7467,7 @@ impl Project {
                 | REFLOW_SOAK_FORMAT
                 | REFLOW_LIQUIDUS_FORMAT
                 | REFLOW_PEAK_FORMAT
+                | AOI_CAMERA_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7750,6 +7759,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < AOI_CAMERA_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.aoi_fixture.has_camera_coverages())
+        {
+            return Err("aoi camera field coverage requires Etchline project format 231".into());
         }
         if project.format < REFLOW_PEAK_FORMAT
             && project
@@ -9511,6 +9528,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.line_fixture.validate(board)?;
     board.printing_fixture.validate(board)?;
     board.reflow_fixture.validate(board)?;
+    board.aoi_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -23145,6 +23163,42 @@ mod tests {
             inputs["peak_reviews"]["peak-1"]["ceilings"][1]["component"],
             "U2"
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn camera_input(panel_width_mm: u32, overlap_mm: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_camera_field_coverage","id":"coverage-1","record":{
+            "panel":"panel-a","panel_width_mm":panel_width_mm,
+            "field_width_mm":120,"overlap_mm":overlap_mm,
+        }})
+    }
+
+    fn camera_project(panel_width_mm: u32, overlap_mm: u32) -> Project {
+        let input = camera_input(panel_width_mm, overlap_mm);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn camera_field_coverage_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-camera-coverage-{}.etch",
+            std::process::id()
+        ));
+        let input = camera_input(200, 10);
+        let project = camera_project(200, 10);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, AOI_CAMERA_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().aoi_fixture).unwrap();
+        assert_eq!(inputs["camera_coverages"]["coverage-1"], input["record"]);
+        assert_eq!(inputs["camera_coverages"]["coverage-1"]["panel"], "panel-a");
+        assert_eq!(inputs["camera_coverages"]["coverage-1"]["overlap_mm"], 10);
         fs::remove_file(path).unwrap();
     }
 

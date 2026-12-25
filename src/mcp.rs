@@ -845,6 +845,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_camera_field_coverage",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["panel","panel_width_mm","field_width_mm","overlap_mm"],
+                "properties":{
+                    "panel":name,
+                    "panel_width_mm":{"type":"integer","minimum":1,"maximum":10000},
+                    "field_width_mm":{"type":"integer","minimum":1,"maximum":1000},
+                    "overlap_mm":{"type":"integer","minimum":0,"maximum":999}
+                }
+            }
+        }), &["id","record"]),
         edit("set_peak_temperature_review",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["profile","measured_peak_c","ceilings"],"properties":{
