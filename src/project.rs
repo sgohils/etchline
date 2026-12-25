@@ -236,6 +236,7 @@ const TEST_RESULT_FAILURE_FORMAT: u32 = 214;
 const TEST_RESULT_RETEST_FORMAT: u32 = 215;
 const LINE_FEEDER_FORMAT: u32 = 216;
 const LINE_NOZZLE_FORMAT: u32 = 217;
+const LINE_REEL_FORMAT: u32 = 218;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -508,6 +509,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TEST_RESULT_RETEST_FORMAT
             | LINE_FEEDER_FORMAT
             | LINE_NOZZLE_FORMAT
+            | LINE_REEL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -530,7 +532,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 215] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 216] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -714,6 +716,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 215] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            LINE_REEL_FORMAT,
+            "line_reel_orientation_offsets",
+            board.line_fixture.has_reel_offsets(),
         ),
         (
             LINE_NOZZLE_FORMAT,
@@ -7080,6 +7087,7 @@ impl Project {
                 | TEST_RESULT_RETEST_FORMAT
                 | LINE_FEEDER_FORMAT
                 | LINE_NOZZLE_FORMAT
+                | LINE_REEL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7371,6 +7379,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LINE_REEL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.line_fixture.has_reel_offsets())
+        {
+            return Err("line reel orientation offsets require Etchline project format 218".into());
         }
         if project.format < LINE_NOZZLE_FORMAT
             && project
@@ -21608,6 +21624,41 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
         assert_eq!(inputs["nozzles"]["nozzle-check"], input["record"]);
         assert_eq!(inputs["nozzles"]["nozzle-check"]["package_size_mm"], 60);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn reel_offset_input(quarter_turns: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_reel_orientation_offset","id":"reel-8","record":{
+            "reel":"reel-8","base_angle_degrees":30,"quarter_turns":quarter_turns,
+        }})
+    }
+
+    fn reel_offset_project(quarter_turns: u32) -> Project {
+        let inputs = vec![reel_offset_input(quarter_turns)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn reel_orientation_offset_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-reel-offset-{}.etch", std::process::id()));
+        let input = reel_offset_input(1);
+        let project = reel_offset_project(1);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LINE_REEL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
+        assert_eq!(inputs["reel_offsets"]["reel-8"], input["record"]);
+        assert_eq!(inputs["reel_offsets"]["reel-8"]["quarter_turns"], 1);
         fs::remove_file(path).unwrap();
     }
 

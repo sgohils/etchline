@@ -11,6 +11,8 @@ pub struct LineFixture {
     feeder_slots: BTreeMap<String, FeederSlotAssignment>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     nozzles: BTreeMap<String, NozzleCompatibility>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reel_offsets: BTreeMap<String, ReelOrientationOffset>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,7 @@ impl FeederSlotAssignment {
 
 impl LineFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_feeder_slots() && !self.has_nozzles()
+        !self.has_feeder_slots() && !self.has_nozzles() && !self.has_reel_offsets()
     }
 
     pub(crate) fn feeder_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -89,12 +91,20 @@ impl LineFixture {
         !self.nozzles.is_empty()
     }
 
+    pub(crate) fn has_reel_offsets(&self) -> bool {
+        !self.reel_offsets.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, assignment) in &self.feeder_slots {
             id(name)?;
             assignment.validate()?;
         }
         for (name, record) in &self.nozzles {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.reel_offsets {
             id(name)?;
             record.validate()?;
         }
@@ -158,6 +168,44 @@ impl SetNozzleCompatibility {
         id(&self.id)?;
         self.record.validate()?;
         board.line_fixture.nozzles.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReelOrientationOffset {
+    reel: String,
+    base_angle_degrees: u32,
+    quarter_turns: u32,
+}
+
+impl ReelOrientationOffset {
+    fn validate(&self) -> Result<()> {
+        id(&self.reel)?;
+        if self.base_angle_degrees >= 360 {
+            return Err("reel base angle must be below 360 degrees".into());
+        }
+        if self.quarter_turns > 3 {
+            return Err("reel quarter turns must be 0 to 3".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the base angle and quarter-turn offset for one reel.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReelOrientationOffset {
+    id: String,
+    record: ReelOrientationOffset,
+}
+
+impl SetReelOrientationOffset {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.line_fixture.reel_offsets.insert(self.id, self.record);
         Ok(())
     }
 }

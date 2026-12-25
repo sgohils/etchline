@@ -807,6 +807,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_reel_orientation_offset",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["reel","base_angle_degrees","quarter_turns"],"properties":{
+                    "reel":name,
+                    "base_angle_degrees":{"type":"integer","minimum":0,"maximum":359},
+                    "quarter_turns":{"type":"integer","minimum":0,"maximum":3}
+                }
+            }
+        }), &["id","record"]),
         edit("set_nozzle_compatibility",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["package","nozzle","package_size_mm","nozzle_capacity_mm"],
