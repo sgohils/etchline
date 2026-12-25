@@ -15,6 +15,8 @@ pub struct PrintingFixture {
     transfer_efficiencies: BTreeMap<String, TransferEfficiency>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     deposit_imbalances: BTreeMap<String, DepositImbalance>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    print_inspections: BTreeMap<String, PrintInspection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl PrintingFixture {
             && !self.has_paste_volumes()
             && !self.has_transfer_efficiencies()
             && !self.has_deposit_imbalances()
+            && !self.has_print_inspections()
     }
 
     pub(crate) fn squeegee_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -144,6 +147,10 @@ impl PrintingFixture {
         !self.deposit_imbalances.is_empty()
     }
 
+    pub(crate) fn has_print_inspections(&self) -> bool {
+        !self.print_inspections.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.squeegee_limits {
             id(name)?;
@@ -158,6 +165,10 @@ impl PrintingFixture {
             record.validate()?;
         }
         for (name, record) in &self.deposit_imbalances {
+            id(name)?;
+            record.validate(board)?;
+        }
+        for (name, record) in &self.print_inspections {
             id(name)?;
             record.validate(board)?;
         }
@@ -305,6 +316,45 @@ impl SetDepositImbalance {
         board
             .printing_fixture
             .deposit_imbalances
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PrintInspection {
+    pad: String,
+    aperture: String,
+    measured_deposit_nl: u32,
+}
+
+impl PrintInspection {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.pad(&self.pad)?;
+        id(&self.aperture)?;
+        if self.measured_deposit_nl == 0 || self.measured_deposit_nl > 1_000_000 {
+            return Err("measured paste deposit must be 1 to 1000000 nanolitres".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a measured paste deposit for correlation with its aperture.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPrintInspection {
+    id: String,
+    record: PrintInspection,
+}
+
+impl SetPrintInspection {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(board)?;
+        board
+            .printing_fixture
+            .print_inspections
             .insert(self.id, self.record);
         Ok(())
     }

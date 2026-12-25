@@ -243,6 +243,7 @@ const PRINTING_SQUEEGEE_FORMAT: u32 = 221;
 const PRINTING_VOLUME_FORMAT: u32 = 222;
 const PRINTING_TRANSFER_FORMAT: u32 = 223;
 const PRINTING_IMBALANCE_FORMAT: u32 = 224;
+const PRINTING_INSPECTION_FORMAT: u32 = 225;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -522,6 +523,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PRINTING_VOLUME_FORMAT
             | PRINTING_TRANSFER_FORMAT
             | PRINTING_IMBALANCE_FORMAT
+            | PRINTING_INSPECTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -544,7 +546,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 222] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 223] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -728,6 +730,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 222] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PRINTING_INSPECTION_FORMAT,
+            "printing_inspection_correlation",
+            board.printing_fixture.has_print_inspections(),
         ),
         (
             PRINTING_IMBALANCE_FORMAT,
@@ -7280,6 +7287,7 @@ impl Project {
                 | PRINTING_VOLUME_FORMAT
                 | PRINTING_TRANSFER_FORMAT
                 | PRINTING_IMBALANCE_FORMAT
+                | PRINTING_INSPECTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7571,6 +7579,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PRINTING_INSPECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.printing_fixture.has_print_inspections())
+        {
+            return Err(
+                "printing inspection correlation requires Etchline project format 225".into(),
+            );
         }
         if project.format < PRINTING_IMBALANCE_FORMAT
             && project
@@ -22461,6 +22479,49 @@ mod tests {
         assert_eq!(
             inputs["deposit_imbalances"]["pair-1"]["paired_pad"],
             "P1.GND"
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn print_inspection_input(measured_deposit_nl: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_print_inspection","id":"inspect-1","record":{
+            "pad":"P1.POS","aperture":"aperture-3","measured_deposit_nl":measured_deposit_nl,
+        }})
+    }
+
+    fn print_inspection_project(measured_deposit_nl: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    print_inspection_input(measured_deposit_nl),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn print_inspection_correlation_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-print-inspection-{}.etch",
+            std::process::id()
+        ));
+        let input = print_inspection_input(180);
+        let project = print_inspection_project(180);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PRINTING_INSPECTION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().printing_fixture).unwrap();
+        assert_eq!(inputs["print_inspections"]["inspect-1"], input["record"]);
+        assert_eq!(
+            inputs["print_inspections"]["inspect-1"]["aperture"],
+            "aperture-3"
         );
         fs::remove_file(path).unwrap();
     }

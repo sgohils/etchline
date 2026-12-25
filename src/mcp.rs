@@ -845,6 +845,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_print_inspection",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["pad","aperture","measured_deposit_nl"],"properties":{
+                    "pad":{"type":"string","minLength":1},
+                    "aperture":name,
+                    "measured_deposit_nl":{"type":"integer","minimum":1,"maximum":1000000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_deposit_imbalance",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["pad","paired_pad","deposit_nl","paired_deposit_nl"],
