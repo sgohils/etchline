@@ -11152,3 +11152,57 @@ fn printing_inspection_archive_reopens_with_the_resolved_aperture() {
     assert_eq!(report["outcome"], "aperture_resolved");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_thermocouple_project(path: &std::path::Path, site: &str, channel: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"set_thermocouple_assignment","id":"tc-1","record":{
+                    "sensor":"sensor-1","site":site,"channel":channel,
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_thermocouple_assignment(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["thermocouple-assignment", "1", "tc-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_thermocouple_assignment_reports_the_board_site() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("reflow.etch");
+    write_thermocouple_project(&path, "P1.POS", 2);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_thermocouple_assignment(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["assignment_id"], "tc-1");
+    assert_eq!(report["inputs"]["sensor"], "sensor-1");
+    assert_eq!(report["sensor"], "sensor-1");
+    assert_eq!(report["site"], "P1.POS");
+    assert_eq!(report["channel"], 2);
+    assert_eq!(report["outcome"], "site_assigned");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert_eq!(report["site"], json!("P1.POS"));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
