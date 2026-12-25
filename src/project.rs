@@ -238,6 +238,7 @@ const LINE_FEEDER_FORMAT: u32 = 216;
 const LINE_NOZZLE_FORMAT: u32 = 217;
 const LINE_REEL_FORMAT: u32 = 218;
 const LINE_TRAY_FORMAT: u32 = 219;
+const LINE_CHANGEOVER_FORMAT: u32 = 220;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -512,6 +513,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LINE_NOZZLE_FORMAT
             | LINE_REEL_FORMAT
             | LINE_TRAY_FORMAT
+            | LINE_CHANGEOVER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -534,7 +536,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 217] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 218] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -718,6 +720,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 217] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            LINE_CHANGEOVER_FORMAT,
+            "line_changeover_counts",
+            board.line_fixture.has_changeovers(),
         ),
         (
             LINE_TRAY_FORMAT,
@@ -7142,6 +7149,7 @@ impl Project {
                 | LINE_NOZZLE_FORMAT
                 | LINE_REEL_FORMAT
                 | LINE_TRAY_FORMAT
+                | LINE_CHANGEOVER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7433,6 +7441,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LINE_CHANGEOVER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.line_fixture.has_changeovers())
+        {
+            return Err("line changeover counts require Etchline project format 220".into());
         }
         if project.format < LINE_TRAY_FORMAT
             && project
@@ -21866,6 +21882,46 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
         assert_eq!(inputs["tray_pockets"]["tray-1"], input["record"]);
         assert_eq!(inputs["tray_pockets"]["tray-1"]["skipped_index"], 4);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn changeover_input(first_feeders: Vec<&str>, second_feeders: Vec<&str>) -> serde_json::Value {
+        serde_json::json!({"op":"set_changeover_count","id":"pilot","record":{
+            "line":"line-a","first_job":"job-100","second_job":"job-200",
+            "first_feeders":first_feeders,"second_feeders":second_feeders,
+        }})
+    }
+
+    fn changeover_project(first_feeders: Vec<&str>, second_feeders: Vec<&str>) -> Project {
+        let inputs = vec![changeover_input(first_feeders, second_feeders)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn changeover_count_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-changeover-{}.etch", std::process::id()));
+        let input = changeover_input(vec!["feeder-8", "feeder-3"], vec!["feeder-8", "feeder-5"]);
+        let project =
+            changeover_project(vec!["feeder-8", "feeder-3"], vec!["feeder-8", "feeder-5"]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LINE_CHANGEOVER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
+        assert_eq!(inputs["changeovers"]["pilot"], input["record"]);
+        assert_eq!(
+            inputs["changeovers"]["pilot"]["second_feeders"][0],
+            "feeder-8"
+        );
         fs::remove_file(path).unwrap();
     }
 

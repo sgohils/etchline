@@ -807,6 +807,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_changeover_count",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["line","first_job","second_job","first_feeders","second_feeders"],
+                "properties":{
+                    "line":name,"first_job":name,"second_job":name,
+                    "first_feeders":{"type":"array","minItems":1,"maxItems":32,"items":name},
+                    "second_feeders":{"type":"array","minItems":1,"maxItems":32,"items":name}
+                }
+            }
+        }), &["id","record"]),
         edit("set_tray_pocket_index",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["tray","requested_index","skipped_index"],"properties":{

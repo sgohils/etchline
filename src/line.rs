@@ -15,6 +15,8 @@ pub struct LineFixture {
     reel_offsets: BTreeMap<String, ReelOrientationOffset>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     tray_pockets: BTreeMap<String, TrayPocketIndex>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    changeovers: BTreeMap<String, ChangeoverCount>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,6 +44,7 @@ impl LineFixture {
             && !self.has_nozzles()
             && !self.has_reel_offsets()
             && !self.has_tray_pockets()
+            && !self.has_changeovers()
     }
 
     pub(crate) fn feeder_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -145,6 +148,10 @@ impl LineFixture {
         !self.tray_pockets.is_empty()
     }
 
+    pub(crate) fn has_changeovers(&self) -> bool {
+        !self.changeovers.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, assignment) in &self.feeder_slots {
             id(name)?;
@@ -159,6 +166,10 @@ impl LineFixture {
             record.validate()?;
         }
         for (name, record) in &self.tray_pockets {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.changeovers {
             id(name)?;
             record.validate()?;
         }
@@ -298,6 +309,58 @@ impl SetTrayPocketIndex {
         id(&self.id)?;
         self.record.validate()?;
         board.line_fixture.tray_pockets.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeoverCount {
+    line: String,
+    first_job: String,
+    second_job: String,
+    first_feeders: Vec<String>,
+    second_feeders: Vec<String>,
+}
+
+impl ChangeoverCount {
+    fn validate(&self) -> Result<()> {
+        id(&self.line)?;
+        id(&self.first_job)?;
+        id(&self.second_job)?;
+        Self::validate_feeders("first", &self.first_feeders)?;
+        Self::validate_feeders("second", &self.second_feeders)?;
+        Ok(())
+    }
+
+    fn validate_feeders(label: &str, feeders: &[String]) -> Result<()> {
+        if !(1..=32).contains(&feeders.len()) {
+            return Err(format!("changeover {label} job requires 1 to 32 feeders").into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for feeder in feeders {
+            id(feeder)?;
+            if !seen.insert(feeder) {
+                return Err("changeover feeder lists must not repeat a feeder".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the feeders loaded before and after a line changeover.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetChangeoverCount {
+    id: String,
+    record: ChangeoverCount,
+}
+
+impl SetChangeoverCount {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.line_fixture.changeovers.insert(self.id, self.record);
         Ok(())
     }
 }
