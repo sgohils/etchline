@@ -1477,3 +1477,35 @@ with ZipFile("changeover.zip") as evidence:
     assert json.loads(evidence.read("line-outcome.json")) == report
 PYTHON
 ```
+
+## Resolve a measured print deposit to its aperture
+
+A print inspection record correlates a measured paste deposit on a pad with
+its stencil aperture. The report and the archived evidence preserve the input
+revision and the aperture resolution.
+
+```sh etchline-verify
+cat > inspection.json <<'JSON'
+[
+  {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"set_print_inspection","id":"inspect-1","record":{
+    "pad":"P1.POS","aperture":"aperture-3","measured_deposit_nl":180
+  }}
+]
+JSON
+etchline apply inspection.etch 0 inspection.json
+etchline tx inspection.etch print-inspection 1 inspect-1 printing.zip > inspection-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("inspection-report.json").read_text())
+assert report["record_id"] == "inspect-1"
+assert report["aperture"] == "aperture-3"
+assert report["outcome"] == "aperture_resolved"
+with ZipFile("printing.zip") as evidence:
+    assert json.loads(evidence.read("printing-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("printing-outcome.json")) == report
+PYTHON
+```
