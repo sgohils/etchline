@@ -21000,6 +21000,33 @@ mod tests {
     }
 
     #[test]
+    fn calibration_expiry_follows_undo_and_redo() {
+        let mut project = calibration_expiry_project(35);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(calibration_expiry_input(45))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-calibration".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-calibration").unwrap();
+        let redone = project.head();
+        for (revision, measurement) in [(undone, 35), (redone, 45)] {
+            let fresh = calibration_expiry_project(measurement);
+            let mut expected = fresh.calibration_expiry_report(1, "meter-7").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .calibration_expiry_report(revision, "meter-7")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn calibration_expiry_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-calibration-expiry-{}.etch",
