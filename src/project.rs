@@ -4854,6 +4854,18 @@ impl Project {
             .unit_result_report(revision, name)
     }
 
+    /// Compare unit result ingestion across two revisions.
+    pub fn compare_unit_result_ingestion(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "record_id":name,"old":self.unit_result_report(old,name)?,"new":self.unit_result_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21088,6 +21100,33 @@ mod tests {
         assert_eq!(twice["duplicates_ignored"], 1);
         assert_eq!(once["outcome"], twice["outcome"]);
         assert_eq!(once["outcome"], "receipts_ingested");
+    }
+
+    #[test]
+    fn unit_result_comparison_exchanges_old_and_new_receipts() {
+        let mut project =
+            unit_result_project(vec![unit_result_input(vec![("receipt-1", "passed")])]);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(unit_result_input(vec![
+                    ("receipt-1", "passed"),
+                    ("receipt-2", "failed"),
+                ]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_unit_result_ingestion(1, 2, "unit-001")
+            .unwrap();
+        let reverse = project
+            .compare_unit_result_ingestion(2, 1, "unit-001")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["ingested_count"], 1);
+        assert_eq!(forward["new"]["ingested_count"], 2);
+        assert_eq!(forward["old"]["receipts"][0]["receipt_id"], "receipt-1");
+        assert_eq!(forward["new"]["receipts"][1]["receipt_id"], "receipt-2");
     }
 
     #[test]
