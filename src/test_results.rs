@@ -35,6 +35,38 @@ impl TestResults {
         !self.has_station_identities()
     }
 
+    pub(crate) fn station_identity_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .station_identities
+            .get(name)
+            .ok_or_else(|| format!("unknown station identity record {name:?}"))?;
+        let mut by_identifier: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (station, identifier) in &record.stations {
+            by_identifier.entry(identifier).or_default().push(station);
+        }
+        let duplicate_identifiers: Vec<_> = by_identifier
+            .iter()
+            .filter(|(_, stations)| stations.len() > 1)
+            .map(|(identifier, _)| *identifier)
+            .collect();
+        let stations: Vec<_> = record
+            .stations
+            .iter()
+            .map(|(station, identifier)| {
+                serde_json::json!({"station":station,"identifier":identifier})
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"stations":stations,
+            "duplicate_identifiers":duplicate_identifiers,
+            "outcome":if duplicate_identifiers.is_empty() { "identifiers_distinct" } else { "identifier_conflict" },
+        }))
+    }
+
     pub(crate) fn has_station_identities(&self) -> bool {
         !self.station_identities.is_empty()
     }

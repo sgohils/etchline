@@ -4815,6 +4815,13 @@ impl Project {
             .stimulus_report(revision, name)
     }
 
+    /// Resolve the station identifiers recorded for a production test result.
+    pub fn station_identity_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .station_identity_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -20907,6 +20914,28 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_stations_use_distinct_identifiers() {
+        let distinct = station_identity_project("station-beta");
+        let report = distinct.station_identity_report(1, "incoming").unwrap();
+        assert_eq!(report["duplicate_identifiers"], serde_json::json!([]));
+        assert_eq!(report["outcome"], "identifiers_distinct");
+        assert_eq!(
+            report["stations"],
+            serde_json::json!([
+                {"station":"fct-1","identifier":"station-beta"},
+                {"station":"ict-1","identifier":"station-alpha"},
+            ])
+        );
+        let duplicate = station_identity_project("station-alpha");
+        let conflict = duplicate.station_identity_report(1, "incoming").unwrap();
+        assert_eq!(
+            conflict["duplicate_identifiers"],
+            serde_json::json!(["station-alpha"])
+        );
+        assert_eq!(conflict["outcome"], "identifier_conflict");
     }
 
     #[test]
