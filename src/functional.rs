@@ -13,6 +13,8 @@ pub struct FunctionalFixture {
     stimulus_limits: BTreeMap<String, StimulusLimits>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     measurement_windows: BTreeMap<String, MeasurementWindow>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    retry_rules: BTreeMap<String, RetryRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -39,6 +41,7 @@ impl FunctionalFixture {
         !self.has_resource_bindings()
             && !self.has_stimulus_limits()
             && !self.has_measurement_windows()
+            && !self.has_retry_rules()
     }
 
     pub(crate) fn resource_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -112,6 +115,10 @@ impl FunctionalFixture {
         !self.measurement_windows.is_empty()
     }
 
+    pub(crate) fn has_retry_rules(&self) -> bool {
+        !self.retry_rules.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, binding) in &self.resource_bindings {
             id(name)?;
@@ -124,6 +131,10 @@ impl FunctionalFixture {
         for (name, window) in &self.measurement_windows {
             id(name)?;
             window.validate()?;
+        }
+        for (name, rule) in &self.retry_rules {
+            id(name)?;
+            rule.validate()?;
         }
         Ok(())
     }
@@ -225,6 +236,60 @@ impl SetFunctionalMeasurementWindow {
             .functional_fixture
             .measurement_windows
             .insert(self.id, self.window);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RetryOutcome {
+    Failed,
+    Passed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RetryAttempt {
+    outcome: RetryOutcome,
+    detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RetryRule {
+    attempts: Vec<RetryAttempt>,
+}
+
+impl RetryRule {
+    fn validate(&self) -> Result<()> {
+        if !(1..=8).contains(&self.attempts.len()) {
+            return Err("a functional retry rule requires 1 to 8 attempts".into());
+        }
+        for attempt in &self.attempts {
+            if attempt.detail.is_empty() || attempt.detail.len() > 128 {
+                return Err("functional retry detail must be 1 to 128 bytes".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the ordered attempts recorded for a functional retry rule.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFunctionalRetryRule {
+    id: String,
+    rule: RetryRule,
+}
+
+impl SetFunctionalRetryRule {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.rule.validate()?;
+        board
+            .functional_fixture
+            .retry_rules
+            .insert(self.id, self.rule);
         Ok(())
     }
 }

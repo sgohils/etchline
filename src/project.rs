@@ -227,6 +227,7 @@ const BOUNDARY_SCAN_OUTPUT_STATES_FORMAT: u32 = 205;
 const FUNCTIONAL_RESOURCE_FORMAT: u32 = 206;
 const FUNCTIONAL_STIMULUS_FORMAT: u32 = 207;
 const FUNCTIONAL_WINDOW_FORMAT: u32 = 208;
+const FUNCTIONAL_RETRY_FORMAT: u32 = 209;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -490,6 +491,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FUNCTIONAL_RESOURCE_FORMAT
             | FUNCTIONAL_STIMULUS_FORMAT
             | FUNCTIONAL_WINDOW_FORMAT
+            | FUNCTIONAL_RETRY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -512,7 +514,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 206] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 207] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -696,6 +698,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 206] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FUNCTIONAL_RETRY_FORMAT,
+            "functional_retry_rules",
+            board.functional_fixture.has_retry_rules(),
         ),
         (
             FUNCTIONAL_WINDOW_FORMAT,
@@ -6824,6 +6831,7 @@ impl Project {
                 | FUNCTIONAL_RESOURCE_FORMAT
                 | FUNCTIONAL_STIMULUS_FORMAT
                 | FUNCTIONAL_WINDOW_FORMAT
+                | FUNCTIONAL_RETRY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7115,6 +7123,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FUNCTIONAL_RETRY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.functional_fixture.has_retry_rules())
+        {
+            return Err("functional retry rules require Etchline project format 209".into());
         }
         if project.format < FUNCTIONAL_WINDOW_FORMAT
             && project
@@ -20594,6 +20610,48 @@ mod tests {
             project.functional_window_report(1, "pilot").unwrap(),
             before
         );
+    }
+
+    fn functional_retry_input(name: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_functional_retry_rule","id":name,"rule":{
+            "attempts":[
+                {"outcome":"failed","detail":"probe_no_contact"},
+                {"outcome":"passed","detail":"probe_contact"},
+            ],
+        }})
+    }
+
+    fn functional_retry_project(inputs: Vec<serde_json::Value>) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn functional_retry_rule_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-functional-retry-{}.etch",
+            std::process::id()
+        ));
+        let input = functional_retry_input("pilot");
+        let project = functional_retry_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FUNCTIONAL_RETRY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().functional_fixture).unwrap();
+        assert_eq!(inputs["retry_rules"]["pilot"], input["rule"]);
+        assert_eq!(
+            inputs["retry_rules"]["pilot"]["attempts"][0]["outcome"],
+            "failed"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

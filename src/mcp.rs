@@ -768,6 +768,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","states"]),
+        edit("set_functional_retry_rule",json!({
+            "id":name,"rule":{"type":"object","additionalProperties":false,
+                "required":["attempts"],"properties":{
+                    "attempts":{"type":"array","minItems":1,"maxItems":8,"items":{
+                        "type":"object","additionalProperties":false,"required":["outcome","detail"],
+                        "properties":{"outcome":{"enum":["failed","passed"]},
+                            "detail":{"type":"string","minLength":1,"maxLength":128}}
+                    }}
+                }
+            }
+        }), &["id","rule"]),
         edit("set_functional_measurement_window",json!({
             "id":name,"window":{"type":"object","additionalProperties":false,
                 "required":["channel","minimum_mv","maximum_mv","reading_mv"],"properties":{
