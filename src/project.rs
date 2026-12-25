@@ -4671,6 +4671,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Calculate the data length including one bit for each bypassed device.
+    pub fn boundary_scan_bypass_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .boundary_scan
+            .bypass_report(revision, name)
+    }
+
     /// Compare instruction register widths and totals across two saved revisions.
     pub fn compare_boundary_scan_instruction_lengths(
         &self,
@@ -20225,6 +20236,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_bypassed_boundary_scan_device_adds_one_data_bit() {
+        let project = boundary_scan_bypass_project(vec![boundary_scan_bypass_input("mixed", 12)]);
+        let report = project.boundary_scan_bypass_report(2, "mixed").unwrap();
+        assert_eq!(
+            report["devices"],
+            serde_json::json!([
+                {"component":"U1","mode":"register","data_bits":12,"offset_bits":0},
+                {"component":"U2","mode":"bypass","data_bits":1,"offset_bits":12},
+            ])
+        );
+        assert_eq!(report["bypass_bits"], 1);
+        assert_eq!(report["total_data_bits"], 13);
     }
 
     #[test]
