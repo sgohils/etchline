@@ -11409,3 +11409,25 @@ fn cli_camera_field_coverage_reports_the_required_views() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_camera_field_coverage_is_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("aoi-a.etch");
+    let second = workspace.join("aoi-b.etch");
+    write_camera_project(&first, 200, 10);
+    write_camera_project(&second, 100, 10);
+    let a = inspect_camera_coverage(&first);
+    let b = inspect_camera_coverage(&second);
+    assert_eq!(a["coverage_id"], b["coverage_id"]);
+    assert_eq!(a["panel_width_mm"], json!(200));
+    assert_eq!(b["panel_width_mm"], json!(100));
+    assert_eq!(a["views_required"], json!(2));
+    assert_eq!(b["views_required"], json!(1));
+    assert_eq!(a["outcome"], "overlapping_views");
+    assert_eq!(b["outcome"], "single_view");
+    assert_eq!(inspect_camera_coverage(&first), a);
+    assert_eq!(inspect_camera_coverage(&second), b);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
