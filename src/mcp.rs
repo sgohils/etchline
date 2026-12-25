@@ -845,6 +845,21 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_soak_duration",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["zone","soak_low_c","soak_high_c","first_segment_s",
+                    "excursion_c","excursion_s","second_segment_s"],
+                "properties":{
+                    "zone":name,
+                    "soak_low_c":{"type":"integer","minimum":0,"maximum":1000},
+                    "soak_high_c":{"type":"integer","minimum":1,"maximum":1000},
+                    "first_segment_s":{"type":"integer","minimum":1,"maximum":3600},
+                    "excursion_c":{"type":"integer","minimum":0,"maximum":1000},
+                    "excursion_s":{"type":"integer","minimum":1,"maximum":3600},
+                    "second_segment_s":{"type":"integer","minimum":1,"maximum":3600}
+                }
+            }
+        }), &["id","record"]),
         edit("set_ramp_rate_limit",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["zone","start_c","end_c","duration_s","max_rise_c_per_s"],

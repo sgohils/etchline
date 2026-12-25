@@ -11,6 +11,8 @@ pub struct ReflowFixture {
     thermocouples: BTreeMap<String, ThermocoupleAssignment>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     ramp_limits: BTreeMap<String, RampRateLimit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    soaks: BTreeMap<String, SoakDuration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,7 @@ impl ThermocoupleAssignment {
 
 impl ReflowFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_thermocouples() && !self.has_ramp_rate_limits()
+        !self.has_thermocouples() && !self.has_ramp_rate_limits() && !self.has_soak_durations()
     }
 
     pub(crate) fn thermocouple_report(
@@ -77,12 +79,20 @@ impl ReflowFixture {
         !self.ramp_limits.is_empty()
     }
 
+    pub(crate) fn has_soak_durations(&self) -> bool {
+        !self.soaks.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.thermocouples {
             id(name)?;
             record.validate(board)?;
         }
         for (name, record) in &self.ramp_limits {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.soaks {
             id(name)?;
             record.validate()?;
         }
@@ -155,6 +165,56 @@ impl SetRampRateLimit {
             .reflow_fixture
             .ramp_limits
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SoakDuration {
+    zone: String,
+    soak_low_c: u32,
+    soak_high_c: u32,
+    first_segment_s: u32,
+    excursion_c: u32,
+    excursion_s: u32,
+    second_segment_s: u32,
+}
+
+impl SoakDuration {
+    fn validate(&self) -> Result<()> {
+        id(&self.zone)?;
+        if self.soak_low_c >= self.soak_high_c {
+            return Err("soak low temperature must be below its high temperature".into());
+        }
+        if self.soak_high_c > 1000 || self.excursion_c > 1000 {
+            return Err("soak temperatures must be at most 1000 degrees Celsius".into());
+        }
+        if !(1..=3600).contains(&self.first_segment_s)
+            || !(1..=3600).contains(&self.second_segment_s)
+        {
+            return Err("soak segments must be 1 to 3600 seconds".into());
+        }
+        if !(1..=3600).contains(&self.excursion_s) {
+            return Err("soak excursion must be 1 to 3600 seconds".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a reflow soak interval and its excursion sample.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSoakDuration {
+    id: String,
+    record: SoakDuration,
+}
+
+impl SetSoakDuration {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.reflow_fixture.soaks.insert(self.id, self.record);
         Ok(())
     }
 }

@@ -246,6 +246,7 @@ const PRINTING_IMBALANCE_FORMAT: u32 = 224;
 const PRINTING_INSPECTION_FORMAT: u32 = 225;
 const REFLOW_THERMOCOUPLE_FORMAT: u32 = 226;
 const REFLOW_RAMP_FORMAT: u32 = 227;
+const REFLOW_SOAK_FORMAT: u32 = 228;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -528,6 +529,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PRINTING_INSPECTION_FORMAT
             | REFLOW_THERMOCOUPLE_FORMAT
             | REFLOW_RAMP_FORMAT
+            | REFLOW_SOAK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -550,7 +552,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 225] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 226] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -769,6 +771,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 225] {
             REFLOW_RAMP_FORMAT,
             "reflow_ramp_rate_limits",
             board.reflow_fixture.has_ramp_rate_limits(),
+        ),
+        (
+            REFLOW_SOAK_FORMAT,
+            "reflow_soak_duration",
+            board.reflow_fixture.has_soak_durations(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7351,6 +7358,7 @@ impl Project {
                 | PRINTING_INSPECTION_FORMAT
                 | REFLOW_THERMOCOUPLE_FORMAT
                 | REFLOW_RAMP_FORMAT
+                | REFLOW_SOAK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7642,6 +7650,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REFLOW_SOAK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reflow_fixture.has_soak_durations())
+        {
+            return Err("reflow soak duration requires Etchline project format 228".into());
         }
         if project.format < REFLOW_RAMP_FORMAT
             && project
@@ -22765,6 +22781,42 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
         assert_eq!(inputs["ramp_limits"]["ramp-1"], input["record"]);
         assert_eq!(inputs["ramp_limits"]["ramp-1"]["max_rise_c_per_s"], 15);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn soak_input_with_excursion(second_segment_s: u32, excursion_c: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_soak_duration","id":"soak-1","record":{
+            "zone":"zone-a","soak_low_c":150,"soak_high_c":180,
+            "first_segment_s":20,"excursion_c":excursion_c,"excursion_s":3,
+            "second_segment_s":second_segment_s,
+        }})
+    }
+
+    fn soak_project_with_excursion(second_segment_s: u32, excursion_c: u32) -> Project {
+        let input = soak_input_with_excursion(second_segment_s, excursion_c);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn soak_duration_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-soak-duration-{}.etch",
+            std::process::id()
+        ));
+        let input = soak_input_with_excursion(30, 200);
+        let project = soak_project_with_excursion(30, 200);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REFLOW_SOAK_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reflow_fixture).unwrap();
+        assert_eq!(inputs["soaks"]["soak-1"], input["record"]);
+        assert_eq!(inputs["soaks"]["soak-1"]["second_segment_s"], 30);
         fs::remove_file(path).unwrap();
     }
 
