@@ -4949,6 +4949,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve which reels claim each feeder slot.
+    pub fn feeder_slot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .line_fixture
+            .feeder_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21468,6 +21475,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_reels_cannot_occupy_one_slot() {
+        let conflict = feeder_slot_project("slot-1");
+        let report = conflict.feeder_slot_report(1, "pilot").unwrap();
+        assert_eq!(report["contested_slots"], serde_json::json!(["slot-1"]));
+        assert_eq!(report["outcome"], "slot_conflict");
+        assert_eq!(
+            report["reels"][0],
+            serde_json::json!({"reel":"reel-1","slot":"slot-1"})
+        );
+        let distinct = feeder_slot_project("slot-2");
+        let available = distinct.feeder_slot_report(1, "pilot").unwrap();
+        assert_eq!(available["contested_slots"], serde_json::json!([]));
+        assert_eq!(available["outcome"], "slots_available");
     }
 
     #[test]

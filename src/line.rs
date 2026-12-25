@@ -35,6 +35,32 @@ impl LineFixture {
         !self.has_feeder_slots()
     }
 
+    pub(crate) fn feeder_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let assignment = self
+            .feeder_slots
+            .get(name)
+            .ok_or_else(|| format!("unknown feeder slot assignment {name:?}"))?;
+        let mut by_slot: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (reel, slot) in &assignment.reels {
+            by_slot.entry(slot).or_default().push(reel);
+        }
+        let contested: Vec<_> = by_slot
+            .iter()
+            .filter(|(_, reels)| reels.len() > 1)
+            .map(|(slot, _)| *slot)
+            .collect();
+        let reels: Vec<_> = assignment
+            .reels
+            .iter()
+            .map(|(reel, slot)| serde_json::json!({"reel":reel,"slot":slot}))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"assignment_id":name,"inputs":assignment,"reels":reels,
+            "contested_slots":contested,
+            "outcome":if contested.is_empty() { "slots_available" } else { "slot_conflict" },
+        }))
+    }
+
     pub(crate) fn has_feeder_slots(&self) -> bool {
         !self.feeder_slots.is_empty()
     }
