@@ -11359,3 +11359,53 @@ fn peak_temperature_review_archive_reopens_with_the_lowest_ceiling() {
     assert_eq!(report["outcome"], "ceiling_exceeded");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_camera_project(path: &std::path::Path, panel_width_mm: u32, overlap_mm: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_camera_field_coverage","id":"coverage-1","record":{
+                "panel":"panel-a","panel_width_mm":panel_width_mm,
+                "field_width_mm":120,"overlap_mm":overlap_mm,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_camera_coverage(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["camera-field-coverage", "1", "coverage-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_camera_field_coverage_reports_the_required_views() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("aoi.etch");
+    write_camera_project(&path, 200, 10);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_camera_coverage(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["coverage_id"], "coverage-1");
+    assert_eq!(report["inputs"]["panel"], "panel-a");
+    assert_eq!(report["panel_width_mm"], 200);
+    assert_eq!(report["field_width_mm"], 120);
+    assert_eq!(report["overlap_mm"], json!(10));
+    assert_eq!(report["views_required"], 2);
+    assert_eq!(report["outcome"], "overlapping_views");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
