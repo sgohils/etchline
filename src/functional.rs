@@ -35,6 +35,32 @@ impl FunctionalFixture {
         !self.has_resource_bindings()
     }
 
+    pub(crate) fn resource_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let binding = self
+            .resource_bindings
+            .get(name)
+            .ok_or_else(|| format!("unknown functional resource binding {name:?}"))?;
+        let mut contenders: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (step, resource) in &binding.steps {
+            contenders.entry(resource).or_default().push(step);
+        }
+        let contested: Vec<_> = contenders
+            .iter()
+            .filter(|(_, steps)| steps.len() > 1)
+            .map(|(resource, _)| *resource)
+            .collect();
+        let steps: Vec<_> = binding
+            .steps
+            .iter()
+            .map(|(step, resource)| serde_json::json!({"step":step,"resource":resource}))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"binding_id":name,"inputs":binding,"steps":steps,
+            "contested_resources":contested,
+            "outcome":if contested.is_empty() { "resources_available" } else { "resource_conflict" },
+        }))
+    }
+
     pub(crate) fn has_resource_bindings(&self) -> bool {
         !self.resource_bindings.is_empty()
     }

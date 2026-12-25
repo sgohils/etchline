@@ -4685,6 +4685,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the meter claimed by each simultaneous functional step.
+    pub fn functional_resource_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .functional_fixture
+            .resource_report(revision, name)
+    }
+
     /// Resolve scan output states into a safe drive vector or withhold it.
     pub fn boundary_scan_output_states_report(
         &self,
@@ -20350,6 +20361,27 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_simultaneous_steps_compete_for_one_meter() {
+        let mut separate = functional_resource_input("pilot");
+        separate["binding"]["steps"]["step-b"] = serde_json::json!("meter-2");
+        let shared = functional_resource_project(vec![functional_resource_input("pilot")]);
+        let report = shared.functional_resource_report(1, "pilot").unwrap();
+        assert_eq!(
+            report["contested_resources"],
+            serde_json::json!(["meter-1"])
+        );
+        assert_eq!(report["outcome"], "resource_conflict");
+        assert_eq!(
+            report["steps"][0],
+            serde_json::json!({"step":"step-a","resource":"meter-1"})
+        );
+        let distinct = functional_resource_project(vec![separate]);
+        let available = distinct.functional_resource_report(1, "pilot").unwrap();
+        assert_eq!(available["contested_resources"], serde_json::json!([]));
+        assert_eq!(available["outcome"], "resources_available");
     }
 
     #[test]
