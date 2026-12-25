@@ -11,6 +11,8 @@ pub struct FunctionalFixture {
     resource_bindings: BTreeMap<String, ResourceBinding>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     stimulus_limits: BTreeMap<String, StimulusLimits>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    measurement_windows: BTreeMap<String, MeasurementWindow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,9 @@ impl ResourceBinding {
 
 impl FunctionalFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_resource_bindings() && !self.has_stimulus_limits()
+        !self.has_resource_bindings()
+            && !self.has_stimulus_limits()
+            && !self.has_measurement_windows()
     }
 
     pub(crate) fn resource_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -85,6 +89,10 @@ impl FunctionalFixture {
         !self.stimulus_limits.is_empty()
     }
 
+    pub(crate) fn has_measurement_windows(&self) -> bool {
+        !self.measurement_windows.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, binding) in &self.resource_bindings {
             id(name)?;
@@ -93,6 +101,10 @@ impl FunctionalFixture {
         for (name, limits) in &self.stimulus_limits {
             id(name)?;
             limits.validate(board)?;
+        }
+        for (name, window) in &self.measurement_windows {
+            id(name)?;
+            window.validate()?;
         }
         Ok(())
     }
@@ -155,6 +167,45 @@ impl SetFunctionalStimulusLimit {
             .functional_fixture
             .stimulus_limits
             .insert(self.id, self.limits);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MeasurementWindow {
+    channel: String,
+    minimum_mv: u32,
+    maximum_mv: u32,
+    reading_mv: u32,
+}
+
+impl MeasurementWindow {
+    fn validate(&self) -> Result<()> {
+        id(&self.channel)?;
+        if self.minimum_mv > self.maximum_mv {
+            return Err("functional measurement window minimum exceeds maximum".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store a functional measurement window and the reading to judge against it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFunctionalMeasurementWindow {
+    id: String,
+    window: MeasurementWindow,
+}
+
+impl SetFunctionalMeasurementWindow {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.window.validate()?;
+        board
+            .functional_fixture
+            .measurement_windows
+            .insert(self.id, self.window);
         Ok(())
     }
 }

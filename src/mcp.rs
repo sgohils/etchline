@@ -768,6 +768,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","states"]),
+        edit("set_functional_measurement_window",json!({
+            "id":name,"window":{"type":"object","additionalProperties":false,
+                "required":["channel","minimum_mv","maximum_mv","reading_mv"],"properties":{
+                    "channel":name,
+                    "minimum_mv":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "maximum_mv":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "reading_mv":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                }
+            }
+        }), &["id","window"]),
         edit("set_functional_stimulus_limit",json!({
             "id":name,"limits":{"type":"object","additionalProperties":false,
                 "required":["pad","maximum_mv","requested_mv"],"properties":{

@@ -226,6 +226,7 @@ const BOUNDARY_SCAN_BYPASS_FORMAT: u32 = 204;
 const BOUNDARY_SCAN_OUTPUT_STATES_FORMAT: u32 = 205;
 const FUNCTIONAL_RESOURCE_FORMAT: u32 = 206;
 const FUNCTIONAL_STIMULUS_FORMAT: u32 = 207;
+const FUNCTIONAL_WINDOW_FORMAT: u32 = 208;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -488,6 +489,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
             | FUNCTIONAL_RESOURCE_FORMAT
             | FUNCTIONAL_STIMULUS_FORMAT
+            | FUNCTIONAL_WINDOW_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -510,7 +512,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 205] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 206] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -694,6 +696,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 205] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FUNCTIONAL_WINDOW_FORMAT,
+            "functional_measurement_windows",
+            board.functional_fixture.has_measurement_windows(),
         ),
         (
             FUNCTIONAL_STIMULUS_FORMAT,
@@ -6797,6 +6804,7 @@ impl Project {
                 | BOUNDARY_SCAN_OUTPUT_STATES_FORMAT
                 | FUNCTIONAL_RESOURCE_FORMAT
                 | FUNCTIONAL_STIMULUS_FORMAT
+                | FUNCTIONAL_WINDOW_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7088,6 +7096,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FUNCTIONAL_WINDOW_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.functional_fixture.has_measurement_windows())
+        {
+            return Err(
+                "functional measurement windows require Etchline project format 208".into(),
+            );
         }
         if project.format < FUNCTIONAL_STIMULUS_FORMAT
             && project
@@ -20473,6 +20491,41 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn functional_window_input(reading_mv: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_functional_measurement_window","id":"pilot","window":{
+            "channel":"output-a","minimum_mv":900,"maximum_mv":3300,"reading_mv":reading_mv,
+        }})
+    }
+
+    fn functional_window_project(reading_mv: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(functional_window_input(reading_mv))?;
+                crate::model::edit(board, input, crate::parts::get)?;
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn functional_measurement_window_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-functional-window-{}.etch",
+            std::process::id()
+        ));
+        let input = functional_window_input(3300);
+        let project = functional_window_project(3300);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FUNCTIONAL_WINDOW_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().functional_fixture).unwrap();
+        assert_eq!(inputs["measurement_windows"]["pilot"], input["window"]);
+        assert_eq!(inputs["measurement_windows"]["pilot"]["maximum_mv"], 3300);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
