@@ -4988,6 +4988,18 @@ impl Project {
             .reel_offset_report(revision, name)
     }
 
+    /// Compare a reel orientation offset and its pickup angle across two revisions.
+    pub fn compare_reel_orientation_offsets(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "offset_id":name,"old":self.reel_offset_report(old,name)?,"new":self.reel_offset_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -21670,6 +21682,29 @@ mod tests {
         let full = reel_offset_project(3);
         let wrapped = full.reel_offset_report(1, "reel-8").unwrap();
         assert_eq!(wrapped["angle_degrees"], 300);
+    }
+
+    #[test]
+    fn reel_offset_comparison_exchanges_old_and_new_values() {
+        let mut project = reel_offset_project(0);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(reel_offset_input(1))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_reel_orientation_offsets(1, 2, "reel-8")
+            .unwrap();
+        let reverse = project
+            .compare_reel_orientation_offsets(2, 1, "reel-8")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["quarter_turns"], 0);
+        assert_eq!(forward["new"]["quarter_turns"], 1);
+        assert_eq!(forward["old"]["angle_degrees"], 30);
+        assert_eq!(forward["new"]["angle_degrees"], 120);
     }
 
     #[test]
