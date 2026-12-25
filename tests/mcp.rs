@@ -3767,3 +3767,37 @@ fn mcp_calibration_expiry_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_line_nozzle_compatibility_reports_each_requested_revision() {
+    let dir = temporary("line-nozzle");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let check = |package_size_mm, nozzle_capacity_mm| {
+        json!({
+            "op":"set_nozzle_compatibility","id":"nozzle-check","record":{
+                "package":"qfn-32","nozzle":"nz-01",
+                "package_size_mm":package_size_mm,"nozzle_capacity_mm":nozzle_capacity_mm,
+            }
+        })
+    };
+    session.tool("apply", json!({"revision":0,"edits":[check(60,12)]}));
+    session.tool("apply", json!({"revision":1,"edits":[check(10,12)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, package_size, shortfall, outcome) in [
+        (1, 60, 48, "nozzle_too_small"),
+        (2, 10, 0, "nozzle_compatible"),
+    ] {
+        let (report, _) = session.tool("tx",json!({
+            "action":"line_nozzle_compatibility","revision":revision,"compatibility_id":"nozzle-check",
+        }));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["check_id"], "nozzle-check");
+        assert_eq!(report["inputs"]["package_size_mm"], package_size);
+        assert_eq!(report["shortfall_mm"], shortfall);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

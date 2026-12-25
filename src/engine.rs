@@ -401,6 +401,10 @@ enum Transaction {
         revision: u64,
         record_id: String,
     },
+    LineNozzleCompatibility {
+        revision: u64,
+        compatibility_id: String,
+    },
     FunctionalStimulusLimit {
         revision: u64,
         limit_id: String,
@@ -1863,6 +1867,7 @@ impl Engine {
                             | Transaction::BoundaryScanChain { .. }
                             | Transaction::FlyingProbeLift { .. }
                             | Transaction::CalibrationExpiry { .. }
+                            | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::FunctionalStimulusLimit { .. }
                             | Transaction::FixtureSpringTravel { .. }
                             | Transaction::ProbeTipClearance { .. }
@@ -1969,6 +1974,12 @@ impl Engine {
                                 record_id,
                             } => {
                                 return p.calibration_expiry_report(revision, &record_id);
+                            }
+                            Transaction::LineNozzleCompatibility {
+                                revision,
+                                compatibility_id,
+                            } => {
+                                return p.nozzle_compatibility_report(revision, &compatibility_id);
                             }
                             Transaction::FunctionalStimulusLimit { revision, limit_id } => {
                                 return p.functional_stimulus_report(revision, &limit_id);
