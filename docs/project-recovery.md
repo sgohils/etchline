@@ -1509,3 +1509,40 @@ with ZipFile("printing.zip") as evidence:
     assert json.loads(evidence.read("printing-outcome.json")) == report
 PYTHON
 ```
+
+## Keep a reflow profile below the lowest component ceiling
+
+A peak temperature review compares the measured reflow peak against the
+ceilings of every component on the board. The lowest ceiling governs, and
+the archived evidence preserves both the source revision and the outcome.
+
+```sh etchline-verify
+cat > reflow.json <<'JSON'
+[
+  {"op":"set_peak_temperature_review","id":"peak-1","record":{
+    "profile":"profile-a","measured_peak_c":245,
+    "ceilings":[
+      {"component":"U1","ceiling_c":260},
+      {"component":"U2","ceiling_c":240},
+      {"component":"U3","ceiling_c":250}
+    ]
+  }}
+]
+JSON
+etchline apply reflow.etch 0 reflow.json
+etchline tx reflow.etch peak-temperature-review 1 peak-1 reflow-evidence.zip > reflow-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("reflow-report.json").read_text())
+assert report["review_id"] == "peak-1"
+assert report["governing_component"] == "U2"
+assert report["lowest_ceiling_c"] == 240
+assert report["outcome"] == "ceiling_exceeded"
+with ZipFile("reflow-evidence.zip") as evidence:
+    assert json.loads(evidence.read("reflow-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("reflow-outcome.json")) == report
+PYTHON
+```
