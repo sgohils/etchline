@@ -1411,3 +1411,34 @@ with ZipFile("cleanup.zip") as evidence:
     assert json.loads(evidence.read("functional-cleanup-outcome.json")) == report
 PYTHON
 ```
+
+## Follow a repaired unit through both test runs
+
+A retest lineage record links the unit serial to its original run and the run
+that verified the repair. The report and the archived evidence identify both
+runs without modifying the project revision.
+
+```sh etchline-verify
+cat > retest.json <<'JSON'
+[
+  {"op":"set_retest_lineage","id":"repair-1","record":{
+    "unit_serial":"unit-042","original_run":"run-100","retest_run":"run-205"
+  }}
+]
+JSON
+etchline apply retests.etch 0 retest.json
+etchline tx retests.etch test-results-retest 1 repair-1 retests.zip > retest-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("retest-report.json").read_text())
+assert report["record_id"] == "repair-1"
+assert report["outcome"] == "runs_linked"
+assert [run["run_id"] for run in report["runs"]] == ["run-100", "run-205"]
+with ZipFile("retests.zip") as evidence:
+    assert json.loads(evidence.read("test-results-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("test-results-outcome.json")) == report
+PYTHON
+```
