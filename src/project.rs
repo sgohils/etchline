@@ -5138,6 +5138,13 @@ impl Project {
         }))
     }
 
+    /// Flag a pad whose deposit is smaller than its paired pad.
+    pub fn deposit_imbalance_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .printing_fixture
+            .deposit_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -22363,6 +22370,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn one_undersized_deposit_flags_a_paired_pad() {
+        let project = deposit_imbalance_project(100, 250);
+        let report = project.deposit_imbalance_report(1, "pair-1").unwrap();
+        assert_eq!(report["pad"], "P1.POS");
+        assert_eq!(report["paired_pad"], "P1.GND");
+        assert_eq!(report["flagged_pad"], "P1.POS");
+        assert_eq!(report["outcome"], "under_deposit");
+        let reversed = deposit_imbalance_project(250, 100);
+        let mirrored = reversed.deposit_imbalance_report(1, "pair-1").unwrap();
+        assert_eq!(mirrored["flagged_pad"], "P1.GND");
+        assert_eq!(mirrored["outcome"], "under_deposit");
+        let balanced = deposit_imbalance_project(200, 200);
+        let accepted = balanced.deposit_imbalance_report(1, "pair-1").unwrap();
+        assert!(accepted["flagged_pad"].is_null());
+        assert_eq!(accepted["outcome"], "deposits_balanced");
     }
 
     #[test]

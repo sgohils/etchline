@@ -116,6 +116,26 @@ impl PrintingFixture {
         !self.transfer_efficiencies.is_empty()
     }
 
+    pub(crate) fn deposit_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .deposit_imbalances
+            .get(name)
+            .ok_or_else(|| format!("unknown deposit imbalance record {name:?}"))?;
+        let flagged_pad = if record.deposit_nl < record.paired_deposit_nl {
+            Some(&record.pad)
+        } else if record.paired_deposit_nl < record.deposit_nl {
+            Some(&record.paired_pad)
+        } else {
+            None
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "pad":record.pad,"paired_pad":record.paired_pad,
+            "flagged_pad":flagged_pad,
+            "outcome":if flagged_pad.is_some() { "under_deposit" } else { "deposits_balanced" },
+        }))
+    }
+
     pub(crate) fn has_deposit_imbalances(&self) -> bool {
         !self.deposit_imbalances.is_empty()
     }
