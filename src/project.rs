@@ -21824,6 +21824,37 @@ mod tests {
     }
 
     #[test]
+    fn tray_pocket_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = vec![tray_pocket_input(4, 4), tray_pocket_input(7, 8)];
+            records[1]["id"] = serde_json::json!("tray-2");
+            records[1]["record"]["tray"] = serde_json::json!("tray-2");
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in records {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.line_tray_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "tray-1");
+            assert_eq!(report["findings"][1]["record_id"], "tray-2");
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn tray_pocket_index_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-tray-pocket-{}.etch", std::process::id()));
