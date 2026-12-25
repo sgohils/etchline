@@ -71,6 +71,30 @@ impl AoiFixture {
         !self.camera_coverages.is_empty()
     }
 
+    pub(crate) fn polarity_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .polarity_regions
+            .get(name)
+            .ok_or_else(|| format!("unknown polarity inspection region {name:?}"))?;
+        let base_mark = format!("cathode_{}", record.base_side);
+        let expected_side = if record.mirrored {
+            match record.base_side.as_str() {
+                "left" => "right",
+                _ => "left",
+            }
+        } else {
+            record.base_side.as_str()
+        };
+        let expected_mark = format!("cathode_{expected_side}");
+        Ok(serde_json::json!({
+            "revision":revision,"region_id":name,"inputs":record,
+            "region":record.region,"diode":record.diode,
+            "base_mark":base_mark,"expected_mark":expected_mark,
+            "mirrored":record.mirrored,
+            "outcome":if record.mirrored { "mark_flipped" } else { "mark_expected" },
+        }))
+    }
+
     pub(crate) fn has_polarity_regions(&self) -> bool {
         !self.polarity_regions.is_empty()
     }

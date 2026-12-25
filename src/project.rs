@@ -5359,6 +5359,13 @@ impl Project {
             .camera_report(revision, name)
     }
 
+    /// Resolve a diode polarity inspection region and its expected mark.
+    pub fn polarity_region_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .aoi_fixture
+            .polarity_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23259,6 +23266,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_mirrored_diode_flips_its_expected_mark() {
+        let normal = polarity_project(false);
+        let report = normal.polarity_region_report(1, "polarity-1").unwrap();
+        assert_eq!(report["diode"], "D1");
+        assert_eq!(report["base_mark"], "cathode_left");
+        assert_eq!(report["expected_mark"], "cathode_left");
+        assert_eq!(report["outcome"], "mark_expected");
+        let mirrored = polarity_project(true);
+        let flipped = mirrored.polarity_region_report(1, "polarity-1").unwrap();
+        assert_eq!(flipped["base_mark"], "cathode_left");
+        assert_eq!(flipped["expected_mark"], "cathode_right");
+        assert_eq!(flipped["outcome"], "mark_flipped");
+        assert_ne!(flipped["expected_mark"], report["expected_mark"]);
     }
 
     #[test]
