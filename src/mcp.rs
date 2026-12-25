@@ -807,6 +807,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_calibration_expiry",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["calibration_day","valid_days","measurement_day"],"properties":{
+                    "calibration_day":{"type":"integer","minimum":0,"maximum":1000000},
+                    "valid_days":{"type":"integer","minimum":1,"maximum":3650},
+                    "measurement_day":{"type":"integer","minimum":0,"maximum":1000000},
+                }
+            }
+        }), &["id","record"]),
         edit("set_station_identity",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["stations"],"properties":{

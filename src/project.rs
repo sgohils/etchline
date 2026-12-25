@@ -230,6 +230,7 @@ const FUNCTIONAL_WINDOW_FORMAT: u32 = 208;
 const FUNCTIONAL_RETRY_FORMAT: u32 = 209;
 const FUNCTIONAL_CLEANUP_FORMAT: u32 = 210;
 const TEST_RESULT_STATION_FORMAT: u32 = 211;
+const TEST_RESULT_CALIBRATION_FORMAT: u32 = 212;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -496,6 +497,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FUNCTIONAL_RETRY_FORMAT
             | FUNCTIONAL_CLEANUP_FORMAT
             | TEST_RESULT_STATION_FORMAT
+            | TEST_RESULT_CALIBRATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -518,7 +520,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 209] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 210] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -702,6 +704,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 209] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TEST_RESULT_CALIBRATION_FORMAT,
+            "test_result_calibration_expiries",
+            board.test_results.has_calibration_expiries(),
         ),
         (
             TEST_RESULT_STATION_FORMAT,
@@ -6921,6 +6928,7 @@ impl Project {
                 | FUNCTIONAL_RETRY_FORMAT
                 | FUNCTIONAL_CLEANUP_FORMAT
                 | TEST_RESULT_STATION_FORMAT
+                | TEST_RESULT_CALIBRATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7212,6 +7220,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TEST_RESULT_CALIBRATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_calibration_expiries())
+        {
+            return Err(
+                "test result calibration expiry requires Etchline project format 212".into(),
+            );
         }
         if project.format < TEST_RESULT_STATION_FORMAT
             && project
@@ -20936,6 +20954,44 @@ mod tests {
             serde_json::json!(["station-alpha"])
         );
         assert_eq!(conflict["outcome"], "identifier_conflict");
+    }
+
+    fn calibration_expiry_input(measurement_day: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_calibration_expiry","id":"meter-7","record":{
+            "calibration_day":10,"valid_days":30,"measurement_day":measurement_day,
+        }})
+    }
+
+    fn calibration_expiry_project(measurement_day: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(calibration_expiry_input(measurement_day))?;
+                crate::model::edit(board, input, crate::parts::get)?;
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn calibration_expiry_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-calibration-expiry-{}.etch",
+            std::process::id()
+        ));
+        let input = calibration_expiry_input(45);
+        let project = calibration_expiry_project(45);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TEST_RESULT_CALIBRATION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_results).unwrap();
+        assert_eq!(inputs["calibration_expiries"]["meter-7"], input["record"]);
+        assert_eq!(
+            inputs["calibration_expiries"]["meter-7"]["measurement_day"],
+            45
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

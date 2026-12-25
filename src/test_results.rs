@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct TestResults {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     station_identities: BTreeMap<String, StationIdentity>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    calibration_expiries: BTreeMap<String, CalibrationExpiry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,7 +34,7 @@ impl StationIdentity {
 
 impl TestResults {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_station_identities()
+        !self.has_station_identities() && !self.has_calibration_expiries()
     }
 
     pub(crate) fn station_identity_report(
@@ -71,8 +73,16 @@ impl TestResults {
         !self.station_identities.is_empty()
     }
 
+    pub(crate) fn has_calibration_expiries(&self) -> bool {
+        !self.calibration_expiries.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.station_identities {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.calibration_expiries {
             id(name)?;
             record.validate()?;
         }
@@ -95,6 +105,49 @@ impl SetStationIdentity {
         board
             .test_results
             .station_identities
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CalibrationExpiry {
+    calibration_day: u32,
+    valid_days: u32,
+    measurement_day: u32,
+}
+
+impl CalibrationExpiry {
+    fn validate(&self) -> Result<()> {
+        if !(1..=3650).contains(&self.valid_days) {
+            return Err("calibration valid_days must be 1 to 3650 days".into());
+        }
+        if self.calibration_day > 1_000_000 || self.measurement_day > 1_000_000 {
+            return Err("calibration days must not exceed 1000000".into());
+        }
+        if self.measurement_day < self.calibration_day {
+            return Err("calibration measurement day cannot precede calibration".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the calibration date, validity period and measurement day.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCalibrationExpiry {
+    id: String,
+    record: CalibrationExpiry,
+}
+
+impl SetCalibrationExpiry {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .calibration_expiries
             .insert(self.id, self.record);
         Ok(())
     }
