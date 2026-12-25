@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_squeegee_travel_limit",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["frame","start_mm","stroke_mm","frame_edge_mm"],"properties":{
+                    "frame":name,
+                    "start_mm":{"type":"integer","minimum":0,"maximum":999},
+                    "stroke_mm":{"type":"integer","minimum":1,"maximum":1000},
+                    "frame_edge_mm":{"type":"integer","minimum":1,"maximum":1000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_feeder_slot_assignment",json!({
             "id":name,"assignment":{"type":"object","additionalProperties":false,
                 "required":["reels"],"properties":{

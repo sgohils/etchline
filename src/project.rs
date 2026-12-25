@@ -239,6 +239,7 @@ const LINE_NOZZLE_FORMAT: u32 = 217;
 const LINE_REEL_FORMAT: u32 = 218;
 const LINE_TRAY_FORMAT: u32 = 219;
 const LINE_CHANGEOVER_FORMAT: u32 = 220;
+const PRINTING_SQUEEGEE_FORMAT: u32 = 221;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -514,6 +515,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LINE_REEL_FORMAT
             | LINE_TRAY_FORMAT
             | LINE_CHANGEOVER_FORMAT
+            | PRINTING_SQUEEGEE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -536,7 +538,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 218] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 219] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -720,6 +722,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 218] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PRINTING_SQUEEGEE_FORMAT,
+            "printing_squeegee_travel_limits",
+            board.printing_fixture.has_squeegee_limits(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -6663,6 +6670,7 @@ impl Project {
         board.functional_fixture.validate(&board)?;
         board.test_results.validate(&board)?;
         board.line_fixture.validate(&board)?;
+        board.printing_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7182,6 +7190,7 @@ impl Project {
                 | LINE_REEL_FORMAT
                 | LINE_TRAY_FORMAT
                 | LINE_CHANGEOVER_FORMAT
+                | PRINTING_SQUEEGEE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7473,6 +7482,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PRINTING_SQUEEGEE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.printing_fixture.has_squeegee_limits())
+        {
+            return Err(
+                "printing squeegee travel limits require Etchline project format 221".into(),
+            );
         }
         if project.format < LINE_CHANGEOVER_FORMAT
             && project
@@ -9142,6 +9161,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.functional_fixture.validate(board)?;
     board.test_results.validate(board)?;
     board.line_fixture.validate(board)?;
+    board.printing_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -21984,6 +22004,43 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().line_fixture).unwrap();
         assert_eq!(inputs["feeder_slots"]["pilot"], input["assignment"]);
         assert_eq!(inputs["feeder_slots"]["pilot"]["reels"]["reel-2"], "slot-2");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn squeegee_limit_input(stroke_mm: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_squeegee_travel_limit","id":"squeegee-1","record":{
+            "frame":"frame-a","start_mm":70,"stroke_mm":stroke_mm,"frame_edge_mm":100,
+        }})
+    }
+
+    fn squeegee_limit_project(stroke_mm: u32) -> Project {
+        let inputs = vec![squeegee_limit_input(stroke_mm)];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn squeegee_travel_limit_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-squeegee-limit-{}.etch",
+            std::process::id()
+        ));
+        let input = squeegee_limit_input(50);
+        let project = squeegee_limit_project(50);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PRINTING_SQUEEGEE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().printing_fixture).unwrap();
+        assert_eq!(inputs["squeegee_limits"]["squeegee-1"], input["record"]);
+        assert_eq!(inputs["squeegee_limits"]["squeegee-1"]["stroke_mm"], 50);
         fs::remove_file(path).unwrap();
     }
 

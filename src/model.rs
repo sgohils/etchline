@@ -1474,6 +1474,11 @@ pub struct Board {
     pub test_results: crate::test_results::TestResults,
     #[serde(default, skip_serializing_if = "crate::line::LineFixture::is_empty")]
     pub line_fixture: crate::line::LineFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::printing::PrintingFixture::is_empty"
+    )]
+    pub printing_fixture: crate::printing::PrintingFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2225,6 +2230,7 @@ pub enum Edit {
     SetReelOrientationOffset(crate::line::SetReelOrientationOffset),
     SetTrayPocketIndex(crate::line::SetTrayPocketIndex),
     SetChangeoverCount(crate::line::SetChangeoverCount),
+    SetSqueegeeTravelLimit(crate::printing::SetSqueegeeTravelLimit),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2909,6 +2915,7 @@ pub(crate) fn edit_with_report(
         Edit::SetReelOrientationOffset(record) => record.put(board)?,
         Edit::SetTrayPocketIndex(record) => record.put(board)?,
         Edit::SetChangeoverCount(record) => record.put(board)?,
+        Edit::SetSqueegeeTravelLimit(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
