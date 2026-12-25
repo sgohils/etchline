@@ -36,6 +36,15 @@ impl ResourceBinding {
     }
 }
 
+impl RetryOutcome {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Failed => "failed",
+            Self::Passed => "passed",
+        }
+    }
+}
+
 impl FunctionalFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_resource_bindings()
@@ -113,6 +122,46 @@ impl FunctionalFixture {
 
     pub(crate) fn has_measurement_windows(&self) -> bool {
         !self.measurement_windows.is_empty()
+    }
+
+    pub(crate) fn retry_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let rule = self
+            .retry_rules
+            .get(name)
+            .ok_or_else(|| format!("unknown functional retry rule {name:?}"))?;
+        let attempts: Vec<_> = rule
+            .attempts
+            .iter()
+            .enumerate()
+            .map(|(index, attempt)| {
+                serde_json::json!({
+                    "attempt":index+1,"outcome":attempt.outcome.label(),"detail":attempt.detail,
+                })
+            })
+            .collect();
+        let first_failure = rule
+            .attempts
+            .iter()
+            .enumerate()
+            .find_map(|(index, attempt)| {
+                matches!(attempt.outcome, RetryOutcome::Failed).then(|| {
+                    serde_json::json!({
+                        "attempt":index+1,"outcome":"failed","detail":attempt.detail,
+                    })
+                })
+            });
+        let outcome = if matches!(
+            rule.attempts.last().map(|attempt| attempt.outcome),
+            Some(RetryOutcome::Passed)
+        ) {
+            "retry_succeeded"
+        } else {
+            "retry_exhausted"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"rule_id":name,"inputs":rule,"attempts":attempts,
+            "first_failure":first_failure,"outcome":outcome,
+        }))
     }
 
     pub(crate) fn has_retry_rules(&self) -> bool {

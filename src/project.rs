@@ -4718,6 +4718,13 @@ impl Project {
         }))
     }
 
+    /// Report each retry attempt and retain the first recorded failure.
+    pub fn functional_retry_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .functional_fixture
+            .retry_report(revision, name)
+    }
+
     /// Judge a functional reading against its declared measurement window.
     pub fn functional_window_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -20632,6 +20639,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_second_functional_retry_attempt_keeps_the_first_failure() {
+        let project = functional_retry_project(vec![functional_retry_input("pilot")]);
+        let report = project.functional_retry_report(1, "pilot").unwrap();
+        assert_eq!(report["attempts"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            report["attempts"][0],
+            serde_json::json!({
+                "attempt":1,"outcome":"failed","detail":"probe_no_contact",
+            })
+        );
+        assert_eq!(report["first_failure"], report["attempts"][0]);
+        assert_eq!(report["attempts"][1]["outcome"], "passed");
+        assert_eq!(report["attempts"][1]["detail"], "probe_contact");
+        assert_eq!(report["outcome"], "retry_succeeded");
     }
 
     #[test]
