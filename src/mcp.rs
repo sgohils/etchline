@@ -807,6 +807,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","limits"]),
+        edit("set_station_identity",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["stations"],"properties":{
+                    "stations":{"type":"object","minProperties":1,"maxProperties":32,
+                        "additionalProperties":name}
+                }
+            }
+        }), &["id","record"]),
         edit("set_functional_resource_binding",json!({
             "id":name,"binding":{"type":"object","additionalProperties":false,
                 "required":["steps"],"properties":{

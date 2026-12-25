@@ -229,6 +229,7 @@ const FUNCTIONAL_STIMULUS_FORMAT: u32 = 207;
 const FUNCTIONAL_WINDOW_FORMAT: u32 = 208;
 const FUNCTIONAL_RETRY_FORMAT: u32 = 209;
 const FUNCTIONAL_CLEANUP_FORMAT: u32 = 210;
+const TEST_RESULT_STATION_FORMAT: u32 = 211;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -494,6 +495,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FUNCTIONAL_WINDOW_FORMAT
             | FUNCTIONAL_RETRY_FORMAT
             | FUNCTIONAL_CLEANUP_FORMAT
+            | TEST_RESULT_STATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -516,7 +518,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 208] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 209] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -700,6 +702,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 208] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TEST_RESULT_STATION_FORMAT,
+            "test_result_station_identities",
+            board.test_results.has_station_identities(),
         ),
         (
             FUNCTIONAL_CLEANUP_FORMAT,
@@ -6396,6 +6403,7 @@ impl Project {
         board.probe_planning.validate(&board)?;
         board.test_fixture.validate(&board)?;
         board.functional_fixture.validate(&board)?;
+        board.test_results.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -6905,6 +6913,7 @@ impl Project {
                 | FUNCTIONAL_WINDOW_FORMAT
                 | FUNCTIONAL_RETRY_FORMAT
                 | FUNCTIONAL_CLEANUP_FORMAT
+                | TEST_RESULT_STATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7196,6 +7205,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TEST_RESULT_STATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_station_identities())
+        {
+            return Err(
+                "test result station identities require Etchline project format 211".into(),
+            );
         }
         if project.format < FUNCTIONAL_CLEANUP_FORMAT
             && project
@@ -8777,6 +8796,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.probe_planning.validate(board)?;
     board.test_fixture.validate(board)?;
     board.functional_fixture.validate(board)?;
+    board.test_results.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -20868,6 +20888,44 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().functional_fixture).unwrap();
         assert_eq!(inputs["stimulus_limits"]["pilot"], input["limits"]);
         assert_eq!(inputs["stimulus_limits"]["pilot"]["requested_mv"], 5000);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn station_identity_input(second_identifier: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_station_identity","id":"incoming","record":{
+            "stations":{"ict-1":"station-alpha","fct-1":second_identifier},
+        }})
+    }
+
+    fn station_identity_project(second_identifier: &str) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(station_identity_input(second_identifier))?;
+                crate::model::edit(board, input, crate::parts::get)?;
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn station_identity_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-station-identity-{}.etch",
+            std::process::id()
+        ));
+        let input = station_identity_input("station-beta");
+        let project = station_identity_project("station-beta");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TEST_RESULT_STATION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().test_results).unwrap();
+        assert_eq!(inputs["station_identities"]["incoming"], input["record"]);
+        assert_eq!(
+            inputs["station_identities"]["incoming"]["stations"]["fct-1"],
+            "station-beta"
+        );
         fs::remove_file(path).unwrap();
     }
 

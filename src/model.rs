@@ -1467,6 +1467,11 @@ pub struct Board {
         skip_serializing_if = "crate::functional::FunctionalFixture::is_empty"
     )]
     pub functional_fixture: crate::functional::FunctionalFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::test_results::TestResults::is_empty"
+    )]
+    pub test_results: crate::test_results::TestResults,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2208,6 +2213,7 @@ pub enum Edit {
     SetFunctionalMeasurementWindow(crate::functional::SetFunctionalMeasurementWindow),
     SetFunctionalRetryRule(crate::functional::SetFunctionalRetryRule),
     SetFunctionalCleanupSteps(crate::functional::SetFunctionalCleanupSteps),
+    SetStationIdentity(crate::test_results::SetStationIdentity),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2882,6 +2888,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFunctionalMeasurementWindow(window) => window.put(board)?,
         Edit::SetFunctionalRetryRule(rule) => rule.put(board)?,
         Edit::SetFunctionalCleanupSteps(cleanup) => cleanup.put(board)?,
+        Edit::SetStationIdentity(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
