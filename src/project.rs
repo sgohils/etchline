@@ -4829,6 +4829,17 @@ impl Project {
             .station_identity_report(revision, name)
     }
 
+    /// Compare a calibration measurement day with the validity period.
+    pub fn calibration_expiry_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .calibration_expiry_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -20972,6 +20983,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_late_calibration_measurement_is_marked_for_review() {
+        let late = calibration_expiry_project(45);
+        let report = late.calibration_expiry_report(1, "meter-7").unwrap();
+        assert_eq!(report["expires_day"], 40);
+        assert_eq!(report["measurement_day"], 45);
+        assert_eq!(report["days_late"], 5);
+        assert_eq!(report["outcome"], "marked_for_review");
+        let current = calibration_expiry_project(40);
+        let accepted = current.calibration_expiry_report(1, "meter-7").unwrap();
+        assert_eq!(accepted["days_late"], 0);
+        assert_eq!(accepted["outcome"], "calibration_current");
     }
 
     #[test]

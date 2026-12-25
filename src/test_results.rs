@@ -73,6 +73,27 @@ impl TestResults {
         !self.station_identities.is_empty()
     }
 
+    pub(crate) fn calibration_expiry_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .calibration_expiries
+            .get(name)
+            .ok_or_else(|| format!("unknown calibration expiry record {name:?}"))?;
+        let expires_day = u64::from(record.calibration_day) + u64::from(record.valid_days);
+        let measurement_day = u64::from(record.measurement_day);
+        let days_late = measurement_day.saturating_sub(expires_day);
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "calibration_day":record.calibration_day,"valid_days":record.valid_days,
+            "expires_day":expires_day,"measurement_day":measurement_day,
+            "days_late":days_late,
+            "outcome":if measurement_day > expires_day { "marked_for_review" } else { "calibration_current" },
+        }))
+    }
+
     pub(crate) fn has_calibration_expiries(&self) -> bool {
         !self.calibration_expiries.is_empty()
     }
