@@ -10833,3 +10833,53 @@ fn cli_line_feeder_assignments_are_isolated_across_projects() {
     assert_eq!(inspect_feeder_slot_assignment(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_tray_pocket_finding_identifies_the_advanced_pickup() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("tray.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_tray_pocket_index","id":"tray-1","record":{
+                "tray":"tray-1","requested_index":4,"skipped_index":4,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["line-tray-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("tray-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let report = &review["reports"][0];
+    assert_eq!(finding["record_id"], report["record_id"]);
+    assert_eq!(finding["record_id"], "tray-1");
+    assert_eq!(finding["pickup_index"], report["pickup_index"]);
+    assert_eq!(finding["pickup_index"], 5);
+    assert_eq!(finding["skipped_index"], 4);
+    assert_eq!(report["outcome"], "pickup_advanced");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("skipped tray pocket")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

@@ -137,6 +137,10 @@ impl LineFixture {
         }))
     }
 
+    pub(crate) fn tray_pocket_ids(&self) -> impl Iterator<Item = &str> {
+        self.tray_pockets.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_tray_pockets(&self) -> bool {
         !self.tray_pockets.is_empty()
     }

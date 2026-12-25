@@ -5014,6 +5014,26 @@ impl Project {
             .tray_report(revision, name)
     }
 
+    /// Collect tray pocket indexing results and annotate advanced pickups.
+    pub fn line_tray_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.line_fixture.tray_pocket_ids() {
+            let report = board.line_fixture.tray_report(revision, name)?;
+            findings.push(serde_json::json!({
+                "record_id":name,"pickup_index":report["pickup_index"],
+                "skipped_index":report["skipped_index"],
+                "message":"A skipped tray pocket advances the pickup location.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
