@@ -13,6 +13,8 @@ pub struct PrintingFixture {
     paste_volumes: BTreeMap<String, PasteVolumeEstimate>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     transfer_efficiencies: BTreeMap<String, TransferEfficiency>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    deposit_imbalances: BTreeMap<String, DepositImbalance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -45,6 +47,7 @@ impl PrintingFixture {
         !self.has_squeegee_limits()
             && !self.has_paste_volumes()
             && !self.has_transfer_efficiencies()
+            && !self.has_deposit_imbalances()
     }
 
     pub(crate) fn squeegee_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -113,7 +116,11 @@ impl PrintingFixture {
         !self.transfer_efficiencies.is_empty()
     }
 
-    pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+    pub(crate) fn has_deposit_imbalances(&self) -> bool {
+        !self.deposit_imbalances.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.squeegee_limits {
             id(name)?;
             record.validate()?;
@@ -125,6 +132,10 @@ impl PrintingFixture {
         for (name, record) in &self.transfer_efficiencies {
             id(name)?;
             record.validate()?;
+        }
+        for (name, record) in &self.deposit_imbalances {
+            id(name)?;
+            record.validate(board)?;
         }
         Ok(())
     }
@@ -227,6 +238,49 @@ impl SetTransferEfficiency {
         board
             .printing_fixture
             .transfer_efficiencies
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DepositImbalance {
+    pad: String,
+    paired_pad: String,
+    deposit_nl: u32,
+    paired_deposit_nl: u32,
+}
+
+impl DepositImbalance {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.pad(&self.pad)?;
+        board.pad(&self.paired_pad)?;
+        if self.deposit_nl == 0 || self.deposit_nl > 1_000_000 {
+            return Err("paste deposit must be 1 to 1000000 nanolitres".into());
+        }
+        if self.paired_deposit_nl == 0 || self.paired_deposit_nl > 1_000_000 {
+            return Err("paired paste deposit must be 1 to 1000000 nanolitres".into());
+        }
+        Ok(())
+    }
+}
+
+/// Compare deposited paste volumes between a pair of pads.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDepositImbalance {
+    id: String,
+    record: DepositImbalance,
+}
+
+impl SetDepositImbalance {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(board)?;
+        board
+            .printing_fixture
+            .deposit_imbalances
             .insert(self.id, self.record);
         Ok(())
     }

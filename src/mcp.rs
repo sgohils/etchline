@@ -845,6 +845,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_deposit_imbalance",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["pad","paired_pad","deposit_nl","paired_deposit_nl"],
+                "properties":{
+                    "pad":{"type":"string","minLength":1},
+                    "paired_pad":{"type":"string","minLength":1},
+                    "deposit_nl":{"type":"integer","minimum":1,"maximum":1000000},
+                    "paired_deposit_nl":{"type":"integer","minimum":1,"maximum":1000000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_transfer_efficiency",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["aperture","ideal_volume_nl","transfer_percent"],"properties":{

@@ -242,6 +242,7 @@ const LINE_CHANGEOVER_FORMAT: u32 = 220;
 const PRINTING_SQUEEGEE_FORMAT: u32 = 221;
 const PRINTING_VOLUME_FORMAT: u32 = 222;
 const PRINTING_TRANSFER_FORMAT: u32 = 223;
+const PRINTING_IMBALANCE_FORMAT: u32 = 224;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -520,6 +521,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PRINTING_SQUEEGEE_FORMAT
             | PRINTING_VOLUME_FORMAT
             | PRINTING_TRANSFER_FORMAT
+            | PRINTING_IMBALANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -542,7 +544,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 221] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 222] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -726,6 +728,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 221] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PRINTING_IMBALANCE_FORMAT,
+            "printing_deposit_imbalance",
+            board.printing_fixture.has_deposit_imbalances(),
         ),
         (
             PRINTING_TRANSFER_FORMAT,
@@ -7244,6 +7251,7 @@ impl Project {
                 | PRINTING_SQUEEGEE_FORMAT
                 | PRINTING_VOLUME_FORMAT
                 | PRINTING_TRANSFER_FORMAT
+                | PRINTING_IMBALANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7535,6 +7543,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PRINTING_IMBALANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.printing_fixture.has_deposit_imbalances())
+        {
+            return Err("printing deposit imbalance requires Etchline project format 224".into());
         }
         if project.format < PRINTING_TRANSFER_FORMAT
             && project
@@ -22321,6 +22337,50 @@ mod tests {
         assert_eq!(
             inputs["transfer_efficiencies"]["transfer-1"]["transfer_percent"],
             50
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn deposit_imbalance_input(deposit_nl: u32, paired_deposit_nl: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_deposit_imbalance","id":"pair-1","record":{
+            "pad":"P1.POS","paired_pad":"P1.GND",
+            "deposit_nl":deposit_nl,"paired_deposit_nl":paired_deposit_nl,
+        }})
+    }
+
+    fn deposit_imbalance_project(deposit_nl: u32, paired_deposit_nl: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    deposit_imbalance_input(deposit_nl, paired_deposit_nl),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn deposit_imbalance_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-deposit-imbalance-{}.etch",
+            std::process::id()
+        ));
+        let input = deposit_imbalance_input(100, 250);
+        let project = deposit_imbalance_project(100, 250);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PRINTING_IMBALANCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().printing_fixture).unwrap();
+        assert_eq!(inputs["deposit_imbalances"]["pair-1"], input["record"]);
+        assert_eq!(
+            inputs["deposit_imbalances"]["pair-1"]["paired_pad"],
+            "P1.GND"
         );
         fs::remove_file(path).unwrap();
     }
