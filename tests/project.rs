@@ -10883,3 +10883,74 @@ fn offline_tray_pocket_finding_identifies_the_advanced_pickup() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn line_changeover_archive_reopens_with_the_retained_feeder() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("changeover.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_changeover_count","id":"pilot","record":{
+                "line":"line-a","first_job":"job-100","second_job":"job-200",
+                "first_feeders":["feeder-8","feeder-3"],"second_feeders":["feeder-8","feeder-5"],
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+    let revision_output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        revision_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revision_output.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&revision_output.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("changeover.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["line-changeover", "1", "pilot"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("line-source.json");
+    let report = read("line-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["record_id"], "pilot");
+    assert_eq!(report["outcome"], "shared_feeder_retained");
+    assert_eq!(report["retained_feeders"], json!(["feeder-8"]));
+    assert_eq!(report["added_feeders"], json!(["feeder-5"]));
+    assert_eq!(report["removed_feeders"], json!(["feeder-3"]));
+    fs::remove_dir_all(offline).unwrap();
+}

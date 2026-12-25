@@ -5048,6 +5048,31 @@ impl Project {
             .changeover_report(revision, name)
     }
 
+    /// Publish the changeover report with the source snapshot identity.
+    pub fn export_changeover_count(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.changeover_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "line-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "line-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
