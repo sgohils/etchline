@@ -22132,6 +22132,31 @@ mod tests {
     }
 
     #[test]
+    fn paste_volume_estimate_follows_undo_and_redo() {
+        let mut project = paste_volume_project(100);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(paste_volume_input(200))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-volumes".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-volumes").unwrap();
+        let redone = project.head();
+        for (revision, thickness) in [(undone, 100), (redone, 200)] {
+            let fresh = paste_volume_project(thickness);
+            let mut expected = fresh.paste_volume_report(1, "volume-1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.paste_volume_report(revision, "volume-1").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn paste_volume_estimate_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-paste-volume-{}.etch", std::process::id()));
