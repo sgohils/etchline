@@ -22729,6 +22729,31 @@ mod tests {
     }
 
     #[test]
+    fn ramp_rate_limit_follows_undo_and_redo() {
+        let mut project = ramp_project(25, 225, 10, 15);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(ramp_limit_input(25, 225, 10, 25))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-ramp".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-ramp").unwrap();
+        let redone = project.head();
+        for (revision, max_rise) in [(undone, 15), (redone, 25)] {
+            let fresh = ramp_project(25, 225, 10, max_rise);
+            let mut expected = fresh.ramp_rate_report(1, "ramp-1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.ramp_rate_report(revision, "ramp-1").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn ramp_rate_limit_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-ramp-limit-{}.etch", std::process::id()));
