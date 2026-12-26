@@ -12406,6 +12406,62 @@ mod tests {
     }
 
     #[test]
+    fn failed_checkpoint_publication_keeps_the_previous_checkpoint_after_reopen() {
+        use std::fs::File;
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-checkpoint-failure-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("board.etch");
+        let pending = sibling(&path, ".pending");
+        let mut project = Project::default();
+        project.apply(0, |_| Ok(())).unwrap();
+        project.checkpoint(1, "release".into()).unwrap();
+        write_atomic(&path, |out| {
+            serde_json::to_writer(out, &project)?;
+            Ok(())
+        })
+        .unwrap();
+        let persisted = Project::read(&path).unwrap();
+        let prior = persisted.checkpoints()["release"];
+
+        project
+            .apply(1, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+            .unwrap();
+        project.checkpoint(2, "release".into()).unwrap();
+        let error = finish_atomic_with(
+            &path,
+            &pending,
+            File::create(&pending).unwrap(),
+            |out| {
+                serde_json::to_writer(out, &project)?;
+                Ok(())
+            },
+            |step| {
+                if step == SaveStep::Replace {
+                    Err("injected checkpoint publication failure".into())
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "injected checkpoint publication failure");
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.checkpoints()["release"], prior);
+        assert_eq!(
+            reopened.board(prior).unwrap(),
+            persisted.board(prior).unwrap()
+        );
+        assert!(!pending.exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn checkpoint_lineage_renumbers_and_excludes_other_branches() {
         let mut project = Project::default();
         project
