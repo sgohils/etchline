@@ -64,6 +64,19 @@ class PortableIndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported roadmap index schema version 999"):
             roadmap_audit.verify_index(path)
 
+    def test_checksum_mismatch_identifies_the_affected_item_and_path(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        exported = root / "exported"
+        roadmap_audit.export_index(repo, roadmap, ledger, base, exported)
+        relative = "receipts/item-1999.json"
+        receipt = exported / relative
+        payload = json.loads(receipt.read_text(encoding="utf-8"))
+        payload["checks"] = "different verification outcome"
+        receipt.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, f"receipt checksum mismatch for item 1999 at {relative}"):
+            roadmap_audit.verify_index(exported / "index.json")
+
     def test_rejects_removed_receipt_after_relocation(self):
         temp, root, repo, roadmap, ledger, base = self.fixture()
         self.addCleanup(temp.cleanup)

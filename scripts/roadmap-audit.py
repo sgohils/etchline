@@ -324,7 +324,7 @@ def verify_index(index_path):
             raise ValueError(f"receipt is missing for item {item}")
         payload = path.read_bytes()
         if hashlib.sha256(payload).hexdigest() != record.get("sha256"):
-            raise ValueError(f"receipt checksum mismatch for item {item}")
+            raise ValueError(f"receipt checksum mismatch for item {item} at {record['path']}")
         receipt = json.loads(payload)
         if str(receipt.get("item")) != str(item):
             raise ValueError(f"receipt ID mismatch for item {item}")
