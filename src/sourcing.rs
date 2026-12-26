@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct SourcingFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     quotes: BTreeMap<String, DatedSupplierQuote>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    price_breaks: BTreeMap<String, QuantityPriceBreaks>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,7 @@ impl DatedSupplierQuote {
 
 impl SourcingFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_quotes()
+        !self.has_quotes() && !self.has_price_breaks()
     }
 
     pub(crate) fn quote_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -63,7 +65,15 @@ impl SourcingFixture {
         !self.quotes.is_empty()
     }
 
+    pub(crate) fn has_price_breaks(&self) -> bool {
+        !self.price_breaks.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, record) in &self.price_breaks {
+            id(name)?;
+            record.validate()?;
+        }
         for (name, record) in &self.quotes {
             id(name)?;
             record.validate()?;
@@ -85,6 +95,61 @@ impl SetDatedSupplierQuote {
         id(&self.id)?;
         self.record.validate()?;
         board.sourcing_fixture.quotes.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PriceTier {
+    minimum_quantity: u32,
+    unit_price_minor: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct QuantityPriceBreaks {
+    quote_id: String,
+    quantity: u32,
+    tiers: Vec<PriceTier>,
+}
+
+impl QuantityPriceBreaks {
+    fn validate(&self) -> Result<()> {
+        id(&self.quote_id)?;
+        if self.quantity == 0 || !(1..=128).contains(&self.tiers.len()) {
+            return Err("price breaks require a positive quantity and 1 to 128 tiers".into());
+        }
+        if self.tiers[0].minimum_quantity == 0
+            || self
+                .tiers
+                .windows(2)
+                .any(|pair| pair[0].minimum_quantity >= pair[1].minimum_quantity)
+        {
+            return Err(
+                "price break minimum quantities must be positive and strictly increasing".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Record the requested quantity and ordered minimum quantities from a supplier quote.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetQuantityPriceBreaks {
+    id: String,
+    record: QuantityPriceBreaks,
+}
+
+impl SetQuantityPriceBreaks {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .sourcing_fixture
+            .price_breaks
+            .insert(self.id, self.record);
         Ok(())
     }
 }

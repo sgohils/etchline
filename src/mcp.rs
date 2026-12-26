@@ -865,6 +865,20 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_quantity_price_breaks",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["quote_id","quantity","tiers"],"properties":{
+                    "quote_id":name,"quantity":{"type":"integer","minimum":1,"maximum":4294967295_u64},
+                    "tiers":{"type":"array","minItems":1,"maxItems":128,"items":{
+                        "type":"object","additionalProperties":false,"required":["minimum_quantity","unit_price_minor"],
+                        "properties":{
+                            "minimum_quantity":{"type":"integer","minimum":1,"maximum":4294967295_u64},
+                            "unit_price_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_dated_supplier_quote",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["item","supplier","issued_day","expires_day","evaluation_day","unit_price_minor"],

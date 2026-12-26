@@ -270,6 +270,7 @@ const INVENTORY_ATTRITION_FORMAT: u32 = 248;
 const INVENTORY_MULTIPLE_FORMAT: u32 = 249;
 const INVENTORY_SHORTAGE_FORMAT: u32 = 250;
 const SOURCING_QUOTE_FORMAT: u32 = 251;
+const SOURCING_PRICE_BREAK_FORMAT: u32 = 252;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -576,6 +577,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | INVENTORY_MULTIPLE_FORMAT
             | INVENTORY_SHORTAGE_FORMAT
             | SOURCING_QUOTE_FORMAT
+            | SOURCING_PRICE_BREAK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -598,7 +600,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 249] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 250] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -932,6 +934,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 249] {
             INVENTORY_SHORTAGE_FORMAT,
             "inventory_shortage_dates",
             board.inventory_fixture.has_shortages(),
+        ),
+        (
+            SOURCING_PRICE_BREAK_FORMAT,
+            "sourcing_quantity_price_breaks",
+            board.sourcing_fixture.has_price_breaks(),
         ),
         (
             SOURCING_QUOTE_FORMAT,
@@ -8032,6 +8039,7 @@ impl Project {
                 | INVENTORY_MULTIPLE_FORMAT
                 | INVENTORY_SHORTAGE_FORMAT
                 | SOURCING_QUOTE_FORMAT
+                | SOURCING_PRICE_BREAK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8323,6 +8331,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SOURCING_PRICE_BREAK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.sourcing_fixture.has_price_breaks())
+        {
+            return Err("quantity price breaks require Etchline project format 252".into());
         }
         if project.format < SOURCING_QUOTE_FORMAT
             && project
@@ -25622,6 +25638,47 @@ mod tests {
             assert_eq!(report["eligible"], eligible);
             assert_eq!(report["outcome"], status);
         }
+    }
+
+    fn price_break_input(quantity: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_quantity_price_breaks","id":"trial-order","record":{
+            "quote_id":"quote-1","quantity":quantity,"tiers":[
+                {"minimum_quantity":1,"unit_price_minor":42},
+                {"minimum_quantity":100,"unit_price_minor":35},
+            ],
+        }})
+    }
+
+    fn price_break_project(quantity: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(price_break_input(quantity))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn price_break_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-quantity-price-breaks-{}.etch",
+            std::process::id()
+        ));
+        let project = price_break_project(100);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SOURCING_PRICE_BREAK_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().sourcing_fixture).unwrap();
+        assert_eq!(
+            inputs["price_breaks"]["trial-order"],
+            price_break_input(100)["record"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
