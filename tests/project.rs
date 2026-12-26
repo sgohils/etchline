@@ -12347,3 +12347,25 @@ fn cli_repair_removal_reports_source_targets_and_order() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_repair_removal_sequences_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("shield.etch");
+    let second = workspace.join("clip.etch");
+    write_repair_removal_project(&first, "shield");
+    write_repair_removal_project(&second, "clip");
+    let a = inspect_repair_removals(&first);
+    let b = inspect_repair_removals(&second);
+    assert_eq!(a["sequence_id"], b["sequence_id"]);
+    assert_eq!(
+        a["removal_order"],
+        serde_json::json!(["clip", "shield", "device"])
+    );
+    assert_eq!(
+        b["removal_order"],
+        serde_json::json!(["clip", "device", "shield"])
+    );
+    assert_eq!(inspect_repair_removals(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
