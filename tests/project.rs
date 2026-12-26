@@ -12007,3 +12007,22 @@ fn cli_unit_conversion_reports_the_device_total() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_unit_conversion_is_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("inventory-a.etch");
+    let second = workspace.join("inventory-b.etch");
+    write_conversion_project(&first, 2, 10);
+    write_conversion_project(&second, 3, 10);
+    let a = inspect_unit_conversion(&first);
+    let b = inspect_unit_conversion(&second);
+    assert_eq!(a["conversion_id"], b["conversion_id"]);
+    assert_eq!(a["trays"], 2);
+    assert_eq!(b["trays"], 3);
+    assert_eq!(a["device_total"], 20);
+    assert_eq!(b["device_total"], 30);
+    assert_eq!(inspect_unit_conversion(&first), a);
+    assert_eq!(inspect_unit_conversion(&second), b);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
