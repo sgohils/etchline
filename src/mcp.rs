@@ -981,6 +981,13 @@ fn build_full_tools() -> Value {
         "fixture_pins":{"type":"array","minItems":2,"maxItems":2,"items":name}}
             }
         }), &["id","controller_changes"]),
+        edit("set_power_redesign_rehearsal",json!({
+            "id":name,"power_redesigns":{"type":"object","additionalProperties":false,
+                "required":["owner_id","battery_id","regulator_id","load_mw","efficiency_ppm"],"properties":{"owner_id":name,"battery_id":name,"regulator_id":name,
+        "load_mw":{"type":"integer","minimum":1},
+        "efficiency_ppm":{"type":"integer","minimum":1,"maximum":1000000}}
+            }
+        }), &["id","power_redesigns"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

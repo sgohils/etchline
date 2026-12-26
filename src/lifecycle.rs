@@ -9,11 +9,13 @@ use std::collections::BTreeMap;
 pub struct LifecycleRehearsals {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     controller_changes: BTreeMap<String, ControllerChange>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    power_redesigns: BTreeMap<String, PowerRedesign>,
 }
 
 impl LifecycleRehearsals {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_controller_changes()
+        !self.has_controller_changes() && !self.has_power_redesigns()
     }
 
     pub(crate) fn has_controller_changes(&self) -> bool {
@@ -63,7 +65,15 @@ impl LifecycleRehearsals {
         }))
     }
 
+    pub(crate) fn has_power_redesigns(&self) -> bool {
+        !self.power_redesigns.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
+        for (name, record) in &self.power_redesigns {
+            id(name)?;
+            record.validate()?;
+        }
         for (name, record) in &self.controller_changes {
             id(name)?;
             record.validate()?;
@@ -116,6 +126,48 @@ impl SetControllerChangeRehearsal {
             .lifecycle
             .controller_changes
             .insert(self.id, self.controller_changes);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PowerRedesign {
+    owner_id: String,
+    battery_id: String,
+    regulator_id: String,
+    load_mw: u32,
+    efficiency_ppm: u32,
+}
+
+impl PowerRedesign {
+    fn validate(&self) -> Result<()> {
+        for value in [&self.owner_id, &self.battery_id, &self.regulator_id] {
+            id(value)?;
+        }
+        if self.load_mw == 0 || !(1..=1_000_000).contains(&self.efficiency_ppm) {
+            return Err("a power rehearsal requires positive load and regulator efficiency between one ppm and 100 percent".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the authored inputs for a project-local rehearsal.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerRedesignRehearsal {
+    id: String,
+    power_redesigns: PowerRedesign,
+}
+
+impl SetPowerRedesignRehearsal {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.power_redesigns.validate()?;
+        board
+            .lifecycle
+            .power_redesigns
+            .insert(self.id, self.power_redesigns);
         Ok(())
     }
 }

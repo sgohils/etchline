@@ -304,6 +304,7 @@ const REVIEW_REDACTION_FORMAT: u32 = 283;
 const REVIEW_RETURN_MAP_FORMAT: u32 = 284;
 const REVIEW_AUDIT_FORMAT: u32 = 285;
 const LIFECYCLE_CONTROLLER_FORMAT: u32 = 286;
+const LIFECYCLE_POWER_FORMAT: u32 = 287;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -646,6 +647,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REVIEW_RETURN_MAP_FORMAT
             | REVIEW_AUDIT_FORMAT
             | LIFECYCLE_CONTROLLER_FORMAT
+            | LIFECYCLE_POWER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -668,7 +670,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 284] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 285] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1152,6 +1154,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 284] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            LIFECYCLE_POWER_FORMAT,
+            "lifecycle_power_redesigns",
+            board.lifecycle.has_power_redesigns(),
         ),
         (
             LIFECYCLE_CONTROLLER_FORMAT,
@@ -9074,6 +9081,7 @@ impl Project {
                 | REVIEW_RETURN_MAP_FORMAT
                 | REVIEW_AUDIT_FORMAT
                 | LIFECYCLE_CONTROLLER_FORMAT
+                | LIFECYCLE_POWER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9373,6 +9381,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < LIFECYCLE_POWER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lifecycle.has_power_redesigns())
+        {
+            return Err("lifecycle_power_redesigns requires Etchline project format 287".into());
         }
         if project.format < LIFECYCLE_CONTROLLER_FORMAT
             && project
@@ -29929,6 +29945,47 @@ mod tests {
             project.firmware_gpio_map_report(1, "gpio").unwrap()["bindings"][0]["pin"],
             "P1"
         );
+    }
+
+    fn power_redesign_input(regulator: &str, efficiency: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_power_redesign_rehearsal","id":"main-power","power_redesigns":{
+            "owner_id":"power-module","battery_id":"pack","regulator_id":regulator,
+            "load_mw":800,"efficiency_ppm":efficiency,
+        }})
+    }
+
+    fn power_redesign_project() -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                serde_json::json!({"op":"set_battery_capacity","id":"pack","capacity":{
+                    "nominal_capacity_uah":1000000,"nominal_voltage_mv":4000,"derating_ppm":1000000,
+                }}),
+                power_redesign_input("original",800000),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn lifecycle_power_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-power-redesign-{}.etch",
+            std::process::id()
+        ));
+        let project = power_redesign_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LIFECYCLE_POWER_FORMAT);
+        let input = serde_json::to_value(&reopened.board(1).unwrap().lifecycle).unwrap();
+        assert_eq!(
+            input["power_redesigns"]["main-power"],
+            power_redesign_input("original", 800000)["power_redesigns"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
