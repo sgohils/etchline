@@ -44,6 +44,35 @@ impl ServiceFixture {
         !self.field_replaceable_units.is_empty()
     }
 
+    pub(crate) fn symptom_tree_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let tree = self
+            .symptom_trees
+            .get(name)
+            .ok_or_else(|| format!("unknown service symptom tree {name:?}"))?;
+        let mut step_sources = BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+        for (symptom, route) in &tree.routes {
+            for step in route {
+                step_sources.entry(step).or_default().insert(symptom);
+            }
+        }
+        let steps: Vec<_> = step_sources
+            .iter()
+            .map(|(id, symptoms)| {
+                serde_json::json!({
+                    "step_id":id,"description":tree.steps[*id],"symptom_ids":symptoms,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"tree_id":name,"routes":tree.routes,
+            "diagnostic_steps":steps,"outcome":"steps_resolved",
+        }))
+    }
+
     pub(crate) fn has_symptom_trees(&self) -> bool {
         !self.symptom_trees.is_empty()
     }

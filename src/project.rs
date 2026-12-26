@@ -5984,6 +5984,17 @@ impl Project {
             .field_replaceable_report(revision, name)
     }
 
+    /// Resolve authored symptom routes and identify shared diagnostic steps.
+    pub fn service_symptom_tree_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .symptom_tree_report(revision, name)
+    }
+
     /// Count recorded local repair events and the prior heat cycles.
     pub fn repair_heat_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -26796,6 +26807,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_symptoms_converge_on_one_diagnostic_step() {
+        let project = service_symptom_tree_project("supply-check");
+        let report = project
+            .service_symptom_tree_report(1, "power-diagnostics")
+            .unwrap();
+        assert_eq!(
+            report["diagnostic_steps"],
+            serde_json::json!([
+                {"step_id":"supply-check","description":"Check the supply reading","symptom_ids":["no-output","unstable-output"]},
+            ])
+        );
+        assert_eq!(report["outcome"], "steps_resolved");
     }
 
     #[test]
