@@ -50,6 +50,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     fab-inspect BUNDLE\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--plane-continuity|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
+    inspect PROJECT REVISION --report-output [--] FILE\n\
     inspect PROJECT --plane-continuity REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
@@ -223,6 +224,8 @@ fn artifact_argument(args: &[&str]) -> Option<usize> {
             Some(2)
         }
         ["replay" | "view", _, _, _] => Some(3),
+        ["inspect", _, _, "--report-output", "--", _] => Some(5),
+        ["inspect", _, _, "--report-output", _] => Some(4),
         ["render" | "export", _, revision, directory, ..]
             if !revision.starts_with("--") && !directory.starts_with("--") =>
         {
@@ -508,6 +511,28 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .at("publication")
             .into());
         }
+    }
+    if let ["inspect", _, rev, "--report-output", _]
+    | ["inspect", _, rev, "--report-output", "--", _] = args
+    {
+        let selected = revision(rev)?;
+        let destination = native.last().expect("an inspection report destination");
+        if args.len() == 5
+            && destination
+                .to_str()
+                .is_some_and(|value| value.starts_with('-'))
+        {
+            return Err(CallError::new(
+                "invalid_arguments",
+                "Put -- before a report filename beginning with a dash.",
+            )
+            .at("report")
+            .into());
+        }
+        let engine = Engine::new(&native[1], None).with_catalogs(catalogs)?;
+        let result = engine.inspect_to_file(selected, std::path::Path::new(destination))?;
+        writeln!(output, "{result}")?;
+        return Ok(());
     }
     if let ["inspect", _, "--workspace-drift", _] = args {
         let descriptor = workspace.as_ref().ok_or_else(|| {

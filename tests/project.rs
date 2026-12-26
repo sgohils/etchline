@@ -14067,3 +14067,35 @@ fn cli_read_catalog_excludes_edit_and_publication_tools() {
             .any(|row| matches!(row["name"].as_str(), Some("apply" | "export")))
     );
 }
+
+#[test]
+fn cli_inspection_writes_literal_report_name_after_option_terminator() {
+    use serde_json::Value;
+    let dir = cli_path_workspace();
+    let project = dir.join("board.etch");
+    with_project(&project, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&dir)
+        .arg("inspect")
+        .arg(&project)
+        .args(["1", "--report-output", "--", "-report.json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["revision"], 1);
+    assert_eq!(
+        std::path::Path::new(reply["report"].as_str().unwrap())
+            .file_name()
+            .unwrap(),
+        "-report.json"
+    );
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("-report.json")).unwrap()).unwrap();
+    assert_eq!(report["revision"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}

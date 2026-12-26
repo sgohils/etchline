@@ -833,6 +833,16 @@ impl Engine {
     }
 
     /// Render into a sibling staging directory and publish the files as a group.
+    pub fn inspect_to_file(&self, revision: u64, path: &Path) -> Result<Value> {
+        let destination = self.project_copy_destination(path)?;
+        let project = read_snapshot(&self.project)?;
+        let count = export::report(project.board(revision)?, revision, &destination)?;
+        Ok(
+            json!({"revision":revision,"ok":count == 0,"issue_count":count,
+            "report":crate::native_path::encode(&destination)}),
+        )
+    }
+
     pub fn plan_svg_exports(&self, revision: u64, formats: &[&str]) -> Result<Value> {
         use std::collections::BTreeSet;
         if formats.is_empty() {
