@@ -38,6 +38,25 @@ impl QualificationEvidence {
             .ok_or_else(|| format!("unknown historical replay {id:?}").into())
     }
 
+    pub(crate) fn solver_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .solver_comparisons
+            .get(name)
+            .ok_or_else(|| format!("unknown solver comparison {name:?}"))?;
+        let bottom = u128::from(record.bottom_milliohms.get());
+        let total = u128::from(record.top_milliohms.get()) + bottom;
+        let expected = u128::from(record.supply_uv) * bottom;
+        let deviation = expected.abs_diff(u128::from(record.observed_uv) * total);
+        let agrees = deviation <= u128::from(record.tolerance_uv) * total;
+        Ok(serde_json::json!({
+            "revision":revision,"comparison_id":name,"inputs":record,
+            "expected_uv_floor":u64::try_from(expected/total)?,
+            "absolute_deviation_uv_ceil":u64::try_from(deviation.div_ceil(total))?,
+            "within_tolerance":agrees,
+            "outcome":if agrees {"agreement"} else {"deviation_exceeds_tolerance"},
+        }))
+    }
+
     pub(crate) fn has_solver_comparisons(&self) -> bool {
         !self.solver_comparisons.is_empty()
     }

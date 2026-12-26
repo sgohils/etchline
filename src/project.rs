@@ -6648,6 +6648,13 @@ impl Project {
         }))
     }
 
+    /// Compare a recorded independent result to an ideal series divider.
+    pub fn solver_comparison_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .qualification
+            .solver_report(revision, name)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30776,6 +30783,19 @@ mod tests {
             solver_comparison_input(2500100)["solver_comparisons"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn independent_resistor_divider_result_matches_the_declared_tolerance() {
+        let mut project = solver_comparison_project();
+        let report = project.solver_comparison_report(1, "divider").unwrap();
+        assert_eq!(report["expected_uv_floor"], 2500000);
+        assert_eq!(report["absolute_deviation_uv_ceil"], 100);
+        assert_eq!(report["within_tolerance"], true);
+        apply_solver_comparison(&mut project, solver_comparison_input(2500201)).unwrap();
+        let outside = project.solver_comparison_report(2, "divider").unwrap();
+        assert_eq!(outside["absolute_deviation_uv_ceil"], 201);
+        assert_eq!(outside["within_tolerance"], false);
     }
 
     #[test]
