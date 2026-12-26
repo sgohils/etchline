@@ -49,6 +49,7 @@ pub mod probe;
 pub mod profile;
 pub mod project;
 pub mod project_search;
+pub mod qualification;
 mod ratsnest;
 pub mod reflow;
 pub mod reliability;

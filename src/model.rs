@@ -1532,6 +1532,11 @@ pub struct Board {
     pub lifecycle: crate::lifecycle::LifecycleRehearsals,
     #[serde(
         default,
+        skip_serializing_if = "crate::qualification::QualificationEvidence::is_empty"
+    )]
+    pub qualification: crate::qualification::QualificationEvidence,
+    #[serde(
+        default,
         skip_serializing_if = "crate::review_bundle::ReviewBundle::is_empty"
     )]
     pub review_bundle: crate::review_bundle::ReviewBundle,
@@ -2343,6 +2348,7 @@ pub enum Edit {
     SetFlexAssemblyRehearsal(crate::lifecycle::SetFlexAssemblyRehearsal),
     SetPilotLotRehearsal(crate::lifecycle::SetPilotLotRehearsal),
     SetFieldRecallRehearsal(crate::lifecycle::SetFieldRecallRehearsal),
+    SetHistoricalReplay(crate::qualification::SetHistoricalReplay),
     SetReviewPseudonyms(crate::review_bundle::SetReviewPseudonyms),
     SetDisclosureAudit(crate::review_bundle::SetDisclosureAudit),
     SetAttachmentRedaction(crate::review_bundle::SetAttachmentRedaction),
@@ -3098,6 +3104,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFlexAssemblyRehearsal(record) => record.put(board)?,
         Edit::SetPilotLotRehearsal(record) => record.put(board)?,
         Edit::SetFieldRecallRehearsal(record) => record.put(board)?,
+        Edit::SetHistoricalReplay(record) => record.put(board)?,
         Edit::SetReviewPseudonyms(map) => map.put(board)?,
         Edit::SetDisclosureAudit(audit) => audit.put(board)?,
         Edit::SetAttachmentRedaction(redaction) => redaction.put(board)?,

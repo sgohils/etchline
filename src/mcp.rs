@@ -1003,6 +1003,11 @@ fn build_full_tools() -> Value {
                 "required":["owner_id","scope_id","returned_unit","corrective_change_id"],"properties":{"owner_id":name,"scope_id":name,"returned_unit":name,"corrective_change_id":name}
             }
         }), &["id","field_recalls"]),
+        edit("set_historical_replay",json!({
+            "id":name,"historical_replays":{"type":"object","additionalProperties":false,
+                "required":["owner_id","source_id","expected_format","expected_revision"],"properties":{"owner_id":name,"source_id":name,"expected_format":{"type":"integer","minimum":1},"expected_revision":{"type":"integer","minimum":0}}
+            }
+        }), &["id","historical_replays"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

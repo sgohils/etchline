@@ -308,6 +308,7 @@ const LIFECYCLE_POWER_FORMAT: u32 = 287;
 const LIFECYCLE_FLEX_FORMAT: u32 = 288;
 const LIFECYCLE_PILOT_FORMAT: u32 = 289;
 const LIFECYCLE_RECALL_FORMAT: u32 = 290;
+const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -654,6 +655,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LIFECYCLE_FLEX_FORMAT
             | LIFECYCLE_PILOT_FORMAT
             | LIFECYCLE_RECALL_FORMAT
+            | QUALIFICATION_REPLAY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -676,7 +678,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 288] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 289] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1160,6 +1162,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 288] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            QUALIFICATION_REPLAY_FORMAT,
+            "qualification_historical_replays",
+            board.qualification.has_historical_replays(),
         ),
         (
             LIFECYCLE_RECALL_FORMAT,
@@ -8637,6 +8644,7 @@ impl Project {
         board.reliability_fixture.validate(&board)?;
         board.project_search.validate(&board)?;
         board.lifecycle.validate()?;
+        board.qualification.validate()?;
         board.review_bundle.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
@@ -9227,6 +9235,7 @@ impl Project {
                 | LIFECYCLE_FLEX_FORMAT
                 | LIFECYCLE_PILOT_FORMAT
                 | LIFECYCLE_RECALL_FORMAT
+                | QUALIFICATION_REPLAY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9526,6 +9535,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < QUALIFICATION_REPLAY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.qualification.has_historical_replays())
+        {
+            return Err(
+                "qualification_historical_replays requires Etchline project format 291".into(),
+            );
         }
         if project.format < LIFECYCLE_RECALL_FORMAT
             && project
@@ -11789,6 +11808,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.reliability_fixture.validate(board)?;
     board.project_search.validate(board)?;
     board.lifecycle.validate()?;
+    board.qualification.validate()?;
     board.review_bundle.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
@@ -30457,6 +30477,44 @@ mod tests {
         assert_eq!(read("recall-rehearsal-outcome.json"), report);
         assert_eq!(report["outcome"], "corrective_change_traced");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn historical_replay_input(source_id: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_historical_replay","id":"replay","historical_replays":{
+            "owner_id":"release","source_id":source_id,"expected_format":1,"expected_revision":0,
+        }})
+    }
+
+    fn historical_replay_project(source_id: &str) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(historical_replay_input(source_id))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn historical_replay_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-historical-replay-{}.etch",
+            std::process::id()
+        ));
+        let project = historical_replay_project("legacy-board");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, QUALIFICATION_REPLAY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().qualification).unwrap();
+        assert_eq!(
+            inputs["historical_replays"]["replay"],
+            historical_replay_input("legacy-board")["historical_replays"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
