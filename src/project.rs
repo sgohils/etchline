@@ -6544,6 +6544,31 @@ impl Project {
         }))
     }
 
+    /// Export the returned unit trace and exact project snapshot for offline review.
+    pub fn export_field_recall(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.field_recall_report(revision, name)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "recall-rehearsal-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "recall-rehearsal-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30402,6 +30427,36 @@ mod tests {
             .unwrap();
         assert_eq!(outside["outcome"], "outside_recall_scope");
         assert!(outside["corrective_change"].is_null());
+    }
+
+    #[test]
+    fn relocated_field_recall_archive_keeps_source_revision_and_outcome() {
+        let root = std::env::temp_dir().join(format!(
+            "etchline-field-recall-evidence-{}",
+            std::process::id()
+        ));
+        let offline = root.join("offline");
+        fs::create_dir_all(&offline).unwrap();
+        let project = field_recall_project("U1");
+        let path = root.join("evidence.zip");
+        let report = project.export_field_recall(3, "case", &path).unwrap();
+        let copy = offline.join("moved.zip");
+        fs::rename(path, &copy).unwrap();
+        zip::ZipArchive::new(fs::File::open(copy).unwrap())
+            .unwrap()
+            .extract(&offline)
+            .unwrap();
+        let read = |name| {
+            serde_json::from_slice::<serde_json::Value>(&fs::read(offline.join(name)).unwrap())
+                .unwrap()
+        };
+        assert_eq!(
+            read("recall-rehearsal-source.json"),
+            project.snapshot_identity(3).unwrap()
+        );
+        assert_eq!(read("recall-rehearsal-outcome.json"), report);
+        assert_eq!(report["outcome"], "corrective_change_traced");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
