@@ -30823,6 +30823,25 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_independent_solver_input_identifies_missing_tolerance() {
+        let mut project = solver_comparison_project();
+        let before = project.solver_comparison_report(1, "divider").unwrap();
+        let mut missing = solver_comparison_input(2500300);
+        missing["solver_comparisons"]
+            .as_object_mut()
+            .unwrap()
+            .remove("tolerance_uv");
+        let error = apply_solver_comparison(&mut project, missing).unwrap_err();
+        assert!(error.to_string().contains("missing field `tolerance_uv`"));
+        assert_eq!(project.head(), 1);
+        assert_eq!(
+            project.solver_comparison_report(1, "divider").unwrap(),
+            before
+        );
+        assert!(project.solver_comparison_report(2, "divider").is_err());
+    }
+
+    #[test]
     fn disclosure_profile_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-supplier-quote-{}.etch",
