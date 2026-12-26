@@ -6507,6 +6507,12 @@ impl Project {
         board.lifecycle.pilot_lot_report(board, revision, name)
     }
 
+    /// Explain each pilot isolation using its owning record, hold and genealogy.
+    pub fn pilot_lot_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.lifecycle.pilot_lot_review(board, revision)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30273,6 +30279,21 @@ mod tests {
         assert_eq!(
             report["isolated"],
             serde_json::json!([{"serial":"serial-1","genealogy_ids":["g-1"]}])
+        );
+    }
+
+    #[test]
+    fn pilot_lot_review_finding_carries_owner_and_trace_provenance() {
+        let project = pilot_lot_project(&["pilot"]);
+        let review = project.pilot_lot_review(1).unwrap();
+        let finding = &review["findings"][0];
+        assert_eq!(finding["rehearsal_id"], "pilot");
+        assert_eq!(finding["owner_id"], "prototype-run");
+        assert_eq!(finding["quarantine_id"], "quality-hold");
+        assert_eq!(finding["genealogy_ids"], serde_json::json!(["g-1"]));
+        assert_eq!(
+            finding["explanation"],
+            "Serial serial-1 has a placement from quarantined reel reel-b."
         );
     }
 

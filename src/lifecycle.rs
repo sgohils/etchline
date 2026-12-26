@@ -158,6 +158,30 @@ impl LifecycleRehearsals {
         }))
     }
 
+    pub(crate) fn pilot_lot_review(
+        &self,
+        board: &Board,
+        revision: u64,
+    ) -> Result<serde_json::Value> {
+        let mut findings = Vec::new();
+        for name in self.pilot_lots.keys() {
+            let report = self.pilot_lot_report(board, revision, name)?;
+            for item in report["isolated"]
+                .as_array()
+                .ok_or("missing pilot lot isolation result")?
+            {
+                let serial = item["serial"].as_str().ok_or("missing isolated serial")?;
+                let reel = report["reel"].as_str().ok_or("missing quarantined reel")?;
+                findings.push(serde_json::json!({
+                    "rehearsal_id":name,"owner_id":report["owner_id"],"quarantine_id":report["quarantine_id"],
+                    "serial":serial,"genealogy_ids":item["genealogy_ids"],
+                    "explanation":format!("Serial {serial} has a placement from quarantined reel {reel}."),
+                }));
+            }
+        }
+        Ok(serde_json::json!({"revision":revision,"findings":findings}))
+    }
+
     pub(crate) fn has_pilot_lots(&self) -> bool {
         !self.pilot_lots.is_empty()
     }
