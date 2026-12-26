@@ -158,6 +158,12 @@ impl FoldInspection {
         }))
     }
 
+    pub(crate) fn has_sequence_envelope(&self, sequence: &str, envelope: &str) -> bool {
+        self.sequences
+            .get(sequence)
+            .is_some_and(|record| record.envelopes.contains_key(envelope))
+    }
+
     pub(crate) fn sequence_reports(
         &self,
         board: &Board,

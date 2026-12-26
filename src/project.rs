@@ -6440,6 +6440,48 @@ impl Project {
         board.lifecycle.power_redesign_report(board, revision, name)
     }
 
+    /// Rehearse fixture approval against the selected sequence's envelope collisions.
+    pub fn flex_assembly_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let record = board.lifecycle.flex_assembly(name)?;
+        let sequence = self
+            .fold_sequence_reports(revision)?
+            .into_iter()
+            .find(|report| report["sequence_id"] == record.sequence_id)
+            .ok_or_else(|| format!("unknown sequence {:?}", record.sequence_id))?;
+        if !board
+            .fold_inspection
+            .has_sequence_envelope(&record.sequence_id, &record.fixture_envelope_id)
+        {
+            return Err(
+                format!("unknown fixture envelope {:?}", record.fixture_envelope_id).into(),
+            );
+        }
+        let mut blocked_poses = Vec::new();
+        for stage in sequence["stages"]
+            .as_array()
+            .ok_or("fold report is missing stages")?
+        {
+            if stage["collisions"]
+                .as_array()
+                .ok_or("fold report is missing collisions")?
+                .iter()
+                .any(|item| {
+                    item["envelopes"]
+                        .as_array()
+                        .is_some_and(|ids| ids.iter().any(|id| id == &record.fixture_envelope_id))
+                })
+            {
+                blocked_poses.push(&stage["pose_id"]);
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"rehearsal_id":name,"inputs":record,"collision_poses":blocked_poses,
+            "approval_ready":blocked_poses.is_empty(),
+            "outcome":if blocked_poses.is_empty() {"ready_for_review"} else {"approval_delayed"},
+        }))
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30098,6 +30140,19 @@ mod tests {
             flex_assembly_input("sweep")["flex_assemblies"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn folded_fixture_collision_delays_approval() {
+        let project = flex_assembly_project("sweep");
+        let report = project.flex_assembly_report(6, "approval").unwrap();
+        assert_eq!(report["outcome"], "approval_delayed");
+        assert_eq!(report["approval_ready"], false);
+        assert_eq!(report["collision_poses"], serde_json::json!(["middle"]));
+        let clear = flex_assembly_project("clear")
+            .flex_assembly_report(6, "approval")
+            .unwrap();
+        assert_eq!(clear["approval_ready"], true);
     }
 
     #[test]

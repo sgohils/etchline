@@ -99,6 +99,12 @@ impl LifecycleRehearsals {
         }))
     }
 
+    pub(crate) fn flex_assembly(&self, name: &str) -> Result<&FlexAssembly> {
+        self.flex_assemblies
+            .get(name)
+            .ok_or_else(|| format!("unknown flex assembly rehearsal {name:?}").into())
+    }
+
     pub(crate) fn has_flex_assemblies(&self) -> bool {
         !self.flex_assemblies.is_empty()
     }
