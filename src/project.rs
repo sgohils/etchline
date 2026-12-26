@@ -28445,6 +28445,57 @@ mod tests {
         assert_eq!(report["denominator_unit"], "unit_hours");
         assert_eq!(report["owner"], "reviewer-a");
     }
+
+    #[test]
+    fn independent_reliability_reviews_have_identical_normalized_bytes_in_reverse_order() {
+        fn build(records: &[(&str, &str, u64)]) -> Project {
+            let mut project = cohort_project(&[]);
+            let mut revision = project.head();
+            for (id, owner, unit_hours) in records {
+                let input = serde_json::json!({"op":"set_reliability_rate_denominator","id":id,"denominator":{
+                    "cohort_id":"cohort-1","owner":owner,"unit_hours":unit_hours,"failures":2,
+                }});
+                project
+                    .apply(revision, |board| {
+                        crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                    })
+                    .unwrap();
+                revision = project.head();
+            }
+            project
+        }
+        let first = build(&[("rate-a", "reviewer-a", 100), ("rate-b", "reviewer-b", 200)]);
+        let reversed = build(&[("rate-b", "reviewer-b", 200), ("rate-a", "reviewer-a", 100)]);
+        let normalize = |project: &Project| {
+            let mut reviews = vec![
+                project
+                    .reliability_offline_review(project.head(), "rate-a")
+                    .unwrap(),
+                project
+                    .reliability_offline_review(project.head(), "rate-b")
+                    .unwrap(),
+            ];
+            reviews.sort_by(|left, right| {
+                left["finding"]["denominator_id"]
+                    .as_str()
+                    .cmp(&right["finding"]["denominator_id"].as_str())
+            });
+            serde_json::to_vec(&reviews).unwrap()
+        };
+        assert_eq!(
+            first
+                .reliability_offline_review(first.head(), "rate-a")
+                .unwrap()["finding"]["denominator_id"],
+            "rate-a"
+        );
+        assert_eq!(
+            first
+                .reliability_offline_review(first.head(), "rate-b")
+                .unwrap()["finding"]["denominator_id"],
+            "rate-b"
+        );
+        assert_eq!(normalize(&first), normalize(&reversed));
+    }
     #[test]
     fn reliability_observation_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
