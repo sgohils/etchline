@@ -28777,6 +28777,34 @@ mod tests {
     }
 
     #[test]
+    fn numeric_query_results_follow_undo_and_checkpoint_restore() {
+        let mut project = resistance_query_project(1);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(resistance_query_input(2))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "updated-query".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "updated-query").unwrap();
+        for (revision, value) in [(undone, 1), (project.head(), 2)] {
+            let mut expected = resistance_query_project(value)
+                .resistance_query_report(1, "pullup")
+                .unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.resistance_query_report(revision, "pullup").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn resistance_query_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-resistance-query-{}.etch",
