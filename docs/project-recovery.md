@@ -1692,3 +1692,42 @@ with ZipFile("inventory-evidence.zip") as evidence:
     assert json.loads(evidence.read("inventory-outcome.json")) == report
 PYTHON
 ```
+
+## Compare sourcing lead-time alternatives
+
+A lead-time alternative records a baseline cost and schedule together with
+named options. The resolver selects the faster option and keeps its additional
+cost in the total, so an expedited choice does not appear free. The evidence
+archive preserves both the source revision and the recorded outcome.
+
+```sh etchline-verify
+cat > lead-time.json <<'JSON'
+[
+  {"op":"set_lead_time_alternatives","id":"lead-time-1","record":{
+    "item":"part-a","baseline_lead_time_days":10,"baseline_cost_minor":1000,
+    "alternatives":[
+      {"id":"standard","lead_time_days":10,"additional_cost_minor":0},
+      {"id":"expedite","lead_time_days":3,"additional_cost_minor":250}
+    ]
+  }}
+]
+JSON
+etchline apply sourcing.etch 0 lead-time.json
+etchline tx sourcing.etch lead-time 1 lead-time-1 sourcing-evidence.zip > lead-time-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("lead-time-report.json").read_text())
+assert report["alternatives_id"] == "lead-time-1"
+assert report["selected_option"] == "expedite"
+assert report["lead_time_days"] == 3
+assert report["additional_cost_minor"] == 250
+assert report["total_cost_minor"] == 1250
+with ZipFile("sourcing-evidence.zip") as evidence:
+    source = json.loads(evidence.read("sourcing-source.json"))
+    assert source["revision"] == report["revision"] == 1
+    assert json.loads(evidence.read("sourcing-outcome.json")) == report
+PYTHON
+```
