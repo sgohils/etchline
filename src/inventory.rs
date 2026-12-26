@@ -147,6 +147,27 @@ impl InventoryFixture {
         !self.attritions.is_empty()
     }
 
+    pub(crate) fn minimum_order_multiple_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .multiples
+            .get(name)
+            .ok_or_else(|| format!("unknown minimum order multiple {name:?}"))?;
+        let packs = record.required_units.div_ceil(record.pack_size);
+        let order_units = u64::from(packs) * u64::from(record.pack_size);
+        let rounded_up = record.required_units % record.pack_size != 0;
+        Ok(serde_json::json!({
+            "revision":revision,"multiple_id":name,"inputs":record,
+            "item":record.item,"required_units":record.required_units,
+            "pack_size":record.pack_size,"packs":packs,"order_units":order_units,
+            "rounded_up":rounded_up,
+            "outcome":if rounded_up { "rounded_to_pack_multiple" } else { "exact_pack_multiple" },
+        }))
+    }
+
     pub(crate) fn has_multiples(&self) -> bool {
         !self.multiples.is_empty()
     }

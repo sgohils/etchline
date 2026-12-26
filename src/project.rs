@@ -5794,6 +5794,17 @@ impl Project {
         }))
     }
 
+    /// Round a required quantity up to a supplier pack multiple.
+    pub fn minimum_order_multiple_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .minimum_order_multiple_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -25329,6 +25340,28 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_need_for_eleven_rounds_to_twenty_in_tens() {
+        let project = multiple_project(11, 10);
+        let report = project
+            .minimum_order_multiple_report(1, "multiple-1")
+            .unwrap();
+        assert_eq!(report["item"], "part-a");
+        assert_eq!(report["required_units"], 11);
+        assert_eq!(report["pack_size"], 10);
+        assert_eq!(report["packs"], 2);
+        assert_eq!(report["order_units"], 20);
+        assert_eq!(report["rounded_up"], true);
+        assert_eq!(report["outcome"], "rounded_to_pack_multiple");
+        let exact = multiple_project(20, 10)
+            .minimum_order_multiple_report(1, "multiple-1")
+            .unwrap();
+        assert_eq!(exact["packs"], 2);
+        assert_eq!(exact["order_units"], 20);
+        assert_eq!(exact["rounded_up"], false);
+        assert_eq!(exact["outcome"], "exact_pack_multiple");
     }
 
     #[test]
