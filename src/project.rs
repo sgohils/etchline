@@ -33813,6 +33813,12 @@ mod tests {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub(crate) struct SnapshotReferenceCount {
+    snapshot_id: String,
+    reference_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub(crate) struct StorageReport {
     pub revision_count: usize,
     /// Sum of serialized board payload bytes across every revision (not whole project bytes).
@@ -33821,6 +33827,8 @@ pub(crate) struct StorageReport {
     pub repeated_board_bytes: usize,
     /// Number of exact repeated serialized board payloads after the first occurrence.
     pub repeated_board_snapshots: usize,
+    /// Each distinct board payload identity and the number of revisions referring to it.
+    pub snapshot_references: Vec<SnapshotReferenceCount>,
     /// Distinct external model digests referenced by embedded board library parts.
     pub referenced_model_count: usize,
     /// Sum of declared model byte sizes, counting each unique digest once.
@@ -33833,7 +33841,7 @@ impl Project {
 
         let mut serialized_board_bytes = 0usize;
         let mut repeated_board_bytes = 0usize;
-        let mut seen_board_digests = std::collections::BTreeSet::new();
+        let mut snapshot_counts = BTreeMap::<String, usize>::new();
         let mut repeated_board_snapshots = 0usize;
         let mut models = BTreeMap::<String, usize>::new();
         for revision in &self.revisions {
@@ -33842,7 +33850,9 @@ impl Project {
                 .checked_add(bytes.len())
                 .ok_or("serialized board byte count overflow")?;
             let digest = format!("{:x}", Sha256::digest(&bytes));
-            if !seen_board_digests.insert(digest) {
+            let count = snapshot_counts.entry(digest).or_default();
+            *count += 1;
+            if *count > 1 {
                 repeated_board_snapshots += 1;
                 repeated_board_bytes = repeated_board_bytes
                     .checked_add(bytes.len())
@@ -33866,6 +33876,13 @@ impl Project {
             serialized_board_bytes,
             repeated_board_bytes,
             repeated_board_snapshots,
+            snapshot_references: snapshot_counts
+                .into_iter()
+                .map(|(snapshot_id, reference_count)| SnapshotReferenceCount {
+                    snapshot_id,
+                    reference_count,
+                })
+                .collect(),
             referenced_model_count: models.len(),
             referenced_model_bytes,
         })
@@ -33875,6 +33892,29 @@ impl Project {
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+
+    #[test]
+    fn native_storage_reports_references_for_each_distinct_snapshot() {
+        let mut project = Project::default();
+        project.apply(0, |_| Ok(())).unwrap();
+        project.apply(1, |_| Ok(())).unwrap();
+        project
+            .apply(2, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+            .unwrap();
+        let baseline = snapshot_digest(project.board(0).unwrap()).unwrap();
+        let replacement = snapshot_digest(project.board(3).unwrap()).unwrap();
+        let report = project.storage_report().unwrap();
+        let counts: BTreeMap<_, _> = report
+            .snapshot_references
+            .into_iter()
+            .map(|record| (record.snapshot_id, record.reference_count))
+            .collect();
+        assert_eq!(counts, BTreeMap::from([(baseline, 3), (replacement, 1)]));
+        assert_eq!(report.repeated_board_snapshots, 2);
+    }
 
     #[test]
     fn reports_all_revision_payloads_repeats_and_external_models_once() {
