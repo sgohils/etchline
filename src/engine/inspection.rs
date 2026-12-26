@@ -52,11 +52,11 @@ impl Page {
             let versions_match = [REQUEST_SCHEMA_VERSION, crate::mcp::TOOL_RESPONSE_VERSION]
                 .into_iter()
                 .all(|version| fields.next().and_then(|field| field.parse().ok()) == Some(version));
-            let valid = match (fields.next(), fields.next(), fields.next(), fields.next()) {
-                (Some(kind), Some(saved), Some(offset), None)
-                    if versions_match
-                        && kind == view
-                        && saved.parse::<u64>().ok() == Some(revision) =>
+            let kind = fields.next();
+            let cursor_revision = fields.next().and_then(|field| field.parse::<u64>().ok());
+            let valid = match (kind, fields.next(), fields.next()) {
+                (Some(kind), Some(offset), None)
+                    if versions_match && kind == view && cursor_revision == Some(revision) =>
                 {
                     offset.parse::<usize>().ok().filter(|start| *start < total)
                 }
@@ -72,7 +72,9 @@ impl Page {
                 error.path = Some("/page/cursor".into());
                 error.details = Some(json!({
                     "request_schema_version":REQUEST_SCHEMA_VERSION,
-                    "tool_response_version":crate::mcp::TOOL_RESPONSE_VERSION
+                    "tool_response_version":crate::mcp::TOOL_RESPONSE_VERSION,
+                    "cursor_revision":cursor_revision,
+                    "requested_revision":revision,
                 }));
                 error
             })?

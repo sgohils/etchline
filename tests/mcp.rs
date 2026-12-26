@@ -4954,3 +4954,37 @@ fn five_drc_findings_keep_sorted_ids_across_three_pages() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn wrong_revision_cursor_error_names_both_revisions_and_refresh_action() {
+    let dir = temporary("cursor-revision-details");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    client.tool("apply", json!({"revision":0,"edits":edits}));
+    let (first, _) = client.tool(
+        "inspect",
+        json!({"view":"components","revision":1,"page":{"limit":1}}),
+    );
+    client.tool(
+        "apply",
+        json!({"revision":1,"edits":[{"op":"outline","min":[0,0],"max":[40,30]}]}),
+    );
+    let (reply, _) = client.request(
+        "tools/call",
+        json!({"name":"inspect","arguments":{
+            "view":"components","revision":2,"page":{"limit":1,"cursor":first["next_cursor"]}
+        }}),
+    );
+    assert_eq!(reply["isError"], true);
+    let error: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(error["code"], "stale_cursor");
+    assert_eq!(error["details"]["cursor_revision"], 1);
+    assert_eq!(error["details"]["requested_revision"], 2);
+    assert_eq!(
+        reply["_meta"]["com.github.sgohils.etchline/recoveryAction"],
+        "restart_inspection"
+    );
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
