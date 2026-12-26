@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct RepairFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     sequences: BTreeMap<String, RemovalSequence>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    access_regions: BTreeMap<String, ToolAccessRegion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,7 @@ impl RemovalSequence {
 
 impl RepairFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_sequences()
+        !self.has_sequences() && !self.has_access_regions()
     }
 
     pub(crate) fn removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -67,7 +69,15 @@ impl RepairFixture {
         !self.sequences.is_empty()
     }
 
-    pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+    pub(crate) fn has_access_regions(&self) -> bool {
+        !self.access_regions.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (name, region) in &self.access_regions {
+            id(name)?;
+            region.validate(board)?;
+        }
         for (name, record) in &self.sequences {
             id(name)?;
             record.validate()?;
@@ -89,6 +99,52 @@ impl SetRemovalSequence {
         id(&self.id)?;
         self.record.validate()?;
         board.repair_fixture.sequences.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ToolAccessRegion {
+    target: String,
+    face: crate::model::Side,
+    bounds_um: crate::model::Rect,
+}
+
+impl ToolAccessRegion {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !board.components.contains_key(&self.target) {
+            return Err(format!("unknown repair target {:?}", self.target).into());
+        }
+        let bounds = self.bounds_um;
+        let range = -crate::model::LIMIT..=crate::model::LIMIT;
+        if (0..2).any(|axis| {
+            bounds.min[axis] >= bounds.max[axis]
+                || !range.contains(&bounds.min[axis])
+                || !range.contains(&bounds.max[axis])
+        }) {
+            return Err("tool access bounds_um must form a valid board rectangle".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save the planar sweep of a repair tool on the selected board face.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetRepairToolAccess {
+    id: String,
+    region: ToolAccessRegion,
+}
+
+impl SetRepairToolAccess {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.region.validate(board)?;
+        board
+            .repair_fixture
+            .access_regions
+            .insert(self.id, self.region);
         Ok(())
     }
 }

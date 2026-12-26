@@ -879,6 +879,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_repair_tool_access",json!({
+            "id":name,"region":{"type":"object","additionalProperties":false,
+                "required":["target","face","bounds_um"],"properties":{
+                    "target":name,"face":{"enum":["top","bottom"]},
+                    "bounds_um":{"type":"object","additionalProperties":false,"required":["min","max"],
+                        "properties":{
+                            "min":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":-200000,"maximum":200000}},
+                            "max":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":-200000,"maximum":200000}}
+                        }}
+                }
+            }
+        }), &["id","region"]),
         edit("set_removal_sequence",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["requires_removed"],"properties":{

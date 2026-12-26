@@ -275,6 +275,7 @@ const SOURCING_CURRENCY_FORMAT: u32 = 253;
 const SOURCING_SPLIT_ORDER_FORMAT: u32 = 254;
 const SOURCING_LEAD_TIME_FORMAT: u32 = 255;
 const REPAIR_REMOVAL_FORMAT: u32 = 256;
+const REPAIR_TOOL_ACCESS_FORMAT: u32 = 257;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -586,6 +587,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SOURCING_SPLIT_ORDER_FORMAT
             | SOURCING_LEAD_TIME_FORMAT
             | REPAIR_REMOVAL_FORMAT
+            | REPAIR_TOOL_ACCESS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -608,7 +610,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 254] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 255] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -967,6 +969,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 254] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            REPAIR_TOOL_ACCESS_FORMAT,
+            "repair_tool_access_regions",
+            board.repair_fixture.has_access_regions(),
         ),
         (
             REPAIR_REMOVAL_FORMAT,
@@ -8168,6 +8175,7 @@ impl Project {
                 | SOURCING_SPLIT_ORDER_FORMAT
                 | SOURCING_LEAD_TIME_FORMAT
                 | REPAIR_REMOVAL_FORMAT
+                | REPAIR_TOOL_ACCESS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8467,6 +8475,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REPAIR_TOOL_ACCESS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.repair_fixture.has_access_regions())
+        {
+            return Err("repair tool access regions require Etchline project format 257".into());
         }
         if project.format < REPAIR_REMOVAL_FORMAT
             && project
@@ -26151,6 +26167,51 @@ mod tests {
             serde_json::json!(["clip", "shield", "device"])
         );
         assert_eq!(report["outcome"], "ordered");
+    }
+
+    fn repair_tool_access_input(min: [i32; 2], max: [i32; 2]) -> serde_json::Value {
+        serde_json::json!({"op":"set_repair_tool_access","id":"iron","region":{
+            "target":"U1","face":"top","bounds_um":{"min":min,"max":max},
+        }})
+    }
+
+    fn repair_tool_access_project(min: [i32; 2], max: [i32; 2]) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    json!({"op":"place","id":"J1","part":"B2B-PH-K-S","library_revision":1,
+                    "at":[10,4],"rotation":0,"side":"top"}),
+                    repair_tool_access_input(min, max),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn repair_tool_access_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-repair-tool-access-{}.etch",
+            std::process::id()
+        ));
+        let (min, max) = ([3500, 3500], [9000, 4500]);
+        let project = repair_tool_access_project(min, max);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REPAIR_TOOL_ACCESS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().repair_fixture).unwrap();
+        assert_eq!(
+            inputs["access_regions"]["iron"],
+            repair_tool_access_input(min, max)["region"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
