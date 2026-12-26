@@ -5486,6 +5486,13 @@ impl Project {
             .joint_inventory_report(revision, name)
     }
 
+    /// Resolve an X-ray projection's view angle assignment.
+    pub fn view_angle_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .xray_fixture
+            .view_angle_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23832,6 +23839,48 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_projections_retain_separate_identities() {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (id, projection, oblique, azimuth) in [
+                    ("angle-1", "projection-a", 30, 45),
+                    ("angle-2", "projection-b", 40, 135),
+                ] {
+                    let input = serde_json::json!({"op":"set_view_angle_assignment","id":id,"record":{
+                        "projection":projection,"oblique_deg":oblique,"azimuth_deg":azimuth,
+                    }});
+                    crate::model::edit(
+                        board,
+                        serde_json::from_value(input)?,
+                        crate::parts::get,
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let first = project.view_angle_report(1, "angle-1").unwrap();
+        let second = project.view_angle_report(1, "angle-2").unwrap();
+        assert_eq!(first["projection_id"], "angle-1");
+        assert_eq!(second["projection_id"], "angle-2");
+        assert_eq!(first["projection"], "projection-a");
+        assert_eq!(second["projection"], "projection-b");
+        assert_eq!(first["oblique_deg"], 30);
+        assert_eq!(second["oblique_deg"], 40);
+        assert_eq!(first["azimuth_deg"], 45);
+        assert_eq!(second["azimuth_deg"], 135);
+        assert_ne!(first["projection_key"], second["projection_key"]);
+        assert!(
+            first["projection_key"]
+                .as_str()
+                .unwrap()
+                .starts_with("projection-a:")
+        );
+        assert_eq!(first["outcome"], "angle_assigned");
+        assert_eq!(second["outcome"], "angle_assigned");
     }
 
     #[test]

@@ -70,6 +70,23 @@ impl XrayFixture {
         !self.joint_inventories.is_empty()
     }
 
+    pub(crate) fn view_angle_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .view_angles
+            .get(name)
+            .ok_or_else(|| format!("unknown view angle assignment {name:?}"))?;
+        let projection_key = format!(
+            "{}:oblique={}:azimuth={}",
+            record.projection, record.oblique_deg, record.azimuth_deg
+        );
+        Ok(serde_json::json!({
+            "revision":revision,"projection_id":name,"inputs":record,
+            "projection":record.projection,"oblique_deg":record.oblique_deg,
+            "azimuth_deg":record.azimuth_deg,"projection_key":projection_key,
+            "outcome":"angle_assigned",
+        }))
+    }
+
     pub(crate) fn has_view_angles(&self) -> bool {
         !self.view_angles.is_empty()
     }
