@@ -13540,3 +13540,55 @@ fn only_one_concurrent_native_edit_from_the_same_base_commits() {
     .unwrap();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn restored_snapshot_recovers_its_warnings_and_diagnostic_identity() {
+    use serde_json::json;
+    let directory = cli_path_workspace();
+    let path = directory.join("warning-history.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[30,25]}]}),
+        )
+        .unwrap();
+    let edits: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":1,"edits":edits}))
+        .unwrap();
+    engine
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":2,"name":"warnings"}),
+        )
+        .unwrap();
+    let inspect = || {
+        engine
+            .call("inspect", json!({"view":"drc_findings","page":{"limit":1}}))
+            .unwrap()
+    };
+    let warning = inspect();
+    assert_eq!(warning["revision"], 2);
+    assert_eq!(warning["rows"].as_array().unwrap().len(), 1);
+    assert!(warning["snapshot_id"].is_string());
+    engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    let clean = inspect();
+    assert_eq!(clean["revision"], 3);
+    assert_eq!(clean["rows"], json!([]));
+    assert_ne!(clean["snapshot_id"], warning["snapshot_id"]);
+    engine
+        .call(
+            "tx",
+            json!({"action":"restore","revision":3,"name":"warnings"}),
+        )
+        .unwrap();
+    let restored = inspect();
+    assert_eq!(restored["revision"], 4);
+    assert_eq!(restored["rows"], warning["rows"]);
+    assert_eq!(restored["snapshot_id"], warning["snapshot_id"]);
+    std::fs::remove_dir_all(directory).unwrap();
+}

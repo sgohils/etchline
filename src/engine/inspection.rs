@@ -217,7 +217,9 @@ impl Engine {
                     .iter()
                     .map(serde_json::to_value)
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                return request.response(self, &window, rows);
+                let mut page = request.response(self, &window, rows)?;
+                page["snapshot_id"] = project.snapshot_identity(revision)?["snapshot_id"].clone();
+                return Ok(page);
             }
             let window = request
                 .page
