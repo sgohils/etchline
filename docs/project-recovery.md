@@ -2013,3 +2013,38 @@ with ZipFile("recall-evidence.zip") as archive:
     assert json.loads(archive.read("recall-rehearsal-outcome.json")) == result
 PYTHON
 ```
+
+## Compare two pending recovery files
+
+Run the example in a fresh directory. Each pending file starts from the same
+revision. Both branches change the outline, and the second branch adds one more
+revision.
+
+```sh etchline-verify
+etchline tx comparison.etch checkpoint 0 origin
+cp comparison.etch comparison.etch.pending-10-1
+cp comparison.etch comparison.etch.pending-10-2
+printf '%s\n' '[{"op":"outline","min":[0,0],"max":[26,18]}]' > left.json
+printf '%s\n' '[{"op":"outline","min":[0,0],"max":[28,18]}]' > right.json
+etchline apply comparison.etch.pending-10-1 0 left.json
+etchline apply comparison.etch.pending-10-2 0 right.json
+etchline apply comparison.etch.pending-10-2 1 left.json
+cp comparison.etch.pending-10-1 before-left.etch
+cp comparison.etch.pending-10-2 before-right.etch
+etchline tx comparison.etch compare-pending comparison.etch.pending-10-1 comparison.etch.pending-10-2 > comparison.json
+cmp before-left.etch comparison.etch.pending-10-1
+cmp before-right.etch comparison.etch.pending-10-2
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+comparison = json.loads(Path("comparison.json").read_text())
+assert comparison["shared_revisions"] == [0, 1]
+assert comparison["divergent_revisions"] == [1]
+assert comparison["left_only_revisions"] == []
+assert comparison["right_only_revisions"] == [2]
+PYTHON
+```
+
+Shared revision numbers can identify different board states. Here revision 1
+appears in both files and the comparison identifies its divergent content.
