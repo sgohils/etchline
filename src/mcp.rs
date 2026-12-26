@@ -950,6 +950,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","query"]),
+        edit("set_review_pseudonyms",json!({
+            "id":name,"map":{"type":"object","additionalProperties":false,
+                "required":["profile_id","aliases"],"properties":{
+                    "profile_id":name,"aliases":{"type":"object","minProperties":1,"maxProperties":1000,"additionalProperties":name}
+                }
+            }
+        }), &["id","map"]),
         edit("set_disclosure_profile",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["recipient","approved_layers"],"properties":{

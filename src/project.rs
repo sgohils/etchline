@@ -299,6 +299,7 @@ const SEARCH_RESISTANCE_FORMAT: u32 = 277;
 const SEARCH_CONNECTIVITY_FORMAT: u32 = 278;
 const SEARCH_PROVENANCE_FORMAT: u32 = 280;
 const REVIEW_DISCLOSURE_FORMAT: u32 = 281;
+const REVIEW_PSEUDONYM_FORMAT: u32 = 282;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -636,6 +637,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SEARCH_PARAMETERS_FORMAT
             | SEARCH_PROVENANCE_FORMAT
             | REVIEW_DISCLOSURE_FORMAT
+            | REVIEW_PSEUDONYM_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -658,7 +660,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 279] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 280] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1142,6 +1144,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 279] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REVIEW_PSEUDONYM_FORMAT,
+            "review_object_pseudonyms",
+            board.review_bundle.has_pseudonym_maps(),
         ),
         (
             REVIEW_DISCLOSURE_FORMAT,
@@ -8935,6 +8942,7 @@ impl Project {
                 | SEARCH_PARAMETERS_FORMAT
                 | SEARCH_PROVENANCE_FORMAT
                 | REVIEW_DISCLOSURE_FORMAT
+                | REVIEW_PSEUDONYM_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9234,6 +9242,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REVIEW_PSEUDONYM_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.review_bundle.has_pseudonym_maps())
+        {
+            return Err("review pseudonyms require Etchline project format 282".into());
         }
         if project.format < REVIEW_DISCLOSURE_FORMAT
             && project
@@ -29321,6 +29337,49 @@ mod tests {
         )
         .unwrap();
         assert!(drawing.contains("Copper,L1,Top"));
+        fs::remove_file(path).unwrap();
+    }
+
+    fn review_pseudonym_input(alias: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_review_pseudonyms","id":"supplier-aliases","map":{
+            "profile_id":"supplier-profile","aliases":{"PRIVATE_PWR":alias},
+        }})
+    }
+
+    fn review_pseudonym_project(alias: &str) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"connect","net":"PRIVATE_PWR","pads":["P1.POS"]}),
+                json!({"op":"set_disclosure_profile","id":"supplier-profile","record":{
+                    "recipient":"supplier-a","approved_layers":["top","bottom"],
+                }}),
+                review_pseudonym_input(alias),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn review_pseudonym_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-review-pseudonyms-{}.etch",
+            std::process::id()
+        ));
+        let project = review_pseudonym_project("net-07");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REVIEW_PSEUDONYM_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().review_bundle).unwrap();
+        assert_eq!(
+            inputs["pseudonym_maps"]["supplier-aliases"],
+            review_pseudonym_input("net-07")["map"]
+        );
         fs::remove_file(path).unwrap();
     }
 

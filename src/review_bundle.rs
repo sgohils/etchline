@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ReviewBundle {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     profiles: BTreeMap<String, DisclosureProfile>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pseudonym_maps: BTreeMap<String, PseudonymMap>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl DisclosureProfile {
 
 impl ReviewBundle {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_profiles()
+        !self.has_profiles() && !self.has_pseudonym_maps()
     }
 
     pub(crate) fn drawing_bundle(
@@ -90,7 +92,15 @@ impl ReviewBundle {
         !self.profiles.is_empty()
     }
 
+    pub(crate) fn has_pseudonym_maps(&self) -> bool {
+        !self.pseudonym_maps.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (name, map) in &self.pseudonym_maps {
+            id(name)?;
+            map.validate(board, name)?;
+        }
         for (name, record) in &self.profiles {
             id(name)?;
             record.validate(board)?;
@@ -112,6 +122,62 @@ impl SetDisclosureProfile {
         id(&self.id)?;
         self.record.validate(board)?;
         board.review_bundle.profiles.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PseudonymMap {
+    profile_id: String,
+    aliases: BTreeMap<String, String>,
+}
+
+impl PseudonymMap {
+    fn validate(&self, board: &Board, name: &str) -> Result<()> {
+        let bundle = &board.review_bundle;
+        if !bundle.profiles.contains_key(&self.profile_id) {
+            return Err(
+                format!("unknown pseudonym disclosure profile {:?}", self.profile_id).into(),
+            );
+        }
+        if bundle
+            .pseudonym_maps
+            .iter()
+            .any(|(id, map)| id != name && map.profile_id == self.profile_id)
+        {
+            return Err("each disclosure profile may have only one pseudonym map".into());
+        }
+        if !(1..=1000).contains(&self.aliases.len()) {
+            return Err("a pseudonym map requires 1 to 1000 net aliases".into());
+        }
+        let net_names = board.resolved_net_names();
+        let mut seen_aliases = BTreeSet::new();
+        let mut seen_nets = BTreeSet::new();
+        for (net, alias) in &self.aliases {
+            board.require_net(net)?;
+            id(alias)?;
+            if !seen_aliases.insert(alias) || !seen_nets.insert(net_names.get(net).unwrap_or(net)) {
+                return Err("each pseudonym and resolved net must be unique in a profile".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record a profile-specific alias for each nominated electrical net.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReviewPseudonyms {
+    id: String,
+    map: PseudonymMap,
+}
+
+impl SetReviewPseudonyms {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.map.validate(board, &self.id)?;
+        board.review_bundle.pseudonym_maps.insert(self.id, self.map);
         Ok(())
     }
 }
