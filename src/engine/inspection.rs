@@ -218,8 +218,8 @@ pub(super) struct BatchRequest {
 #[derive(serde::Deserialize)]
 #[serde(tag = "view", rename_all = "snake_case", deny_unknown_fields)]
 enum BatchInspection {
-    Stackup,
-    NetMembership { net: String },
+    Stackup { key: Option<String> },
+    NetMembership { net: String, key: Option<String> },
 }
 
 #[derive(serde::Deserialize)]
@@ -278,11 +278,19 @@ impl Engine {
         let results = request
             .requests
             .into_iter()
-            .map(|query| match query {
-                BatchInspection::Stackup => Ok(stackup_inventory(board, request.revision)),
-                BatchInspection::NetMembership { net } => {
-                    net_membership(board, request.revision, &net)
+            .map(|query| {
+                let (key, mut reply) = match query {
+                    BatchInspection::Stackup { key } => {
+                        (key, stackup_inventory(board, request.revision))
+                    }
+                    BatchInspection::NetMembership { net, key } => {
+                        (key, net_membership(board, request.revision, &net)?)
+                    }
+                };
+                if let Some(key) = key {
+                    reply["key"] = json!(key);
                 }
+                Ok(reply)
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(json!({"revision": request.revision, "results":results}))

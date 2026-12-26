@@ -4633,3 +4633,23 @@ fn read_only_mcp_batch_matches_separate_stackup_and_net_membership_requests() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn repeated_inspection_results_preserve_each_caller_key() {
+    let dir = temporary("keyed-inspect-batch");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (report, _) = client.tool(
+        "inspect",
+        json!({"view":"batch","revision":0,"requests":[
+            {"view":"stackup","key":"first"},{"view":"stackup","key":"second"}
+        ]}),
+    );
+    let results = report["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["key"], "first");
+    assert_eq!(results[1]["key"], "second");
+    assert_eq!(results[0]["copper_layers"], results[1]["copper_layers"]);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
