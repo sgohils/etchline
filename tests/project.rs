@@ -11489,3 +11489,72 @@ fn offline_inspection_defect_finding_identifies_the_mapped_cell() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn false_positive_disposition_archive_reopens_with_the_expired_exception() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("aoi.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_false_positive_disposition","id":"disposition-1","record":{
+                "waiver":"waiver-1","footprint_revision":1,"current_footprint_revision":2,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+    let revision_output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        revision_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revision_output.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&revision_output.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("false-positive.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["false-positive-disposition", "1", "disposition-1"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("aoi-source.json");
+    let report = read("aoi-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["record_id"], "disposition-1");
+    assert_eq!(report["waiver"], "waiver-1");
+    assert_eq!(report["outcome"], "exception_expired");
+    assert_eq!(report["active"], false);
+    fs::remove_dir_all(offline).unwrap();
+}

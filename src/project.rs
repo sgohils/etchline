@@ -5440,6 +5440,31 @@ impl Project {
             .disposition_report(revision, name)
     }
 
+    /// Publish a false positive disposition with the source snapshot identity.
+    pub fn export_false_positive_disposition(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.false_positive_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "aoi-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "aoi-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
