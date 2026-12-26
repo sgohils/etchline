@@ -4734,3 +4734,58 @@ fn inspection_batch_limit_matches_discovery_and_precedes_project_loading() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn inspection_batch_keeps_older_revision_while_another_client_advances_head() {
+    use etchline::project::with_project;
+    use std::sync::Barrier;
+    let dir = temporary("inspect-batch-concurrent-head");
+    let path = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&path, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let query = json!({"view":"batch","revision":1,"requests":[
+        {"view":"stackup","key":"stack"},{"view":"net_membership","net":"USB_DP","key":"net"}
+    ]});
+    let initial = engine.call("inspect", query.clone()).unwrap();
+    let barrier = Barrier::new(2);
+    let batch = std::thread::scope(|scope| {
+        let write = scope.spawn(|| {
+            barrier.wait();
+            with_project(&path, true, |project| {
+                project.apply(1, |board| {
+                    board.thickness_um = Some(1900);
+                    board.nets.get_mut("USB_DP").unwrap().remove("J1.DP");
+                    Ok(())
+                })
+            })
+            .unwrap();
+        });
+        barrier.wait();
+        let result = engine.call("inspect", query).unwrap();
+        write.join().unwrap();
+        result
+    });
+    assert_eq!(batch, initial);
+    let latest = engine
+        .call(
+            "inspect",
+            json!({"view":"batch","revision":2,"requests":[
+                {"view":"stackup"},{"view":"net_membership","net":"USB_DP"}
+            ]}),
+        )
+        .unwrap();
+    assert_eq!(latest["results"][0]["thickness_um"], 1900);
+    assert_ne!(
+        latest["results"][0]["thickness_um"],
+        batch["results"][0]["thickness_um"]
+    );
+    assert_eq!(latest["results"][1]["members"], json!(["U1.15"]));
+    assert_eq!(batch["results"][1]["members"], json!(["J1.DP", "U1.15"]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
