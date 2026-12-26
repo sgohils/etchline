@@ -33787,6 +33787,37 @@ mod tests {
     }
 
     #[test]
+    fn incompatible_native_downgrade_leaves_copied_project_bytes_intact() {
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-unsupported-downgrade-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("copied workspace.etch");
+        let mut source = Project::default();
+        source
+            .apply(0, |board| {
+                board.dfm_rules.minimum_paste_web_um = Some(100);
+                Ok(())
+            })
+            .unwrap();
+        let before = serde_json::to_vec_pretty(&source).unwrap();
+        fs::write(&path, &before).unwrap();
+        let project = Project::read(&path).unwrap();
+        let preview = project.conversion_preview(TWO_LAYER_FORMAT).unwrap();
+        assert_eq!(preview["compatible"], false);
+        assert_eq!(preview["target_format"], TWO_LAYER_FORMAT);
+        assert!(
+            preview["blocking_features"]
+                .as_array()
+                .is_some_and(|features| !features.is_empty())
+        );
+        assert!(project.conversion_preview(0).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn hierarchical_binding_format_is_gated_and_selected_history_downgrades() {
         use crate::model::edit;
         let mut project = Project::default();
