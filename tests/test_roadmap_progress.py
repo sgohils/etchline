@@ -337,3 +337,40 @@ class ProgressTests(unittest.TestCase):
         self.assertIn("incomplete at item 2008", result["error"])
         self.assertEqual(result["phases"][0]["verified_count"], 4)
         self.assertEqual(result["final_tip"], first[2004])
+
+    def test_replays_two_adjacent_phases_after_a_receipt_is_lost(self):
+        self.receipts([2001, 2002, 2003])
+        second_plan, second_ledger, second = self.phase_fixture("phase-two", range(2004, 2007))
+        header, fourth, _lost, sixth = second_ledger.read_text(encoding="utf-8").splitlines(keepends=True)
+        second_ledger.write_text(header + fourth, encoding="utf-8")
+
+        incomplete = roadmap_audit.audit_two_phases(
+            self.root, self.plan, self.ledger, self.base, second_plan, second_ledger,
+        )
+        self.assertFalse(incomplete["verified"])
+        self.assertEqual(incomplete["final_tip"], self.revisions[2003])
+        self.assertIn("incomplete at item 2005", incomplete["error"])
+
+        evidence = self.root / "verification-2005.json"
+        evidence.write_text(json.dumps({
+            "item": 2005, "revision": second[2005], "status": "verified",
+            "checks": "phase two check passed", "paths": [],
+        }), encoding="utf-8")
+        (self.root / "etchline-roadmap-2005.log").write_text(
+            "test result: ok. 1 passed; 0 failed; 0 ignored;\n", encoding="utf-8"
+        )
+        recovered = roadmap_audit.recover_append(
+            self.root, second_plan, second_ledger, self.revisions[2003],
+            self.root, evidence, second[2004], second[2005],
+        )
+        self.assertEqual(recovered["item"], "2005")
+        with second_ledger.open("a", encoding="utf-8") as ledger:
+            ledger.write(sixth)
+        result = roadmap_audit.audit_two_phases(
+            self.root, self.plan, self.ledger, self.base, second_plan, second_ledger,
+        )
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["final_tip"], second[2006])
+        all_rows = roadmap_audit.read_ledger(self.ledger) + roadmap_audit.read_ledger(second_ledger)
+        self.assertEqual(len({row["item"] for row in all_rows}), 6)
+        self.assertEqual(len({row["revision"] for row in all_rows}), 6)
