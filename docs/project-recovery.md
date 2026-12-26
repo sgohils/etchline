@@ -2048,3 +2048,43 @@ PYTHON
 
 Shared revision numbers can identify different board states. Here revision 1
 appears in both files and the comparison identifies its divergent content.
+
+## Retry a previewed edit after the project advances
+
+Run this example in an empty directory. The first plan previews an outline
+edit on revision 0. Another edit advances the project before that plan is
+applied.
+
+```sh etchline-verify
+printf '%s\n' '[{"op":"outline","min":[0,0],"max":[20,15]}]' > first.json
+printf '%s\n' '[{"op":"outline","min":[0,0],"max":[24,18]}]' > planned.json
+
+etchline apply retry.etch 0 planned.json --dry-run > initial-preview.json
+etchline apply retry.etch 0 first.json > first-result.json
+if etchline --json-errors apply retry.etch 0 planned.json > stale.stdout 2> stale.json; then
+    exit 1
+fi
+test ! -s stale.stdout
+etchline apply retry.etch 1 planned.json --dry-run > updated-preview.json
+etchline apply retry.etch 1 planned.json > final-result.json
+
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+def read(name):
+    return json.loads(Path(name).read_text())
+
+assert read("initial-preview.json")["candidate_revision"] == 1
+assert read("first-result.json")["revision"] == 1
+stale = read("stale.json")
+assert stale["code"] == "stale_revision"
+assert stale["expected_revision"] == 0
+assert stale["current_revision"] == 1
+assert read("updated-preview.json")["candidate_revision"] == 2
+assert read("final-result.json")["revision"] == 2
+PYTHON
+```
+
+Use `current_revision` from the stale reply to review and preview the same
+edit against the current project before saving it.
