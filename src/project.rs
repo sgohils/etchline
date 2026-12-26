@@ -9086,10 +9086,11 @@ impl Project {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        Self::from_reader(std::io::BufReader::new(File::open(path)?))
+        Self::from_reader(File::open(path)?)
     }
 
     fn from_reader(reader: impl std::io::Read) -> Result<Self> {
+        let reader = std::io::BufReader::new(storage::BoundedNativeJson::new(reader));
         let mut project: Self = serde_json::from_reader(reader)?;
         if project.format != DEDUPLICATED_SNAPSHOT_FORMAT {
             for entry in &mut project.revisions {
@@ -12591,6 +12592,29 @@ mod tests {
         assert_eq!(both["roots"], serde_json::json!([2, 4]));
         assert_eq!(both["unreachable_snapshots"], serde_json::json!([]));
         assert!(project.snapshot_reachability_report(&[9]).is_err());
+    }
+
+    #[test]
+    fn native_history_rejects_excessive_nesting_but_allows_braces_in_quoted_notes() {
+        let normal = serde_json::to_string(&Project::default()).unwrap();
+        let root_fields = normal.strip_suffix('}').unwrap();
+        let nested = format!(
+            r#"{root_fields},"future":{}0{}}}"#,
+            "[".repeat(130),
+            "]".repeat(130)
+        );
+        let error = Project::from_reader(nested.as_bytes()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("native project JSON nesting exceeds 128 levels")
+        );
+        let quoted = format!(
+            r#"{root_fields},"future":"{}\"\"{}"}}"#,
+            "{".repeat(130),
+            "[".repeat(130)
+        );
+        assert_eq!(Project::from_reader(quoted.as_bytes()).unwrap().head(), 0);
     }
 
     #[test]

@@ -56,6 +56,61 @@ impl<'de> Deserialize<'de> for SnapshotMap {
     }
 }
 
+const NATIVE_JSON_DEPTH_LIMIT: usize = 128;
+
+pub(super) struct BoundedNativeJson<R> {
+    input: R,
+    depth: usize,
+    quoted: bool,
+    escaped: bool,
+}
+
+impl<R> BoundedNativeJson<R> {
+    pub(super) fn new(input: R) -> Self {
+        Self {
+            input,
+            depth: 0,
+            quoted: false,
+            escaped: false,
+        }
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for BoundedNativeJson<R> {
+    fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.input.read(output)?;
+        for &byte in &output[..read] {
+            if self.escaped {
+                self.escaped = false;
+            } else if self.quoted {
+                match byte {
+                    b'\\' => self.escaped = true,
+                    b'"' => self.quoted = false,
+                    _ => {}
+                }
+            } else {
+                match byte {
+                    b'"' => self.quoted = true,
+                    b'{' | b'[' => {
+                        self.depth += 1;
+                        if self.depth > NATIVE_JSON_DEPTH_LIMIT {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                format!(
+                                    "native project JSON nesting exceeds {NATIVE_JSON_DEPTH_LIMIT} levels"
+                                ),
+                            ));
+                        }
+                    }
+                    b'}' | b']' => self.depth = self.depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+        }
+        Ok(read)
+    }
+}
+
 struct DecodedSnapshot(Board);
 
 #[cfg(test)]
