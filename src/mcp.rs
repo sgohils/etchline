@@ -896,6 +896,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), & ["id","kit"]),
+        edit("set_service_revision_applicability",json!({
+            "id":name,"applicability":{"type":"object","additionalProperties":false,
+            "required":["owner_id","unit_id","unit_revision","procedure_id"],
+                "properties":{
+                    "owner_id":name,"unit_id":name,
+                    "unit_revision":{"type":"integer","minimum":1,"maximum":1000000},
+                    "procedure_id":name
+                }
+            }
+        }), &["id","applicability"]),
         edit("set_service_measurement_callout",json!({
             "id":name,"callout":{"type":"object","additionalProperties":false,
                 "required":["test_pad","reference_pad","expected_mv","tolerance_mv"],"properties":{

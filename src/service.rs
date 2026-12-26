@@ -14,6 +14,8 @@ pub struct ServiceFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     measurement_callouts: BTreeMap<String, MeasurementCallout>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    revision_applicability: BTreeMap<String, ServiceRevisionApplicability>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     service_kits: BTreeMap<String, ServiceKit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     procedures: BTreeMap<String, ServiceProcedure>,
@@ -26,6 +28,7 @@ impl ServiceFixture {
             && !self.has_measurement_callouts()
             && !self.has_service_kits()
             && !self.has_procedures()
+            && !self.has_revision_applicability()
     }
 
     pub(crate) fn field_replaceable_report(
@@ -185,6 +188,10 @@ impl ServiceFixture {
         !self.procedures.is_empty()
     }
 
+    pub(crate) fn has_revision_applicability(&self) -> bool {
+        !self.revision_applicability.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, tree) in &self.symptom_trees {
             id(name)?;
@@ -197,6 +204,10 @@ impl ServiceFixture {
         for (name, kit) in &self.service_kits {
             id(name)?;
             kit.validate()?;
+        }
+        for (name, applicability) in &self.revision_applicability {
+            id(name)?;
+            applicability.validate(&self.procedures)?;
         }
         for (name, callout) in &self.measurement_callouts {
             id(name)?;
@@ -433,6 +444,51 @@ impl SetServiceProcedure {
             .service_fixture
             .procedures
             .insert(self.id, self.procedure);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceRevisionApplicability {
+    owner_id: String,
+    unit_id: String,
+    unit_revision: u32,
+    procedure_id: String,
+}
+
+impl ServiceRevisionApplicability {
+    fn validate(&self, procedures: &BTreeMap<String, ServiceProcedure>) -> Result<()> {
+        id(&self.owner_id)?;
+        id(&self.unit_id)?;
+        id(&self.procedure_id)?;
+        if !procedures.contains_key(&self.procedure_id) {
+            return Err(format!("unknown service procedure {:?}", self.procedure_id).into());
+        }
+        if self.unit_revision == 0 || self.unit_revision > 1_000_000 {
+            return Err("service unit revision must be 1 to 1000000".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store a procedure for one owner's exact unit revision.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceRevisionApplicability {
+    id: String,
+    applicability: ServiceRevisionApplicability,
+}
+
+impl SetServiceRevisionApplicability {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.applicability
+            .validate(&board.service_fixture.procedures)?;
+        board
+            .service_fixture
+            .revision_applicability
+            .insert(self.id, self.applicability);
         Ok(())
     }
 }

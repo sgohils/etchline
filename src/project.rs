@@ -283,6 +283,7 @@ const SERVICE_FIELD_REPLACEABLE_FORMAT: u32 = 261;
 const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
 const SERVICE_MEASUREMENT_FORMAT: u32 = 263;
 const SERVICE_KIT_FORMAT: u32 = 264;
+const SERVICE_APPLICABILITY_FORMAT: u32 = 265;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -602,6 +603,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_SYMPTOM_TREE_FORMAT
             | SERVICE_MEASUREMENT_FORMAT
             | SERVICE_KIT_FORMAT
+            | SERVICE_APPLICABILITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -624,7 +626,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 262] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 263] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -983,6 +985,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 262] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            SERVICE_APPLICABILITY_FORMAT,
+            "service_revision_applicability",
+            board.service_fixture.has_revision_applicability(),
         ),
         (
             SERVICE_KIT_FORMAT,
@@ -8406,6 +8413,7 @@ impl Project {
                 | SERVICE_SYMPTOM_TREE_FORMAT
                 | SERVICE_MEASUREMENT_FORMAT
                 | SERVICE_KIT_FORMAT
+                | SERVICE_APPLICABILITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8705,6 +8713,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SERVICE_APPLICABILITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_revision_applicability())
+        {
+            return Err(
+                "service revision applicability requires Etchline project format 265".into(),
+            );
         }
         if project.format < SERVICE_KIT_FORMAT
             && project.revisions.iter().any(|entry| {
@@ -27179,6 +27197,64 @@ mod tests {
         assert_eq!(
             saved["service_kits"]["field-kit"]["storage_location"],
             input["kit"]["storage_location"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn service_revision_procedure_input(unit_revision: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_service_procedure","id":format!("replace-display-v{unit_revision}"),"procedure":{
+            "required_tools":["insulated-driver"],"steps":["Disconnect power","Replace display module","Run display check"]
+        }})
+    }
+
+    fn service_revision_applicability_input(unit_revision: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_service_revision_applicability","id":format!("display-procedure-v{unit_revision}"),"applicability":{
+            "owner_id":"assembly-main","unit_id":"display-module","unit_revision":unit_revision,
+            "procedure_id":format!("replace-display-v{unit_revision}")
+        }})
+    }
+
+    fn service_revision_applicability_project(unit_revision: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_revision_procedure_input(unit_revision))?,
+                    crate::parts::get,
+                )?;
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_revision_applicability_input(unit_revision))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn service_revision_applicability_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-service-applicability-{}.etch",
+            std::process::id()
+        ));
+        let input = service_revision_applicability_input(1);
+        fs::write(
+            &path,
+            serde_json::to_vec(&service_revision_applicability_project(1)).unwrap(),
+        )
+        .unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERVICE_APPLICABILITY_FORMAT);
+        let fixture = serde_json::to_value(&reopened.board(1).unwrap().service_fixture).unwrap();
+        assert_eq!(
+            fixture["revision_applicability"]["display-procedure-v1"],
+            input["applicability"]
+        );
+        assert_eq!(
+            fixture["revision_applicability"]["display-procedure-v1"]["owner_id"],
+            "assembly-main"
         );
         fs::remove_file(path).unwrap();
     }
