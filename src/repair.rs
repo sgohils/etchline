@@ -15,6 +15,8 @@ pub struct RepairFixture {
     orientations: BTreeMap<String, ReplacementOrientation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     heat_exposures: BTreeMap<String, HeatExposure>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    post_repair_checks: BTreeMap<String, PostRepairCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl RepairFixture {
             && !self.has_access_regions()
             && !self.has_orientations()
             && !self.has_heat_exposures()
+            && !self.has_post_repair_checks()
     }
 
     pub(crate) fn removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -188,6 +191,10 @@ impl RepairFixture {
         self.heat_exposures.keys().map(String::as_str)
     }
 
+    pub(crate) fn has_post_repair_checks(&self) -> bool {
+        !self.post_repair_checks.is_empty()
+    }
+
     pub(crate) fn has_heat_exposures(&self) -> bool {
         !self.heat_exposures.is_empty()
     }
@@ -200,6 +207,10 @@ impl RepairFixture {
         for (name, region) in &self.orientations {
             id(name)?;
             region.validate(board)?;
+        }
+        for (name, check) in &self.post_repair_checks {
+            id(name)?;
+            check.validate()?;
         }
         for (name, region) in &self.heat_exposures {
             id(name)?;
@@ -353,6 +364,43 @@ impl SetHeatExposure {
             .repair_fixture
             .heat_exposures
             .insert(self.id, self.exposure);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PostRepairCheck {
+    installation: String,
+    continuity_result: String,
+}
+
+impl PostRepairCheck {
+    fn validate(&self) -> Result<()> {
+        id(&self.installation)?;
+        if self.continuity_result.trim().is_empty() || self.continuity_result.len() > 4096 {
+            return Err("continuity_result must contain 1 to 4096 bytes".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save a named installation and its recorded continuity check result.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPostRepairCheck {
+    id: String,
+    check: PostRepairCheck,
+}
+
+impl SetPostRepairCheck {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate()?;
+        board
+            .repair_fixture
+            .post_repair_checks
+            .insert(self.id, self.check);
         Ok(())
     }
 }

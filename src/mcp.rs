@@ -879,6 +879,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_post_repair_check",json!({
+            "id":name,"check":{"type":"object","additionalProperties":false,
+                "required":["installation","continuity_result"],"properties":{
+                    "installation":name,
+                    "continuity_result":{"type":"string","minLength":1,"maxLength":4096}
+                }
+            }
+        }), &["id","check"]),
         edit("set_heat_exposure",json!({
             "id":name,"exposure":{"type":"object","additionalProperties":false,
                 "required":["target","prior_cycles","completed_repairs"],"properties":{

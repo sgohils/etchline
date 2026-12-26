@@ -278,6 +278,7 @@ const REPAIR_REMOVAL_FORMAT: u32 = 256;
 const REPAIR_TOOL_ACCESS_FORMAT: u32 = 257;
 const REPAIR_ORIENTATION_FORMAT: u32 = 258;
 const REPAIR_HEAT_FORMAT: u32 = 259;
+const REPAIR_POST_CHECK_FORMAT: u32 = 260;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -592,6 +593,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REPAIR_TOOL_ACCESS_FORMAT
             | REPAIR_ORIENTATION_FORMAT
             | REPAIR_HEAT_FORMAT
+            | REPAIR_POST_CHECK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -614,7 +616,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 257] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 258] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -973,6 +975,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 257] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            REPAIR_POST_CHECK_FORMAT,
+            "repair_post_repair_checks",
+            board.repair_fixture.has_post_repair_checks(),
         ),
         (
             REPAIR_HEAT_FORMAT,
@@ -8254,6 +8261,7 @@ impl Project {
                 | REPAIR_TOOL_ACCESS_FORMAT
                 | REPAIR_ORIENTATION_FORMAT
                 | REPAIR_HEAT_FORMAT
+                | REPAIR_POST_CHECK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8553,6 +8561,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REPAIR_POST_CHECK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.repair_fixture.has_post_repair_checks())
+        {
+            return Err("post-repair checks require Etchline project format 260".into());
         }
         if project.format < REPAIR_HEAT_FORMAT
             && project
@@ -26531,6 +26547,42 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    fn post_repair_check_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_post_repair_check","id":"connector-check","check":{
+            "installation":"J1-original","continuity_result":"pass: J1.1 to J1.2",
+        }})
+    }
+
+    fn post_repair_check_project() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(post_repair_check_input())?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn post_repair_check_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-post-check-{}.etch", std::process::id()));
+        let project = post_repair_check_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REPAIR_POST_CHECK_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().repair_fixture).unwrap();
+        assert_eq!(
+            inputs["post_repair_checks"]["connector-check"],
+            post_repair_check_input()["check"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
