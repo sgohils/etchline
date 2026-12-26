@@ -5802,6 +5802,13 @@ impl Project {
         }))
     }
 
+    /// Resolve goods and one fixed fee for each supplier allocation.
+    pub fn split_order_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .sourcing_fixture
+            .split_order_report(revision, name)
+    }
+
     /// Convert integer minor units using the captured ratio and round half up.
     pub fn currency_snapshot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -25848,6 +25855,25 @@ mod tests {
         project.apply(project.head(), |board| {
             crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
         })
+    }
+
+    #[test]
+    fn split_order_costing_charges_a_fixed_fee_to_each_supplier() {
+        let mut project = Project::default();
+        apply_split_order_costing(&mut project, split_order_costing_input("split")).unwrap();
+        let report = project.split_order_report(1, "split").unwrap();
+        assert_eq!(report["suppliers"].as_array().unwrap().len(), 2);
+        assert_eq!(report["suppliers"][0]["supplier_id"], "alpha");
+        assert_eq!(report["suppliers"][0]["fixed_fee_minor"], 300);
+        assert_eq!(report["suppliers"][0]["total_minor"], 700);
+        assert_eq!(report["suppliers"][1]["supplier_id"], "beta");
+        assert_eq!(report["suppliers"][1]["fixed_fee_minor"], 500);
+        assert_eq!(report["suppliers"][1]["total_minor"], 980);
+        assert_eq!(report["total_minor"], 1680);
+        assert_eq!(
+            report["inputs"]["assumptions"]["lead_time_scope"],
+            "excluded"
+        );
     }
 
     #[test]

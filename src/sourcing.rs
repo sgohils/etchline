@@ -117,6 +117,38 @@ impl SourcingFixture {
         !self.currency_snapshots.is_empty()
     }
 
+    pub(crate) fn split_order_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let costing = self
+            .split_orders
+            .get(name)
+            .ok_or_else(|| format!("unknown split order costing {name:?}"))?;
+        let mut suppliers = Vec::new();
+        let mut total_minor = 0_u64;
+        for allocation in &costing.allocations {
+            let goods_minor = u64::from(allocation.quantity) * u64::from(allocation.unit_minor);
+            let supplier_total = goods_minor + u64::from(allocation.fixed_fee_minor);
+            total_minor += supplier_total;
+            suppliers.push(serde_json::json!({
+                "supplier_id":allocation.supplier_id,"quantity":allocation.quantity,
+                "goods_minor":goods_minor,"fixed_fee_minor":allocation.fixed_fee_minor,
+                "total_minor":supplier_total,
+            }));
+        }
+        suppliers.sort_by(|left, right| {
+            left["supplier_id"]
+                .as_str()
+                .cmp(&right["supplier_id"].as_str())
+        });
+        Ok(
+            serde_json::json!({"revision":revision,"costing_id":name,"inputs":costing,
+            "suppliers":suppliers,"total_minor":total_minor,"outcome":"costed"}),
+        )
+    }
+
     pub(crate) fn has_split_orders(&self) -> bool {
         !self.split_orders.is_empty()
     }
