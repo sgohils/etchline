@@ -305,6 +305,7 @@ const REVIEW_RETURN_MAP_FORMAT: u32 = 284;
 const REVIEW_AUDIT_FORMAT: u32 = 285;
 const LIFECYCLE_CONTROLLER_FORMAT: u32 = 286;
 const LIFECYCLE_POWER_FORMAT: u32 = 287;
+const LIFECYCLE_FLEX_FORMAT: u32 = 288;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -648,6 +649,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REVIEW_AUDIT_FORMAT
             | LIFECYCLE_CONTROLLER_FORMAT
             | LIFECYCLE_POWER_FORMAT
+            | LIFECYCLE_FLEX_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -670,7 +672,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 285] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 286] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1154,6 +1156,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 285] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            LIFECYCLE_FLEX_FORMAT,
+            "lifecycle_flex_assemblies",
+            board.lifecycle.has_flex_assemblies(),
         ),
         (
             LIFECYCLE_POWER_FORMAT,
@@ -9088,6 +9095,7 @@ impl Project {
                 | REVIEW_AUDIT_FORMAT
                 | LIFECYCLE_CONTROLLER_FORMAT
                 | LIFECYCLE_POWER_FORMAT
+                | LIFECYCLE_FLEX_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9387,6 +9395,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < LIFECYCLE_FLEX_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lifecycle.has_flex_assemblies())
+        {
+            return Err("lifecycle_flex_assemblies requires Etchline project format 288".into());
         }
         if project.format < LIFECYCLE_POWER_FORMAT
             && project
@@ -30046,6 +30062,42 @@ mod tests {
             restored,
             fresh.power_redesign_report(2, "main-power").unwrap()
         );
+    }
+
+    fn flex_assembly_input(sequence: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_flex_assembly_rehearsal","id":"approval","flex_assemblies":{
+            "owner_id":"folded-tab","sequence_id":sequence,"fixture_envelope_id":"fixture",
+        }})
+    }
+
+    fn update_flex_assembly(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    fn flex_assembly_project(sequence: &str) -> Project {
+        let mut project = fold_sequence_fixture(false);
+        update_flex_assembly(&mut project, flex_assembly_input(sequence)).unwrap();
+        project
+    }
+
+    #[test]
+    fn flex_rehearsal_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-flex-rehearsal-{}.etch",
+            std::process::id()
+        ));
+        let project = flex_assembly_project("sweep");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LIFECYCLE_FLEX_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(6).unwrap().lifecycle).unwrap();
+        assert_eq!(
+            inputs["flex_assemblies"]["approval"],
+            flex_assembly_input("sweep")["flex_assemblies"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

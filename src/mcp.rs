@@ -988,6 +988,11 @@ fn build_full_tools() -> Value {
         "efficiency_ppm":{"type":"integer","minimum":1,"maximum":1000000}}
             }
         }), &["id","power_redesigns"]),
+        edit("set_flex_assembly_rehearsal",json!({
+            "id":name,"flex_assemblies":{"type":"object","additionalProperties":false,
+                "required":["owner_id","sequence_id","fixture_envelope_id"],"properties":{"owner_id":name,"sequence_id":name,"fixture_envelope_id":name}
+            }
+        }), &["id","flex_assemblies"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

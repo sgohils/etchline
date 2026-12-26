@@ -11,11 +11,13 @@ pub struct LifecycleRehearsals {
     controller_changes: BTreeMap<String, ControllerChange>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     power_redesigns: BTreeMap<String, PowerRedesign>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    flex_assemblies: BTreeMap<String, FlexAssembly>,
 }
 
 impl LifecycleRehearsals {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_controller_changes() && !self.has_power_redesigns()
+        !self.has_controller_changes() && !self.has_power_redesigns() && !self.has_flex_assemblies()
     }
 
     pub(crate) fn has_controller_changes(&self) -> bool {
@@ -97,8 +99,16 @@ impl LifecycleRehearsals {
         }))
     }
 
+    pub(crate) fn has_flex_assemblies(&self) -> bool {
+        !self.flex_assemblies.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.power_redesigns {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.flex_assemblies {
             id(name)?;
             record.validate()?;
         }
@@ -196,6 +206,42 @@ impl SetPowerRedesignRehearsal {
             .lifecycle
             .power_redesigns
             .insert(self.id, self.power_redesigns);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FlexAssembly {
+    pub(crate) owner_id: String,
+    pub(crate) sequence_id: String,
+    pub(crate) fixture_envelope_id: String,
+}
+
+impl FlexAssembly {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner_id)?;
+        id(&self.sequence_id)?;
+        id(&self.fixture_envelope_id)
+    }
+}
+
+/// Store the authored inputs for a project-local rehearsal.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFlexAssemblyRehearsal {
+    id: String,
+    flex_assemblies: FlexAssembly,
+}
+
+impl SetFlexAssemblyRehearsal {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.flex_assemblies.validate()?;
+        board
+            .lifecycle
+            .flex_assemblies
+            .insert(self.id, self.flex_assemblies);
         Ok(())
     }
 }
