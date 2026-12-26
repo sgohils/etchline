@@ -936,6 +936,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","exposure"]),
+        edit("set_reference_index",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["reference","projects"],"properties":{
+                    "reference":name,"projects":{"type":"object","minProperties":1,"maxProperties":64,
+                        "additionalProperties":{"type":"object","minProperties":1,"maxProperties":64,
+                            "additionalProperties":{"type":"array","maxItems":10000,"uniqueItems":true,"items":name}}}
+                }
+            }
+        }), &["id","record"]),
         edit("set_campaign_comparison",json!({
             "id":name,"comparison":{"type":"object","additionalProperties":false,
                 "required":["baseline_campaign_id","candidate_campaign_id","baseline","candidate"],

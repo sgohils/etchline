@@ -47,6 +47,7 @@ pub mod printing;
 pub mod probe;
 pub mod profile;
 pub mod project;
+pub mod project_search;
 mod ratsnest;
 pub mod reflow;
 pub mod reliability;

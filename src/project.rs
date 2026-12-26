@@ -294,6 +294,7 @@ const RELIABILITY_EXPOSURE_FORMAT: u32 = 272;
 const RELIABILITY_CENSOR_FORMAT: u32 = 273;
 const RELIABILITY_RATE_FORMAT: u32 = 274;
 const RELIABILITY_CAMPAIGN_FORMAT: u32 = 275;
+const SEARCH_REFERENCE_INDEX_FORMAT: u32 = 276;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -624,6 +625,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_CENSOR_FORMAT
             | RELIABILITY_RATE_FORMAT
             | RELIABILITY_CAMPAIGN_FORMAT
+            | SEARCH_REFERENCE_INDEX_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -646,7 +648,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 273] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 274] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1105,6 +1107,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 273] {
             RELIABILITY_COHORT_FORMAT,
             "reliability_sample_cohorts",
             board.reliability_fixture.has_cohorts(),
+        ),
+        (
+            SEARCH_REFERENCE_INDEX_FORMAT,
+            "search_reference_indexes",
+            board.project_search.has_indexes(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -8165,6 +8172,7 @@ impl Project {
         board.failure_fixture.validate(&board)?;
         board.reliability_fixture.validate_campaign_comparisons()?;
         board.reliability_fixture.validate(&board)?;
+        board.project_search.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8739,6 +8747,7 @@ impl Project {
                 | RELIABILITY_CENSOR_FORMAT
                 | RELIABILITY_RATE_FORMAT
                 | RELIABILITY_CAMPAIGN_FORMAT
+                | SEARCH_REFERENCE_INDEX_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9038,6 +9047,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SEARCH_REFERENCE_INDEX_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.project_search.has_indexes())
+        {
+            return Err(
+                "cross-project reference indexes require Etchline project format 276".into(),
+            );
         }
         if project.format < RELIABILITY_CAMPAIGN_FORMAT
             && project
@@ -11177,6 +11196,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.failure_fixture.validate(board)?;
     board.reliability_fixture.validate_campaign_comparisons()?;
     board.reliability_fixture.validate(board)?;
+    board.project_search.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -28659,6 +28679,39 @@ mod tests {
         assert_eq!(reopened.format, RELIABILITY_COHORT_FORMAT);
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().reliability_fixture).unwrap();
         assert_eq!(inputs["cohorts"]["cohort-1"], input["record"]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn reference_index_input(second_reference: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_reference_index","id":"index-1","record":{
+            "reference":"R1","projects":{"alpha":{"main":["R1","U1"]},"beta":{"main":[second_reference]}},
+        }})
+    }
+
+    fn reference_index_project(second_reference: &str) -> Project {
+        let input = reference_index_input(second_reference);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn reference_index_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-supplier-quote-{}.etch",
+            std::process::id()
+        ));
+        let input = reference_index_input("R1");
+        let project = reference_index_project("R1");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SEARCH_REFERENCE_INDEX_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().project_search).unwrap();
+        assert_eq!(inputs["indexes"]["index-1"], input["record"]);
         fs::remove_file(path).unwrap();
     }
 

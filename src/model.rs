@@ -1520,6 +1520,11 @@ pub struct Board {
         skip_serializing_if = "crate::reliability::ReliabilityFixture::is_empty"
     )]
     pub reliability_fixture: crate::reliability::ReliabilityFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::project_search::ProjectSearch::is_empty"
+    )]
+    pub project_search: crate::project_search::ProjectSearch,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2319,6 +2324,7 @@ pub enum Edit {
     SetFailureAttachment(crate::failure::SetFailureAttachment),
     SetCorrectiveClosure(crate::failure::SetCorrectiveClosure),
     SetCampaignComparison(crate::reliability::SetCampaignComparison),
+    SetReferenceIndex(crate::project_search::SetReferenceIndex),
     SetSampleCohort(crate::reliability::SetSampleCohort),
     SetReliabilityCycleExposure(crate::reliability::SetReliabilityCycleExposure),
     SetReliabilityRateDenominator(crate::reliability::SetReliabilityRateDenominator),
@@ -3059,6 +3065,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFailureAttachment(attachment) => attachment.put(board)?,
         Edit::SetCorrectiveClosure(closure) => closure.put(board)?,
         Edit::SetCampaignComparison(comparison) => comparison.put(board)?,
+        Edit::SetReferenceIndex(record) => record.put(board)?,
         Edit::SetSampleCohort(record) => record.put(board)?,
         Edit::SetReliabilityCycleExposure(exposure) => exposure.put(board)?,
         Edit::SetReliabilityRateDenominator(denominator) => denominator.put(board)?,
