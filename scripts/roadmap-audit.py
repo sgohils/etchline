@@ -375,12 +375,22 @@ def verify_index(index_path):
     return {"verified": True, "receipts": len(seen)}
 
 
-def run_checks(repo, item, evidence, checks):
+def summarize_checks(records):
+    executed = [row for row in records if not row.get("skipped")]
+    return {"skipped": len(records) - len(executed), "executed": len(executed),
+            "passed": sum(row["passed"] is True for row in executed)}
+
+
+def run_checks(repo, item, evidence, checks, summarize=False):
     if item < 1 or not checks:
         raise ValueError("checks require a positive item ID and at least one named command")
     for check in checks:
         if not isinstance(check, dict):
             raise ValueError("each check must be an object with a name and argv")
+        if "skip_reason" in check:
+            reason = check["skip_reason"]
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("a skipped check requires a reason")
         name, argv = check.get("name"), check.get("argv")
         if (not isinstance(name, str) or not name.strip() or not isinstance(argv, list)
                 or not argv or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)):
@@ -390,13 +400,20 @@ def run_checks(repo, item, evidence, checks):
         for check in checks:
             argv = check["argv"]
             record = {"name": check["name"], "argv": argv}
-            try:
-                outcome = subprocess.run(argv, cwd=repo, check=False, stdout=sys.stderr)
-                record.update({"exit_code": outcome.returncode, "passed": outcome.returncode == 0})
-            except OSError as error:
-                record.update({"error": str(error), "passed": False})
+            if "skip_reason" in check:
+                record.update({"skipped": True, "skip_reason": check["skip_reason"], "passed": None})
+            else:
+                try:
+                    outcome = subprocess.run(argv, cwd=repo, check=False, stdout=sys.stderr)
+                    record.update({"exit_code": outcome.returncode, "passed": outcome.returncode == 0})
+                except OSError as error:
+                    record.update({"error": str(error), "passed": False})
             records.append(record)
-        report = {"item": item, "checks": records, "passed": all(row["passed"] for row in records)}
+        summary = summarize_checks(records)
+        report = {"item": item, "checks": records,
+                  "passed": summary["executed"] > 0 and summary["passed"] == summary["executed"]}
+        if summarize:
+            report["summary"] = summary
         json.dump(report, stream, ensure_ascii=False, indent=2)
         stream.write("\n")
     return report
@@ -434,6 +451,7 @@ def main():
     checks_parser.add_argument("--repo", type=Path, default=Path("."))
     checks_parser.add_argument("--item", type=int, required=True)
     checks_parser.add_argument("--evidence", type=Path, required=True)
+    checks_parser.add_argument("--summary", action="store_true", help="show skipped and executed counts")
     checks_parser.add_argument("--check", action="append", required=True,
                                help="JSON object with name and argv")
     scope_parser = sub.add_parser("scope", help="check the caller’s declared item paths")
@@ -459,7 +477,8 @@ def main():
                 raise ValueError("roadmap has no items")
             args.base = preceding_phase_base(args.previous_ledger, min(subjects))
         if args.command == "check":
-            result = run_checks(args.repo, args.item, args.evidence, [json.loads(raw) for raw in args.check])
+            result = run_checks(args.repo, args.item, args.evidence, [json.loads(raw) for raw in args.check],
+                                summarize=args.summary)
         elif args.command == "scope":
             result = scoped_changes(args.repo, args.path)
         elif args.command == "audit":

@@ -191,3 +191,18 @@ class ProgressTests(unittest.TestCase):
         self.ledger.write_text("item\trevision\tstatus\tchecks\tsubject\tstatus\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "duplicate receipt TSV columns: status"):
             roadmap_audit.read_ledger(self.ledger)
+
+    def test_summary_keeps_baseline_filter_separate_from_two_passes(self):
+        evidence = self.root / "skip-summary.json"
+        checks = [
+            {"name": "baseline filter", "argv": [sys.executable, "-c", "raise SystemExit(9)"],
+             "skip_reason": "known baseline fixture failure"},
+            {"name": "suite A", "argv": [sys.executable, "-c", "raise SystemExit(0)"]},
+            {"name": "suite B", "argv": [sys.executable, "-c", "raise SystemExit(0)"]},
+        ]
+        report = roadmap_audit.run_checks(self.root, 2029, evidence, checks, summarize=True)
+        self.assertEqual(report["summary"], {"skipped": 1, "executed": 2, "passed": 2})
+        self.assertIsNone(report["checks"][0]["passed"])
+        self.assertEqual(json.loads(evidence.read_text(encoding="utf-8")), report)
+        only_skipped = roadmap_audit.run_checks(self.root, 2029, self.root / "skipped.json", checks[:1])
+        self.assertFalse(only_skipped["passed"])
