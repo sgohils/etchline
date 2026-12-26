@@ -18,3 +18,29 @@ Tested source revision `4bc8861a1460e7d074f8b719b1d25c7a809519fd` on `x86_64-unk
 Archive `etchline-0.4.0-x86_64-unknown-linux-gnu.zip` had SHA-256 `fffeb7038ac3f9be88f8d68edaeaf64bb85ac03368979b18ef691b42ea5d94a4`.
 
 This run covers the local target. The Windows and macOS packages, four-target release index, cross-target ZIP comparison and environment-gated readers require the [release workflow](../.github/workflows/release.yml) or the prerequisites in the [check inventory](release-check-inventory.md).
+
+
+## Roadmap items 1001–2000
+
+Locally qualified source revision `0ef42f1253d118e0bb7cdf2a99d3b1eb2577de30` (the parent of this
+documentation commit), tested natively on `x86_64-unknown-linux-gnu`. The release
+decision is to retain a local candidate pending cross-platform and factory
+qualification.
+
+The qualification checks cover Rust formatting, all-target Clippy, the
+locked offline library, project and MCP test suites, Python receipt audit
+tests, marked documentation examples and relative documentation links.
+They use synthetic or recorded inputs for the electronics workflows,
+including the independent solver comparison and the detached factory
+handoff.
+
+The pre-existing DFM test
+`dfm::tests::fabrication_shares_one_fill_evaluation_across_copper_drc_and_dfm`
+remains an unresolved failure and was filtered from this run. Default
+ignored tests stayed ignored. Windows and macOS native package runs,
+hardware measurements, physical factory station runs and external solver
+execution are outstanding for this revision.
+
+Run the [roadmap audit tool](../scripts/roadmap-audit.py) against the local
+ledger and its base revision. The companion index contains relative receipt
+paths and verifies their integrity after copying to an offline workspace.
