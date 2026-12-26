@@ -13,6 +13,8 @@ pub struct LotsFixture {
     reel_splits: BTreeMap<String, ReelSplit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     genealogies: BTreeMap<String, PlacementGenealogy>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    quarantines: BTreeMap<String, LotQuarantine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,10 @@ impl SupplierLotIdentity {
 
 impl LotsFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_supplier_lots() && !self.has_reel_splits() && !self.has_genealogies()
+        !self.has_supplier_lots()
+            && !self.has_reel_splits()
+            && !self.has_genealogies()
+            && !self.has_quarantines()
     }
 
     pub(crate) fn supplier_lot_report(
@@ -121,6 +126,10 @@ impl LotsFixture {
         !self.genealogies.is_empty()
     }
 
+    pub(crate) fn has_quarantines(&self) -> bool {
+        !self.quarantines.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.supplier_lots {
             id(name)?;
@@ -131,6 +140,10 @@ impl LotsFixture {
             record.validate()?;
         }
         for (name, record) in &self.genealogies {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.quarantines {
             id(name)?;
             record.validate()?;
         }
@@ -250,6 +263,39 @@ impl SetPlacementGenealogy {
         id(&self.id)?;
         self.record.validate()?;
         board.lots_fixture.genealogies.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LotQuarantine {
+    reel: String,
+    requested_job: String,
+    blocked: bool,
+}
+
+impl LotQuarantine {
+    fn validate(&self) -> Result<()> {
+        id(&self.reel)?;
+        id(&self.requested_job)?;
+        Ok(())
+    }
+}
+
+/// Record a reel quarantine state and the job requesting that reel.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetLotQuarantine {
+    id: String,
+    record: LotQuarantine,
+}
+
+impl SetLotQuarantine {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.lots_fixture.quarantines.insert(self.id, self.record);
         Ok(())
     }
 }

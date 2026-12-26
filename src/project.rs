@@ -262,6 +262,7 @@ const XRAY_SAMPLING_FORMAT: u32 = 240;
 const LOTS_SUPPLIER_FORMAT: u32 = 241;
 const LOTS_REEL_SPLIT_FORMAT: u32 = 242;
 const LOTS_GENEALOGY_FORMAT: u32 = 243;
+const LOTS_QUARANTINE_FORMAT: u32 = 244;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -560,6 +561,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LOTS_SUPPLIER_FORMAT
             | LOTS_REEL_SPLIT_FORMAT
             | LOTS_GENEALOGY_FORMAT
+            | LOTS_QUARANTINE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -582,7 +584,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 241] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 242] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -881,6 +883,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 241] {
             LOTS_GENEALOGY_FORMAT,
             "lots_placement_genealogy",
             board.lots_fixture.has_genealogies(),
+        ),
+        (
+            LOTS_QUARANTINE_FORMAT,
+            "lots_lot_quarantine",
+            board.lots_fixture.has_quarantines(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7790,6 +7797,7 @@ impl Project {
                 | LOTS_SUPPLIER_FORMAT
                 | LOTS_REEL_SPLIT_FORMAT
                 | LOTS_GENEALOGY_FORMAT
+                | LOTS_QUARANTINE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8081,6 +8089,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LOTS_QUARANTINE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_quarantines())
+        {
+            return Err("lots lot quarantine requires Etchline project format 244".into());
         }
         if project.format < LOTS_GENEALOGY_FORMAT
             && project
@@ -24679,6 +24695,50 @@ mod tests {
             inputs["genealogies"]["genealogy-1"]["placements"][1]["reference"],
             "R2"
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn quarantine_input(
+        id: &str,
+        reel: &str,
+        requested_job: &str,
+        blocked: bool,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_lot_quarantine","id":id,"record":{
+            "reel":reel,"requested_job":requested_job,"blocked":blocked,
+        }})
+    }
+
+    fn quarantine_project(blocked: bool) -> Project {
+        let input = quarantine_input("quarantine-1", "reel-a", "job-200", blocked);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn lot_quarantine_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-lot-quarantine-{}.etch",
+            std::process::id()
+        ));
+        let input = quarantine_input("quarantine-1", "reel-a", "job-200", true);
+        let project = quarantine_project(true);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LOTS_QUARANTINE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lots_fixture).unwrap();
+        assert_eq!(inputs["quarantines"]["quarantine-1"], input["record"]);
+        assert_eq!(inputs["quarantines"]["quarantine-1"]["reel"], "reel-a");
+        assert_eq!(
+            inputs["quarantines"]["quarantine-1"]["requested_job"],
+            "job-200"
+        );
+        assert_eq!(inputs["quarantines"]["quarantine-1"]["blocked"], true);
         fs::remove_file(path).unwrap();
     }
 

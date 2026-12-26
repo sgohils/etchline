@@ -845,6 +845,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_lot_quarantine",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["reel","requested_job","blocked"],"properties":{
+                    "reel":name,
+                    "requested_job":name,
+                    "blocked":boolean
+                }
+            }
+        }), &["id","record"]),
         edit("set_placement_genealogy",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["unit","placements"],
