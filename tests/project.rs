@@ -13068,3 +13068,57 @@ fn disclosure_audit_archive_reopens_with_revision_and_blocked_outcome() {
     assert_eq!(outcome["outcome"], "distribution_blocked");
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_controller_rehearsal(path: &std::path::Path, pins: [&str; 2]) {
+    let mut project = etchline::project::Project::default();
+    project.apply(0,|board| {
+        for input in [
+            serde_json::json!({"op":"set_firmware_gpio_map","id":"gpio","map":{
+                "device":"controller","signals":{"READY":"P1","RESET":"P2"},
+            }}),
+            serde_json::json!({"op":"set_controller_change_rehearsal","id":"swap","controller_changes":{
+                "owner_id":"controller","firmware_map_id":"gpio","fixture_map_id":"production-probes",
+                "signals":["READY","RESET"],"fixture_pins":pins,
+            }}),
+        ] {
+            etchline::model::edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    }).unwrap();
+    std::fs::write(path, serde_json::to_vec(&project).unwrap()).unwrap();
+}
+
+fn inspect_controller_rehearsal(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "tx",
+            path.to_str().unwrap(),
+            "controller-rehearsal",
+            "1",
+            "swap",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_controller_rehearsal_reports_source_maps_and_outcome() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("controller.etch");
+    write_controller_rehearsal(&path, ["FP1", "FP2"]);
+    let bytes = std::fs::read(&path).unwrap();
+    let report = inspect_controller_rehearsal(&path);
+    assert_eq!(report["firmware_map_id"], "gpio");
+    assert_eq!(report["fixture_map_id"], "production-probes");
+    assert_eq!(report["rehearsal_id"], "swap");
+    assert_eq!(report["owner_id"], "controller");
+    assert_eq!(report["outcome"], "swap_rehearsed");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
