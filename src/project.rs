@@ -6686,6 +6686,13 @@ impl Project {
             .factory_handoff_report(revision, name, root)
     }
 
+    /// Link each unresolved station input to its owning manifest and cause.
+    pub fn factory_handoff_review(&self, revision: u64, root: &Path) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .qualification
+            .factory_handoff_review(revision, root)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30933,6 +30940,28 @@ mod tests {
         assert_eq!(report["files"].as_array().unwrap().len(), 2);
         assert_eq!(report["files"][0]["path"], "inputs/config.json");
         assert_eq!(report["files"][1]["path"], "station.csv");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn factory_handoff_finding_names_its_manifest_and_explains_the_file() {
+        let root =
+            std::env::temp_dir().join(format!("etchline-factory-review-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("station.csv"), b"wrong size").unwrap();
+        let project = factory_handoff_project(vec![factory_handoff_input(
+            "station",
+            serde_json::json!({"station.csv":5}),
+        )]);
+        let review = project.factory_handoff_review(1, &root).unwrap();
+        let finding = &review["findings"][0];
+        assert_eq!(finding["handoff_id"], "station");
+        assert_eq!(finding["owner_id"], "factory-packet");
+        assert_eq!(finding["path"], "station.csv");
+        assert_eq!(
+            finding["explanation"],
+            "Required factory input station.csv has a different size than the manifest."
+        );
         fs::remove_dir_all(root).unwrap();
     }
 

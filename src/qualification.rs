@@ -109,6 +109,42 @@ impl QualificationEvidence {
         }))
     }
 
+    pub(crate) fn factory_handoff_review(
+        &self,
+        revision: u64,
+        root: &std::path::Path,
+    ) -> Result<serde_json::Value> {
+        let mut findings = Vec::new();
+        for name in self.factory_handoffs.keys() {
+            let report = self.factory_handoff_report(revision, name, root)?;
+            for entry in report["files"]
+                .as_array()
+                .ok_or("missing handoff file results")?
+            {
+                let outcome = entry["outcome"]
+                    .as_str()
+                    .ok_or("missing handoff file outcome")?;
+                if outcome == "resolved" {
+                    continue;
+                }
+                let path = entry["path"]
+                    .as_str()
+                    .ok_or("missing handoff finding path")?;
+                let reason = match outcome {
+                    "missing" => "is missing",
+                    "size_mismatch" => "has a different size than the manifest",
+                    "outside_workspace" => "resolves outside the detached workspace",
+                    _ => "is not a regular file",
+                };
+                findings.push(serde_json::json!({
+                    "handoff_id":name,"owner_id":report["owner_id"],"path":path,
+                    "explanation":format!("Required factory input {path} {reason}."),
+                }));
+            }
+        }
+        Ok(serde_json::json!({"revision":revision,"findings":findings}))
+    }
+
     pub(crate) fn has_factory_handoffs(&self) -> bool {
         !self.factory_handoffs.is_empty()
     }
