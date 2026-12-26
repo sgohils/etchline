@@ -237,6 +237,30 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    #[test]
+    fn archived_checkpoint_annotation_keeps_exact_decoded_newlines() {
+        let mut project = super::super::Project::default();
+        project.apply(0, |_| Ok(())).unwrap();
+        project.checkpoint(1, "reviewed".into()).unwrap();
+        let note = " First line  \r\nSecond line\n";
+        project
+            .annotate(
+                1,
+                serde_json::from_value(serde_json::json!({"note":note})).unwrap(),
+            )
+            .unwrap();
+        let mut archive = std::io::Cursor::new(Vec::new());
+        write_history_archive(&mut archive, &project).unwrap();
+        archive.set_position(0);
+        let restored = read_bundle(archive).unwrap();
+        assert_eq!(restored.checkpoints()["reviewed"], 1);
+        assert_eq!(
+            restored.annotation(1).unwrap()["annotation"]["note"].as_str(),
+            Some(note)
+        );
+        assert_eq!(restored.history_report(), project.history_report());
+    }
+
     fn archive(manifest: &[u8], project: &[u8]) -> Vec<u8> {
         let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
