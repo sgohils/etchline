@@ -2,6 +2,9 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 from threading import Barrier
+import shutil
+import subprocess
+import sys
 import unittest
 
 import test_roadmap_progress as progress
@@ -65,6 +68,19 @@ class ReceiptRecoveryTests(unittest.TestCase):
         self.evidence.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "verification scope does not match commit for item 2002"):
             self.preview()
+
+    @unittest.skipUnless(shutil.which("rustc"), "Rust host evidence requires rustc")
+    def test_audit_reports_the_native_target_only_when_requested(self):
+        self.receipts([2001, 2002])
+        command = [sys.executable, str(progress.SCRIPT), "audit", "--repo", str(self.root),
+                   "--roadmap", str(self.plan), "--ledger", str(self.ledger), "--base", self.base]
+        default = json.loads(subprocess.check_output(command, text=True))
+        observed = json.loads(subprocess.check_output([*command, "--rust-host"], text=True))
+        expected = next(line.split(": ", 1)[1] for line in
+                        subprocess.check_output(["rustc", "-vV"], text=True).splitlines()
+                        if line.startswith("host: "))
+        self.assertNotIn("rust_host", default)
+        self.assertEqual(observed["rust_host"], expected)
 
     def append_recovered(self):
         return roadmap_audit.recover_append(

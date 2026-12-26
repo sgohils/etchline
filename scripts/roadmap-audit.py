@@ -353,10 +353,22 @@ def run_checks(repo, item, evidence, checks):
     return report
 
 
+def rust_host_target():
+    output = subprocess.check_output(["rustc", "-vV"], text=True, stderr=subprocess.PIPE)
+    for line in output.splitlines():
+        if line.startswith("host: "):
+            target = line.removeprefix("host: ").strip()
+            if target:
+                return target
+    raise ValueError("rustc -vV did not report a host target")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
+    audit_parser.add_argument("--rust-host", action="store_true",
+                              help="include the local Rust compiler host target in audit evidence")
     audit_parser.add_argument("--require-head", action="store_true", help="require HEAD to match the last receipt")
     audit_parser.add_argument("--logs", type=Path, help="check receipt logs in this directory")
     audit_parser.add_argument("--summary", action="store_true", help="include planned, verified and pending counts")
@@ -407,6 +419,8 @@ def main():
                 require_receipt_tip(args.repo, rows)
             if args.logs is not None:
                 check_receipt_logs(args.logs, rows)
+            if args.rust_host:
+                result["rust_host"] = rust_host_target()
             if args.summary:
                 result.update(audit_counts(args.roadmap, rows))
         elif args.command == "next":
