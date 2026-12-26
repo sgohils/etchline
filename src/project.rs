@@ -6196,6 +6196,19 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the sampled risk set between two saved revisions.
+    pub fn compare_reliability_observations(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "observation_id":name,"old":self.reliability_observation_report(old,name)?,
+            "new":self.reliability_observation_report(new,name)?,
+        }))
+    }
+
     /// Resolve the risk set just before observations ending at the evaluation hour.
     pub fn reliability_observation_report(
         &self,
@@ -28276,6 +28289,37 @@ mod tests {
                 assert_eq!(report["at_risk"], serde_json::json!(["unit-b"]));
             }
         }
+    }
+
+    #[test]
+    fn observation_comparison_swaps_evaluation_hours_and_risk_sets() {
+        let mut project = reliability_observation_project(5);
+        project
+            .apply(2, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(reliability_observation_input(6))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let forward = project
+            .compare_reliability_observations(2, 3, "long-run")
+            .unwrap();
+        let reverse = project
+            .compare_reliability_observations(3, 2, "long-run")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["at_risk"],
+            serde_json::json!(["unit-a", "unit-b"])
+        );
+        assert_eq!(forward["new"]["at_risk"], serde_json::json!(["unit-b"]));
+        assert_eq!(
+            forward["old"]["inputs"]["units"],
+            forward["new"]["inputs"]["units"]
+        );
     }
 
     #[test]
