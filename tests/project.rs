@@ -12689,3 +12689,48 @@ fn cli_reliability_cohorts_are_isolated_across_projects() {
     assert_eq!(inspect_reliability_cohort(&first), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_reliability_review_derives_a_finding_from_the_denominator_record() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("review.etch");
+    with_project(&path, true, |project| {
+        project.apply(0,|board| edit(board,serde_json::from_value(serde_json::json!({
+            "op":"set_sample_cohort","id":"cohort-1","record":{"units":["unit-a"],"withdrawn":[]}
+        }))?,etchline::parts::get))?;
+        project.apply(1, |board| {
+            edit(
+                board,
+                serde_json::from_value(serde_json::json!({
+                    "op":"set_reliability_rate_denominator","id":"rate-a","denominator":{
+                        "cohort_id":"cohort-1","owner":"reviewer-a","unit_hours":100,"failures":2
+                    }
+                }))?,
+                etchline::parts::get,
+            )
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["reliability-review", "2", "rate-a"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["finding"]["denominator_id"], "rate-a");
+    assert_eq!(report["finding"]["unit_hours"], 100);
+    assert!(
+        report["finding"]["explanation"]
+            .as_str()
+            .unwrap()
+            .contains("unit-hours")
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

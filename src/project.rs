@@ -6227,6 +6227,17 @@ impl Project {
             .observation_report(revision, name)
     }
 
+    /// Derive an offline review finding from an existing denominator record.
+    pub fn reliability_offline_review(
+        &self,
+        revision: u64,
+        denominator_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .offline_review(revision, denominator_id)
+    }
+
     /// Report an explicit failure count with its unit-hours denominator and owner.
     pub fn reliability_rate_report(
         &self,

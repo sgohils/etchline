@@ -122,6 +122,27 @@ impl ReliabilityFixture {
         !self.observations.is_empty()
     }
 
+    pub(crate) fn offline_review(
+        &self,
+        revision: u64,
+        denominator_id: &str,
+    ) -> Result<serde_json::Value> {
+        let report = self.rate_report(revision, denominator_id)?;
+        let failures = report["failure_count"].as_u64().unwrap_or(0);
+        let unit_hours = report["unit_hours"].as_u64().unwrap_or(0);
+        let finding = serde_json::json!({
+            "denominator_id":denominator_id,
+            "kind":"observed_failures_over_unit_hours",
+            "failure_count":failures,
+            "failure_count_unit":"failures",
+            "unit_hours":unit_hours,
+            "explanation":format!("{} failures were observed over {} unit-hours for denominator {}",failures,unit_hours,denominator_id),
+        });
+        Ok(
+            serde_json::json!({"revision":revision,"review":"offline","finding":finding,"source":report}),
+        )
+    }
+
     pub(crate) fn rate_report(
         &self,
         revision: u64,
