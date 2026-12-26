@@ -1490,6 +1490,11 @@ pub struct Board {
     pub xray_fixture: crate::xray::XrayFixture,
     #[serde(default, skip_serializing_if = "crate::lots::LotsFixture::is_empty")]
     pub lots_fixture: crate::lots::LotsFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::inventory::InventoryFixture::is_empty"
+    )]
+    pub inventory_fixture: crate::inventory::InventoryFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2266,6 +2271,7 @@ pub enum Edit {
     SetPlacementGenealogy(crate::lots::SetPlacementGenealogy),
     SetLotQuarantine(crate::lots::SetLotQuarantine),
     SetRecallScope(crate::lots::SetRecallScope),
+    SetUnitConversion(crate::inventory::SetUnitConversion),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2975,6 +2981,7 @@ pub(crate) fn edit_with_report(
         Edit::SetPlacementGenealogy(record) => record.put(board)?,
         Edit::SetLotQuarantine(record) => record.put(board)?,
         Edit::SetRecallScope(record) => record.put(board)?,
+        Edit::SetUnitConversion(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

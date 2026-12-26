@@ -24,6 +24,7 @@ pub mod functional;
 pub mod geometry;
 pub mod hdi;
 mod import;
+pub mod inventory;
 mod kicad_export;
 pub mod land;
 pub mod library;

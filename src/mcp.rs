@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_unit_conversion",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item","trays","per_tray"],
+                "properties":{
+                    "item":name,
+                    "trays":{"type":"integer","minimum":1,"maximum":10000},
+                    "per_tray":{"type":"integer","minimum":1,"maximum":10000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_recall_scope",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["affected_lot","units"],"properties":{

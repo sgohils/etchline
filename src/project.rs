@@ -264,6 +264,7 @@ const LOTS_REEL_SPLIT_FORMAT: u32 = 242;
 const LOTS_GENEALOGY_FORMAT: u32 = 243;
 const LOTS_QUARANTINE_FORMAT: u32 = 244;
 const LOTS_RECALL_FORMAT: u32 = 245;
+const INVENTORY_CONVERSION_FORMAT: u32 = 246;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -564,6 +565,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LOTS_GENEALOGY_FORMAT
             | LOTS_QUARANTINE_FORMAT
             | LOTS_RECALL_FORMAT
+            | INVENTORY_CONVERSION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -586,7 +588,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 243] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 244] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -895,6 +897,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 243] {
             LOTS_RECALL_FORMAT,
             "lots_recall_scope",
             board.lots_fixture.has_recall_scopes(),
+        ),
+        (
+            INVENTORY_CONVERSION_FORMAT,
+            "inventory_unit_conversions",
+            board.inventory_fixture.has_conversions(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7322,6 +7329,7 @@ impl Project {
         board.aoi_fixture.validate(&board)?;
         board.xray_fixture.validate(&board)?;
         board.lots_fixture.validate(&board)?;
+        board.inventory_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7866,6 +7874,7 @@ impl Project {
                 | LOTS_GENEALOGY_FORMAT
                 | LOTS_QUARANTINE_FORMAT
                 | LOTS_RECALL_FORMAT
+                | INVENTORY_CONVERSION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8157,6 +8166,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < INVENTORY_CONVERSION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.inventory_fixture.has_conversions())
+        {
+            return Err("inventory unit conversions require Etchline project format 246".into());
         }
         if project.format < LOTS_RECALL_FORMAT
             && project
@@ -10049,6 +10066,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.aoi_fixture.validate(board)?;
     board.xray_fixture.validate(board)?;
     board.lots_fixture.validate(board)?;
+    board.inventory_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -24930,6 +24948,42 @@ mod tests {
             inputs["recall_scopes"]["recall-1"]["units"][2]["unit"],
             "U3"
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn conversion_input(trays: u32, per_tray: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_unit_conversion","id":"conversion-1","record":{
+            "item":"part-a","trays":trays,"per_tray":per_tray,
+        }})
+    }
+
+    fn conversion_project(trays: u32, per_tray: u32) -> Project {
+        let input = conversion_input(trays, per_tray);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn unit_conversion_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-unit-conversion-{}.etch",
+            std::process::id()
+        ));
+        let input = conversion_input(2, 10);
+        let project = conversion_project(2, 10);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, INVENTORY_CONVERSION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().inventory_fixture).unwrap();
+        assert_eq!(inputs["conversions"]["conversion-1"], input["record"]);
+        assert_eq!(inputs["conversions"]["conversion-1"]["item"], "part-a");
+        assert_eq!(inputs["conversions"]["conversion-1"]["trays"], 2);
+        assert_eq!(inputs["conversions"]["conversion-1"]["per_tray"], 10);
         fs::remove_file(path).unwrap();
     }
 
