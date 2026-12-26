@@ -29007,6 +29007,26 @@ mod tests {
     }
 
     #[test]
+    fn saved_query_review_bytes_ignore_independent_input_order() {
+        let evaluate = |reverse| {
+            let mut records = vec![
+                saved_reference_input("a-missing", None),
+                saved_reference_input("b-unknown", Some("absent")),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let report = saved_reference_project(records)
+                .saved_reference_query_review(2)
+                .unwrap();
+            assert_eq!(report["findings"][0]["query_id"], "a-missing");
+            assert_eq!(report["findings"][1]["query_id"], "b-unknown");
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn saved_reference_parameters_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-saved-reference-query-{}.etch",
