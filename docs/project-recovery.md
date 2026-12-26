@@ -1819,3 +1819,36 @@ with ZipFile("service-evidence.zip") as evidence:
     assert outcome == report
 PYTHON
 ```
+
+
+## Review corrective action closure
+
+A corrective action identifies its incident and required verifications. A
+pending or failed verification keeps the action open. The archive preserves
+the source project revision and the recorded result for offline review.
+
+```sh etchline-verify
+cat > case.json <<'JSON'
+[
+  {"op":"set_incident_intake","id":"incident-1","record":{"source":"bench-a","summary":"Intermittent status LED"}},
+  {"op":"set_corrective_closure","id":"status-led-fix","closure":{
+    "incident_id":"incident-1","verifications":{"inspection":"passed","bench-replay":"pending"}
+  }}
+]
+JSON
+etchline apply case.etch 0 case.json
+etchline tx case.etch corrective-closure 1 status-led-fix case.zip > report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("report.json").read_text())
+assert report["outcome"] == "open"
+assert report["inputs"]["incident_id"] == "incident-1"
+assert report["unresolved_verifications"] == ["bench-replay"]
+with ZipFile("case.zip") as archive:
+    assert json.loads(archive.read("closure-source.json"))["revision"] == 1
+    assert json.loads(archive.read("closure-outcome.json")) == report
+PYTHON
+```
