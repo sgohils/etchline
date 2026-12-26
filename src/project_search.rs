@@ -169,6 +169,37 @@ impl ProjectSearch {
         !self.connectivity_queries.is_empty()
     }
 
+    pub(crate) fn saved_query_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let query = self
+            .saved_queries
+            .get(name)
+            .ok_or_else(|| format!("unknown saved reference query {name:?}"))?;
+        let index = &self.indexes[&query.index_id];
+        let (outcome, hits) = if let Some(board) = &query.board_id {
+            if let Some(references) = index
+                .projects
+                .get(&query.project_id)
+                .and_then(|boards| boards.get(board))
+            {
+                let hits: Vec<_> = references.get(&index.reference).into_iter().map(|reference|
+                    serde_json::json!({"project_id":query.project_id,"board_id":board,"reference":reference})
+                ).collect();
+                ("executed", Some(hits))
+            } else {
+                ("unknown_board_binding", None)
+            }
+        } else {
+            ("missing_board_binding", None)
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"query_id":name,"inputs":query,"hits":hits,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_saved_queries(&self) -> bool {
         !self.saved_queries.is_empty()
     }

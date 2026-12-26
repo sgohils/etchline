@@ -6331,6 +6331,17 @@ impl Project {
             .campaign_comparison_report(revision, name)
     }
 
+    /// Evaluate a saved query only when its reference index contains the bound board.
+    pub fn saved_reference_query_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .project_search
+            .saved_query_report(revision, name)
+    }
+
     /// Compare rail predicates and their resolved component hits between revisions.
     pub fn compare_connectivity_queries(
         &self,
@@ -28969,6 +28980,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_missing_board_binding_prevents_saved_query_execution() {
+        let project = saved_reference_project(vec![
+            saved_reference_input("unbound", None),
+            saved_reference_input("bound", Some("main")),
+        ]);
+        let unbound = project.saved_reference_query_report(2, "unbound").unwrap();
+        let bound = project.saved_reference_query_report(2, "bound").unwrap();
+        assert_eq!(unbound["outcome"], "missing_board_binding");
+        assert!(unbound["hits"].is_null());
+        assert_eq!(bound["outcome"], "executed");
+        assert_eq!(
+            bound["hits"],
+            serde_json::json!([{"project_id":"alpha","board_id":"main","reference":"R1"}])
+        );
     }
 
     #[test]
