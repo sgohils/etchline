@@ -23426,6 +23426,32 @@ mod tests {
     }
 
     #[test]
+    fn missing_occlusion_mask_input_leaves_the_project_unchanged() {
+        let mut project = occlusion_project(8, 3);
+        let before = project.occlusion_mask_report(1, "mask-1").unwrap();
+        let mut input = occlusion_input(1, 3);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("occlusion_reach_mm")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("missing field `occlusion_reach_mm`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.occlusion_mask_report(2, "mask-1").is_err());
+        assert_eq!(project.occlusion_mask_report(1, "mask-1").unwrap(), before);
+    }
+
+    #[test]
     fn occlusion_mask_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-occlusion-mask-{}.etch",
