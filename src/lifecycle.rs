@@ -189,6 +189,12 @@ impl LifecycleRehearsals {
         !self.pilot_lots.is_empty()
     }
 
+    pub(crate) fn field_recall(&self, name: &str) -> Result<&FieldRecall> {
+        self.field_recalls
+            .get(name)
+            .ok_or_else(|| format!("unknown field recall rehearsal {name:?}").into())
+    }
+
     pub(crate) fn has_field_recalls(&self) -> bool {
         !self.field_recalls.is_empty()
     }

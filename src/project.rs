@@ -6520,6 +6520,30 @@ impl Project {
         board.lifecycle.pilot_lot_review(board, revision)
     }
 
+    /// Trace a returned unit through saved lot scope and its declared corrective change.
+    pub fn field_recall_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self.board(revision)?.lifecycle.field_recall(name)?;
+        let scope = self.recall_scope_report(revision, &record.scope_id)?;
+        let applies = scope["affected_units"]
+            .as_array()
+            .ok_or("missing recall scope units")?
+            .iter()
+            .any(|unit| unit == &record.returned_unit);
+        let correction = if applies {
+            let closure = self.corrective_closure_report(revision, &record.corrective_change_id)?;
+            Some(
+                serde_json::json!({"change_id":closure["closure_id"],"incident_id":closure["inputs"]["incident_id"],"verification_state":closure["outcome"]}),
+            )
+        } else {
+            None
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"rehearsal_id":name,"owner_id":record.owner_id,
+            "scope_id":record.scope_id,"returned_unit":record.returned_unit,"affected_lot":scope["affected_lot"],
+            "corrective_change":correction,"outcome":if applies {"corrective_change_traced"} else {"outside_recall_scope"},
+        }))
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30358,6 +30382,26 @@ mod tests {
             field_recall_input("U1")["field_recalls"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn returned_unit_traces_to_its_corrective_change() {
+        let project = field_recall_project("U1");
+        let report = project.field_recall_report(3, "case").unwrap();
+        assert_eq!(report["outcome"], "corrective_change_traced");
+        assert_eq!(report["returned_unit"], "U1");
+        assert_eq!(report["affected_lot"], "lot-a");
+        assert_eq!(
+            report["corrective_change"],
+            serde_json::json!({
+                "change_id":"status-led-fix","incident_id":"incident-1","verification_state":"closed",
+            })
+        );
+        let outside = field_recall_project("U2")
+            .field_recall_report(3, "case")
+            .unwrap();
+        assert_eq!(outside["outcome"], "outside_recall_scope");
+        assert!(outside["corrective_change"].is_null());
     }
 
     #[test]
