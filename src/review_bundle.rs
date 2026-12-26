@@ -212,6 +212,35 @@ impl ReviewBundle {
         !self.returned_comments.is_empty()
     }
 
+    pub(crate) fn disclosure_audit_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let audit = self
+            .disclosure_audits
+            .get(name)
+            .ok_or_else(|| format!("unknown disclosure audit {name:?}"))?;
+        let (_, files) = self.drawing_bundle(board, revision, &audit.profile_id)?;
+        let expected: BTreeSet<_> = files.keys().collect();
+        let mut observed = BTreeSet::new();
+        let mut duplicates = BTreeSet::new();
+        for member in &audit.observed_members {
+            if !observed.insert(member) {
+                duplicates.insert(member);
+            }
+        }
+        let unexpected: Vec<_> = observed.difference(&expected).collect();
+        let missing: Vec<_> = expected.difference(&observed).collect();
+        let blocked = !(unexpected.is_empty() && missing.is_empty() && duplicates.is_empty());
+        Ok(serde_json::json!({
+            "revision":revision,"audit_id":name,"inputs":audit,"expected_members":expected,
+            "unexpected_members":unexpected,"missing_members":missing,"duplicate_members":duplicates,
+            "outcome":if blocked { "distribution_blocked" } else { "matches_approved_drawings" },
+        }))
+    }
+
     pub(crate) fn has_disclosure_audits(&self) -> bool {
         !self.disclosure_audits.is_empty()
     }

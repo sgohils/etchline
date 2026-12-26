@@ -6440,6 +6440,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare an observed archive inventory with the approved drawing bundle.
+    pub fn disclosure_audit_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .review_bundle
+            .disclosure_audit_report(board, revision, name)
+    }
+
     /// Inspect the public aliases carried by the approved drawing layers.
     pub fn review_pseudonym_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -29757,6 +29765,29 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn an_unexpected_member_blocks_review_distribution() {
+        let project = disclosure_audit_project(&["drawing-L1.gbr", "private-model.step"]);
+        let report = project.disclosure_audit_report(2, "preflight").unwrap();
+        assert_eq!(
+            report["expected_members"],
+            serde_json::json!(["drawing-L1.gbr"])
+        );
+        assert_eq!(
+            report["unexpected_members"],
+            serde_json::json!(["private-model.step"])
+        );
+        assert_eq!(report["outcome"], "distribution_blocked");
+        let clean = disclosure_audit_project(&["drawing-L1.gbr"])
+            .disclosure_audit_report(2, "preflight")
+            .unwrap();
+        assert_eq!(clean["outcome"], "matches_approved_drawings");
+        let duplicate = disclosure_audit_project(&["drawing-L1.gbr", "drawing-L1.gbr"])
+            .disclosure_audit_report(2, "preflight")
+            .unwrap();
+        assert_eq!(duplicate["outcome"], "distribution_blocked");
     }
 
     #[test]
