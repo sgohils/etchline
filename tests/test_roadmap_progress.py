@@ -1,4 +1,6 @@
 import importlib.util
+import json
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -146,3 +148,16 @@ class ProgressTests(unittest.TestCase):
             {"path": unstaged.name, "index_dirty": False, "worktree_dirty": True},
         ])
         self.assertEqual(git(self.root, "diff", "--cached", "--binary"), before)
+
+    def test_check_receipts_preserve_exact_argv_and_individual_outcomes(self):
+        evidence = self.root / "checks.json"
+        checks = [
+            {"name": "plan test", "argv": [sys.executable, "-c", "raise SystemExit(0)", "literal argument"]},
+            {"name": "plan tests", "argv": [sys.executable, "-c", "raise SystemExit(3)"]},
+        ]
+        result = roadmap_audit.run_checks(self.root, 2002, evidence, checks)
+        self.assertEqual(json.loads(evidence.read_text(encoding="utf-8")), result)
+        self.assertEqual(result["item"], 2002)
+        self.assertEqual([row["argv"] for row in result["checks"]], [check["argv"] for check in checks])
+        self.assertEqual([row["exit_code"] for row in result["checks"]], [0, 3])
+        self.assertFalse(result["passed"])

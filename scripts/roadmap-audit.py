@@ -11,6 +11,7 @@ import tempfile
 from contextlib import contextmanager
 import re
 import shutil
+import sys
 import subprocess
 
 REQUIRED_COLUMNS = {"item", "revision", "status", "checks", "subject"}
@@ -325,6 +326,33 @@ def verify_index(index_path):
     return {"verified": True, "receipts": len(seen)}
 
 
+def run_checks(repo, item, evidence, checks):
+    if item < 1 or not checks:
+        raise ValueError("checks require a positive item ID and at least one named command")
+    for check in checks:
+        if not isinstance(check, dict):
+            raise ValueError("each check must be an object with a name and argv")
+        name, argv = check.get("name"), check.get("argv")
+        if (not isinstance(name, str) or not name.strip() or not isinstance(argv, list)
+                or not argv or not all(isinstance(arg, str) and "\0" not in arg for arg in argv)):
+            raise ValueError("each check needs a name and a nonempty string argv")
+    records = []
+    with evidence.open("x", encoding="utf-8") as stream:
+        for check in checks:
+            argv = check["argv"]
+            record = {"name": check["name"], "argv": argv}
+            try:
+                outcome = subprocess.run(argv, cwd=repo, check=False, stdout=sys.stderr)
+                record.update({"exit_code": outcome.returncode, "passed": outcome.returncode == 0})
+            except OSError as error:
+                record.update({"error": str(error), "passed": False})
+            records.append(record)
+        report = {"item": item, "checks": records, "passed": all(row["passed"] for row in records)}
+        json.dump(report, stream, ensure_ascii=False, indent=2)
+        stream.write("\n")
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -341,6 +369,12 @@ def main():
     append_parser.add_argument("--expected-tip", required=True)
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
+    checks_parser = sub.add_parser("check", help="execute named local argv checks into a fresh receipt record")
+    checks_parser.add_argument("--repo", type=Path, default=Path("."))
+    checks_parser.add_argument("--item", type=int, required=True)
+    checks_parser.add_argument("--evidence", type=Path, required=True)
+    checks_parser.add_argument("--check", action="append", required=True,
+                               help="JSON object with name and argv")
     scope_parser = sub.add_parser("scope", help="check the caller’s declared item paths")
     scope_parser.add_argument("--repo", type=Path, default=Path("."))
     scope_parser.add_argument("--path", action="append", required=True)
@@ -362,7 +396,9 @@ def main():
             if not subjects:
                 raise ValueError("roadmap has no items")
             args.base = preceding_phase_base(args.previous_ledger, min(subjects))
-        if args.command == "scope":
+        if args.command == "check":
+            result = run_checks(args.repo, args.item, args.evidence, [json.loads(raw) for raw in args.check])
+        elif args.command == "scope":
             result = scoped_changes(args.repo, args.path)
         elif args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
@@ -388,6 +424,9 @@ def main():
             result = verify_index(args.index)
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         parser.error(str(exc))
+    if args.command == "check" and not result["passed"]:
+        print(json.dumps(result, sort_keys=True))
+        parser.exit(1)
     print(json.dumps(result, sort_keys=True))
 
 
