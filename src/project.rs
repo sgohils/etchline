@@ -279,6 +279,7 @@ const REPAIR_TOOL_ACCESS_FORMAT: u32 = 257;
 const REPAIR_ORIENTATION_FORMAT: u32 = 258;
 const REPAIR_HEAT_FORMAT: u32 = 259;
 const REPAIR_POST_CHECK_FORMAT: u32 = 260;
+const SERVICE_FIELD_REPLACEABLE_FORMAT: u32 = 261;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -594,6 +595,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REPAIR_ORIENTATION_FORMAT
             | REPAIR_HEAT_FORMAT
             | REPAIR_POST_CHECK_FORMAT
+            | SERVICE_FIELD_REPLACEABLE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -616,7 +618,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 258] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 259] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -975,6 +977,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 258] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            SERVICE_FIELD_REPLACEABLE_FORMAT,
+            "service_field_replaceable_units",
+            board.service_fixture.has_field_replaceable_units(),
         ),
         (
             REPAIR_POST_CHECK_FORMAT,
@@ -7742,6 +7749,7 @@ impl Project {
         board.inventory_fixture.validate(&board)?;
         board.sourcing_fixture.validate(&board)?;
         board.repair_fixture.validate(&board)?;
+        board.service_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8301,6 +8309,7 @@ impl Project {
                 | REPAIR_ORIENTATION_FORMAT
                 | REPAIR_HEAT_FORMAT
                 | REPAIR_POST_CHECK_FORMAT
+                | SERVICE_FIELD_REPLACEABLE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8600,6 +8609,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SERVICE_FIELD_REPLACEABLE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_field_replaceable_units())
+        {
+            return Err("field replaceable units require Etchline project format 261".into());
         }
         if project.format < REPAIR_POST_CHECK_FORMAT
             && project
@@ -10611,6 +10628,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.inventory_fixture.validate(board)?;
     board.sourcing_fixture.validate(board)?;
     board.repair_fixture.validate(board)?;
+    board.service_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -26644,6 +26662,51 @@ mod tests {
             .unwrap();
         assert_eq!(replaced["continuity_pending"], true);
         assert_eq!(replaced["outcome"], "replacement_requires_recheck");
+    }
+
+    fn field_replaceable_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_field_replaceable_unit","id":"display-module","unit":{
+            "owner_id":"assembly-main","component_ids":["R1","U1"],"sealed":false,
+        }})
+    }
+
+    fn field_replaceable_project() -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for (name,part,at) in [("U1","R-0805",[4,4]),("R1","R-0805",[8,4])] {
+                crate::model::edit(board,serde_json::from_value(serde_json::json!({
+                    "op":"place","id":name,"part":part,"library_revision":1,"at":at,"rotation":0,"side":"top"
+                }))?,crate::parts::get)?;
+            }
+            crate::model::edit(board,serde_json::from_value(field_replaceable_input())?,crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn field_replaceable_unit_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-field-replaceable-{}.etch",
+            std::process::id()
+        ));
+        let input = field_replaceable_input();
+        fs::write(
+            &path,
+            serde_json::to_vec(&field_replaceable_project()).unwrap(),
+        )
+        .unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERVICE_FIELD_REPLACEABLE_FORMAT);
+        let saved = serde_json::to_value(&reopened.board(1).unwrap().service_fixture).unwrap();
+        assert_eq!(
+            saved["field_replaceable_units"]["display-module"],
+            input["unit"]
+        );
+        assert_eq!(
+            saved["field_replaceable_units"]["display-module"]["owner_id"],
+            "assembly-main"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

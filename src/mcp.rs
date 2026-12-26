@@ -879,6 +879,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_field_replaceable_unit",json!({
+            "id":name,"unit":{"type":"object","additionalProperties":false,
+                "required":["owner_id","component_ids","sealed"],"properties":{
+                    "owner_id":name,
+                    "component_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":name},
+                    "sealed":{"type":"boolean"}
+                }
+            }
+        }), & ["id","unit"]),
         edit("set_post_repair_check",json!({
             "id":name,"check":{"type":"object","additionalProperties":false,
                 "required":["installation","continuity_result"],"properties":{

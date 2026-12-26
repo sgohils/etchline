@@ -1505,6 +1505,11 @@ pub struct Board {
         skip_serializing_if = "crate::repair::RepairFixture::is_empty"
     )]
     pub repair_fixture: crate::repair::RepairFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::service::ServiceFixture::is_empty"
+    )]
+    pub service_fixture: crate::service::ServiceFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2295,6 +2300,7 @@ pub enum Edit {
     SetReplacementOrientation(crate::repair::SetReplacementOrientation),
     SetHeatExposure(crate::repair::SetHeatExposure),
     SetPostRepairCheck(crate::repair::SetPostRepairCheck),
+    SetFieldReplaceableUnit(crate::service::SetFieldReplaceableUnit),
     SetSplitOrderCosting(crate::sourcing::SetSplitOrderCosting),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
@@ -3019,6 +3025,7 @@ pub(crate) fn edit_with_report(
         Edit::SetReplacementOrientation(region) => region.put(board)?,
         Edit::SetHeatExposure(region) => region.put(board)?,
         Edit::SetPostRepairCheck(check) => check.put(board)?,
+        Edit::SetFieldReplaceableUnit(unit) => unit.put(board)?,
         Edit::SetSplitOrderCosting(costing) => costing.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,

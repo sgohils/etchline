@@ -1,0 +1,73 @@
+//! Board-local serviceability inputs.
+
+use crate::model::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ServiceFixture {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    field_replaceable_units: BTreeMap<String, FieldReplaceableUnit>,
+}
+
+impl ServiceFixture {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.has_field_replaceable_units()
+    }
+
+    pub(crate) fn has_field_replaceable_units(&self) -> bool {
+        !self.field_replaceable_units.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (name, unit) in &self.field_replaceable_units {
+            id(name)?;
+            unit.validate(board)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FieldReplaceableUnit {
+    owner_id: String,
+    component_ids: BTreeSet<String>,
+    sealed: bool,
+}
+
+impl FieldReplaceableUnit {
+    fn validate(&self, board: &Board) -> Result<()> {
+        id(&self.owner_id)?;
+        if self.component_ids.is_empty() {
+            return Err("field replaceable unit must contain at least one component".into());
+        }
+        for component in &self.component_ids {
+            if !board.components.contains_key(component) {
+                return Err(format!("unknown service component {component:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Save the source owner and component membership of a service unit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFieldReplaceableUnit {
+    id: String,
+    unit: FieldReplaceableUnit,
+}
+
+impl SetFieldReplaceableUnit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.unit.validate(board)?;
+        board
+            .service_fixture
+            .field_replaceable_units
+            .insert(self.id, self.unit);
+        Ok(())
+    }
+}

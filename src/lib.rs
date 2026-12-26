@@ -54,6 +54,7 @@ pub mod router;
 pub mod rules;
 pub mod schematic;
 pub mod serial;
+pub mod service;
 pub mod silk;
 pub mod sourcing;
 pub mod spice;
