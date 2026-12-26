@@ -845,6 +845,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_bridge_annotation",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["package","first_ball","second_ball","resistance_m_ohm"],
+                "properties":{
+                    "package":name,
+                    "first_ball":name,
+                    "second_ball":name,
+                    "resistance_m_ohm":{"type":"integer","minimum":1,"maximum":100000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_void_fraction_measurement",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["joint","measured_area_mm2","void_area_mm2"],

@@ -257,6 +257,7 @@ const AOI_FALSE_POSITIVE_FORMAT: u32 = 235;
 const XRAY_JOINT_FORMAT: u32 = 236;
 const XRAY_ANGLE_FORMAT: u32 = 237;
 const XRAY_VOID_FORMAT: u32 = 238;
+const XRAY_BRIDGE_FORMAT: u32 = 239;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -550,6 +551,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | XRAY_JOINT_FORMAT
             | XRAY_ANGLE_FORMAT
             | XRAY_VOID_FORMAT
+            | XRAY_BRIDGE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -572,7 +574,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 236] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 237] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -846,6 +848,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 236] {
             XRAY_VOID_FORMAT,
             "xray_void_fraction_measurements",
             board.xray_fixture.has_void_fractions(),
+        ),
+        (
+            XRAY_BRIDGE_FORMAT,
+            "xray_bridge_annotations",
+            board.xray_fixture.has_bridges(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7651,6 +7658,7 @@ impl Project {
                 | XRAY_JOINT_FORMAT
                 | XRAY_ANGLE_FORMAT
                 | XRAY_VOID_FORMAT
+                | XRAY_BRIDGE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7942,6 +7950,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < XRAY_BRIDGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.xray_fixture.has_bridges())
+        {
+            return Err("xray bridge annotations require Etchline project format 239".into());
         }
         if project.format < XRAY_VOID_FORMAT
             && project
@@ -24057,6 +24073,47 @@ mod tests {
         assert_eq!(inputs["void_fractions"]["void-1"], input["record"]);
         assert_eq!(inputs["void_fractions"]["void-1"]["joint"], "BGA1-A1");
         assert_eq!(inputs["void_fractions"]["void-1"]["void_area_mm2"], 25);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn bridge_input(
+        first_ball: &str,
+        second_ball: &str,
+        resistance_m_ohm: u32,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_bridge_annotation","id":"bridge-1","record":{
+            "package":"U1","first_ball":first_ball,"second_ball":second_ball,
+            "resistance_m_ohm":resistance_m_ohm,
+        }})
+    }
+
+    fn bridge_project(first_ball: &str, second_ball: &str, resistance_m_ohm: u32) -> Project {
+        let input = bridge_input(first_ball, second_ball, resistance_m_ohm);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn bridge_annotation_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-bridge-annotation-{}.etch",
+            std::process::id()
+        ));
+        let input = bridge_input("A1", "A2", 150);
+        let project = bridge_project("A1", "A2", 150);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, XRAY_BRIDGE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().xray_fixture).unwrap();
+        assert_eq!(inputs["bridges"]["bridge-1"], input["record"]);
+        assert_eq!(inputs["bridges"]["bridge-1"]["first_ball"], "A1");
+        assert_eq!(inputs["bridges"]["bridge-1"]["second_ball"], "A2");
+        assert_eq!(inputs["bridges"]["bridge-1"]["resistance_m_ohm"], 150);
         fs::remove_file(path).unwrap();
     }
 

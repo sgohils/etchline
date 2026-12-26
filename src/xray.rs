@@ -13,6 +13,8 @@ pub struct XrayFixture {
     view_angles: BTreeMap<String, ViewAngleAssignment>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     void_fractions: BTreeMap<String, VoidFractionMeasurement>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    bridges: BTreeMap<String, BridgeAnnotation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -43,7 +45,10 @@ impl HiddenJointInventory {
 
 impl XrayFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_joint_inventories() && !self.has_view_angles() && !self.has_void_fractions()
+        !self.has_joint_inventories()
+            && !self.has_view_angles()
+            && !self.has_void_fractions()
+            && !self.has_bridges()
     }
 
     pub(crate) fn joint_inventory_report(
@@ -122,6 +127,10 @@ impl XrayFixture {
         !self.void_fractions.is_empty()
     }
 
+    pub(crate) fn has_bridges(&self) -> bool {
+        !self.bridges.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.joint_inventories {
             id(name)?;
@@ -132,6 +141,10 @@ impl XrayFixture {
             record.validate()?;
         }
         for (name, record) in &self.void_fractions {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.bridges {
             id(name)?;
             record.validate()?;
         }
@@ -234,6 +247,47 @@ impl SetVoidFractionMeasurement {
             .xray_fixture
             .void_fractions
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BridgeAnnotation {
+    package: String,
+    first_ball: String,
+    second_ball: String,
+    resistance_m_ohm: u32,
+}
+
+impl BridgeAnnotation {
+    fn validate(&self) -> Result<()> {
+        id(&self.package)?;
+        id(&self.first_ball)?;
+        id(&self.second_ball)?;
+        if self.first_ball == self.second_ball {
+            return Err("bridge annotation must name two distinct balls".into());
+        }
+        if !(1..=100_000).contains(&self.resistance_m_ohm) {
+            return Err("bridge resistance must be 1 to 100000 milliohms".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a solder bridge between two neighboring package balls.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBridgeAnnotation {
+    id: String,
+    record: BridgeAnnotation,
+}
+
+impl SetBridgeAnnotation {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.xray_fixture.bridges.insert(self.id, self.record);
         Ok(())
     }
 }
