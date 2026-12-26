@@ -18,7 +18,7 @@ impl Project {
             .at("format")
             .into());
         }
-        let mut features: BTreeMap<_, (&str, Vec<u64>)> = BTreeMap::new();
+        let mut features: BTreeMap<(u32, &str), Vec<u64>> = BTreeMap::new();
         let mut assets: BTreeMap<_, Vec<u64>> = BTreeMap::new();
         let mut incompatible = BTreeSet::new();
         let mut required = minimum;
@@ -30,9 +30,8 @@ impl Project {
                     if format > target {
                         incompatible.insert(revision);
                         features
-                            .entry(format)
-                            .or_insert_with(|| (feature, Vec::new()))
-                            .1
+                            .entry((format, feature))
+                            .or_default()
                             .push(revision);
                     }
                 }
@@ -43,7 +42,7 @@ impl Project {
                 }
             }
         }
-        let features: Vec<_> = features.into_iter().map(|(format, (feature, revisions))| {
+        let features: Vec<_> = features.into_iter().map(|((format, feature), revisions)| {
             json!({"format":format,"feature":feature,"revisions":revisions})
         }).collect();
         let assets: Vec<_> = assets.into_iter().map(|(digest, revisions)| {

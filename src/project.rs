@@ -33787,6 +33787,37 @@ mod tests {
     }
 
     #[test]
+    fn downgrade_preview_lists_only_active_features_on_their_own_revisions() {
+        let mut project = Project::default();
+        let empty = project.conversion_preview(TWO_LAYER_FORMAT).unwrap();
+        assert_eq!(empty["blocking_features"], serde_json::json!([]));
+        project
+            .apply(0, |board| {
+                let mut defaulted = serde_json::to_value(&*board).unwrap();
+                for field in [
+                    "repair_fixture",
+                    "service_fixture",
+                    "project_search",
+                    "review_bundle",
+                    "qualification",
+                ] {
+                    defaulted[field] = serde_json::json!({});
+                }
+                *board = serde_json::from_value(defaulted).unwrap();
+                board.dfm_rules.minimum_paste_web_um = Some(100);
+                Ok(())
+            })
+            .unwrap();
+        let report = project.conversion_preview(TWO_LAYER_FORMAT).unwrap();
+        assert_eq!(
+            report["blocking_features"],
+            serde_json::json!([
+                {"format":PASTE_APERTURE_WEB_FORMAT,"feature":"minimum_paste_web","revisions":[1]},
+            ])
+        );
+    }
+
+    #[test]
     fn incompatible_native_downgrade_leaves_copied_project_bytes_intact() {
         let dir = std::env::temp_dir().join(format!(
             "etchline-unsupported-downgrade-{}",
