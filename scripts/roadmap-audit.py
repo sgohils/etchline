@@ -151,6 +151,31 @@ def next_item(repo, roadmap, ledger, base, tip=None):
     }
 
 
+def preview_recovery(repo, roadmap, ledger, base, logs, evidence, tip=None):
+    state = next_item(repo, roadmap, ledger, base, tip)
+    item = state["next_item"]
+    if item is None:
+        raise ValueError("roadmap has no pending item")
+    candidate = git(repo, "rev-parse", "--verify", (tip or "HEAD") + "^{commit}")
+    subject = read_roadmap(roadmap)[item]
+    if candidate == state["verified_tip"] or git(repo, "show", "-s", "--format=%s", candidate) != subject:
+        raise ValueError(f"selected tip does not match pending roadmap item {item}")
+    if subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor",
+                       state["verified_tip"], candidate], capture_output=True).returncode:
+        raise ValueError(f"candidate for item {item} does not follow the last receipt")
+    saved = json.loads(evidence.read_text(encoding="utf-8"))
+    if (not isinstance(saved, dict) or saved.get("item") != item
+            or saved.get("revision") != candidate or saved.get("status") != "verified"):
+        raise ValueError(f"verification evidence does not identify item {item} at {candidate}")
+    checks = saved.get("checks")
+    if not isinstance(checks, str) or not checks.strip() or any(c in checks for c in "\t\r\n"):
+        raise ValueError(f"invalid verification check summary for item {item}")
+    row = {"item": str(item), "revision": candidate, "status": "verified",
+           "checks": checks, "subject": subject}
+    check_receipt_logs(logs, [row])
+    return row
+
+
 def _relative_file(root, relative):
     candidate = PurePosixPath(relative)
     if candidate.is_absolute() or ".." in candidate.parts or not candidate.parts:
@@ -217,10 +242,13 @@ def main():
     audit_parser.add_argument("--require-head", action="store_true", help="require HEAD to match the last receipt")
     audit_parser.add_argument("--logs", type=Path, help="check receipt logs in this directory")
     audit_parser.add_argument("--summary", action="store_true", help="include planned, verified and pending counts")
+    recovery_parser = sub.add_parser("recover-preview", help="preview a missing receipt from local evidence")
+    recovery_parser.add_argument("--evidence", type=Path, required=True)
+    recovery_parser.add_argument("--logs", type=Path, required=True)
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
     verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
-    for command_parser in (audit_parser, next_parser, export_parser):
+    for command_parser in (audit_parser, next_parser, recovery_parser, export_parser):
         command_parser.add_argument("--repo", type=Path, default=Path("."))
         command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
         command_parser.add_argument("--ledger", type=Path, required=True)
@@ -232,7 +260,7 @@ def main():
     verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
     try:
-        if args.command in {"audit", "next", "export"} and args.previous_ledger is not None:
+        if args.command in {"audit", "next", "recover-preview", "export"} and args.previous_ledger is not None:
             subjects = read_roadmap(args.roadmap)
             if not subjects:
                 raise ValueError("roadmap has no items")
@@ -248,6 +276,9 @@ def main():
                 result.update(audit_counts(args.roadmap, rows))
         elif args.command == "next":
             result = next_item(args.repo, args.roadmap, args.ledger, args.base, args.tip)
+        elif args.command == "recover-preview":
+            result = preview_recovery(args.repo, args.roadmap, args.ledger, args.base,
+                                      args.logs, args.evidence, args.tip)
         elif args.command == "export":
             export_index(args.repo, args.roadmap, args.ledger, args.base, args.output, args.tip)
             result = verify_index(args.output / "index.json")

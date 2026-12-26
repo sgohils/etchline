@@ -1,0 +1,47 @@
+import json
+import unittest
+
+import test_roadmap_progress as progress
+from test_roadmap_progress import git, roadmap_audit
+
+
+class ReceiptRecoveryTests(unittest.TestCase):
+    setUp = progress.ProgressTests.setUp
+    commit = progress.ProgressTests.commit
+    receipts = progress.ProgressTests.receipts
+
+    def prepare_recovery(self):
+        self.receipts([2001])
+        git(self.root, "checkout", "--detach", "-q", self.revisions[2002])
+        self.evidence = self.root / "evidence.json"
+        self.evidence.write_text(json.dumps({
+            "item": 2002, "revision": self.revisions[2002], "status": "verified",
+            "checks": "fixture check passed", "paths": [],
+        }), encoding="utf-8")
+        (self.root / "etchline-roadmap-2002.log").write_text(
+            "test result: ok. 1 passed; 0 failed\n", encoding="utf-8"
+        )
+
+    def preview(self):
+        return roadmap_audit.preview_recovery(
+            self.root, self.plan, self.ledger, self.base, self.root, self.evidence
+        )
+
+    def test_previews_a_missing_receipt_without_changing_git_or_ledger(self):
+        self.prepare_recovery()
+        head = git(self.root, "rev-parse", "HEAD")
+        before = self.ledger.read_bytes()
+        result = self.preview()
+        self.assertEqual(result["item"], "2002")
+        self.assertEqual(result["revision"], head)
+        self.assertEqual(result["checks"], "fixture check passed")
+        self.assertEqual(git(self.root, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_refuses_a_log_with_evidence_from_another_revision(self):
+        self.prepare_recovery()
+        data = json.loads(self.evidence.read_text(encoding="utf-8"))
+        data["revision"] = self.revisions[2003]
+        self.evidence.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "verification evidence does not identify item 2002"):
+            self.preview()
