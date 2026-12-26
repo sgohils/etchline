@@ -23546,6 +23546,46 @@ mod tests {
     }
 
     #[test]
+    fn inspection_defect_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = [
+                serde_json::json!({"op":"set_inspection_defect_import","id":"defect-1","record":{
+                    "inspector":"inspector-1","machine_x_mm":25,"machine_y_mm":38,
+                    "origin_x_mm":5,"origin_y_mm":8,"cell_size_mm":10,
+                }}),
+                serde_json::json!({"op":"set_inspection_defect_import","id":"defect-2","record":{
+                    "inspector":"inspector-1","machine_x_mm":15,"machine_y_mm":18,
+                    "origin_x_mm":5,"origin_y_mm":8,"cell_size_mm":10,
+                }}),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in records {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.inspection_defect_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "defect-1");
+            assert_eq!(report["findings"][1]["record_id"], "defect-2");
+            assert_eq!(report["findings"][0]["cell_id"], "cell-2-3");
+            assert_eq!(report["findings"][1]["cell_id"], "cell-1-1");
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn defect_import_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-defect-import-{}.etch",
