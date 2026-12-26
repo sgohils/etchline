@@ -5406,6 +5406,26 @@ impl Project {
             .defect_report(revision, name)
     }
 
+    /// Collect defect imports and explain mapped machine coordinates.
+    pub fn inspection_defect_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.aoi_fixture.defect_ids() {
+            let report = board.aoi_fixture.defect_report(revision, name)?;
+            findings.push(serde_json::json!({
+                "record_id":name,"inspector":report["inspector"],"cell_id":report["cell_id"],
+                "outcome":report["outcome"],
+                "message":"A machine defect coordinate maps to a normalized inspection cell.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,

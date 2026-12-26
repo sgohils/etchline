@@ -147,6 +147,10 @@ impl AoiFixture {
         }))
     }
 
+    pub(crate) fn defect_ids(&self) -> impl Iterator<Item = &str> {
+        self.defect_imports.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_defect_imports(&self) -> bool {
         !self.defect_imports.is_empty()
     }

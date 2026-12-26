@@ -11431,3 +11431,61 @@ fn cli_camera_field_coverage_is_isolated_across_projects() {
     assert_eq!(inspect_camera_coverage(&second), b);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_defect_project(path: &std::path::Path, machine_x_mm: u32, machine_y_mm: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_inspection_defect_import","id":"defect-1","record":{
+                "inspector":"inspector-1","machine_x_mm":machine_x_mm,
+                "machine_y_mm":machine_y_mm,"origin_x_mm":5,"origin_y_mm":8,
+                "cell_size_mm":10,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn offline_inspection_defect_finding_identifies_the_mapped_cell() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("defects.etch");
+    write_defect_project(&path, 25, 38);
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["inspection-defect-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("defect-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(&offline).unwrap()).unwrap();
+    let report = &review["reports"][0];
+    let finding = &review["findings"][0];
+    assert_eq!(finding["record_id"], report["record_id"]);
+    assert_eq!(finding["record_id"], "defect-1");
+    assert_eq!(finding["cell_id"], report["cell_id"]);
+    assert_eq!(finding["cell_id"], "cell-2-3");
+    assert_eq!(finding["inspector"], "inspector-1");
+    assert_eq!(finding["outcome"], "cell_mapped");
+    assert_eq!(report["cell_id"], json!("cell-2-3"));
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("machine defect coordinate maps")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
