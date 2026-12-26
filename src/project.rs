@@ -27822,6 +27822,19 @@ mod tests {
     }
 
     #[test]
+    fn reversing_independent_root_cause_inputs_preserves_normalized_bytes() {
+        let evaluate = |reverse| {
+            let report = review_root_causes_fixture(reverse)
+                .failure_root_cause_review(2)
+                .unwrap();
+            assert_eq!(report["findings"][0]["root_cause_id"], "cause-a");
+            assert_eq!(report["findings"][1]["root_cause_id"], "cause-b");
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn one_root_cause_explains_multiple_incidents() {
         let mut project = incident_project("Intermittent status LED");
         let mut second = incident_input("Display resets during vibration");
