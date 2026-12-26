@@ -13837,3 +13837,33 @@ fn interrupted_cli_verification_has_a_distinct_exit_from_completed_drc_failure()
     assert!(interrupted.stdout.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_revision_argument_diagnostics_distinguish_negative_and_overflow() {
+    use serde_json::Value;
+    use std::process::Command;
+    let dir = cli_path_workspace();
+    let path = dir.join("board.etch");
+    with_project(&path, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    for (revision, explanation) in [
+        ("-1", "cannot be negative"),
+        ("18446744073709551616", "larger than the maximum"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .args(["--json-errors", "inspect"])
+            .arg(&path)
+            .arg(revision)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["field"], "revision");
+        let message = error["message"].as_str().unwrap();
+        assert!(
+            message.contains(revision) && message.contains(explanation),
+            "{message}"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

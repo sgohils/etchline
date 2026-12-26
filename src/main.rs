@@ -136,10 +136,23 @@ fn revision(value: &str) -> Result<u64> {
     if value.starts_with("--") {
         return Err(invalid_option(value).into());
     }
-    value.parse().map_err(|_| {
-        CallError::new("invalid_arguments", "Expected a nonnegative integer.")
-            .at("revision")
-            .into()
+    value.parse::<u64>().map_err(|cause| {
+        let problem = if value.starts_with('-')
+            && value[1..].bytes().all(|byte| byte.is_ascii_digit())
+            && value.len() > 1
+        {
+            "A revision cannot be negative."
+        } else if matches!(cause.kind(), std::num::IntErrorKind::PosOverflow) {
+            "The revision is larger than the maximum unsigned 64-bit value."
+        } else {
+            "Expected a nonnegative integer."
+        };
+        CallError::new(
+            "invalid_arguments",
+            format!("Invalid revision {value:?}. {problem}"),
+        )
+        .at("revision")
+        .into()
     })
 }
 
