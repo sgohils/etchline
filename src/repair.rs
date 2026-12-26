@@ -13,6 +13,8 @@ pub struct RepairFixture {
     access_regions: BTreeMap<String, ToolAccessRegion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     orientations: BTreeMap<String, ReplacementOrientation>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    heat_exposures: BTreeMap<String, HeatExposure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,10 @@ impl RemovalSequence {
 
 impl RepairFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_sequences() && !self.has_access_regions() && !self.has_orientations()
+        !self.has_sequences()
+            && !self.has_access_regions()
+            && !self.has_orientations()
+            && !self.has_heat_exposures()
     }
 
     pub(crate) fn removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -167,12 +172,20 @@ impl RepairFixture {
         !self.orientations.is_empty()
     }
 
+    pub(crate) fn has_heat_exposures(&self) -> bool {
+        !self.heat_exposures.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, region) in &self.access_regions {
             id(name)?;
             region.validate(board)?;
         }
         for (name, region) in &self.orientations {
+            id(name)?;
+            region.validate(board)?;
+        }
+        for (name, region) in &self.heat_exposures {
             id(name)?;
             region.validate(board)?;
         }
@@ -281,6 +294,49 @@ impl SetReplacementOrientation {
             .repair_fixture
             .orientations
             .insert(self.id, self.orientation);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct HeatExposure {
+    target: String,
+    completed_repairs: BTreeSet<String>,
+    prior_cycles: u32,
+}
+
+impl HeatExposure {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !board.components.contains_key(&self.target) {
+            return Err(format!("unknown heat exposure target {:?}", self.target).into());
+        }
+        if self.completed_repairs.len() > 1000 {
+            return Err("heat exposure allows up to 1000 recorded repairs".into());
+        }
+        for event in &self.completed_repairs {
+            id(event)?;
+        }
+        Ok(())
+    }
+}
+
+/// Save a recorded set of local repair heat cycles.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHeatExposure {
+    id: String,
+    exposure: HeatExposure,
+}
+
+impl SetHeatExposure {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.exposure.validate(board)?;
+        board
+            .repair_fixture
+            .heat_exposures
+            .insert(self.id, self.exposure);
         Ok(())
     }
 }

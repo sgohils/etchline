@@ -879,6 +879,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_heat_exposure",json!({
+            "id":name,"exposure":{"type":"object","additionalProperties":false,
+                "required":["target","prior_cycles","completed_repairs"],"properties":{
+                    "target":name,"prior_cycles":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "completed_repairs":{"type":"array","maxItems":1000,"uniqueItems":true,"items":name}
+                }
+            }
+        }), &["id","exposure"]),
         edit("set_replacement_orientation",json!({
             "id":name,"orientation":{"type":"object","additionalProperties":false,
                 "required":["target","rotation_mdeg","pin_one_pad"],"properties":{

@@ -277,6 +277,7 @@ const SOURCING_LEAD_TIME_FORMAT: u32 = 255;
 const REPAIR_REMOVAL_FORMAT: u32 = 256;
 const REPAIR_TOOL_ACCESS_FORMAT: u32 = 257;
 const REPAIR_ORIENTATION_FORMAT: u32 = 258;
+const REPAIR_HEAT_FORMAT: u32 = 259;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -590,6 +591,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REPAIR_REMOVAL_FORMAT
             | REPAIR_TOOL_ACCESS_FORMAT
             | REPAIR_ORIENTATION_FORMAT
+            | REPAIR_HEAT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -612,7 +614,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 256] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 257] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -971,6 +973,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 256] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            REPAIR_HEAT_FORMAT,
+            "repair_heat_exposure_counts",
+            board.repair_fixture.has_heat_exposures(),
         ),
         (
             REPAIR_ORIENTATION_FORMAT,
@@ -8221,6 +8228,7 @@ impl Project {
                 | REPAIR_REMOVAL_FORMAT
                 | REPAIR_TOOL_ACCESS_FORMAT
                 | REPAIR_ORIENTATION_FORMAT
+                | REPAIR_HEAT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8520,6 +8528,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REPAIR_HEAT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.repair_fixture.has_heat_exposures())
+        {
+            return Err("heat exposure records require Etchline project format 259".into());
         }
         if project.format < REPAIR_ORIENTATION_FORMAT
             && project
@@ -26388,6 +26404,48 @@ mod tests {
             project.repair_orientation_report(1, "replacement").unwrap(),
             original
         );
+    }
+
+    fn repair_heat_exposure_input(completed_repairs: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_heat_exposure","id":"board-rework","exposure":{
+            "target":"U1","prior_cycles":1,"completed_repairs":completed_repairs,
+        }})
+    }
+
+    fn repair_heat_exposure_project(completed_repairs: &[&str]) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"place","id":"U1","part":"R-0805","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    repair_heat_exposure_input(completed_repairs),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn repair_heat_exposure_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-repair-heat-exposure-{}.etch",
+            std::process::id()
+        ));
+        let project = repair_heat_exposure_project(&["first", "second"]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REPAIR_HEAT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().repair_fixture).unwrap();
+        assert_eq!(
+            inputs["heat_exposures"]["board-rework"],
+            repair_heat_exposure_input(&["first", "second"])["exposure"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
