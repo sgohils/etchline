@@ -278,13 +278,22 @@ pub fn configuration(
     } else {
         (Vec::new(), "built_in")
     };
-    Ok(json!({
+    let mut report = json!({
         "descriptor":descriptor.map(|descriptor| crate::native_path::encode(descriptor.source())),
         "project":{"path":crate::native_path::encode(&project),
             "source":if descriptor.is_some() { "descriptor" } else { "argument" }},
         "artifacts":{"path":crate::native_path::encode(&artifacts),"source":artifact_source},
         "catalogs":{"entries":catalogs,"source":catalog_source}
-    }))
+    });
+    if explicit_artifacts.is_some()
+        && let Some(default) = descriptor.and_then(Descriptor::artifacts)
+        && default != artifacts.as_path()
+    {
+        report["overridden_artifact_directory"] = json!({
+            "path":crate::native_path::encode(default),"source":"descriptor"
+        });
+    }
+    Ok(report)
 }
 
 /// Inspect declared input paths without opening project state or publishing artifacts.

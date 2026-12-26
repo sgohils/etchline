@@ -2020,6 +2020,10 @@ fn workspace_configuration_reports_descriptor_flag_and_builtin_sources() {
         json!({"path":workspace.join("chosen"),"source":"flag"})
     );
     assert_eq!(
+        explicit["overridden_artifact_directory"],
+        json!({"path":workspace.join("declared"),"source":"descriptor"})
+    );
+    assert_eq!(
         explicit["catalogs"],
         json!({"entries":[{"path":workspace.join("alternate.json")}],"source":"flag"})
     );
