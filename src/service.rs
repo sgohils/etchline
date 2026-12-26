@@ -16,6 +16,28 @@ impl ServiceFixture {
         !self.has_field_replaceable_units()
     }
 
+    pub(crate) fn field_replaceable_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let unit = self
+            .field_replaceable_units
+            .get(name)
+            .ok_or_else(|| format!("unknown field replaceable unit {name:?}"))?;
+        let service_unit_count = if unit.sealed {
+            1
+        } else {
+            unit.component_ids.len()
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"unit_id":name,"owner_id":unit.owner_id,
+            "source_component_ids":unit.component_ids,"sealed":unit.sealed,
+            "service_unit_count":service_unit_count,
+            "outcome":if unit.sealed { "sealed_as_one_unit" } else { "components_serviceable_individually" },
+        }))
+    }
+
     pub(crate) fn has_field_replaceable_units(&self) -> bool {
         !self.field_replaceable_units.is_empty()
     }

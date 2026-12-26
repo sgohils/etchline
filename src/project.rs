@@ -5966,6 +5966,17 @@ impl Project {
         )
     }
 
+    /// Resolve a field replaceable unit while preserving sealed subassemblies.
+    pub fn field_replaceable_unit_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .field_replaceable_report(revision, name)
+    }
+
     /// Count recorded local repair events and the prior heat cycles.
     pub fn repair_heat_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -26681,6 +26692,34 @@ mod tests {
             crate::model::edit(board,serde_json::from_value(field_replaceable_input())?,crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn a_sealed_subassembly_remains_one_service_unit() {
+        let mut project = field_replaceable_project();
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(serde_json::json!({
+                        "op":"set_field_replaceable_unit","id":"display-module","unit":{
+                            "owner_id":"assembly-main","component_ids":["U1","R1"],"sealed":true
+                        }
+                    }))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let report = project
+            .field_replaceable_unit_report(2, "display-module")
+            .unwrap();
+        assert_eq!(report["owner_id"], "assembly-main");
+        assert_eq!(
+            report["source_component_ids"],
+            serde_json::json!(["R1", "U1"])
+        );
+        assert_eq!(report["service_unit_count"], 1);
+        assert_eq!(report["outcome"], "sealed_as_one_unit");
     }
 
     #[test]
