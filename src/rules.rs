@@ -1206,7 +1206,7 @@ pub(crate) fn report(
             )
         })
         .collect();
-    let issues: Vec<_> = crate::geometry::check(board)
+    let issues: Vec<Value> = crate::geometry::check(board)
         .into_iter()
         .filter(|issue| {
             matches!(
@@ -1226,7 +1226,15 @@ pub(crate) fn report(
                     | "differential_pair_terminal_stale"
             )
         })
-        .collect();
+        .map(|issue| {
+            let measured = issue.actual_um.is_some() || issue.limit_um.is_some();
+            let mut finding = serde_json::to_value(issue)?;
+            if measured {
+                finding["unit"] = json!("um");
+            }
+            Ok(finding)
+        })
+        .collect::<Result<_>>()?;
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),

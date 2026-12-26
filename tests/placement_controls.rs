@@ -910,15 +910,27 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
         600
     );
 
-    for issues in [
-        cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone(),
-        report::read(
-            session
-                .tool("inspect", json!({"view":"rules","revision":3}))
-                .0,
-        )["issues"]
-            .clone(),
-    ] {
+    let cli = cli_inspect_report(&demo, &json!({"view":"rules","revision":3}));
+    let mcp = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    );
+    let spacing = |report: &Value| {
+        let issue = report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|issue| issue["code"] == "differential_pair_spacing")
+            .unwrap();
+        assert_eq!(issue["unit"], "um");
+        (
+            issue["actual_um"].as_i64().unwrap(),
+            issue["limit_um"].as_i64().unwrap(),
+        )
+    };
+    assert_eq!(spacing(&cli), spacing(&mcp));
+    for issues in [cli["issues"].clone(), mcp["issues"].clone()] {
         assert!(
             issues.as_array().unwrap().iter().any(|issue| {
                 issue["code"] == "differential_pair_max_length"
