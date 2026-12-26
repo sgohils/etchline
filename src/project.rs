@@ -258,6 +258,7 @@ const XRAY_JOINT_FORMAT: u32 = 236;
 const XRAY_ANGLE_FORMAT: u32 = 237;
 const XRAY_VOID_FORMAT: u32 = 238;
 const XRAY_BRIDGE_FORMAT: u32 = 239;
+const XRAY_SAMPLING_FORMAT: u32 = 240;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -552,6 +553,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | XRAY_ANGLE_FORMAT
             | XRAY_VOID_FORMAT
             | XRAY_BRIDGE_FORMAT
+            | XRAY_SAMPLING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -574,7 +576,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 237] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 238] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -853,6 +855,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 237] {
             XRAY_BRIDGE_FORMAT,
             "xray_bridge_annotations",
             board.xray_fixture.has_bridges(),
+        ),
+        (
+            XRAY_SAMPLING_FORMAT,
+            "xray_inspection_sampling_rules",
+            board.xray_fixture.has_sampling_rules(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7687,6 +7694,7 @@ impl Project {
                 | XRAY_ANGLE_FORMAT
                 | XRAY_VOID_FORMAT
                 | XRAY_BRIDGE_FORMAT
+                | XRAY_SAMPLING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7978,6 +7986,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < XRAY_SAMPLING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.xray_fixture.has_sampling_rules())
+        {
+            return Err(
+                "xray inspection sampling rules require Etchline project format 240".into(),
+            );
         }
         if project.format < XRAY_BRIDGE_FORMAT
             && project
@@ -24199,6 +24217,45 @@ mod tests {
         assert_eq!(inputs["bridges"]["bridge-1"]["first_ball"], "A1");
         assert_eq!(inputs["bridges"]["bridge-1"]["second_ball"], "A2");
         assert_eq!(inputs["bridges"]["bridge-1"]["resistance_m_ohm"], 150);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn sampling_input(lot_size: u32, sampling_percent: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_inspection_sampling_rule","id":"sampling-1","record":{
+            "lot":"lot-2026-01","lot_size":lot_size,"sampling_percent":sampling_percent,
+            "defect_limit":1,
+        }})
+    }
+
+    fn sampling_project(lot_size: u32, sampling_percent: u32) -> Project {
+        let input = sampling_input(lot_size, sampling_percent);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn sampling_rule_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-sampling-rule-{}.etch",
+            std::process::id()
+        ));
+        let input = sampling_input(3, 10);
+        let project = sampling_project(3, 10);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, XRAY_SAMPLING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().xray_fixture).unwrap();
+        assert_eq!(inputs["sampling_rules"]["sampling-1"], input["record"]);
+        assert_eq!(inputs["sampling_rules"]["sampling-1"]["lot"], "lot-2026-01");
+        assert_eq!(
+            inputs["sampling_rules"]["sampling-1"]["sampling_percent"],
+            10
+        );
         fs::remove_file(path).unwrap();
     }
 

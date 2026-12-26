@@ -15,6 +15,8 @@ pub struct XrayFixture {
     void_fractions: BTreeMap<String, VoidFractionMeasurement>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     bridges: BTreeMap<String, BridgeAnnotation>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    sampling_rules: BTreeMap<String, InspectionSamplingRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -49,6 +51,7 @@ impl XrayFixture {
             && !self.has_view_angles()
             && !self.has_void_fractions()
             && !self.has_bridges()
+            && !self.has_sampling_rules()
     }
 
     pub(crate) fn joint_inventory_report(
@@ -149,6 +152,10 @@ impl XrayFixture {
         !self.bridges.is_empty()
     }
 
+    pub(crate) fn has_sampling_rules(&self) -> bool {
+        !self.sampling_rules.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.joint_inventories {
             id(name)?;
@@ -163,6 +170,10 @@ impl XrayFixture {
             record.validate()?;
         }
         for (name, record) in &self.bridges {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.sampling_rules {
             id(name)?;
             record.validate()?;
         }
@@ -306,6 +317,51 @@ impl SetBridgeAnnotation {
         id(&self.id)?;
         self.record.validate()?;
         board.xray_fixture.bridges.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct InspectionSamplingRule {
+    lot: String,
+    lot_size: u32,
+    sampling_percent: u32,
+    defect_limit: u32,
+}
+
+impl InspectionSamplingRule {
+    fn validate(&self) -> Result<()> {
+        id(&self.lot)?;
+        if !(1..=1_000_000).contains(&self.lot_size) {
+            return Err("inspection lot size must be 1 to 1000000".into());
+        }
+        if !(1..=100).contains(&self.sampling_percent) {
+            return Err("inspection sampling percent must be 1 to 100".into());
+        }
+        if self.defect_limit > self.lot_size {
+            return Err("inspection defect limit must not exceed the lot size".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record an X-ray inspection sampling rule for a production lot.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetInspectionSamplingRule {
+    id: String,
+    record: InspectionSamplingRule,
+}
+
+impl SetInspectionSamplingRule {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .xray_fixture
+            .sampling_rules
+            .insert(self.id, self.record);
         Ok(())
     }
 }

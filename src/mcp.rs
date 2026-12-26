@@ -845,6 +845,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_inspection_sampling_rule",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["lot","lot_size","sampling_percent","defect_limit"],
+                "properties":{
+                    "lot":name,
+                    "lot_size":{"type":"integer","minimum":1,"maximum":1000000},
+                    "sampling_percent":{"type":"integer","minimum":1,"maximum":100},
+                    "defect_limit":{"type":"integer","minimum":0,"maximum":1000000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_bridge_annotation",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["package","first_ball","second_ball","resistance_m_ohm"],
