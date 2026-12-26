@@ -95,6 +95,28 @@ impl LotsFixture {
         !self.reel_splits.is_empty()
     }
 
+    pub(crate) fn genealogy_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .genealogies
+            .get(name)
+            .ok_or_else(|| format!("unknown placement genealogy {name:?}"))?;
+        let references: Vec<&str> = record
+            .placements
+            .iter()
+            .map(|placement| placement.reference.as_str())
+            .collect();
+        let reels: Vec<&str> = record
+            .placements
+            .iter()
+            .map(|placement| placement.reel.as_str())
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"genealogy_id":name,"inputs":record,"unit":record.unit,
+            "references":references,"reels":reels,
+            "placement_count":record.placements.len(),"outcome":"traced_to_reels",
+        }))
+    }
+
     pub(crate) fn has_genealogies(&self) -> bool {
         !self.genealogies.is_empty()
     }

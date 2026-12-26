@@ -5633,6 +5633,13 @@ impl Project {
             .reel_split_report(revision, name)
     }
 
+    /// Resolve a unit's placement genealogy back to its source reels.
+    pub fn genealogy_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .genealogy_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24569,6 +24576,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn one_unit_traces_back_to_two_reels() {
+        let project = genealogy_project(&["reel-a", "reel-b"]);
+        let report = project.genealogy_report(1, "genealogy-1").unwrap();
+        assert_eq!(report["unit"], "U1");
+        assert_eq!(report["references"], serde_json::json!(["R1", "R2"]));
+        assert_eq!(report["reels"], serde_json::json!(["reel-a", "reel-b"]));
+        assert_eq!(report["reels"].as_array().unwrap().len(), 2);
+        assert_eq!(report["placements"].as_array(), None);
+        assert_eq!(report["placement_count"], 2);
+        assert_eq!(report["outcome"], "traced_to_reels");
     }
 
     #[test]
