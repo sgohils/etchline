@@ -25081,6 +25081,33 @@ mod tests {
     }
 
     #[test]
+    fn stock_reservation_follows_undo_and_redo() {
+        let mut project = reservation_project(1, 1, 1);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(reservation_input(2, 1, 1))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-reservation".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-reservation").unwrap();
+        let redone = project.head();
+        for (revision, on_hand) in [(undone, 1), (redone, 2)] {
+            let fresh = reservation_project(on_hand, 1, 1);
+            let mut expected = fresh.stock_reservation_report(1, "reservation-1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .stock_reservation_report(revision, "reservation-1")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn stock_reservation_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-stock-reservation-{}.etch",
