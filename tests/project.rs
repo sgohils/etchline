@@ -13184,3 +13184,25 @@ fn cli_historical_replay_reports_source_and_outcome() {
     assert_eq!(std::fs::read(source).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_historical_replay_is_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let source = workspace.join("source.etch");
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    std::fs::write(
+        &source,
+        serde_json::to_vec(&etchline::project::Project::default()).unwrap(),
+    )
+    .unwrap();
+    write_historical_replay(&first, "legacy-a");
+    write_historical_replay(&second, "legacy-b");
+    let original = inspect_historical_replay(&first, &source);
+    let switched = inspect_historical_replay(&second, &source);
+    assert_eq!(original["replay_id"], switched["replay_id"]);
+    assert_eq!(original["source_id"], "legacy-a");
+    assert_eq!(switched["source_id"], "legacy-b");
+    assert_eq!(inspect_historical_replay(&first, &source), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
