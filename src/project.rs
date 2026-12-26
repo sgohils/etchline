@@ -6023,6 +6023,19 @@ impl Project {
             .shared_required_tools(first, second)
     }
 
+    /// Build an offline review that links shared tool requirements to a kit record.
+    pub fn service_kit_review(
+        &self,
+        revision: u64,
+        name: &str,
+        first: &str,
+        second: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .kit_review(revision, name, first, second)
+    }
+
     /// Locate the signal and reference pads for a recorded voltage expectation.
     pub fn service_measurement_report(
         &self,
@@ -27084,6 +27097,51 @@ mod tests {
         assert_eq!(
             shared["shared_required_tools"],
             serde_json::json!(["insulated-driver"])
+        );
+    }
+
+    fn service_kit_review_project(reverse: bool) -> Project {
+        use serde_json::json;
+        let mut project = service_kit_project();
+        let procedure = |id| {
+            json!({"op":"set_service_procedure","id":id,"procedure":{
+                "required_tools":["driver"],"steps":["Inspect the assembly"],
+            }})
+        };
+        let mut procedures = [procedure("replace-fuse"), procedure("inspect-connector")];
+        if reverse {
+            procedures.reverse();
+        }
+        project
+            .apply(1, |board| {
+                for input in procedures {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn offline_service_review_finding_keeps_record_link_and_explanation() {
+        let project = service_kit_review_project(false);
+        let report = project
+            .service_kit_review(2, "field-kit", "replace-fuse", "inspect-connector")
+            .unwrap();
+        let report: serde_json::Value =
+            serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+        let finding = &report["findings"][0];
+        assert_eq!(finding["kit_id"], report["kit_id"]);
+        assert_eq!(finding["tool_id"], "driver");
+        assert_eq!(
+            finding["procedure_ids"],
+            serde_json::json!(["replace-fuse", "inspect-connector"])
+        );
+        assert!(!finding["message"].as_str().unwrap().is_empty());
+        assert_eq!(
+            finding["quantity"].as_u64().unwrap(),
+            report["kit"]["contents"]["driver"].as_u64().unwrap_or(0)
         );
     }
 

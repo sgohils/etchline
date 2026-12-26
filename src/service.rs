@@ -117,6 +117,41 @@ impl ServiceFixture {
         !self.measurement_callouts.is_empty()
     }
 
+    pub(crate) fn kit_review(
+        &self,
+        revision: u64,
+        name: &str,
+        first: &str,
+        second: &str,
+    ) -> Result<serde_json::Value> {
+        let kit = self
+            .service_kits
+            .get(name)
+            .ok_or_else(|| format!("unknown service kit {name:?}"))?;
+        let a = self
+            .procedures
+            .get(first)
+            .ok_or_else(|| format!("unknown service procedure {first:?}"))?;
+        let b = self
+            .procedures
+            .get(second)
+            .ok_or_else(|| format!("unknown service procedure {second:?}"))?;
+        let findings: Vec<_> = a.required_tools.intersection(&b.required_tools).map(|tool| {
+            let quantity = kit.contents.get(tool).copied().unwrap_or(0);
+            serde_json::json!({
+                "kit_id":name,"tool_id":tool,"procedure_ids":[first,second],"quantity":quantity,
+                "message":if quantity > 0 {
+                    "Both procedures list the tool and the kit records stock for it."
+                } else {
+                    "Both procedures require this tool and the kit has no recorded stock for it."
+                },
+            })
+        }).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"kit_id":name,"kit":kit,"findings":findings,
+        }))
+    }
+
     pub(crate) fn has_service_kits(&self) -> bool {
         !self.service_kits.is_empty()
     }
