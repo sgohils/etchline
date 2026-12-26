@@ -74,6 +74,7 @@ def audit(repo, roadmap, ledger, base, tip=None):
     previous = git(repo, "rev-parse", "--verify", base + "^{commit}")
     if tip is not None:
         tip = git(repo, "rev-parse", "--verify", tip + "^{commit}")
+    revision_items = {}
     expected = iter(sorted(subjects))
     for row in rows:
         item = int(row["item"])
@@ -86,6 +87,9 @@ def audit(repo, roadmap, ledger, base, tip=None):
             revision = git(repo, "rev-parse", "--verify", row["revision"] + "^{commit}")
         except subprocess.CalledProcessError as exc:
             raise ValueError(f"unknown revision for item {item}: {row['revision']}") from exc
+        if revision in revision_items:
+            raise ValueError(f"items {revision_items[revision]} and {item} share commit {revision}")
+        revision_items[revision] = item
         result = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", previous, revision], capture_output=True)
         if previous == revision or result.returncode != 0:
             raise ValueError(f"revision for item {item} is not after the previous receipt")

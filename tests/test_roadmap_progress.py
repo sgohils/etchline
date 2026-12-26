@@ -65,3 +65,9 @@ class ProgressTests(unittest.TestCase):
         self.ledger.write_text(contents.replace("\tverified\tpassed\t", "\tfailed\tcheck failed\t"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "item 2001 has unverified result status 'failed'"):
             roadmap_audit.next_item(self.root, self.plan, self.ledger, self.base)
+
+    def test_reused_revision_reports_both_item_ids(self):
+        self.revisions[2002] = self.revisions[2001][:12]
+        self.receipts([2001, 2002])
+        with self.assertRaisesRegex(ValueError, "items 2001 and 2002 share commit"):
+            roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
