@@ -5920,6 +5920,20 @@ impl Project {
         }))
     }
 
+    /// Resolve a saved continuity result against the named current installation.
+    pub fn repair_post_check_report(
+        &self,
+        revision: u64,
+        name: &str,
+        current_installation: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?.repair_fixture.post_repair_report(
+            revision,
+            name,
+            current_installation,
+        )
+    }
+
     /// Count recorded local repair events and the prior heat cycles.
     pub fn repair_heat_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -26567,6 +26581,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn replacement_connector_marks_continuity_pending_until_rechecked() {
+        let project = post_repair_check_project();
+        let original = project
+            .repair_post_check_report(1, "connector-check", "J1-original")
+            .unwrap();
+        assert_eq!(original["continuity_pending"], false);
+        assert_eq!(original["continuity_result"], "pass: J1.1 to J1.2");
+        let replaced = project
+            .repair_post_check_report(1, "connector-check", "J1-replacement")
+            .unwrap();
+        assert_eq!(replaced["continuity_pending"], true);
+        assert_eq!(replaced["outcome"], "replacement_requires_recheck");
     }
 
     #[test]

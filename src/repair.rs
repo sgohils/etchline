@@ -191,6 +191,29 @@ impl RepairFixture {
         self.heat_exposures.keys().map(String::as_str)
     }
 
+    pub(crate) fn post_repair_report(
+        &self,
+        revision: u64,
+        name: &str,
+        current_installation: &str,
+    ) -> Result<serde_json::Value> {
+        let check = self
+            .post_repair_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown post-repair check {name:?}"))?;
+        if current_installation.trim().is_empty() {
+            return Err("current installation identity cannot be empty".into());
+        }
+        let same_installation = check.installation == current_installation;
+        Ok(serde_json::json!({
+            "revision":revision,"check_id":name,"inputs":check,
+            "current_installation":current_installation,
+            "continuity_result":check.continuity_result,
+            "continuity_pending":!same_installation,
+            "outcome":if same_installation {"recorded_check_current"} else {"replacement_requires_recheck"},
+        }))
+    }
+
     pub(crate) fn has_post_repair_checks(&self) -> bool {
         !self.post_repair_checks.is_empty()
     }
