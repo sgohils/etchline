@@ -282,6 +282,7 @@ const REPAIR_POST_CHECK_FORMAT: u32 = 260;
 const SERVICE_FIELD_REPLACEABLE_FORMAT: u32 = 261;
 const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
 const SERVICE_MEASUREMENT_FORMAT: u32 = 263;
+const SERVICE_KIT_FORMAT: u32 = 264;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -600,6 +601,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_FIELD_REPLACEABLE_FORMAT
             | SERVICE_SYMPTOM_TREE_FORMAT
             | SERVICE_MEASUREMENT_FORMAT
+            | SERVICE_KIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -622,7 +624,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 261] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 262] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -981,6 +983,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 261] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            SERVICE_KIT_FORMAT,
+            "service_kits",
+            board.service_fixture.has_service_kits(),
         ),
         (
             SERVICE_MEASUREMENT_FORMAT,
@@ -8373,6 +8380,7 @@ impl Project {
                 | SERVICE_FIELD_REPLACEABLE_FORMAT
                 | SERVICE_SYMPTOM_TREE_FORMAT
                 | SERVICE_MEASUREMENT_FORMAT
+                | SERVICE_KIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8672,6 +8680,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SERVICE_KIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_service_kits())
+        {
+            return Err("service kits require Etchline project format 264".into());
         }
         if project.format < SERVICE_MEASUREMENT_FORMAT
             && project
@@ -26998,6 +27014,53 @@ mod tests {
                 .unwrap(),
             original
         );
+    }
+
+    fn service_kit_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_service_kit","id":"field-kit","kit":{
+            "owner_id":"assembly-main",
+            "contents":{"driver-bit":2,"spare-fuse":5,"tweezers":1},
+            "storage_location":"maintenance drawer 2",
+        }})
+    }
+
+    fn service_kit_project() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_kit_input())?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn service_kit_contents_and_owner_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-service-kit-{}.etch", std::process::id()));
+        let input = service_kit_input();
+        fs::write(&path, serde_json::to_vec(&service_kit_project()).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERVICE_KIT_FORMAT);
+        let saved = serde_json::to_value(&reopened.board(1).unwrap().service_fixture).unwrap();
+        assert_eq!(saved["service_kits"]["field-kit"], input["kit"]);
+        assert_eq!(
+            saved["service_kits"]["field-kit"]["owner_id"],
+            "assembly-main"
+        );
+        assert_eq!(
+            saved["service_kits"]["field-kit"]["contents"],
+            input["kit"]["contents"]
+        );
+        assert_eq!(
+            saved["service_kits"]["field-kit"]["storage_location"],
+            input["kit"]["storage_location"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

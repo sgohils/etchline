@@ -13,6 +13,8 @@ pub struct ServiceFixture {
     symptom_trees: BTreeMap<String, SymptomTree>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     measurement_callouts: BTreeMap<String, MeasurementCallout>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    service_kits: BTreeMap<String, ServiceKit>,
 }
 
 impl ServiceFixture {
@@ -20,6 +22,7 @@ impl ServiceFixture {
         !self.has_field_replaceable_units()
             && !self.has_symptom_trees()
             && !self.has_measurement_callouts()
+            && !self.has_service_kits()
     }
 
     pub(crate) fn field_replaceable_report(
@@ -111,10 +114,18 @@ impl ServiceFixture {
         !self.measurement_callouts.is_empty()
     }
 
+    pub(crate) fn has_service_kits(&self) -> bool {
+        !self.service_kits.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, tree) in &self.symptom_trees {
             id(name)?;
             tree.validate()?;
+        }
+        for (name, kit) in &self.service_kits {
+            id(name)?;
+            kit.validate()?;
         }
         for (name, callout) in &self.measurement_callouts {
             id(name)?;
@@ -264,6 +275,49 @@ impl SetServiceMeasurementCallout {
             .service_fixture
             .measurement_callouts
             .insert(self.id, self.callout);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceKit {
+    owner_id: String,
+    contents: BTreeMap<String, u32>,
+    storage_location: String,
+}
+
+impl ServiceKit {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner_id)?;
+        if self.contents.is_empty() || self.contents.values().any(|quantity| *quantity == 0) {
+            return Err("service kits require contents with positive quantities".into());
+        }
+        for item in self.contents.keys() {
+            id(item)?;
+        }
+        if self.storage_location.trim().is_empty()
+            || self.storage_location.chars().any(char::is_control)
+        {
+            return Err("service kit storage location must be non-empty and printable".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the contents and owning assembly for a service kit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceKit {
+    id: String,
+    kit: ServiceKit,
+}
+
+impl SetServiceKit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.kit.validate()?;
+        board.service_fixture.service_kits.insert(self.id, self.kit);
         Ok(())
     }
 }
