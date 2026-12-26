@@ -1008,6 +1008,11 @@ fn build_full_tools() -> Value {
                 "required":["owner_id","source_id","expected_format","expected_revision"],"properties":{"owner_id":name,"source_id":name,"expected_format":{"type":"integer","minimum":1},"expected_revision":{"type":"integer","minimum":0}}
             }
         }), &["id","historical_replays"]),
+        edit("set_native_run",json!({
+            "id":name,"native_runs":{"type":"object","additionalProperties":false,
+                "required":["source_id","logs"],"properties":{"source_id":name,"logs":{"type":"object","additionalProperties":{"type":"string","minLength":1}}}
+            }
+        }), &["id","native_runs"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

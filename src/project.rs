@@ -309,6 +309,7 @@ const LIFECYCLE_FLEX_FORMAT: u32 = 288;
 const LIFECYCLE_PILOT_FORMAT: u32 = 289;
 const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
+const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -656,6 +657,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LIFECYCLE_PILOT_FORMAT
             | LIFECYCLE_RECALL_FORMAT
             | QUALIFICATION_REPLAY_FORMAT
+            | QUALIFICATION_NATIVE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -678,7 +680,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 289] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 290] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1162,6 +1164,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 289] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            QUALIFICATION_NATIVE_FORMAT,
+            "qualification_native_runs",
+            board.qualification.has_native_runs(),
         ),
         (
             QUALIFICATION_REPLAY_FORMAT,
@@ -9261,6 +9268,7 @@ impl Project {
                 | LIFECYCLE_PILOT_FORMAT
                 | LIFECYCLE_RECALL_FORMAT
                 | QUALIFICATION_REPLAY_FORMAT
+                | QUALIFICATION_NATIVE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9560,6 +9568,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < QUALIFICATION_NATIVE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.qualification.has_native_runs())
+        {
+            return Err("qualification_native_runs requires Etchline project format 292".into());
         }
         if project.format < QUALIFICATION_REPLAY_FORMAT
             && project
@@ -30559,6 +30575,49 @@ mod tests {
         assert_eq!(report["bytes_preserved"], true);
         assert_eq!(report["outcome"], "historical_project_replayed");
         assert_eq!(fs::read(&path).unwrap(), source);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn native_run_input(source_id: &str, logs: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({"op":"set_native_run","id":"evidence-17","native_runs":{
+            "source_id":source_id,"logs":logs,
+        }})
+    }
+
+    fn native_run_project(source_id: &str) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(native_run_input(
+                        source_id,
+                        serde_json::json!({"linux":"cargo test log"}),
+                    ))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn native_run_evidence_preserves_ids_source_and_recorded_logs() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-native-run-{}.etch", std::process::id()));
+        let project = native_run_project("ci-job-17");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, QUALIFICATION_NATIVE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().qualification).unwrap();
+        assert_eq!(
+            inputs["native_runs"]["evidence-17"]["source_id"],
+            "ci-job-17"
+        );
+        assert_eq!(
+            inputs["native_runs"]["evidence-17"]["logs"]["linux"],
+            "cargo test log"
+        );
         fs::remove_file(path).unwrap();
     }
 
