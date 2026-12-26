@@ -6324,6 +6324,18 @@ impl Project {
             .campaign_comparison_report(revision, name)
     }
 
+    /// Find placed components with physical pads on both resolved rail identities.
+    pub fn connectivity_query_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .project_search
+            .connectivity_report(board, revision, name)
+    }
+
     /// Compare resistance values after exact integer conversion to milliohms.
     pub fn resistance_query_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -28842,6 +28854,22 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn connectivity_query_finds_only_parts_attached_to_both_rails() {
+        let project = connectivity_query_project("SUPPLY");
+        let report = project.connectivity_query_report(1, "rail-check").unwrap();
+        assert_eq!(
+            report["resolved_rails"],
+            serde_json::json!(["GND", "SUPPLY"])
+        );
+        assert_eq!(
+            report["matches"],
+            serde_json::json!([
+                {"component":"P1","matching_pads":{"GND":["P1.GND"],"SUPPLY":["P1.POS"]}},
+            ])
+        );
     }
 
     #[test]

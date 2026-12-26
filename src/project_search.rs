@@ -111,6 +111,55 @@ impl ProjectSearch {
         !self.resistance_queries.is_empty()
     }
 
+    pub(crate) fn connectivity_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let query = self
+            .connectivity_queries
+            .get(name)
+            .ok_or_else(|| format!("unknown connectivity query {name:?}"))?;
+        let aliases = board.resolved_net_names();
+        let rails: BTreeSet<_> = query
+            .rails
+            .iter()
+            .map(|rail| aliases.get(rail).unwrap_or(rail))
+            .collect();
+        if rails.len() != 2 {
+            return Err("query rail aliases resolve to one electrical net".into());
+        }
+        let nets = board.resolved_nets();
+        let mut matches = Vec::new();
+        for part in board.components.keys() {
+            let matching_pads: BTreeMap<_, Vec<_>> = rails
+                .iter()
+                .map(|rail| {
+                    let endpoints: Vec<_> = nets
+                        .get(*rail)
+                        .into_iter()
+                        .flatten()
+                        .filter(|endpoint| {
+                            endpoint
+                                .split_once('.')
+                                .is_some_and(|(owner, _)| owner == part)
+                                && board.pad(endpoint).is_ok()
+                        })
+                        .collect();
+                    (*rail, endpoints)
+                })
+                .collect();
+            if matching_pads.values().all(|pads| !pads.is_empty()) {
+                matches.push(serde_json::json!({"component":part,"matching_pads":matching_pads}));
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"query_id":name,"inputs":query,"resolved_rails":rails,
+            "matches":matches,"outcome":"search_resolved",
+        }))
+    }
+
     pub(crate) fn has_connectivity_queries(&self) -> bool {
         !self.connectivity_queries.is_empty()
     }
