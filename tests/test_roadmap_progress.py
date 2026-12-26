@@ -53,3 +53,8 @@ class ProgressTests(unittest.TestCase):
             "next_item": 2003, "verified_tip": self.revisions[2002], "verified_count": 2,
         })
         self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_rejects_a_gap_before_a_verified_receipt(self):
+        self.receipts([2001, 2003])
+        with self.assertRaisesRegex(ValueError, "missing roadmap receipt for item 2002 before 2003"):
+            roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)

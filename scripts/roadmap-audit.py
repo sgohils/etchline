@@ -72,9 +72,13 @@ def audit(repo, roadmap, ledger, base, tip=None):
     previous = git(repo, "rev-parse", "--verify", base + "^{commit}")
     if tip is not None:
         tip = git(repo, "rev-parse", "--verify", tip + "^{commit}")
+    expected = iter(sorted(subjects))
     for row in rows:
         item = int(row["item"])
-        if item not in subjects or row["subject"] != subjects[item]:
+        required = next(expected, None)
+        if required is not None and item > required and item in subjects:
+            raise ValueError(f"missing roadmap receipt for item {required} before {item}")
+        if item != required or item not in subjects or row["subject"] != subjects[item]:
             raise ValueError(f"receipt does not match roadmap item {item}")
         try:
             revision = git(repo, "rev-parse", "--verify", row["revision"] + "^{commit}")
