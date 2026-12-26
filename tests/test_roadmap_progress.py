@@ -237,3 +237,31 @@ class ProgressTests(unittest.TestCase):
             "item": 2032, "scope": ["src/lib.rs", "src/project.rs"],
             "argv": ["cargo", "test", "--locked", "--offline", "--lib", "formats::record"],
         })
+
+    def test_plan_and_audit_cli_work_from_a_path_containing_spaces(self):
+        import shutil
+        parent = tempfile.TemporaryDirectory()
+        self.addCleanup(parent.cleanup)
+        fixture = Path(parent.name) / "release candidate"
+        shutil.copytree(self.root, fixture)
+        spaced_plan = fixture / "roadmap.md"
+        spaced_ledger = fixture / "ledger.tsv"
+        validator = SCRIPT.parent / "check-roadmap-plan.py"
+        audit_cli = SCRIPT
+        plan_args = [sys.executable, str(validator), str(spaced_plan),
+                     "--first", "2001", "--last", "2003"]
+        audit_args = [sys.executable, str(audit_cli), "audit", "--repo", str(fixture),
+                      "--roadmap", str(spaced_plan), "--ledger", str(spaced_ledger),
+                      "--base", self.base]
+        before = subprocess.run([sys.executable, str(validator), str(self.plan),
+                                 "--first", "2001", "--last", "2003"],
+                                check=True, capture_output=True, text=True).stdout
+        self.receipts([2001, 2002, 2003])
+        shutil.copy2(self.ledger, spaced_ledger)
+        normal = subprocess.run([sys.executable, str(audit_cli), "audit", "--repo", str(self.root),
+                                 "--roadmap", str(self.plan), "--ledger", str(self.ledger),
+                                 "--base", self.base], check=True, capture_output=True, text=True).stdout
+        spaced_plan_result = subprocess.run(plan_args, cwd=fixture, check=True, capture_output=True, text=True).stdout
+        spaced_audit = subprocess.run(audit_args, cwd=fixture, check=True, capture_output=True, text=True).stdout
+        self.assertEqual(spaced_plan_result, before)
+        self.assertEqual(json.loads(spaced_audit), json.loads(normal))
