@@ -13721,3 +13721,44 @@ fn cli_and_engine_return_the_same_native_history_error_codes() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn cli_dry_run_reports_current_and_planned_revision() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+    let dir = cli_path_workspace();
+    let path = dir.join("board.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |_| Ok(()))?;
+        project.apply(1, |_| Ok(()))
+    })
+    .unwrap();
+    let batch = dir.join("edit.json");
+    std::fs::write(
+        &batch,
+        serde_json::to_vec(&json!([{
+            "op":"outline","min":[0,0],"max":[20,16]
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("apply")
+        .arg(&path)
+        .arg("2")
+        .arg(&batch)
+        .arg("--dry-run")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let preview: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(preview["revision"], 2);
+    assert_eq!(preview["candidate_revision"], 3);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
