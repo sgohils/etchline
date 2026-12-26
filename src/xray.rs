@@ -93,6 +93,31 @@ impl XrayFixture {
         !self.view_angles.is_empty()
     }
 
+    pub(crate) fn void_fraction_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .void_fractions
+            .get(name)
+            .ok_or_else(|| format!("unknown void fraction measurement {name:?}"))?;
+        let void_percent = record.void_area_mm2 * 100 / record.measured_area_mm2;
+        let outcome = if void_percent == 0 {
+            "no_void"
+        } else if void_percent >= 25 {
+            "void_limit_exceeded"
+        } else {
+            "within_void_limit"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"measurement_id":name,"inputs":record,
+            "joint":record.joint,"measured_area_mm2":record.measured_area_mm2,
+            "void_area_mm2":record.void_area_mm2,"void_percent":void_percent,
+            "outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_void_fractions(&self) -> bool {
         !self.void_fractions.is_empty()
     }

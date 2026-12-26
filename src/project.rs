@@ -5500,6 +5500,13 @@ impl Project {
             .view_angle_report(revision, name)
     }
 
+    /// Resolve an X-ray void fraction measurement as a percentage.
+    pub fn void_fraction_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .xray_fixture
+            .void_fraction_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23958,6 +23965,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_quarter_area_void_reports_25_percent() {
+        let quarter = void_project(100, 25);
+        let report = quarter.void_fraction_report(1, "void-1").unwrap();
+        assert_eq!(report["joint"], "BGA1-A1");
+        assert_eq!(report["measured_area_mm2"], 100);
+        assert_eq!(report["void_area_mm2"], 25);
+        assert_eq!(report["void_percent"], 25);
+        assert_eq!(report["outcome"], "void_limit_exceeded");
+        let small = void_project(100, 10);
+        let accepted = small.void_fraction_report(1, "void-1").unwrap();
+        assert_eq!(accepted["void_percent"], 10);
+        assert_eq!(accepted["outcome"], "within_void_limit");
+        let none = void_project(100, 0);
+        let empty = none.void_fraction_report(1, "void-1").unwrap();
+        assert_eq!(empty["void_percent"], 0);
+        assert_eq!(empty["outcome"], "no_void");
     }
 
     #[test]
