@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    ServiceSymptomTree {
+        revision: u64,
+        record_id: String,
+    },
     RepairToolAccess {
         revision: u64,
         region_id: String,
@@ -1901,6 +1905,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::ServiceSymptomTree { .. }
                             | Transaction::RepairToolAccess { .. }
                             | Transaction::SourcingQuantityPriceBreaks { .. }
                             | Transaction::InventoryStockReservation { .. }
@@ -2026,6 +2031,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::ServiceSymptomTree {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.service_symptom_tree_report(revision, &record_id);
                             }
                             Transaction::RepairToolAccess {
                                 revision,

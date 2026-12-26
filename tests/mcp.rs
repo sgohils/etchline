@@ -4097,3 +4097,37 @@ fn mcp_repair_tool_access_uses_each_revisions_sweep() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_service_symptom_tree_uses_each_revisions_routes() {
+    let dir = temporary("service-symptom-tree");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let tree = |step| {
+        json!({"op":"set_service_symptom_tree","id":"power-diagnostics","tree":{
+            "steps":{"supply-check":"Check the supply reading","seat-check":"Inspect the connector seating"},
+            "routes":{"no-output":["supply-check"],"unstable-output":[step]},
+        }})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[tree("supply-check")]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[tree("seat-check")]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, step, count) in [(1, "supply-check", 1), (2, "seat-check", 2)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"service_symptom_tree","revision":revision,"record_id":"power-diagnostics",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["tree_id"], "power-diagnostics");
+        assert_eq!(report["routes"]["unstable-output"][0], step);
+        assert_eq!(report["diagnostic_steps"].as_array().unwrap().len(), count);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
