@@ -6608,6 +6608,39 @@ impl Project {
         }))
     }
 
+    /// Report recorded native logs for each requested target at one revision.
+    pub fn native_run_report(
+        &self,
+        revision: u64,
+        evidence_id: &str,
+        targets: &[String],
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let record = board
+            .qualification
+            .native_run(evidence_id)
+            .ok_or_else(|| format!("unknown native run evidence {evidence_id:?}"))?;
+        let entries: Vec<_> = targets
+            .iter()
+            .map(|target| {
+                serde_json::json!({
+                    "target":target,
+                    "log":record.logs.get(target),
+                    "complete":record.logs.contains_key(target),
+                })
+            })
+            .collect();
+        let missing: Vec<_> = targets
+            .iter()
+            .filter(|target| !record.logs.contains_key(*target))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"evidence_id":evidence_id,"source_id":record.source_id,
+            "requested_targets":targets,"targets":entries,"missing_targets":missing,
+            "complete":missing.is_empty(),"outcome":"recorded_log_coverage",
+        }))
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30619,6 +30652,18 @@ mod tests {
             "cargo test log"
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn native_run_reports_incomplete_requested_target_coverage() {
+        let project = native_run_project("ci-job-17");
+        let report = project
+            .native_run_report(1, "evidence-17", &["linux".into(), "windows".into()])
+            .unwrap();
+        assert_eq!(report["complete"], false);
+        assert_eq!(report["missing_targets"][0], "windows");
+        assert_eq!(report["targets"][0]["log"], "cargo test log");
+        assert_eq!(report["outcome"], "recorded_log_coverage");
     }
 
     #[test]

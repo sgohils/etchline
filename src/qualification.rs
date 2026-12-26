@@ -18,6 +18,10 @@ impl QualificationEvidence {
         !self.has_historical_replays() && !self.has_native_runs()
     }
 
+    pub(crate) fn native_run(&self, id: &str) -> Option<&NativeRun> {
+        self.native_runs.get(id)
+    }
+
     pub(crate) fn has_native_runs(&self) -> bool {
         !self.native_runs.is_empty()
     }
