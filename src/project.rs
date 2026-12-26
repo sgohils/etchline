@@ -284,6 +284,7 @@ const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
 const SERVICE_MEASUREMENT_FORMAT: u32 = 263;
 const SERVICE_KIT_FORMAT: u32 = 264;
 const SERVICE_APPLICABILITY_FORMAT: u32 = 265;
+const FAILURE_INCIDENT_FORMAT: u32 = 266;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -604,6 +605,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_MEASUREMENT_FORMAT
             | SERVICE_KIT_FORMAT
             | SERVICE_APPLICABILITY_FORMAT
+            | FAILURE_INCIDENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -626,7 +628,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 263] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 264] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1035,6 +1037,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 263] {
             REPAIR_REMOVAL_FORMAT,
             "repair_removal_sequences",
             board.repair_fixture.has_sequences(),
+        ),
+        (
+            FAILURE_INCIDENT_FORMAT,
+            "failure_incident_intake",
+            board.failure_fixture.has_incidents(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7891,6 +7898,7 @@ impl Project {
         board.sourcing_fixture.validate(&board)?;
         board.repair_fixture.validate(&board)?;
         board.service_fixture.validate(&board)?;
+        board.failure_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8455,6 +8463,7 @@ impl Project {
                 | SERVICE_MEASUREMENT_FORMAT
                 | SERVICE_KIT_FORMAT
                 | SERVICE_APPLICABILITY_FORMAT
+                | FAILURE_INCIDENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8754,6 +8763,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < FAILURE_INCIDENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.failure_fixture.has_incidents())
+        {
+            return Err("incidents require Etchline project format 266".into());
         }
         if project.format < SERVICE_APPLICABILITY_FORMAT
             && project
@@ -10808,6 +10825,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.sourcing_fixture.validate(board)?;
     board.repair_fixture.validate(board)?;
     board.service_fixture.validate(board)?;
+    board.failure_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -27439,6 +27457,40 @@ mod tests {
         assert_eq!(reopened.format, REPAIR_REMOVAL_FORMAT);
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().repair_fixture).unwrap();
         assert_eq!(inputs["sequences"]["removal-1"], input["record"]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn incident_input(summary: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_incident_intake","id":"incident-1","record":{
+            "source":"bench-a","summary":summary,
+        }})
+    }
+
+    fn incident_project(summary: &str) -> Project {
+        let input = incident_input(summary);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn incident_intake_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-supplier-quote-{}.etch",
+            std::process::id()
+        ));
+        let input = incident_input("Intermittent status LED");
+        let project = incident_project("Intermittent status LED");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FAILURE_INCIDENT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().failure_fixture).unwrap();
+        assert_eq!(inputs["incidents"]["incident-1"], input["record"]);
+        assert_eq!(inputs["incidents"]["incident-1"]["source"], "bench-a");
         fs::remove_file(path).unwrap();
     }
 

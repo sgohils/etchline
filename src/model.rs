@@ -1510,6 +1510,11 @@ pub struct Board {
         skip_serializing_if = "crate::service::ServiceFixture::is_empty"
     )]
     pub service_fixture: crate::service::ServiceFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::failure::FailureFixture::is_empty"
+    )]
+    pub failure_fixture: crate::failure::FailureFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2304,6 +2309,7 @@ pub enum Edit {
     SetServiceSymptomTree(crate::service::SetServiceSymptomTree),
     SetServiceMeasurementCallout(crate::service::SetServiceMeasurementCallout),
     SetServiceRevisionApplicability(crate::service::SetServiceRevisionApplicability),
+    SetIncidentIntake(crate::failure::SetIncidentIntake),
     SetServiceKit(crate::service::SetServiceKit),
     SetServiceProcedure(crate::service::SetServiceProcedure),
     SetSplitOrderCosting(crate::sourcing::SetSplitOrderCosting),
@@ -3034,6 +3040,7 @@ pub(crate) fn edit_with_report(
         Edit::SetServiceSymptomTree(tree) => tree.put(board)?,
         Edit::SetServiceMeasurementCallout(callout) => callout.put(board)?,
         Edit::SetServiceRevisionApplicability(record) => record.put(board)?,
+        Edit::SetIncidentIntake(record) => record.put(board)?,
         Edit::SetServiceKit(kit) => kit.put(board)?,
         Edit::SetServiceProcedure(procedure) => procedure.put(board)?,
         Edit::SetSplitOrderCosting(costing) => costing.put(board)?,

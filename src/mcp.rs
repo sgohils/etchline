@@ -896,6 +896,12 @@ fn build_full_tools() -> Value {
                 }
             }
         }), & ["id","kit"]),
+        edit("set_incident_intake",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["source","summary"],
+                "properties":{"source":name,"summary":{"type":"string","minLength":1,"maxLength":256}}
+            }
+        }), &["id","record"]),
         edit("set_service_revision_applicability",json!({
             "id":name,"applicability":{"type":"object","additionalProperties":false,
             "required":["owner_id","unit_id","unit_revision","procedure_id"],

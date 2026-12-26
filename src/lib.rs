@@ -16,6 +16,7 @@ pub mod error;
 pub mod experiment;
 pub mod export;
 pub mod fab;
+pub mod failure;
 pub mod firmware;
 pub mod flex;
 pub mod flying_probe;
