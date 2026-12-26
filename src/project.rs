@@ -5373,6 +5373,13 @@ impl Project {
             .polarity_report(revision, name)
     }
 
+    /// Resolve whether a tall neighbor occludes a lead.
+    pub fn occlusion_mask_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .aoi_fixture
+            .occlusion_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23365,6 +23372,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_tall_neighbor_hides_one_lead() {
+        let tall = occlusion_project(8, 3);
+        let hidden = tall.occlusion_mask_report(1, "mask-1").unwrap();
+        assert_eq!(hidden["lead"], "lead-1");
+        assert_eq!(hidden["neighbor"], "neighbor-1");
+        assert_eq!(hidden["lead_height_mm"], 2);
+        assert_eq!(hidden["neighbor_height_mm"], 8);
+        assert_eq!(hidden["visible"], false);
+        assert_eq!(hidden["outcome"], "lead_occluded");
+        let short = occlusion_project(1, 3);
+        let visible = short.occlusion_mask_report(1, "mask-1").unwrap();
+        assert_eq!(visible["visible"], true);
+        assert_eq!(visible["outcome"], "lead_visible");
+        let far = occlusion_project(8, 9);
+        let clear = far.occlusion_mask_report(1, "mask-1").unwrap();
+        assert_eq!(clear["visible"], true);
+        assert_eq!(clear["outcome"], "lead_visible");
     }
 
     #[test]

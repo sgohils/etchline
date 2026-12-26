@@ -101,6 +101,25 @@ impl AoiFixture {
         !self.polarity_regions.is_empty()
     }
 
+    pub(crate) fn occlusion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .occlusion_masks
+            .get(name)
+            .ok_or_else(|| format!("unknown occlusion mask {name:?}"))?;
+        let occluded = record.neighbor_height_mm > record.lead_height_mm
+            && record.neighbor_distance_mm <= record.occlusion_reach_mm;
+        Ok(serde_json::json!({
+            "revision":revision,"mask_id":name,"inputs":record,
+            "lead":record.lead,"neighbor":record.neighbor,
+            "lead_height_mm":record.lead_height_mm,
+            "neighbor_height_mm":record.neighbor_height_mm,
+            "neighbor_distance_mm":record.neighbor_distance_mm,
+            "occlusion_reach_mm":record.occlusion_reach_mm,
+            "visible":!occluded,
+            "outcome":if occluded { "lead_occluded" } else { "lead_visible" },
+        }))
+    }
+
     pub(crate) fn has_occlusion_masks(&self) -> bool {
         !self.occlusion_masks.is_empty()
     }
