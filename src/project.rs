@@ -6482,6 +6482,18 @@ impl Project {
         }))
     }
 
+    /// Compare results for a changed flex assembly rehearsal in either direction.
+    pub fn compare_flex_assemblies(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "old":self.flex_assembly_report(old,name)?,"new":self.flex_assembly_report(new,name)?,
+        }))
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30153,6 +30165,18 @@ mod tests {
             .flex_assembly_report(6, "approval")
             .unwrap();
         assert_eq!(clear["approval_ready"], true);
+    }
+
+    #[test]
+    fn flex_assembly_comparison_exchanges_old_and_new_results() {
+        let mut project = flex_assembly_project("sweep");
+        update_flex_assembly(&mut project, flex_assembly_input("clear")).unwrap();
+        let forward = project.compare_flex_assemblies(6, 7, "approval").unwrap();
+        let reverse = project.compare_flex_assemblies(7, 6, "approval").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["approval_ready"], false);
+        assert_eq!(forward["new"]["approval_ready"], true);
     }
 
     #[test]
