@@ -11,6 +11,8 @@ pub struct LotsFixture {
     supplier_lots: BTreeMap<String, SupplierLotIdentity>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reel_splits: BTreeMap<String, ReelSplit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    genealogies: BTreeMap<String, PlacementGenealogy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,7 @@ impl SupplierLotIdentity {
 
 impl LotsFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_supplier_lots() && !self.has_reel_splits()
+        !self.has_supplier_lots() && !self.has_reel_splits() && !self.has_genealogies()
     }
 
     pub(crate) fn supplier_lot_report(
@@ -93,12 +95,20 @@ impl LotsFixture {
         !self.reel_splits.is_empty()
     }
 
+    pub(crate) fn has_genealogies(&self) -> bool {
+        !self.genealogies.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.supplier_lots {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.reel_splits {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.genealogies {
             id(name)?;
             record.validate()?;
         }
@@ -173,6 +183,51 @@ impl SetReelSplit {
         id(&self.id)?;
         self.record.validate()?;
         board.lots_fixture.reel_splits.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UnitPlacement {
+    reference: String,
+    reel: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PlacementGenealogy {
+    unit: String,
+    placements: Vec<UnitPlacement>,
+}
+
+impl PlacementGenealogy {
+    fn validate(&self) -> Result<()> {
+        id(&self.unit)?;
+        if self.placements.is_empty() {
+            return Err("placement genealogy requires at least one placement".into());
+        }
+        for placement in &self.placements {
+            id(&placement.reference)?;
+            id(&placement.reel)?;
+        }
+        Ok(())
+    }
+}
+
+/// Record a unit's component placements and their source reels.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPlacementGenealogy {
+    id: String,
+    record: PlacementGenealogy,
+}
+
+impl SetPlacementGenealogy {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.lots_fixture.genealogies.insert(self.id, self.record);
         Ok(())
     }
 }

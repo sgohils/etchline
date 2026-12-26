@@ -845,6 +845,21 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_placement_genealogy",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["unit","placements"],
+                "properties":{
+                    "unit":name,
+                    "placements":{"type":"array","minItems":1,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["reference","reel"],"properties":{
+                            "reference":name,
+                            "reel":name
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_reel_split",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["parent_reel","parent_quantity","children"],

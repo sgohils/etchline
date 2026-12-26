@@ -261,6 +261,7 @@ const XRAY_BRIDGE_FORMAT: u32 = 239;
 const XRAY_SAMPLING_FORMAT: u32 = 240;
 const LOTS_SUPPLIER_FORMAT: u32 = 241;
 const LOTS_REEL_SPLIT_FORMAT: u32 = 242;
+const LOTS_GENEALOGY_FORMAT: u32 = 243;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -558,6 +559,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | XRAY_SAMPLING_FORMAT
             | LOTS_SUPPLIER_FORMAT
             | LOTS_REEL_SPLIT_FORMAT
+            | LOTS_GENEALOGY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -580,7 +582,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 240] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 241] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -874,6 +876,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 240] {
             LOTS_REEL_SPLIT_FORMAT,
             "lots_reel_splits",
             board.lots_fixture.has_reel_splits(),
+        ),
+        (
+            LOTS_GENEALOGY_FORMAT,
+            "lots_placement_genealogy",
+            board.lots_fixture.has_genealogies(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7762,6 +7769,7 @@ impl Project {
                 | XRAY_SAMPLING_FORMAT
                 | LOTS_SUPPLIER_FORMAT
                 | LOTS_REEL_SPLIT_FORMAT
+                | LOTS_GENEALOGY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8053,6 +8061,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LOTS_GENEALOGY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_genealogies())
+        {
+            return Err("lots placement genealogy requires Etchline project format 243".into());
         }
         if project.format < LOTS_REEL_SPLIT_FORMAT
             && project
@@ -24527,6 +24543,55 @@ mod tests {
         assert_eq!(
             inputs["reel_splits"]["split-1"]["children"][1]["quantity"],
             300
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn genealogy_input(reels: &[&str]) -> serde_json::Value {
+        let placements: Vec<serde_json::Value> = reels
+            .iter()
+            .enumerate()
+            .map(|(index, reel)| {
+                serde_json::json!({"reference":format!("R{}", index + 1), "reel":reel})
+            })
+            .collect();
+        serde_json::json!({"op":"set_placement_genealogy","id":"genealogy-1","record":{
+            "unit":"U1","placements":placements,
+        }})
+    }
+
+    fn genealogy_project(reels: &[&str]) -> Project {
+        let input = genealogy_input(reels);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn placement_genealogy_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-placement-genealogy-{}.etch",
+            std::process::id()
+        ));
+        let input = genealogy_input(&["reel-a", "reel-b"]);
+        let project = genealogy_project(&["reel-a", "reel-b"]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LOTS_GENEALOGY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lots_fixture).unwrap();
+        assert_eq!(inputs["genealogies"]["genealogy-1"], input["record"]);
+        assert_eq!(inputs["genealogies"]["genealogy-1"]["unit"], "U1");
+        assert_eq!(
+            inputs["genealogies"]["genealogy-1"]["placements"][0]["reel"],
+            "reel-a"
+        );
+        assert_eq!(
+            inputs["genealogies"]["genealogy-1"]["placements"][1]["reference"],
+            "R2"
         );
         fs::remove_file(path).unwrap();
     }
