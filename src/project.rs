@@ -34207,6 +34207,13 @@ pub(crate) struct SnapshotReferenceCount {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub(crate) struct RevisionStorageGrowth {
+    revision: usize,
+    distinct_board_bytes: usize,
+    reused_board_bytes: usize,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub(crate) struct StorageReport {
     pub revision_count: usize,
     /// Sum of serialized board payload bytes across every revision (not whole project bytes).
@@ -34215,6 +34222,8 @@ pub(crate) struct StorageReport {
     pub repeated_board_bytes: usize,
     /// Number of exact repeated serialized board payloads after the first occurrence.
     pub repeated_board_snapshots: usize,
+    /// Newly seen and reused board payload bytes, in revision order.
+    pub revision_growth: Vec<RevisionStorageGrowth>,
     /// Each distinct board payload identity and the number of revisions referring to it.
     pub snapshot_references: Vec<SnapshotReferenceCount>,
     /// Distinct external model digests referenced by embedded board library parts.
@@ -34232,7 +34241,8 @@ impl Project {
         let mut snapshot_counts = BTreeMap::<String, usize>::new();
         let mut repeated_board_snapshots = 0usize;
         let mut models = BTreeMap::<String, usize>::new();
-        for revision in &self.revisions {
+        let mut revision_growth = Vec::with_capacity(self.revisions.len());
+        for (index, revision) in self.revisions.iter().enumerate() {
             let bytes = serde_json::to_vec(&revision.board)?;
             serialized_board_bytes = serialized_board_bytes
                 .checked_add(bytes.len())
@@ -34246,6 +34256,11 @@ impl Project {
                     .checked_add(bytes.len())
                     .ok_or("repeated board byte count overflow")?;
             }
+            revision_growth.push(RevisionStorageGrowth {
+                revision: index,
+                distinct_board_bytes: if *count == 1 { bytes.len() } else { 0 },
+                reused_board_bytes: if *count > 1 { bytes.len() } else { 0 },
+            });
             for versions in revision.board.library.values() {
                 for part in versions.values() {
                     if let Some(model) = &part.model {
@@ -34264,6 +34279,7 @@ impl Project {
             serialized_board_bytes,
             repeated_board_bytes,
             repeated_board_snapshots,
+            revision_growth,
             snapshot_references: snapshot_counts
                 .into_iter()
                 .map(|(snapshot_id, reference_count)| SnapshotReferenceCount {
@@ -34280,6 +34296,55 @@ impl Project {
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+
+    #[test]
+    fn storage_growth_distinguishes_reused_and_distinct_saved_payloads() {
+        let mut repeated = Project::default();
+        repeated
+            .apply(0, |board| {
+                board.thickness_um = Some(1600);
+                Ok(())
+            })
+            .unwrap();
+        let mut distinct = repeated.clone();
+        repeated.apply(1, |_| Ok(())).unwrap();
+        distinct
+            .apply(1, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+            .unwrap();
+        for project in [&mut repeated, &mut distinct] {
+            project.format = DEDUPLICATED_SNAPSHOT_FORMAT;
+        }
+        let saved = |project: &Project| serde_json::to_vec(project).unwrap();
+        let repeated_bytes = saved(&repeated);
+        let distinct_bytes = saved(&distinct);
+        assert!(distinct_bytes.len() > repeated_bytes.len());
+        let repeat = Project::from_reader(repeated_bytes.as_slice()).unwrap();
+        let distinct = Project::from_reader(distinct_bytes.as_slice()).unwrap();
+        let size = serde_json::to_vec(distinct.board(2).unwrap())
+            .unwrap()
+            .len();
+        let reused = &repeat.storage_report().unwrap().revision_growth[2];
+        let added = &distinct.storage_report().unwrap().revision_growth[2];
+        assert_eq!(
+            reused,
+            &RevisionStorageGrowth {
+                revision: 2,
+                distinct_board_bytes: 0,
+                reused_board_bytes: size
+            }
+        );
+        assert_eq!(
+            added,
+            &RevisionStorageGrowth {
+                revision: 2,
+                distinct_board_bytes: size,
+                reused_board_bytes: 0
+            }
+        );
+    }
 
     #[test]
     fn native_storage_reports_references_for_each_distinct_snapshot() {
