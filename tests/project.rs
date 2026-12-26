@@ -12630,3 +12630,46 @@ fn corrective_closure_archive_reopens_with_revision_and_open_outcome() {
     assert_eq!(outcome["outcome"], "open");
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_reliability_cohort(path: &std::path::Path, withdrawn: &[&str]) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::json!({"op":"set_sample_cohort","id":"cohort-1","record":{
+                "units":["unit-a","unit-b"],"withdrawn":withdrawn,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_reliability_cohort(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["reliability-cohort", "1", "cohort-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_reliability_cohort_reports_the_active_sample_ids() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("cohort.etch");
+    write_reliability_cohort(&path, &["unit-b"]);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_reliability_cohort(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["cohort_id"], "cohort-1");
+    assert_eq!(report["inputs"]["withdrawn"], serde_json::json!(["unit-b"]));
+    assert_eq!(report["active_units"], serde_json::json!(["unit-a"]));
+    assert_eq!(report["outcome"], "population_resolved");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
