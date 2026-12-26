@@ -5734,6 +5734,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve a tray unit conversion to a total device count.
+    pub fn unit_conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .conversion_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24966,6 +24973,17 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_trays_of_ten_yield_twenty_devices() {
+        let project = conversion_project(2, 10);
+        let report = project.unit_conversion_report(1, "conversion-1").unwrap();
+        assert_eq!(report["item"], "part-a");
+        assert_eq!(report["trays"], 2);
+        assert_eq!(report["per_tray"], 10);
+        assert_eq!(report["device_total"], 20);
+        assert_eq!(report["outcome"], "converted_to_devices");
     }
 
     #[test]

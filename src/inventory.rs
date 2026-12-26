@@ -37,6 +37,19 @@ impl InventoryFixture {
         !self.has_conversions()
     }
 
+    pub(crate) fn conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .conversions
+            .get(name)
+            .ok_or_else(|| format!("unknown unit conversion {name:?}"))?;
+        let device_total = u64::from(record.trays) * u64::from(record.per_tray);
+        Ok(serde_json::json!({
+            "revision":revision,"conversion_id":name,"inputs":record,
+            "item":record.item,"trays":record.trays,"per_tray":record.per_tray,
+            "device_total":device_total,"outcome":"converted_to_devices",
+        }))
+    }
+
     pub(crate) fn has_conversions(&self) -> bool {
         !self.conversions.is_empty()
     }
