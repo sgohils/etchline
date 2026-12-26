@@ -207,6 +207,22 @@ impl Project {
 }
 
 impl Project {
+    pub(super) fn verify_converted_annotations(
+        &self,
+        copy: &Self,
+        mapping: &BTreeMap<u64, u64>,
+    ) -> Result<()> {
+        let annotations: BTreeMap<_, _> = self
+            .annotations
+            .iter()
+            .filter_map(|(revision, note)| mapping.get(revision).map(|new| (*new, note.clone())))
+            .collect();
+        if copy.annotations != annotations {
+            return Err("Converted copy changed revision annotations".into());
+        }
+        Ok(())
+    }
+
     fn verify_converted_copy(&self, copy: &Self, mapping: &BTreeMap<u64, u64>) -> Result<()> {
         if mapping.get(&self.head) != Some(&copy.head) || mapping.len() != copy.revisions.len() {
             return Err("Converted copy does not preserve revision identities".into());
@@ -234,6 +250,7 @@ impl Project {
                 mapping.get(revision).map(|mapped| (name.clone(), *mapped))
             })
             .collect();
+        self.verify_converted_annotations(copy, mapping)?;
         if copy.checkpoints != checkpoints {
             return Err("Converted copy changed checkpoint identities".into());
         }

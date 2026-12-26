@@ -208,7 +208,12 @@ impl Project {
                 serde_json::to_writer(writer, &self)?;
                 Ok(())
             },
-            |pending| Self::read(pending).map(|_| ()),
+            |pending| {
+                let mapping = (0..=self.head)
+                    .map(|revision| (revision, revision))
+                    .collect();
+                self.verify_converted_annotations(&Project::read(pending)?, &mapping)
+            },
         )
     }
 }
@@ -217,6 +222,54 @@ impl Project {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn lossless_snapshot_conversion_preserves_both_revision_annotations() {
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-annotated-conversion-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut source = Project::default();
+        source.apply(0, |_| Ok(())).unwrap();
+        source
+            .annotate(
+                0,
+                serde_json::from_value(serde_json::json!({
+                    "title":"before","note":"first note","tags":["one"],
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        source
+            .annotate(
+                1,
+                serde_json::from_value(serde_json::json!({
+                    "title":"after","note":"second note","tags":["two"],
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+        let packed = dir.join("packed.etch");
+        let plain = dir.join("plain.etch");
+        source.clone().save_deduplicated_copy(&packed).unwrap();
+        let deduplicated = Project::read(&packed).unwrap();
+        assert_eq!(deduplicated.format, DEDUPLICATED_SNAPSHOT_FORMAT);
+        deduplicated.clone().save_minimum_copy(&plain).unwrap();
+        let reopened = Project::read(&plain).unwrap();
+        assert_ne!(reopened.format, DEDUPLICATED_SNAPSHOT_FORMAT);
+        for revision in [0, 1] {
+            assert_eq!(
+                source.annotation(revision).unwrap(),
+                deduplicated.annotation(revision).unwrap()
+            );
+            assert_eq!(
+                source.annotation(revision).unwrap(),
+                reopened.annotation(revision).unwrap()
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn different_native_boards_cannot_share_one_stored_snapshot_key() {
