@@ -45,23 +45,42 @@ fn recognized_suffix(suffix: &[u8]) -> bool {
 }
 
 pub(crate) fn pending_report(project: &Path) -> Result<Value> {
-    let candidates: Vec<_> = pending_paths(project)?
-        .into_iter()
-        .map(|path| {
-            let candidate = path
-                .file_name()
-                .expect("directory entry has a name")
-                .to_string_lossy();
-            match Project::read(&path) {
-                Ok(project) => {
-                    json!({"candidate":candidate,"status":"readable","head":project.head()})
-                }
-                Err(error) => {
-                    json!({"candidate":candidate,"status":"invalid","message":error.to_string()})
-                }
+    use sha2::{Digest, Sha256};
+    let mut identical = std::collections::BTreeMap::<[u8; 32], (u64, Vec<String>)>::new();
+    let mut candidates = Vec::new();
+    for path in pending_paths(project)? {
+        let candidate = path
+            .file_name()
+            .expect("directory entry has a name")
+            .to_string_lossy()
+            .into_owned();
+        let result = (|| -> Result<_> {
+            let bytes = fs::read(&path)?;
+            let digest: [u8; 32] = Sha256::digest(&bytes).into();
+            Ok((digest, Project::from_reader(bytes.as_slice())?.head()))
+        })();
+        match result {
+            Ok((digest, head)) => {
+                identical
+                    .entry(digest)
+                    .or_insert_with(|| (head, Vec::new()))
+                    .1
+                    .push(candidate);
             }
-        })
-        .collect();
+            Err(error) => candidates.push(
+                json!({"candidate":candidate,"status":"invalid","message":error.to_string()}),
+            ),
+        }
+    }
+    for (_, (head, mut source_names)) in identical {
+        source_names.sort();
+        let mut result = json!({"candidate":source_names[0],"status":"readable","head":head});
+        if source_names.len() > 1 {
+            result["source_names"] = json!(source_names);
+        }
+        candidates.push(result);
+    }
+    candidates.sort_by(|left, right| left["candidate"].as_str().cmp(&right["candidate"].as_str()));
     Ok(json!({"candidates":candidates}))
 }
 
@@ -113,6 +132,54 @@ fn recovers_the_selected_save_as_a_fresh_project() {
     assert_eq!(recovered.board(2).unwrap(), saved.board(2).unwrap());
     assert_eq!(fs::read(&source).unwrap(), original);
     assert_eq!(fs::read(&candidate_path).unwrap(), saved_bytes);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn pending_report_groups_identical_snapshots_and_keeps_distinct_revisions() {
+    let dir = std::env::temp_dir().join(format!("etchline-pending-groups-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("board.etch");
+    let mut first = Project::default();
+    first.apply(0, |_| Ok(())).unwrap();
+    let first_bytes = serde_json::to_vec(&first).unwrap();
+    fs::write(sibling(&source, ".pending-11-1"), &first_bytes).unwrap();
+    fs::write(sibling(&source, ".pending-11-2"), &first_bytes).unwrap();
+    let mut second = first.clone();
+    second
+        .apply(1, |board| {
+            board.thickness_um = Some(1600);
+            Ok(())
+        })
+        .unwrap();
+    fs::write(
+        sibling(&source, ".pending-11-3"),
+        serde_json::to_vec(&second).unwrap(),
+    )
+    .unwrap();
+
+    let rows = pending_report(&source).unwrap()["candidates"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0]["source_names"],
+        json!(["board.etch.pending-11-1", "board.etch.pending-11-2"])
+    );
+    assert_eq!(rows[0]["head"], 1);
+    assert_eq!(rows[1]["candidate"], "board.etch.pending-11-3");
+    assert_eq!(rows[1]["head"], 2);
+    assert_eq!(
+        recover_pending(
+            &source,
+            "board.etch.pending-11-2",
+            &dir.join("restored.etch")
+        )
+        .unwrap(),
+        1
+    );
     fs::remove_dir_all(dir).unwrap();
 }
 
