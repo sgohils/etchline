@@ -84,12 +84,36 @@ pub(crate) fn pending_report(project: &Path) -> Result<Value> {
     Ok(json!({"candidates":candidates}))
 }
 
-pub(crate) fn recover_pending(project: &Path, candidate: &str, destination: &Path) -> Result<u64> {
-    let path = pending_paths(project)?
+fn pending_candidate(project: &Path, candidate: &str) -> Result<PathBuf> {
+    pending_paths(project)?
         .into_iter()
         .find(|path| path.file_name() == Some(std::ffi::OsStr::new(candidate)))
-        .ok_or("pending candidate is not a recognized sibling file")?;
-    let restored = Project::read(&path)?;
+        .ok_or_else(|| {
+            format!("pending candidate {candidate:?} is not a recognized sibling file").into()
+        })
+}
+
+pub(crate) fn compare_pending_revisions(project: &Path, left: &str, right: &str) -> Result<Value> {
+    let left_project = Project::read(&pending_candidate(project, left)?)?;
+    let right_project = Project::read(&pending_candidate(project, right)?)?;
+    let shared_head = left_project.head().min(right_project.head());
+    let shared: Vec<_> = (0..=shared_head).collect();
+    let left_only: Vec<_> = ((shared_head + 1)..=left_project.head()).collect();
+    let right_only: Vec<_> = ((shared_head + 1)..=right_project.head()).collect();
+    let mut divergent = Vec::new();
+    for &revision in &shared {
+        if left_project.entry(revision)?.parent != right_project.entry(revision)?.parent
+            || left_project.board(revision)? != right_project.board(revision)?
+        {
+            divergent.push(revision);
+        }
+    }
+    Ok(json!({"left":left,"right":right,"shared_revisions":shared,
+        "left_only_revisions":left_only,"right_only_revisions":right_only,"divergent_revisions":divergent}))
+}
+
+pub(crate) fn recover_pending(project: &Path, candidate: &str, destination: &Path) -> Result<u64> {
+    let restored = Project::read(&pending_candidate(project, candidate)?)?;
     let _lock = super::lock_project(destination)?;
     super::publish_fresh(destination, |out| {
         serde_json::to_writer(out, &restored)?;
@@ -132,6 +156,46 @@ fn recovers_the_selected_save_as_a_fresh_project() {
     assert_eq!(recovered.board(2).unwrap(), saved.board(2).unwrap());
     assert_eq!(fs::read(&source).unwrap(), original);
     assert_eq!(fs::read(&candidate_path).unwrap(), saved_bytes);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn pending_revision_inventory_distinguishes_shared_and_exclusive_revisions() {
+    let dir =
+        std::env::temp_dir().join(format!("etchline-pending-inventory-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("board.etch");
+    let mut left = Project::default();
+    left.apply(0, |_| Ok(())).unwrap();
+    left.apply(1, |_| Ok(())).unwrap();
+    let mut right = left.clone();
+    right
+        .apply(2, |board| {
+            board.thickness_um = Some(1800);
+            Ok(())
+        })
+        .unwrap();
+    let first = sibling(&source, ".pending-12-1");
+    let second = sibling(&source, ".pending-12-2");
+    let before = [
+        serde_json::to_vec(&left).unwrap(),
+        serde_json::to_vec(&right).unwrap(),
+    ];
+    fs::write(&first, &before[0]).unwrap();
+    fs::write(&second, &before[1]).unwrap();
+    let report = compare_pending_revisions(
+        &source,
+        "board.etch.pending-12-1",
+        "board.etch.pending-12-2",
+    )
+    .unwrap();
+    assert_eq!(report["shared_revisions"], json!([0, 1, 2]));
+    assert_eq!(report["left_only_revisions"], json!([]));
+    assert_eq!(report["right_only_revisions"], json!([3]));
+    assert_eq!(report["divergent_revisions"], json!([]));
+    assert_eq!(fs::read(first).unwrap(), before[0]);
+    assert_eq!(fs::read(second).unwrap(), before[1]);
     fs::remove_dir_all(dir).unwrap();
 }
 

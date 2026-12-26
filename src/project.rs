@@ -12229,6 +12229,15 @@ fn lock_project(path: &Path) -> Result<File> {
     Ok(lock)
 }
 
+/// Compare the saved revision inventories of two recognized pending project files.
+pub fn compare_recovery_candidates(
+    project: &Path,
+    left: &str,
+    right: &str,
+) -> Result<serde_json::Value> {
+    recovery::compare_pending_revisions(project, left, right)
+}
+
 pub fn with_project<T>(
     path: &Path,
     save: bool,
