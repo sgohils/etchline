@@ -1,0 +1,55 @@
+import importlib.util
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "roadmap-audit.py"
+SPEC = importlib.util.spec_from_file_location("roadmap_audit", SCRIPT)
+roadmap_audit = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(roadmap_audit)
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+
+class ProgressTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.email", "audit@example.invalid")
+        git(self.root, "config", "user.name", "Audit Fixture")
+        self.base = self.commit("chore(test): base")
+        self.subjects = {item: f"test(roadmap): verify fixture {item}" for item in range(2001, 2004)}
+        self.revisions = {item: self.commit(subject) for item, subject in self.subjects.items()}
+        self.plan = self.root / "roadmap.md"
+        self.plan.write_text("".join(
+            f"| {item} | `{subject}` | Check the fixture. |\n"
+            for item, subject in self.subjects.items()
+        ), encoding="utf-8")
+        self.ledger = self.root / "ledger.tsv"
+
+    def commit(self, subject):
+        git(self.root, "commit", "--allow-empty", "-qm", subject)
+        return git(self.root, "rev-parse", "HEAD")
+
+    def receipts(self, items):
+        self.ledger.write_text(
+            "item\trevision\tstatus\tchecks\tsubject\n"
+            + "".join(
+                f"{item}\t{self.revisions[item]}\tverified\tpassed\t{self.subjects[item]}\n"
+                for item in items
+            ), encoding="utf-8",
+        )
+
+    def test_preview_reports_the_next_item_without_mutating_ledger(self):
+        self.receipts([2001, 2002])
+        before = self.ledger.read_bytes()
+        actual = roadmap_audit.next_item(self.root, self.plan, self.ledger, self.base)
+        self.assertEqual(actual, {
+            "next_item": 2003, "verified_tip": self.revisions[2002], "verified_count": 2,
+        })
+        self.assertEqual(self.ledger.read_bytes(), before)

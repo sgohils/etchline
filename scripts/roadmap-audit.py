@@ -99,6 +99,17 @@ def audit(repo, roadmap, ledger, base, tip=None):
     return rows
 
 
+def next_item(repo, roadmap, ledger, base, tip=None):
+    subjects = read_roadmap(roadmap)
+    rows = audit(repo, roadmap, ledger, base, tip)
+    verified = {int(row["item"]) for row in rows}
+    return {
+        "next_item": next((item for item in sorted(subjects) if item not in verified), None),
+        "verified_tip": rows[-1]["revision"],
+        "verified_count": len(rows),
+    }
+
+
 def _relative_file(root, relative):
     candidate = PurePosixPath(relative)
     if candidate.is_absolute() or ".." in candidate.parts or not candidate.parts:
@@ -162,9 +173,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
+    next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
     verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
-    for command_parser in (audit_parser, export_parser):
+    for command_parser in (audit_parser, next_parser, export_parser):
         command_parser.add_argument("--repo", type=Path, default=Path("."))
         command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
         command_parser.add_argument("--ledger", type=Path, required=True)
@@ -176,7 +188,7 @@ def main():
     verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
     try:
-        if args.command in {"audit", "export"} and args.previous_ledger is not None:
+        if args.command in {"audit", "next", "export"} and args.previous_ledger is not None:
             subjects = read_roadmap(args.roadmap)
             if not subjects:
                 raise ValueError("roadmap has no items")
@@ -184,6 +196,8 @@ def main():
         if args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
             result = {"verified": True, "receipts": len(rows)}
+        elif args.command == "next":
+            result = next_item(args.repo, args.roadmap, args.ledger, args.base, args.tip)
         elif args.command == "export":
             export_index(args.repo, args.roadmap, args.ledger, args.base, args.output, args.tip)
             result = verify_index(args.output / "index.json")
