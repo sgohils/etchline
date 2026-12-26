@@ -307,6 +307,7 @@ const LIFECYCLE_CONTROLLER_FORMAT: u32 = 286;
 const LIFECYCLE_POWER_FORMAT: u32 = 287;
 const LIFECYCLE_FLEX_FORMAT: u32 = 288;
 const LIFECYCLE_PILOT_FORMAT: u32 = 289;
+const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -652,6 +653,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LIFECYCLE_POWER_FORMAT
             | LIFECYCLE_FLEX_FORMAT
             | LIFECYCLE_PILOT_FORMAT
+            | LIFECYCLE_RECALL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -674,7 +676,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 287] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 288] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1158,6 +1160,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 287] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            LIFECYCLE_RECALL_FORMAT,
+            "lifecycle_field_recalls",
+            board.lifecycle.has_field_recalls(),
         ),
         (
             LIFECYCLE_PILOT_FORMAT,
@@ -9170,6 +9177,7 @@ impl Project {
                 | LIFECYCLE_POWER_FORMAT
                 | LIFECYCLE_FLEX_FORMAT
                 | LIFECYCLE_PILOT_FORMAT
+                | LIFECYCLE_RECALL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9469,6 +9477,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < LIFECYCLE_RECALL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lifecycle.has_field_recalls())
+        {
+            return Err("lifecycle_field_recalls requires Etchline project format 290".into());
         }
         if project.format < LIFECYCLE_PILOT_FORMAT
             && project
@@ -30306,6 +30322,42 @@ mod tests {
             serde_json::to_vec(&report).unwrap()
         };
         assert_eq!(review(&ids), review(&[ids[1], ids[0]]));
+    }
+
+    fn field_recall_input(unit: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_field_recall_rehearsal","id":"case","field_recalls":{
+            "owner_id":"field-team","scope_id":"recall-1","returned_unit":unit,
+            "corrective_change_id":"status-led-fix",
+        }})
+    }
+
+    fn field_recall_project(unit: &str) -> Project {
+        let mut project = corrective_closure_project("passed");
+        project
+            .apply(2, |board| {
+                for input in [recall_input("lot-a"), field_recall_input(unit)] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn field_recall_rehearsal_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-field-recall-{}.etch", std::process::id()));
+        let project = field_recall_project("U1");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LIFECYCLE_RECALL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().lifecycle).unwrap();
+        assert_eq!(
+            inputs["field_recalls"]["case"],
+            field_recall_input("U1")["field_recalls"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

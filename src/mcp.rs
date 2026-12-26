@@ -998,6 +998,11 @@ fn build_full_tools() -> Value {
                 "required":["owner_id","quarantine_id","genealogy_ids"],"properties":{"owner_id":name,"quarantine_id":name,"genealogy_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":name}}
             }
         }), &["id","pilot_lots"]),
+        edit("set_field_recall_rehearsal",json!({
+            "id":name,"field_recalls":{"type":"object","additionalProperties":false,
+                "required":["owner_id","scope_id","returned_unit","corrective_change_id"],"properties":{"owner_id":name,"scope_id":name,"returned_unit":name,"corrective_change_id":name}
+            }
+        }), &["id","field_recalls"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

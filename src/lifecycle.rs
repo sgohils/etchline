@@ -15,6 +15,8 @@ pub struct LifecycleRehearsals {
     flex_assemblies: BTreeMap<String, FlexAssembly>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pilot_lots: BTreeMap<String, PilotLot>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    field_recalls: BTreeMap<String, FieldRecall>,
 }
 
 impl LifecycleRehearsals {
@@ -23,6 +25,7 @@ impl LifecycleRehearsals {
             && !self.has_power_redesigns()
             && !self.has_flex_assemblies()
             && !self.has_pilot_lots()
+            && !self.has_field_recalls()
     }
 
     pub(crate) fn has_controller_changes(&self) -> bool {
@@ -186,6 +189,10 @@ impl LifecycleRehearsals {
         !self.pilot_lots.is_empty()
     }
 
+    pub(crate) fn has_field_recalls(&self) -> bool {
+        !self.field_recalls.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.power_redesigns {
             id(name)?;
@@ -196,6 +203,10 @@ impl LifecycleRehearsals {
             record.validate()?;
         }
         for (name, record) in &self.pilot_lots {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.field_recalls {
             id(name)?;
             record.validate()?;
         }
@@ -365,6 +376,44 @@ impl SetPilotLotRehearsal {
         id(&self.id)?;
         self.pilot_lots.validate()?;
         board.lifecycle.pilot_lots.insert(self.id, self.pilot_lots);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FieldRecall {
+    pub(crate) owner_id: String,
+    pub(crate) scope_id: String,
+    pub(crate) returned_unit: String,
+    pub(crate) corrective_change_id: String,
+}
+
+impl FieldRecall {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner_id)?;
+        id(&self.scope_id)?;
+        id(&self.returned_unit)?;
+        id(&self.corrective_change_id)
+    }
+}
+
+/// Store the authored inputs for a project-local rehearsal.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFieldRecallRehearsal {
+    id: String,
+    field_recalls: FieldRecall,
+}
+
+impl SetFieldRecallRehearsal {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.field_recalls.validate()?;
+        board
+            .lifecycle
+            .field_recalls
+            .insert(self.id, self.field_recalls);
         Ok(())
     }
 }
