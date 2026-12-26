@@ -5045,3 +5045,43 @@ fn recorded_catalog_diff_distinguishes_compatible_response_fields_from_required_
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn shipped_catalog_fixture_matches_local_mcp_session_replies() {
+    let dir = temporary("catalog-session-fixture");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let sample: Value =
+        serde_json::from_str(include_str!("fixtures/mcp/catalog-session.json")).unwrap();
+    let (catalog, _) = client.tool("inspect", json!({"topic":"operations"}));
+    for case in sample.as_array().unwrap() {
+        let tool = case["tool"].as_str().unwrap();
+        let shape = case["shape"].as_str().unwrap();
+        let row = catalog["help"]["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|operation| operation["name"] == tool)
+            .unwrap();
+        let schema = &row["responseSchemas"][shape];
+        let (reply, _) = client.tool(tool, case["arguments"].clone());
+        for (field, kind) in case["fields"].as_object().unwrap() {
+            assert_eq!(&schema["properties"][field]["type"], kind);
+            assert!(
+                schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(field))
+            );
+            let actual = &reply[field];
+            assert!(match kind.as_str().unwrap() {
+                "integer" => actual.is_u64() || actual.is_i64(),
+                "object" => actual.is_object(),
+                "string" => actual.is_string(),
+                other => panic!("unsupported fixture type {other}"),
+            });
+        }
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

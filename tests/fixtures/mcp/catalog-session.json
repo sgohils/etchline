@@ -1,0 +1,14 @@
+[
+  {
+    "tool": "tx",
+    "shape": "status",
+    "arguments": {"action": "status"},
+    "fields": {"revision": "integer", "checkpoints": "object"}
+  },
+  {
+    "tool": "inspect",
+    "shape": "help",
+    "arguments": {"topic": "quickstart"},
+    "fields": {"topic": "string", "help": "object"}
+  }
+]
