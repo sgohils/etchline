@@ -936,6 +936,19 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","exposure"]),
+        edit("set_resistance_query",json!({
+            "id":name,"query":{"type":"object","additionalProperties":false,
+                "required":["expected","candidates"],"properties":{
+                    "expected":{"type":"object","additionalProperties":false,"required":["value","unit"],
+                        "properties":{"value":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                            "unit":{"enum":["milliohm","ohm","kiloohm"]}}},
+                    "candidates":{"type":"object","minProperties":1,"maxProperties":10000,
+                        "additionalProperties":{"type":"object","additionalProperties":false,"required":["value","unit"],
+                            "properties":{"value":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                                "unit":{"enum":["milliohm","ohm","kiloohm"]}}}}
+                }
+            }
+        }), &["id","query"]),
         edit("set_reference_index",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["reference","projects"],"properties":{

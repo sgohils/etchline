@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ProjectSearch {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     indexes: BTreeMap<String, ReferenceIndex>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    resistance_queries: BTreeMap<String, ResistanceQuery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -47,7 +49,7 @@ impl ReferenceIndex {
 
 impl ProjectSearch {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_indexes()
+        !self.has_indexes() && !self.has_resistance_queries()
     }
 
     pub(crate) fn reference_index_report(
@@ -77,7 +79,15 @@ impl ProjectSearch {
         !self.indexes.is_empty()
     }
 
+    pub(crate) fn has_resistance_queries(&self) -> bool {
+        !self.resistance_queries.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, query) in &self.resistance_queries {
+            id(name)?;
+            query.validate()?;
+        }
         for (name, record) in &self.indexes {
             id(name)?;
             record.validate()?;
@@ -99,6 +109,60 @@ impl SetReferenceIndex {
         id(&self.id)?;
         self.record.validate()?;
         board.project_search.indexes.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ResistanceUnit {
+    Milliohm,
+    Ohm,
+    Kiloohm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Resistance {
+    value: u32,
+    unit: ResistanceUnit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ResistanceQuery {
+    expected: Resistance,
+    candidates: BTreeMap<String, Resistance>,
+}
+
+impl ResistanceQuery {
+    fn validate(&self) -> Result<()> {
+        if !(1..=10_000).contains(&self.candidates.len()) {
+            return Err("resistance search requires 1 to 10000 candidate properties".into());
+        }
+        for candidate in self.candidates.keys() {
+            id(candidate)?;
+        }
+        Ok(())
+    }
+}
+
+/// Store a resistance query and its explicitly supplied named properties.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetResistanceQuery {
+    id: String,
+    query: ResistanceQuery,
+}
+
+impl SetResistanceQuery {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.query.validate()?;
+        board
+            .project_search
+            .resistance_queries
+            .insert(self.id, self.query);
         Ok(())
     }
 }

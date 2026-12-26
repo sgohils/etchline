@@ -295,6 +295,7 @@ const RELIABILITY_CENSOR_FORMAT: u32 = 273;
 const RELIABILITY_RATE_FORMAT: u32 = 274;
 const RELIABILITY_CAMPAIGN_FORMAT: u32 = 275;
 const SEARCH_REFERENCE_INDEX_FORMAT: u32 = 276;
+const SEARCH_RESISTANCE_FORMAT: u32 = 277;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -626,6 +627,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_RATE_FORMAT
             | RELIABILITY_CAMPAIGN_FORMAT
             | SEARCH_REFERENCE_INDEX_FORMAT
+            | SEARCH_RESISTANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -648,7 +650,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 274] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 275] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1107,6 +1109,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 274] {
             RELIABILITY_COHORT_FORMAT,
             "reliability_sample_cohorts",
             board.reliability_fixture.has_cohorts(),
+        ),
+        (
+            SEARCH_RESISTANCE_FORMAT,
+            "search_numeric_resistance_queries",
+            board.project_search.has_resistance_queries(),
         ),
         (
             SEARCH_REFERENCE_INDEX_FORMAT,
@@ -8755,6 +8762,7 @@ impl Project {
                 | RELIABILITY_RATE_FORMAT
                 | RELIABILITY_CAMPAIGN_FORMAT
                 | SEARCH_REFERENCE_INDEX_FORMAT
+                | SEARCH_RESISTANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9054,6 +9062,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SEARCH_RESISTANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.project_search.has_resistance_queries())
+        {
+            return Err("resistance queries require Etchline project format 277".into());
         }
         if project.format < SEARCH_REFERENCE_INDEX_FORMAT
             && project
@@ -28719,6 +28735,45 @@ mod tests {
             ])
         );
         assert_eq!(report["hit_count"], 2);
+    }
+
+    fn resistance_query_input(kiloohms: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_resistance_query","id":"pullup","query":{
+            "expected":{"value":kiloohms,"unit":"kiloohm"},
+            "candidates":{"R1":{"value":1000,"unit":"ohm"},"R2":{"value":2000000,"unit":"milliohm"}},
+        }})
+    }
+
+    fn resistance_query_project(kiloohms: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(resistance_query_input(kiloohms))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn resistance_query_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-resistance-query-{}.etch",
+            std::process::id()
+        ));
+        let project = resistance_query_project(1);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SEARCH_RESISTANCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().project_search).unwrap();
+        assert_eq!(
+            inputs["resistance_queries"]["pullup"],
+            resistance_query_input(1)["query"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
