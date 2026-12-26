@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    InventoryStockReservation {
+        revision: u64,
+        reservation_id: String,
+    },
     FixtureSpringTravel {
         revision: u64,
         check_id: String,
@@ -1889,6 +1893,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::InventoryStockReservation { .. }
                             | Transaction::LotsReelSplit { .. }
                             | Transaction::XrayViewAngle { .. }
                             | Transaction::AoiPolarityRegion { .. }
@@ -2011,6 +2016,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::InventoryStockReservation {
+                                revision,
+                                reservation_id,
+                            } => {
+                                return p.stock_reservation_report(revision, &reservation_id);
                             }
                             Transaction::LotsReelSplit { revision, split_id } => {
                                 return p.reel_split_report(revision, &split_id);

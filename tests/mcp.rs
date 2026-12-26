@@ -3990,3 +3990,46 @@ fn mcp_lots_reel_split_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_inventory_stock_reservation_reports_each_requested_revision() {
+    let dir = temporary("inventory-stock-reservation");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let reservation = |on_hand| {
+        json!({
+            "op":"set_stock_reservation","id":"reservation-1","record":{
+                "part":"part-a","on_hand":on_hand,
+                "jobs":[
+                    {"job":"job-1","quantity":1},
+                    {"job":"job-2","quantity":1},
+                ],
+            }
+        })
+    };
+    session.tool("apply", json!({"revision":0,"edits":[reservation(1)]}));
+    session.tool("apply", json!({"revision":1,"edits":[reservation(2)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, reserved, short_jobs, outcome) in [
+        (1, 1, json!(["job-2"]), "reservation_limited"),
+        (2, 2, json!([]), "all_reserved"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"inventory_stock_reservation","revision":revision,
+                "reservation_id":"reservation-1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["reservation_id"], "reservation-1");
+        assert_eq!(report["part"], "part-a");
+        assert_eq!(report["on_hand"], revision);
+        assert_eq!(report["reserved_units"], reserved);
+        assert_eq!(report["short_jobs"], short_jobs);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
