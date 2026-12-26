@@ -1,4 +1,6 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import unittest
 
 import test_roadmap_progress as progress
@@ -62,3 +64,31 @@ class ReceiptRecoveryTests(unittest.TestCase):
         self.evidence.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "verification scope does not match commit for item 2002"):
             self.preview()
+
+    def append_recovered(self):
+        return roadmap_audit.recover_append(
+            self.root, self.plan, self.ledger, self.base,
+            self.root, self.evidence, self.revisions[2001],
+        )
+
+    def test_two_writers_using_the_same_expected_tip_append_exactly_once(self):
+        self.prepare_recovery()
+        before = self.ledger.read_bytes()
+        ready = Barrier(2, timeout=10)
+
+        def attempt():
+            ready.wait()
+            try:
+                return self.append_recovered()["item"]
+            except ValueError as error:
+                return str(error)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(lambda _: attempt(), range(2)))
+        self.assertCountEqual(results, [
+            "2002", "verified receipt tip changed; inspect the ledger before retrying",
+        ])
+        after = self.ledger.read_bytes()
+        self.assertTrue(after.startswith(before))
+        self.assertEqual(len(after[len(before):].splitlines()), 1)
+        self.assertEqual(len(roadmap_audit.read_ledger(self.ledger)), 2)

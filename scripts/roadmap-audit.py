@@ -5,6 +5,10 @@ import csv
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
+import os
+import stat
+import tempfile
+from contextlib import contextmanager
 import re
 import shutil
 import subprocess
@@ -189,6 +193,50 @@ def preview_recovery(repo, roadmap, ledger, base, logs, evidence, tip=None):
     return row
 
 
+@contextmanager
+def ledger_lock(ledger):
+    lock_path = ledger.with_name(ledger.name + ".lock")
+    with lock_path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            if os.fstat(lock.fileno()).st_size == 0:
+                lock.write(bytes(1))
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def write_receipt(ledger, row):
+    prefix = ledger.read_bytes()
+    columns = ("item", "revision", "status", "checks", "subject")
+    receipt = ("\t".join(row[column] for column in columns) + "\n").encode("utf-8")
+    with tempfile.NamedTemporaryFile(dir=ledger.parent, prefix=f".{ledger.name}.", delete=False) as output:
+        temporary = Path(output.name)
+        os.chmod(temporary, stat.S_IMODE(ledger.stat().st_mode))
+        output.write(prefix)
+        if not prefix.endswith(b"\n"):
+            output.write(b"\n")
+        output.write(receipt)
+        output.flush()
+        os.fsync(output.fileno())
+    os.replace(temporary, ledger)
+
+
+def recover_append(repo, roadmap, ledger, base, logs, evidence, expected_tip, tip=None):
+    ledger = ledger.resolve()
+    with ledger_lock(ledger):
+        rows = read_ledger(ledger)
+        if not rows or rows[-1]["revision"] != expected_tip:
+            raise ValueError("verified receipt tip changed; inspect the ledger before retrying")
+        row = preview_recovery(repo, roadmap, ledger, base, logs, evidence, tip)
+        write_receipt(ledger, row)
+        return row
+
+
 def _relative_file(root, relative):
     candidate = PurePosixPath(relative)
     if candidate.is_absolute() or ".." in candidate.parts or not candidate.parts:
@@ -258,10 +306,14 @@ def main():
     recovery_parser = sub.add_parser("recover-preview", help="preview a missing receipt from local evidence")
     recovery_parser.add_argument("--evidence", type=Path, required=True)
     recovery_parser.add_argument("--logs", type=Path, required=True)
+    append_parser = sub.add_parser("recover-append", help="append one verified receipt if the ledger tip still matches")
+    append_parser.add_argument("--evidence", type=Path, required=True)
+    append_parser.add_argument("--logs", type=Path, required=True)
+    append_parser.add_argument("--expected-tip", required=True)
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
     verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
-    for command_parser in (audit_parser, next_parser, recovery_parser, export_parser):
+    for command_parser in (audit_parser, next_parser, recovery_parser, append_parser, export_parser):
         command_parser.add_argument("--repo", type=Path, default=Path("."))
         command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
         command_parser.add_argument("--ledger", type=Path, required=True)
@@ -273,7 +325,7 @@ def main():
     verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
     try:
-        if args.command in {"audit", "next", "recover-preview", "export"} and args.previous_ledger is not None:
+        if args.command in {"audit", "next", "recover-preview", "recover-append", "export"} and args.previous_ledger is not None:
             subjects = read_roadmap(args.roadmap)
             if not subjects:
                 raise ValueError("roadmap has no items")
@@ -292,6 +344,9 @@ def main():
         elif args.command == "recover-preview":
             result = preview_recovery(args.repo, args.roadmap, args.ledger, args.base,
                                       args.logs, args.evidence, args.tip)
+        elif args.command == "recover-append":
+            result = recover_append(args.repo, args.roadmap, args.ledger, args.base,
+                                    args.logs, args.evidence, args.expected_tip, args.tip)
         elif args.command == "export":
             export_index(args.repo, args.roadmap, args.ledger, args.base, args.output, args.tip)
             result = verify_index(args.output / "index.json")
