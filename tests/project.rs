@@ -13894,3 +13894,28 @@ fn machine_readable_native_inspection_names_missing_project_input() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn optional_inspection_warning_leaves_stdout_as_one_json_result() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+    let dir = cli_path_workspace();
+    let path = dir.join("drc.etch");
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    Engine::new(&path, None)
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args(["--json-errors", "inspect"])
+        .arg(&path)
+        .arg("--warn-findings")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ok"], false);
+    let warning: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(warning["code"], "verification_warning");
+    assert!(report["issue_count"].as_u64().unwrap() > 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}

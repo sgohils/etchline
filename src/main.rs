@@ -54,7 +54,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --verify | --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
+    inspect PROJECT --verify | --warn-findings | --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -522,8 +522,10 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
         return Ok(());
     }
     if json_errors
-        && (matches!(args, ["inspect", _] | ["inspect", _, "--verify"])
-            || matches!(args, ["inspect", _, revision, ..] if revision.parse::<u64>().is_ok()))
+        && (matches!(
+            args,
+            ["inspect", _] | ["inspect", _, "--verify" | "--warn-findings"]
+        ) || matches!(args, ["inspect", _, revision, ..] if revision.parse::<u64>().is_ok()))
     {
         let path = std::path::Path::new(&native[1]);
         if let Err(error) = std::fs::metadata(path)
@@ -537,12 +539,21 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .into());
         }
     }
-    if let ["inspect", _, "--verify"] = args {
+    if let ["inspect", _, mode @ ("--verify" | "--warn-findings")] = args {
         let engine = Engine::new(&native[1], artifact_directory.or(descriptor_artifacts))
             .with_catalogs(catalogs)?;
         let report = engine.call("inspect", json!({"view":"board"}))?;
         writeln!(output, "{report}")?;
         if report["ok"] != true {
+            if *mode == "--warn-findings" {
+                let warning = CallError::new(
+                    "verification_warning",
+                    "Inspection found design rule issues.",
+                )
+                .at("report");
+                writeln!(io::stderr().lock(), "{warning}")?;
+                return Ok(());
+            }
             return Err(CallError::new(
                 "verification_rule_failure",
                 "Completed verification found design rule issues.",
