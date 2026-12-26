@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 const MAX_PAGE: usize = 200;
 const DEFAULT_PAGE: usize = 50;
-const REQUEST_SCHEMA_VERSION: u64 = 1;
+const REQUEST_SCHEMA_VERSION: u64 = 2;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -179,6 +179,7 @@ impl Request {
                 "side",
                 "layer",
                 "reason",
+                "finding_id",
                 "actual_um",
                 "limit_um",
             ],
@@ -340,12 +341,28 @@ impl Engine {
             let board = project.board(revision)?;
             let view = request.view.as_str();
             if view == "drc_findings" {
+                use sha2::{Digest, Sha256};
                 let findings = crate::geometry::check(board);
-                let window = request.page.window(view, revision, findings.len())?;
-                let rows = findings[window.start..window.end]
+                let mut identities = findings
                     .iter()
-                    .map(serde_json::to_value)
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                    .map(|finding| {
+                        let bytes = serde_json::to_vec(finding)?;
+                        Ok((format!("{:x}", Sha256::digest(&bytes)), finding))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                identities.sort_by(|a, b| a.0.cmp(&b.0));
+                let window = request.page.window(view, revision, identities.len())?;
+                let rows = identities[window.start..window.end]
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (digest, finding))| {
+                        let mut row = serde_json::to_value(finding)?;
+                        let first = identities.partition_point(|(other, _)| other < digest);
+                        let occurrence = window.start + index - first;
+                        row["finding_id"] = json!(format!("{digest}/{occurrence:08}"));
+                        Ok(row)
+                    })
+                    .collect::<Result<Vec<_>>>()?;
                 let mut page = request.response(self, &window, rows)?;
                 page["snapshot_id"] = project.snapshot_identity(revision)?["snapshot_id"].clone();
                 return Ok(page);

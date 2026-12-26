@@ -2083,7 +2083,7 @@ fn inspection_rejects_previous_schema_tokens_with_a_restart_hint() {
         assert_eq!(diagnostic["code"], "stale_cursor");
         assert_eq!(diagnostic["path"], "/page/cursor");
         assert_eq!(diagnostic["details"]["tool_response_version"], 1);
-        assert_eq!(diagnostic["details"]["request_schema_version"], 1);
+        assert_eq!(diagnostic["details"]["request_schema_version"], 2);
         assert_eq!(
             result["_meta"]["com.github.sgohils.etchline/recoveryAction"],
             "restart_inspection"
@@ -4897,6 +4897,60 @@ fn large_invalid_edit_batch_reports_total_and_bounded_initial_findings() {
         assert_eq!(finding["edit_index"], index);
         assert_eq!(finding["path"], format!("/edits/{index}/at"));
     }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn five_drc_findings_keep_sorted_ids_across_three_pages() {
+    let dir = temporary("paged-drc-identities");
+    let path = dir.join("board.etch");
+    etchline::project::with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            etchline::model::edit(
+                board,
+                serde_json::from_value(json!({
+                    "op":"outline","min":[0,0],"max":[30,25]
+                }))?,
+                |_, _| None,
+            )?;
+            for i in 0..5 {
+                board.unplaced.insert(
+                    format!("R{i}"),
+                    serde_json::from_value(json!({
+                        "part":"R-0805","library_revision":1
+                    }))?,
+                );
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let query =
+        |page| json!({"view":"drc_findings","revision":1,"fields":["finding_id"],"page":page});
+    let (all, _) = client.tool("inspect", query(json!({"limit":5})));
+    assert_eq!(all["total"], 5);
+    let expected = all["rows"].as_array().unwrap();
+    assert!(
+        expected
+            .windows(2)
+            .all(|pair| pair[0]["finding_id"].as_str().unwrap()
+                < pair[1]["finding_id"].as_str().unwrap())
+    );
+    let mut actual = Vec::new();
+    let mut cursor: Option<Value> = None;
+    for _ in 0..3 {
+        let page = cursor.take().map_or_else(
+            || json!({"limit":2}),
+            |cursor| json!({"limit":2,"cursor":cursor}),
+        );
+        let (reply, _) = client.tool("inspect", query(page));
+        actual.extend(reply["rows"].as_array().unwrap().iter().cloned());
+        cursor = (!reply["next_cursor"].is_null()).then(|| reply["next_cursor"].clone());
+    }
+    assert!(cursor.is_none());
+    assert_eq!(&actual, expected);
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
