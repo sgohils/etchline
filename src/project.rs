@@ -6105,6 +6105,19 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the saved metadata for an attachment between two revisions.
+    pub fn compare_failure_attachments(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "attachment_id":name,"old":self.board(old)?.failure_fixture.attachment_report(old,name)?,
+            "new":self.board(new)?.failure_fixture.attachment_report(new,name)?,
+        }))
+    }
+
     /// Verify the saved attachment identity using an explicit evidence workspace.
     pub fn verify_failure_attachment(
         &self,
@@ -27682,6 +27695,23 @@ mod tests {
             "content_mismatch"
         );
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    #[test]
+    fn failure_attachment_comparison_swaps_saved_paths() {
+        let mut project = incident_project("Intermittent status LED");
+        apply_attachment(&mut project, attachment_input("photo.jpg")).unwrap();
+        apply_attachment(&mut project, attachment_input("moved.jpg")).unwrap();
+        let forward = project.compare_failure_attachments(2, 3, "photo").unwrap();
+        let reverse = project.compare_failure_attachments(3, 2, "photo").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["inputs"]["sha256"],
+            forward["new"]["inputs"]["sha256"]
+        );
+        assert_eq!(forward["old"]["inputs"]["relative_path"], "photo.jpg");
+        assert_eq!(forward["new"]["inputs"]["relative_path"], "moved.jpg");
     }
 
     #[test]
