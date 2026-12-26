@@ -6150,6 +6150,17 @@ impl Project {
             .root_cause_report(revision, name)
     }
 
+    /// Report whether each required verification allows an incident to close.
+    pub fn corrective_closure_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .failure_fixture
+            .closure_report(revision, name)
+    }
+
     /// Verify the saved attachment identity using an explicit evidence workspace.
     pub fn verify_failure_attachment(
         &self,
@@ -27933,6 +27944,31 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn unresolved_verification_keeps_the_corrective_case_open() {
+        for (state, outcome) in [
+            ("pending", "open"),
+            ("failed", "open"),
+            ("passed", "closed"),
+        ] {
+            let project = corrective_closure_project(state);
+            let report = project
+                .corrective_closure_report(2, "status-led-fix")
+                .unwrap();
+            assert_eq!(report["inputs"]["incident_id"], "incident-1");
+            assert_eq!(report["inputs"]["verifications"]["bench-replay"], state);
+            assert_eq!(report["outcome"], outcome);
+            if state == "passed" {
+                assert_eq!(report["unresolved_verifications"], serde_json::json!([]));
+            } else {
+                assert_eq!(
+                    report["unresolved_verifications"],
+                    serde_json::json!(["bench-replay"])
+                );
+            }
+        }
     }
 
     #[test]

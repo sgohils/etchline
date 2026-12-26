@@ -168,6 +168,23 @@ impl FailureFixture {
         !self.root_causes.is_empty()
     }
 
+    pub(crate) fn closure_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let check = self
+            .closure_checks
+            .get(name)
+            .ok_or_else(|| format!("unknown corrective closure {name:?}"))?;
+        let unresolved: Vec<_> = check
+            .verifications
+            .iter()
+            .filter_map(|(id, state)| (*state != Verification::Passed).then_some(id))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"closure_id":name,"inputs":check,
+            "unresolved_verifications":unresolved,
+            "outcome":if unresolved.is_empty() { "closed" } else { "open" },
+        }))
+    }
+
     pub(crate) fn has_closure_checks(&self) -> bool {
         !self.closure_checks.is_empty()
     }
