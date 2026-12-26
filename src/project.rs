@@ -26964,6 +26964,43 @@ mod tests {
     }
 
     #[test]
+    fn a_measurement_without_a_reference_creates_no_new_result() {
+        let mut project = service_measurement_project(3300);
+        let original = project
+            .service_measurement_report(1, "power-reading")
+            .unwrap();
+        let mut input = service_measurement_input(5000);
+        input["callout"]
+            .as_object_mut()
+            .unwrap()
+            .remove("reference_pad")
+            .unwrap();
+        let failure = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            failure
+                .to_string()
+                .contains("missing field `reference_pad`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(
+            project
+                .service_measurement_report(2, "power-reading")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .service_measurement_report(1, "power-reading")
+                .unwrap(),
+            original
+        );
+    }
+
+    #[test]
     fn service_measurement_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-service-measurement-{}.etch",
