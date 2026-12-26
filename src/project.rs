@@ -23285,6 +23285,33 @@ mod tests {
     }
 
     #[test]
+    fn polarity_inspection_region_follows_undo_and_redo() {
+        let mut project = polarity_project(false);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(polarity_input(true))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-polarity".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-polarity").unwrap();
+        let redone = project.head();
+        for (revision, mirrored) in [(undone, false), (redone, true)] {
+            let fresh = polarity_project(mirrored);
+            let mut expected = fresh.polarity_region_report(1, "polarity-1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .polarity_region_report(revision, "polarity-1")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn polarity_inspection_region_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-polarity-region-{}.etch",
