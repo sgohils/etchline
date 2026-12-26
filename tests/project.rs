@@ -12298,3 +12298,52 @@ fn lead_time_evidence_reopens_on_a_second_path_with_source_and_outcome() {
     assert_eq!(report["total_cost_minor"], 1250);
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_repair_removal_project(path: &std::path::Path, blocker: &str) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::json!({"op":"set_removal_sequence","id":"removal-1","record":{
+                "requires_removed":{"device":[blocker],"clip":[],"shield":[]},
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_repair_removals(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["repair-removal", "1", "removal-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_repair_removal_reports_source_targets_and_order() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("repair.etch");
+    write_repair_removal_project(&path, "shield");
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_repair_removals(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["sequence_id"], "removal-1");
+    assert_eq!(
+        report["inputs"]["requires_removed"]["device"],
+        serde_json::json!(["shield"])
+    );
+    assert_eq!(
+        report["removal_order"],
+        serde_json::json!(["clip", "shield", "device"])
+    );
+    assert_eq!(report["outcome"], "ordered");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
