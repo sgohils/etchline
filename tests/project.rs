@@ -12516,3 +12516,46 @@ fn service_revision_applicability_evidence_relocates_with_input_revision_and_out
     assert_eq!(outcome["outcome"], "matching_procedure_selected");
     fs::remove_dir_all(relocated).unwrap();
 }
+
+fn write_incident_project(path: &std::path::Path, summary: &str) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::json!({"op":"set_incident_intake","id":"incident-1","record":{
+                "source":"bench-a","summary":summary,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_incident(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["incident-intake", "1", "incident-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_incident_intake_reports_the_case_and_recorded_source() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("intake.etch");
+    write_incident_project(&path, "Intermittent status LED");
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_incident(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["incident_id"], "incident-1");
+    assert_eq!(report["inputs"]["source"], "bench-a");
+    assert_eq!(report["inputs"]["summary"], "Intermittent status LED");
+    assert_eq!(report["outcome"], "case_recorded");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
