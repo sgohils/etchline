@@ -920,6 +920,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","observations"]),
+        edit("set_reliability_rate_denominator",json!({
+            "id":name,"denominator":{"type":"object","additionalProperties":false,
+                "required":["cohort_id","owner","unit_hours","failures"],"properties":{
+                    "cohort_id":name,"owner":name,"unit_hours":{"type":"integer","minimum":1},"failures":{"type":"integer","minimum":0}
+                }
+            }
+        }), & ["id","denominator"]),
         edit("set_reliability_cycle_exposure",json!({
             "id":name,"exposure":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","unit_id","cycles"],"properties":{

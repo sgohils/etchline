@@ -12,6 +12,8 @@ pub struct ReliabilityFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cycle_exposures: BTreeMap<String, CycleExposure>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    rate_denominators: BTreeMap<String, RateDenominator>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     observations: BTreeMap<String, ObservationSet>,
 }
 
@@ -38,7 +40,10 @@ impl SampleCohort {
 
 impl ReliabilityFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_cohorts() && !self.has_cycle_exposures() && !self.has_observations()
+        !self.has_cohorts()
+            && !self.has_cycle_exposures()
+            && !self.has_observations()
+            && !self.has_rate_denominators()
     }
 
     pub(crate) fn cohort_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -117,7 +122,15 @@ impl ReliabilityFixture {
         !self.observations.is_empty()
     }
 
+    pub(crate) fn has_rate_denominators(&self) -> bool {
+        !self.rate_denominators.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, denominator) in &self.rate_denominators {
+            id(name)?;
+            denominator.validate(self)?;
+        }
         for (name, exposure) in &self.cycle_exposures {
             id(name)?;
             exposure.validate(self)?;
@@ -273,6 +286,48 @@ impl SetReliabilityObservations {
             .reliability_fixture
             .observations
             .insert(self.id, self.observations);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RateDenominator {
+    cohort_id: String,
+    owner: String,
+    unit_hours: u64,
+    failures: u64,
+}
+
+impl RateDenominator {
+    fn validate(&self, fixture: &ReliabilityFixture) -> Result<()> {
+        if !fixture.cohorts.contains_key(&self.cohort_id) {
+            return Err(format!("unknown rate denominator cohort {:?}", self.cohort_id).into());
+        }
+        id(&self.owner)?;
+        if self.unit_hours == 0 {
+            return Err("a failure-rate denominator requires positive unit-hours".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the owner and exposure denominator used by a failure-rate review.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityRateDenominator {
+    id: String,
+    denominator: RateDenominator,
+}
+
+impl SetReliabilityRateDenominator {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.denominator.validate(&board.reliability_fixture)?;
+        board
+            .reliability_fixture
+            .rate_denominators
+            .insert(self.id, self.denominator);
         Ok(())
     }
 }
