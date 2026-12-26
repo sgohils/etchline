@@ -1,13 +1,17 @@
 use crate::model::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::io::{Read, Seek, Write};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Seek, Write},
+};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES: usize = MAX_BYTES + 4096;
 const MANIFEST_LIMIT: usize = 4096;
 const MANIFEST: &str = "manifest.json";
+const HISTORY: &str = "history.json";
 const PROJECT: &str = "project.json";
 
 #[derive(Serialize, Deserialize)]
@@ -25,24 +29,54 @@ fn digest(data: &[u8]) -> String {
 
 /// Write a versioned, stored ZIP containing one project snapshot and its digest manifest.
 pub fn write_bundle<W: Write + Seek>(out: W, project: &super::Project) -> Result<()> {
+    write_archive(out, project, None).map(|_| ())
+}
+
+pub(crate) fn write_history_archive<W: Write + Seek>(
+    out: W,
+    project: &super::Project,
+) -> Result<BTreeMap<&'static str, usize>> {
+    let history = history_index(project)?;
+    write_archive(out, project, Some(&history))
+}
+
+fn history_index(project: &super::Project) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&serde_json::json!({
+        "head": project.head(),
+        "revision_count": project.revisions.len(),
+    }))?)
+}
+
+fn write_archive<W: Write + Seek>(
+    out: W,
+    project: &super::Project,
+    history: Option<&[u8]>,
+) -> Result<BTreeMap<&'static str, usize>> {
     let data = serde_json::to_vec(project)?;
     if data.len() > MAX_BYTES {
         return Err("backup project exceeds 64 MiB".into());
     }
     let manifest = Manifest {
         format: "etchline-backup".into(),
-        version: 1,
+        version: if history.is_some() { 2 } else { 1 },
         bytes: data.len(),
         sha256: digest(&data),
     };
     let mut zip = ZipWriter::new(out);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let manifest = serde_json::to_vec(&manifest)?;
     zip.start_file(MANIFEST, options)?;
-    zip.write_all(&serde_json::to_vec(&manifest)?)?;
+    zip.write_all(&manifest)?;
     zip.start_file(PROJECT, options)?;
     zip.write_all(&data)?;
+    let mut members = BTreeMap::from([(MANIFEST, manifest.len()), (PROJECT, data.len())]);
+    if let Some(history) = history {
+        zip.start_file(HISTORY, options)?;
+        zip.write_all(history)?;
+        members.insert(HISTORY, history.len());
+    }
     zip.finish()?;
-    Ok(())
+    Ok(members)
 }
 
 /// Verify and load a backup ZIP. Digest validation detects changed payloads; it is not authentication.
@@ -55,8 +89,8 @@ pub fn read_bundle(input: impl Read) -> Result<super::Project> {
         return Err("backup archive exceeds 64 MiB plus ZIP overhead".into());
     }
     let mut zip = ZipArchive::new(std::io::Cursor::new(bytes.as_slice()))?;
-    if zip.len() != 2 {
-        return Err("backup must contain exactly two members".into());
+    if !matches!(zip.len(), 2 | 3) {
+        return Err("backup must contain two or three members".into());
     }
     let footer = bytes
         .get(bytes.len().saturating_sub(22)..)
@@ -74,14 +108,17 @@ pub fn read_bundle(input: impl Read) -> Result<super::Project> {
     if zip.central_directory_start() + u64::from(dir_size) != (bytes.len() - 22) as u64 {
         return Err("invalid backup ZIP directory bounds".into());
     }
-    let names: std::collections::BTreeSet<String> = zip.file_names().map(str::to_owned).collect();
-    if names != std::collections::BTreeSet::from([MANIFEST.to_owned(), PROJECT.to_owned()]) {
-        return Err("backup contains missing or unexpected members".into());
-    }
     let manifest_bytes = read_member(&mut zip, MANIFEST, MANIFEST_LIMIT)?;
     let manifest: Manifest = serde_json::from_slice(&manifest_bytes)?;
-    if manifest.format != "etchline-backup" || manifest.version != 1 {
+    if manifest.format != "etchline-backup" || !matches!(manifest.version, 1 | 2) {
         return Err("unsupported backup format or version".into());
+    }
+    let mut expected = std::collections::BTreeSet::from([MANIFEST, PROJECT]);
+    if manifest.version == 2 {
+        expected.insert(HISTORY);
+    }
+    if zip.file_names().collect::<std::collections::BTreeSet<_>>() != expected {
+        return Err("backup contains missing or unexpected members".into());
     }
     if manifest.bytes > MAX_BYTES || !valid_digest(&manifest.sha256) {
         return Err("invalid backup project size or digest".into());
@@ -90,7 +127,13 @@ pub fn read_bundle(input: impl Read) -> Result<super::Project> {
     if data.len() != manifest.bytes || digest(&data) != manifest.sha256 {
         return Err("backup project size or SHA-256 mismatch".into());
     }
-    super::Project::from_reader(data.as_slice())
+    let project = super::Project::from_reader(data.as_slice())?;
+    if manifest.version == 2
+        && read_member(&mut zip, HISTORY, MANIFEST_LIMIT)? != history_index(&project)?
+    {
+        return Err("history index does not match the project".into());
+    }
+    Ok(project)
 }
 
 pub(crate) fn restore_bundle(input: impl Read, destination: &std::path::Path) -> Result<u64> {

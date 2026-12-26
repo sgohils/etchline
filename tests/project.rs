@@ -13266,3 +13266,50 @@ fn checkpoint_restore_report_links_both_diverged_revisions() {
     .unwrap();
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn history_export_reports_exact_uncompressed_sizes_for_three_members() {
+    use std::{io::Read, process::Command};
+    let temp = cli_path_workspace();
+    let project = temp.join("board.etch");
+    with_project(&project, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let archive = temp.join("history.zip");
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&project)
+        .arg("history-bundle")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["revision"], 1);
+    let members = report["member_sizes"].as_object().unwrap();
+    assert_eq!(members.len(), 3);
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
+    assert_eq!(zip.len(), 3);
+    for name in ["project.json", "manifest.json", "history.json"] {
+        let mut payload = Vec::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_end(&mut payload)
+            .unwrap();
+        assert_eq!(members[name].as_u64(), Some(payload.len() as u64), "{name}");
+    }
+    let inspected = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&archive)
+        .arg("bundle-history")
+        .output()
+        .unwrap();
+    assert!(
+        inspected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspected.stderr)
+    );
+    std::fs::remove_dir_all(temp).unwrap();
+}

@@ -899,10 +899,18 @@ impl Engine {
     pub fn write_history_bundle(&self, path: &Path) -> Result<Value> {
         let destination = self.project_copy_destination(path)?;
         let source = read_snapshot(&self.project)?;
+        let mut member_sizes = None;
         crate::project::publish_fresh(&destination, |output| {
-            crate::project::backup::write_bundle(output, &source)
+            member_sizes = Some(crate::project::backup::write_history_archive(
+                output, &source,
+            )?);
+            Ok(())
         })?;
-        Ok(json!({"revision":source.head(),"archive":crate::native_path::encode(&destination)}))
+        Ok(json!({
+            "revision": source.head(),
+            "archive": crate::native_path::encode(&destination),
+            "member_sizes": member_sizes.expect("published history archive has member sizes"),
+        }))
     }
 
     pub fn convert_project_minimum(&self, path: &Path) -> Result<Value> {
