@@ -26222,6 +26222,36 @@ mod tests {
     }
 
     #[test]
+    fn repair_tool_access_follows_undo_and_checkpoint_restore() {
+        let min = [3500, 3500];
+        let wide = [9000, 4500];
+        let narrow = [6000, 4500];
+        let mut project = repair_tool_access_project(min, wide);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(repair_tool_access_input(min, narrow))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "narrow-approach".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "narrow-approach").unwrap();
+        for (revision, max) in [(undone, wide), (project.head(), narrow)] {
+            let fresh = repair_tool_access_project(min, max);
+            let mut expected = fresh.repair_tool_access_report(1, "iron").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.repair_tool_access_report(revision, "iron").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn repair_tool_access_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-repair-tool-access-{}.etch",
