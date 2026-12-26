@@ -151,6 +151,34 @@ impl LotsFixture {
         !self.quarantines.is_empty()
     }
 
+    pub(crate) fn recall_scope_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .recall_scopes
+            .get(name)
+            .ok_or_else(|| format!("unknown recall scope {name:?}"))?;
+        let affected_units: Vec<&str> = record
+            .units
+            .iter()
+            .filter(|unit| unit.lots.iter().any(|lot| lot == &record.affected_lot))
+            .map(|unit| unit.unit.as_str())
+            .collect();
+        let affected_count = affected_units.len();
+        let outcome = if affected_count == 0 {
+            "no_units_affected"
+        } else {
+            "recall_limited"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"scope_id":name,"inputs":record,
+            "affected_lot":record.affected_lot,"affected_units":affected_units,
+            "affected_count":affected_count,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_recall_scopes(&self) -> bool {
         !self.recall_scopes.is_empty()
     }

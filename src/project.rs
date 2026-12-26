@@ -5695,6 +5695,13 @@ impl Project {
         }))
     }
 
+    /// Resolve a recall scope to only the units using the affected lot.
+    pub fn recall_scope_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .recall_scope_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24858,6 +24865,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn only_units_using_the_affected_lot_appear_in_the_recall_scope() {
+        let affected = recall_project("lot-a");
+        let report = affected.recall_scope_report(1, "recall-1").unwrap();
+        assert_eq!(report["affected_lot"], "lot-a");
+        assert_eq!(report["affected_units"], serde_json::json!(["U1", "U3"]));
+        let units = report["affected_units"].as_array().unwrap();
+        assert_eq!(units.len(), 2);
+        assert!(!units.contains(&serde_json::json!("U2")));
+        assert_eq!(report["affected_count"], 2);
+        assert_eq!(report["outcome"], "recall_limited");
+        let unmatched = recall_project("lot-c");
+        let empty = unmatched.recall_scope_report(1, "recall-1").unwrap();
+        assert_eq!(empty["affected_units"], serde_json::json!([]));
+        assert_eq!(empty["affected_count"], 0);
+        assert_eq!(empty["outcome"], "no_units_affected");
     }
 
     #[test]
