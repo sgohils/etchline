@@ -13977,3 +13977,48 @@ fn svg_export_group_plan_matches_later_export_filename_roles() {
     assert_eq!(plan["members"], json!(published));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn historical_svg_export_identifies_the_revision_that_supplied_copper() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+    let dir = cli_path_workspace();
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let engine = Engine::new(&project, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let added = engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"track","id":"new-copper","net":"USB_DP","side":"top","from":[5,5],"to":[8,5],"width":0.25}
+    ]})).unwrap();
+    assert_eq!(added["revision"], 2);
+    let run = |selection: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("--artifact-dir")
+            .arg(&artifacts)
+            .arg("export")
+            .arg(&project)
+            .args(selection)
+            .arg("--svg")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let latest = run(&[]);
+    let saved = run(&["1"]);
+    assert_eq!(latest["revision"], 2);
+    assert_eq!(saved["revision"], 1);
+    let bytes = |report: &Value| std::fs::read(report["svg"].as_str().unwrap()).unwrap();
+    assert_ne!(bytes(&latest), bytes(&saved));
+    std::fs::remove_dir_all(dir).unwrap();
+}
