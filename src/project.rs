@@ -6227,6 +6227,17 @@ impl Project {
             .observation_report(revision, name)
     }
 
+    /// Report an explicit failure count with its unit-hours denominator and owner.
+    pub fn reliability_rate_report(
+        &self,
+        revision: u64,
+        denominator_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .rate_report(revision, denominator_id)
+    }
+
     /// Count completed cycle attempts separately from interruptions.
     pub fn reliability_exposure_report(
         &self,
@@ -28409,6 +28420,19 @@ mod tests {
             rate_denominator_input(100)["denominator"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn reliability_rate_report_names_failures_and_unit_hours() {
+        let project = rate_denominator_project(100);
+        let report = project
+            .reliability_rate_report(project.head(), "rate-a")
+            .unwrap();
+        assert_eq!(report["failure_count"], 2);
+        assert_eq!(report["failure_count_unit"], "failures");
+        assert_eq!(report["unit_hours"], 100);
+        assert_eq!(report["denominator_unit"], "unit_hours");
+        assert_eq!(report["owner"], "reviewer-a");
     }
     #[test]
     fn reliability_observation_inputs_survive_project_round_trip() {

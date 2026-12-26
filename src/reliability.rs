@@ -122,6 +122,23 @@ impl ReliabilityFixture {
         !self.observations.is_empty()
     }
 
+    pub(crate) fn rate_report(
+        &self,
+        revision: u64,
+        denominator_id: &str,
+    ) -> Result<serde_json::Value> {
+        let denominator = self
+            .rate_denominators
+            .get(denominator_id)
+            .ok_or_else(|| format!("unknown reliability rate denominator {denominator_id:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"denominator_id":denominator_id,"denominator":denominator,
+            "failure_count":denominator.failures,"failure_count_unit":"failures",
+            "unit_hours":denominator.unit_hours,"denominator_unit":"unit_hours",
+            "owner":denominator.owner,"outcome":"rate_inputs_reported",
+        }))
+    }
+
     pub(crate) fn has_rate_denominators(&self) -> bool {
         !self.rate_denominators.is_empty()
     }
