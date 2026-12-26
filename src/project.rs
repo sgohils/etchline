@@ -5619,6 +5619,13 @@ impl Project {
             .supplier_lot_report(revision, name)
     }
 
+    /// Resolve a reel split and check its child quantities against the parent.
+    pub fn reel_split_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .reel_split_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24444,6 +24451,32 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn reel_split_children_sum_to_the_parent() {
+        let balanced = reel_split_project(500, 200, 300);
+        let report = balanced.reel_split_report(1, "split-1").unwrap();
+        assert_eq!(report["parent_reel"], "reel-parent");
+        assert_eq!(report["parent_quantity"], 500);
+        assert_eq!(
+            report["child_reels"],
+            serde_json::json!(["reel-a", "reel-b"])
+        );
+        assert_eq!(report["child_quantities"], serde_json::json!([200, 300]));
+        assert_eq!(report["child_total"], 500);
+        assert_eq!(
+            report["child_total"].as_u64().unwrap(),
+            report["parent_quantity"].as_u64().unwrap()
+        );
+        assert_eq!(report["balanced"], true);
+        assert_eq!(report["outcome"], "balanced_split");
+        let unbalanced = reel_split_project(500, 200, 200);
+        let mismatch = unbalanced.reel_split_report(1, "split-1").unwrap();
+        assert_eq!(mismatch["child_total"], 400);
+        assert_ne!(mismatch["child_total"], mismatch["parent_quantity"]);
+        assert_eq!(mismatch["balanced"], false);
+        assert_eq!(mismatch["outcome"], "unbalanced_split");
     }
 
     #[test]

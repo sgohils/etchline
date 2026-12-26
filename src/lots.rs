@@ -62,6 +62,33 @@ impl LotsFixture {
         !self.supplier_lots.is_empty()
     }
 
+    pub(crate) fn reel_split_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .reel_splits
+            .get(name)
+            .ok_or_else(|| format!("unknown reel split {name:?}"))?;
+        let child_reels: Vec<&str> = record
+            .children
+            .iter()
+            .map(|child| child.reel.as_str())
+            .collect();
+        let child_quantities: Vec<u32> =
+            record.children.iter().map(|child| child.quantity).collect();
+        let child_total: u64 = record
+            .children
+            .iter()
+            .map(|child| u64::from(child.quantity))
+            .sum();
+        let balanced = child_total == u64::from(record.parent_quantity);
+        Ok(serde_json::json!({
+            "revision":revision,"split_id":name,"inputs":record,
+            "parent_reel":record.parent_reel,"parent_quantity":record.parent_quantity,
+            "child_reels":child_reels,"child_quantities":child_quantities,
+            "child_total":child_total,"balanced":balanced,
+            "outcome":if balanced { "balanced_split" } else { "unbalanced_split" },
+        }))
+    }
+
     pub(crate) fn has_reel_splits(&self) -> bool {
         !self.reel_splits.is_empty()
     }
