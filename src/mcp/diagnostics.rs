@@ -14,16 +14,47 @@ impl InputError {
     }
 
     pub(crate) fn for_edit(value: &Value, index: usize, source: serde_json::Error) -> Self {
-        let mut paths = Vec::new();
-        if let Some(schema) = value["op"].as_str().and_then(super::edit_schema) {
-            mismatches(value, schema, &format!("/edits/{index}"), 0, &mut paths);
-        }
         Self {
             source,
             edit_index: index,
-            paths,
+            paths: edit_paths(value, index),
         }
     }
+}
+
+fn edit_paths(value: &Value, index: usize) -> Vec<String> {
+    let mut paths = Vec::new();
+    let prefix = format!("/edits/{index}");
+    match value["op"].as_str() {
+        Some(op) => {
+            if let Some(schema) = super::edit_schema(op) {
+                mismatches(value, schema, &prefix, 0, &mut paths);
+            }
+        }
+        None => paths.push(child(&prefix, "op")),
+    }
+    paths
+}
+
+pub(crate) fn bounded_batch_findings(
+    first: &InputError,
+    remaining: impl Iterator<Item = (usize, Value)>,
+) -> Value {
+    const MAX_DETAILS: usize = 8;
+    let rows = std::iter::once((first.edit_index, first.paths.clone())).chain(
+        remaining
+            .map(|(index, value)| (index, edit_paths(&value, index)))
+            .filter(|(_, paths)| !paths.is_empty()),
+    );
+    let mut count = 0;
+    let mut details = Vec::new();
+    for (index, paths) in rows {
+        count += 1;
+        if details.len() < MAX_DETAILS {
+            details.push(serde_json::json!({"edit_index":index,"path":paths.first()}));
+        }
+    }
+    serde_json::json!({"finding_count":count,"findings":details,"omitted_findings":count-details.len()})
 }
 
 impl fmt::Display for InputError {

@@ -4874,3 +4874,29 @@ fn initialize_reports_unsupported_client_capability_version_without_project_acce
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn large_invalid_edit_batch_reports_total_and_bounded_initial_findings() {
+    let dir = temporary("bounded-invalid-edits");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let edits = vec![json!({"op":"move_component","id":"missing","rotation":0,"side":"top"}); 192];
+    let (reply, bytes) = client.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":0,"edits":edits}}),
+    );
+    assert_eq!(reply["isError"], true);
+    assert!(bytes < 4096, "{bytes}");
+    let error: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+    let batch = &error["details"]["batch_validation"];
+    assert_eq!(batch["finding_count"], 192);
+    assert_eq!(batch["omitted_findings"], 184);
+    let findings = batch["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 8);
+    for (index, finding) in findings.iter().enumerate() {
+        assert_eq!(finding["edit_index"], index);
+        assert_eq!(finding["path"], format!("/edits/{index}/at"));
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

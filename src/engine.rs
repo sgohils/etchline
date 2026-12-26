@@ -3225,7 +3225,8 @@ impl Engine {
         }
         let mut references = None;
         let mut clears = Vec::new();
-        for (index, change) in edits.into_iter().enumerate() {
+        let mut pending_edits = edits.into_iter().enumerate();
+        while let Some((index, change)) = pending_edits.next() {
             let report = if change["op"] == "use_part" {
                 edit_args(&change, index)
                     .and_then(|request| self.use_part(board, request))
@@ -3259,6 +3260,13 @@ impl Engine {
                     error.path = input.paths.first().cloned();
                     error.paths.clone_from(&input.paths);
                     error.details = input.details();
+                    if pending_edits.len() >= 8 {
+                        let batch = crate::mcp::diagnostics::bounded_batch_findings(
+                            input,
+                            &mut pending_edits,
+                        );
+                        error.details.get_or_insert_with(|| json!({}))["batch_validation"] = batch;
+                    }
                 }
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));
