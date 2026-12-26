@@ -1612,3 +1612,41 @@ with ZipFile("xray-evidence.zip") as evidence:
     assert json.loads(evidence.read("xray-outcome.json")) == report
 PYTHON
 ```
+
+## Limit a recall to units using the affected lot
+
+A recall scope lists each unit and the lots it consumed. Only units using
+the affected lot appear in the scope, and archived evidence preserves the
+source revision and outcome.
+
+```sh etchline-verify
+cat > recall.json <<'JSON'
+[
+  {"op":"set_recall_scope","id":"recall-1","record":{
+    "affected_lot":"lot-a",
+    "units":[
+      {"unit":"U1","lots":["lot-a","lot-b"]},
+      {"unit":"U2","lots":["lot-b"]},
+      {"unit":"U3","lots":["lot-a"]}
+    ]
+  }}
+]
+JSON
+etchline apply recall.etch 0 recall.json
+etchline tx recall.etch recall-scope 1 recall-1 lots-evidence.zip > recall-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("recall-report.json").read_text())
+assert report["scope_id"] == "recall-1"
+assert report["affected_lot"] == "lot-a"
+assert report["affected_units"] == ["U1", "U3"]
+assert report["affected_count"] == 2
+assert report["outcome"] == "recall_limited"
+with ZipFile("lots-evidence.zip") as evidence:
+    assert json.loads(evidence.read("lots-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("lots-outcome.json")) == report
+PYTHON
+```
