@@ -35,6 +35,17 @@ impl FailureFixture {
         !self.has_incidents()
     }
 
+    pub(crate) fn incident_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .incidents
+            .get(name)
+            .ok_or_else(|| format!("unknown incident {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"incident_id":name,"case_count":self.incidents.len(),
+            "inputs":record,"outcome":"case_recorded",
+        }))
+    }
+
     pub(crate) fn has_incidents(&self) -> bool {
         !self.incidents.is_empty()
     }

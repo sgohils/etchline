@@ -6091,6 +6091,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect a recorded incident and the total distinct cases in the revision.
+    pub fn incident_intake_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .failure_fixture
+            .incident_report(revision, name)
+    }
+
     /// Locate the signal and reference pads for a recorded voltage expectation.
     pub fn service_measurement_report(
         &self,
@@ -27475,6 +27482,32 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn repeated_incident_identifiers_keep_one_case() {
+        let mut project = incident_project("Intermittent status LED");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(incident_input(
+                        "Intermittent status LED after restart",
+                    ))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let old = project.incident_intake_report(1, "incident-1").unwrap();
+        let updated = project.incident_intake_report(2, "incident-1").unwrap();
+        assert_eq!(old["case_count"], 1);
+        assert_eq!(updated["case_count"], 1);
+        assert_eq!(updated["incident_id"], old["incident_id"]);
+        assert_eq!(old["inputs"]["summary"], "Intermittent status LED");
+        assert_eq!(
+            updated["inputs"]["summary"],
+            "Intermittent status LED after restart"
+        );
     }
 
     #[test]
