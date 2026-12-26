@@ -12441,3 +12441,78 @@ fn cli_repair_removal_sequences_are_isolated_across_projects() {
     assert_eq!(inspect_repair_removals(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn service_revision_applicability_evidence_relocates_with_input_revision_and_outcome() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let relocated = cli_path_workspace();
+    let path = workspace.join("service.etch");
+    with_project(&path,true,|project| {
+        project.apply(0,|board| {
+            let procedure = |unit_revision| json!({"op":"set_service_procedure","id":format!("replace-display-v{unit_revision}"),
+                "procedure":{"required_tools":["insulated-driver"],"steps":[format!("Service procedure for unit revision {unit_revision}")]}});
+            let applicability = |unit_revision| json!({"op":"set_service_revision_applicability","id":format!("display-procedure-v{unit_revision}"),
+                "applicability":{"owner_id":"assembly-main","unit_id":"display-module","unit_revision":unit_revision,
+                    "procedure_id":format!("replace-display-v{unit_revision}")}});
+            edit(board,serde_json::from_value(procedure(1))?,etchline::parts::get)?;
+            edit(board,serde_json::from_value(procedure(2))?,etchline::parts::get)?;
+            edit(board,serde_json::from_value(applicability(1))?,etchline::parts::get)?;
+            edit(board,serde_json::from_value(applicability(2))?,etchline::parts::get)?;
+            Ok(())
+        })
+    }).unwrap();
+    let expected_source: Value = serde_json::from_slice(
+        &std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("tx")
+            .arg(&path)
+            .args(["snapshot-identity", "1"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("service-evidence.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args([
+            "service-revision-applicability",
+            "1",
+            "assembly-main",
+            "display-module",
+            "1",
+        ])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = relocated.join("evidence-copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&relocated)
+        .unwrap();
+    let source: Value =
+        serde_json::from_slice(&fs::read(relocated.join("service-source.json")).unwrap()).unwrap();
+    let outcome: Value =
+        serde_json::from_slice(&fs::read(relocated.join("service-outcome.json")).unwrap()).unwrap();
+    let printed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(outcome, printed);
+    assert_eq!(outcome["revision"], source["revision"]);
+    assert_eq!(outcome["owner_id"], "assembly-main");
+    assert_eq!(outcome["unit_revision"], 1);
+    assert_eq!(outcome["procedure_id"], "replace-display-v1");
+    assert_eq!(outcome["outcome"], "matching_procedure_selected");
+    fs::remove_dir_all(relocated).unwrap();
+}

@@ -6056,6 +6056,34 @@ impl Project {
             .revision_applicability_report(revision, owner_id, unit_id, unit_revision)
     }
 
+    /// Export the selected service procedure and source snapshot as portable evidence.
+    pub fn export_service_revision_applicability(
+        &self,
+        revision: u64,
+        owner_id: &str,
+        unit_id: &str,
+        unit_revision: u32,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report =
+            self.service_revision_applicability_report(revision, owner_id, unit_id, unit_revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "service-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "service-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Locate the signal and reference pads for a recorded voltage expectation.
     pub fn service_measurement_report(
         &self,
