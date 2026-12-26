@@ -29690,6 +29690,22 @@ mod tests {
     }
 
     #[test]
+    fn reversed_independent_records_produce_stable_normalized_report() {
+        let records = [("comment-1", "NET-A"), ("comment-2", "NET-A")];
+        let first = returned_comment_project(&records)
+            .review_returned_comments(2)
+            .unwrap();
+        let reversed = returned_comment_project(&[records[1], records[0]])
+            .review_returned_comments(2)
+            .unwrap();
+        assert_eq!(first["findings"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&reversed).unwrap()
+        );
+    }
+
+    #[test]
     fn returned_comment_record_and_owner_survive_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-review-return-{}.etch",
