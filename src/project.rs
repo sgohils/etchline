@@ -24140,6 +24140,50 @@ mod tests {
     }
 
     #[test]
+    fn bridge_annotation_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = [
+                serde_json::json!({"op":"set_bridge_annotation","id":"bridge-1","record":{
+                    "package":"U1","first_ball":"A1","second_ball":"A2","resistance_m_ohm":150,
+                }}),
+                serde_json::json!({"op":"set_bridge_annotation","id":"bridge-2","record":{
+                    "package":"U1","first_ball":"B1","second_ball":"B2","resistance_m_ohm":220,
+                }}),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in records {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.bridge_annotation_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "bridge-1");
+            assert_eq!(report["findings"][1]["record_id"], "bridge-2");
+            assert_eq!(
+                report["findings"][0]["neighboring_balls"],
+                serde_json::json!(["A1", "A2"])
+            );
+            assert_eq!(
+                report["findings"][1]["neighboring_balls"],
+                serde_json::json!(["B1", "B2"])
+            );
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn bridge_annotation_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-bridge-annotation-{}.etch",
