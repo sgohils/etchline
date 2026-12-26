@@ -163,10 +163,23 @@ def preview_recovery(repo, roadmap, ledger, base, logs, evidence, tip=None):
     if subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor",
                        state["verified_tip"], candidate], capture_output=True).returncode:
         raise ValueError(f"candidate for item {item} does not follow the last receipt")
+    candidates = git(repo, "log", "--format=%s", f"{state['verified_tip']}..{candidate}").splitlines()
+    if candidates.count(subject) != 1:
+        raise ValueError(f"ambiguous recovery for item {item}: multiple commits match its subject")
     saved = json.loads(evidence.read_text(encoding="utf-8"))
     if (not isinstance(saved, dict) or saved.get("item") != item
             or saved.get("revision") != candidate or saved.get("status") != "verified"):
         raise ValueError(f"verification evidence does not identify item {item} at {candidate}")
+    paths = saved.get("paths")
+    if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+        raise ValueError(f"missing verification scope for item {item}")
+    names = subprocess.check_output(
+        ["git", "-C", str(repo), "diff-tree", "-m", "--no-commit-id", "--name-only", "-z",
+         "--no-renames", "-r", candidate], text=True, stderr=subprocess.PIPE,
+    )
+    scope = set(names.split("\0")) - {""}
+    if set(paths) != scope or len(paths) != len(scope):
+        raise ValueError(f"verification scope does not match commit for item {item}")
     checks = saved.get("checks")
     if not isinstance(checks, str) or not checks.strip() or any(c in checks for c in "\t\r\n"):
         raise ValueError(f"invalid verification check summary for item {item}")

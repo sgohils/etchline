@@ -45,3 +45,20 @@ class ReceiptRecoveryTests(unittest.TestCase):
         self.evidence.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "verification evidence does not identify item 2002"):
             self.preview()
+
+    def test_rejects_ambiguous_same_subject_commits_despite_one_log(self):
+        self.prepare_recovery()
+        duplicate = self.commit(self.subjects[2002])
+        data = json.loads(self.evidence.read_text(encoding="utf-8"))
+        data["revision"] = duplicate
+        self.evidence.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "ambiguous recovery for item 2002"):
+            self.preview()
+
+    def test_rejects_scope_mismatches_in_otherwise_valid_evidence(self):
+        self.prepare_recovery()
+        data = json.loads(self.evidence.read_text(encoding="utf-8"))
+        data["paths"] = ["docs/incorrect.md"]
+        self.evidence.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "verification scope does not match commit for item 2002"):
+            self.preview()
