@@ -133,6 +133,18 @@ impl FailureFixture {
         !self.attachments.is_empty()
     }
 
+    pub(crate) fn root_cause_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let cause = self
+            .root_causes
+            .get(name)
+            .ok_or_else(|| format!("unknown failure root cause {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision": revision, "root_cause_id": name, "incident_count": cause.incident_ids.len(),
+            "incident_ids": cause.incident_ids, "cause": cause.cause, "evidence": cause.evidence,
+            "owner_id": cause.owner_id, "outcome": "root_cause_linked",
+        }))
+    }
+
     pub(crate) fn has_root_causes(&self) -> bool {
         !self.root_causes.is_empty()
     }

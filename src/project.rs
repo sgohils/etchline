@@ -6125,6 +6125,17 @@ impl Project {
         }))
     }
 
+    /// Inspect a root cause and every incident record it explains.
+    pub fn failure_root_cause_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .failure_fixture
+            .root_cause_report(revision, name)
+    }
+
     /// Verify the saved attachment identity using an explicit evidence workspace.
     pub fn verify_failure_attachment(
         &self,
@@ -27759,6 +27770,33 @@ mod tests {
             "incident_ids":["incident-1"],"cause":cause,
             "evidence":"Continuity test found an open connector pin","owner_id":"engineer-7",
         }})
+    }
+
+    #[test]
+    fn one_root_cause_explains_multiple_incidents() {
+        let mut project = incident_project("Intermittent status LED");
+        let mut second = incident_input("Display resets during vibration");
+        second["id"] = serde_json::json!("incident-2");
+        project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(second)?, crate::parts::get)
+            })
+            .unwrap();
+        let mut input = root_cause_input("Loose shared ground at P2");
+        input["root_cause"]["incident_ids"] = serde_json::json!(["incident-1", "incident-2"]);
+        project
+            .apply(2, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        let report = project.failure_root_cause_report(3, "cause-1").unwrap();
+        assert_eq!(report["incident_count"], 2);
+        assert_eq!(
+            report["incident_ids"],
+            serde_json::json!(["incident-1", "incident-2"])
+        );
+        assert_eq!(report["cause"], "Loose shared ground at P2");
+        assert_eq!(report["outcome"], "root_cause_linked");
     }
 
     #[test]
