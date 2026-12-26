@@ -64,12 +64,14 @@ def preceding_phase_base(path, first_item):
     return final["revision"]
 
 
-def audit(repo, roadmap, ledger, base):
+def audit(repo, roadmap, ledger, base, tip=None):
     subjects = read_roadmap(roadmap)
     rows = read_ledger(ledger)
     if not rows:
         raise ValueError("receipt TSV has no results")
     previous = git(repo, "rev-parse", "--verify", base + "^{commit}")
+    if tip is not None:
+        tip = git(repo, "rev-parse", "--verify", tip + "^{commit}")
     for row in rows:
         item = int(row["item"])
         if item not in subjects or row["subject"] != subjects[item]:
@@ -81,6 +83,13 @@ def audit(repo, roadmap, ledger, base):
         result = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", previous, revision], capture_output=True)
         if previous == revision or result.returncode != 0:
             raise ValueError(f"revision for item {item} is not after the previous receipt")
+        if tip is not None:
+            within_tip = subprocess.run(
+                ["git", "-C", str(repo), "merge-base", "--is-ancestor", revision, tip],
+                capture_output=True,
+            )
+            if within_tip.returncode != 0:
+                raise ValueError(f"item {item} commit {revision} is outside selected tip {tip}")
         actual = git(repo, "show", "-s", "--format=%s", revision)
         if actual != row["subject"]:
             raise ValueError(
@@ -101,8 +110,8 @@ def _relative_file(root, relative):
     return path
 
 
-def export_index(repo, roadmap, ledger, base, destination):
-    rows = audit(repo, roadmap, ledger, base)
+def export_index(repo, roadmap, ledger, base, destination, tip=None):
+    rows = audit(repo, roadmap, ledger, base, tip)
     destination = Path(destination).resolve()
     if destination.exists():
         raise ValueError("index destination already exists")
@@ -159,6 +168,7 @@ def main():
         command_parser.add_argument("--repo", type=Path, default=Path("."))
         command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
         command_parser.add_argument("--ledger", type=Path, required=True)
+        command_parser.add_argument("--tip", help="reject receipts outside this commit’s history")
         base_options = command_parser.add_mutually_exclusive_group(required=True)
         base_options.add_argument("--base", help="commit before first receipt")
         base_options.add_argument("--previous-ledger", type=Path, help="audited preceding phase receipt TSV")
@@ -172,10 +182,10 @@ def main():
                 raise ValueError("roadmap has no items")
             args.base = preceding_phase_base(args.previous_ledger, min(subjects))
         if args.command == "audit":
-            rows = audit(args.repo, args.roadmap, args.ledger, args.base)
+            rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
             result = {"verified": True, "receipts": len(rows)}
         elif args.command == "export":
-            export_index(args.repo, args.roadmap, args.ledger, args.base, args.output)
+            export_index(args.repo, args.roadmap, args.ledger, args.base, args.output, args.tip)
             result = verify_index(args.output / "index.json")
         else:
             result = verify_index(args.index)

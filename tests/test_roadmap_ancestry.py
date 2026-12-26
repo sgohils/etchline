@@ -55,6 +55,17 @@ class AncestryTests(unittest.TestCase):
         self.ledger(ledger, [first, second])
         self.assertEqual(len(roadmap_audit.audit(repo, roadmap, ledger, base)), 2)
 
+    def test_rejects_a_receipt_on_an_unselected_branch(self):
+        temp, repo, roadmap, ledger, base, first, _, second = self.setup_case()
+        self.addCleanup(temp.cleanup)
+        self.ledger(ledger, [first, second])
+        git(repo, "checkout", "-qb", "other", first)
+        git(repo, "commit", "--allow-empty", "-qm", "chore(test): advance the other branch")
+        selected_tip = git(repo, "rev-parse", "HEAD")
+        with self.assertRaisesRegex(ValueError, "item 1999 commit .* is outside selected tip"):
+            roadmap_audit.audit(repo, roadmap, ledger, base, selected_tip)
+        self.assertEqual(len(roadmap_audit.audit(repo, roadmap, ledger, base, second)), 2)
+
     def test_rejects_swapped_commits(self):
         temp, repo, roadmap, ledger, base, first, fix, second = self.setup_case()
         self.addCleanup(temp.cleanup)
