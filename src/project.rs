@@ -6189,6 +6189,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Count completed cycle attempts separately from interruptions.
+    pub fn reliability_exposure_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .exposure_report(revision, name)
+    }
+
     /// Report the current active population and the cohort's authored withdrawals.
     pub fn reliability_cohort_report(
         &self,
@@ -28160,6 +28171,16 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn interrupted_cycles_add_no_completed_reliability_exposure() {
+        let project = reliability_exposure_project("interrupted");
+        let report = project.reliability_exposure_report(2, "run-a").unwrap();
+        assert_eq!(report["completed_cycles"], serde_json::json!(["cycle-1"]));
+        assert_eq!(report["interrupted_cycles"], serde_json::json!(["cycle-2"]));
+        assert_eq!(report["total_completed"], 1);
+        assert_eq!(report["inputs"]["unit_id"], "unit-a");
     }
 
     #[test]

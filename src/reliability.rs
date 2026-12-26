@@ -55,6 +55,25 @@ impl ReliabilityFixture {
         !self.cohorts.is_empty()
     }
 
+    pub(crate) fn exposure_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let exposure = self
+            .cycle_exposures
+            .get(name)
+            .ok_or_else(|| format!("unknown reliability cycle exposure {name:?}"))?;
+        let (completed, interrupted): (Vec<_>, Vec<_>) = exposure
+            .cycles
+            .iter()
+            .map(|(id, status)| (id, *status))
+            .partition(|(_, status)| *status == CycleStatus::Completed);
+        let completed: Vec<_> = completed.into_iter().map(|(id, _)| id).collect();
+        let interrupted: Vec<_> = interrupted.into_iter().map(|(id, _)| id).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"exposure_id":name,"inputs":exposure,
+            "completed_cycles":completed,"interrupted_cycles":interrupted,
+            "total_completed":completed.len(),"outcome":"exposure_counted",
+        }))
+    }
+
     pub(crate) fn has_cycle_exposures(&self) -> bool {
         !self.cycle_exposures.is_empty()
     }
