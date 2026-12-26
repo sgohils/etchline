@@ -96,3 +96,12 @@ class ProgressTests(unittest.TestCase):
             roadmap_audit.check_receipt_logs(self.root, rows)
         path.write_text("test result: ok. 1 passed; 0 failed\n", encoding="utf-8")
         roadmap_audit.check_receipt_logs(self.root, rows)
+
+    def test_report_identifies_unreceipted_head_and_last_verified_tip(self):
+        self.receipts([2001, 2002])
+        rows = roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+        with self.assertRaisesRegex(ValueError, f"HEAD {self.revisions[2003]} differs from verified receipt tip {self.revisions[2002]}"):
+            roadmap_audit.require_receipt_tip(self.root, rows)
+        self.receipts([2001, 2002, 2003])
+        rows = roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+        roadmap_audit.require_receipt_tip(self.root, rows)

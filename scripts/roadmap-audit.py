@@ -128,6 +128,13 @@ def check_receipt_logs(log_root, rows):
             raise ValueError(f"no completed verification for item {item}: {path}")
 
 
+def require_receipt_tip(repo, rows):
+    recorded = git(repo, "rev-parse", "--verify", rows[-1]["revision"] + "^{commit}")
+    head = git(repo, "rev-parse", "--verify", "HEAD")
+    if head != recorded:
+        raise ValueError(f"HEAD {head} differs from verified receipt tip {recorded}")
+
+
 def audit_counts(roadmap, rows):
     planned = len(read_roadmap(roadmap))
     return {"planned": planned, "verified_count": len(rows), "pending": planned - len(rows)}
@@ -207,6 +214,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
+    audit_parser.add_argument("--require-head", action="store_true", help="require HEAD to match the last receipt")
     audit_parser.add_argument("--logs", type=Path, help="check receipt logs in this directory")
     audit_parser.add_argument("--summary", action="store_true", help="include planned, verified and pending counts")
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
@@ -232,6 +240,8 @@ def main():
         if args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
             result = {"verified": True, "receipts": len(rows)}
+            if args.require_head:
+                require_receipt_tip(args.repo, rows)
             if args.logs is not None:
                 check_receipt_logs(args.logs, rows)
             if args.summary:
