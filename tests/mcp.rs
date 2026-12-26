@@ -4988,3 +4988,27 @@ fn wrong_revision_cursor_error_names_both_revisions_and_refresh_action() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn alternating_mcp_sessions_keep_matching_component_ids_project_local() {
+    let dir = temporary("session-project-isolation");
+    let mut first = mcp::Session::spawn(BIN, &dir.join("first.etch"), &dir.join("left"), None);
+    let mut second = mcp::Session::spawn(BIN, &dir.join("second.etch"), &dir.join("right"), None);
+    for (client, x) in [(&mut first, 5), (&mut second, 14)] {
+        let (reply, _) = client.tool("apply",json!({"revision":0,"edits":[
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[x,5],"rotation":0,"side":"top"}
+        ]}));
+        assert_eq!(reply["revision"], 1);
+    }
+    for _ in 0..3 {
+        let (left, _) = first.tool("inspect", json!({"view":"components","revision":1}));
+        let (right, _) = second.tool("inspect", json!({"view":"components","revision":1}));
+        assert_eq!(left["rows"][0]["reference"], "R1");
+        assert_eq!(right["rows"][0]["reference"], "R1");
+        assert_eq!(left["rows"][0]["at_um"], json!([5000, 5000]));
+        assert_eq!(right["rows"][0]["at_um"], json!([14000, 5000]));
+    }
+    first.close();
+    second.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
