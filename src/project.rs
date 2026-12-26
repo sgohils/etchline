@@ -28910,6 +28910,33 @@ mod tests {
     }
 
     #[test]
+    fn missing_rails_create_no_successful_connectivity_query() {
+        let mut project = connectivity_query_project("SUPPLY");
+        let before = project.connectivity_query_report(1, "rail-check").unwrap();
+        let mut input = connectivity_query_input("ALT");
+        input["query"]
+            .as_object_mut()
+            .unwrap()
+            .remove("rails")
+            .unwrap();
+        let failure = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            failure.to_string().contains("missing field `rails`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.connectivity_query_report(2, "rail-check").is_err());
+        assert_eq!(
+            project.connectivity_query_report(1, "rail-check").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn connectivity_query_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-connectivity-query-{}.etch",
