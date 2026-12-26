@@ -6381,6 +6381,46 @@ impl Project {
             .connectivity_report(board, revision, name)
     }
 
+    /// Resolve saved search provenance only against revisions in this project.
+    pub fn search_provenance_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let provenance = board
+            .project_search
+            .provenance
+            .get(name)
+            .ok_or_else(|| format!("unknown search provenance {name:?}"))?;
+        let source = self.snapshot_identity(provenance.source_revision)?;
+        let query_board = self.board(provenance.source_revision)?;
+        let saved = query_board
+            .project_search
+            .resistance_queries
+            .get(&provenance.query_id)
+            .ok_or_else(|| {
+                format!(
+                    "search provenance source revision {} has no query {:?}",
+                    provenance.source_revision, provenance.query_id
+                )
+            })?;
+        if serde_json::to_value(saved)? != provenance.query {
+            return Err(format!(
+                "search provenance {:?} does not match query {:?} at its source revision {}",
+                name, provenance.query_id, provenance.source_revision
+            )
+            .into());
+        }
+        let current = board
+            .project_search
+            .resistance_queries
+            .get(&provenance.query_id);
+        let stale = current != Some(saved);
+        Ok(serde_json::json!({
+            "revision":revision,"provenance_id":name,"source":source,
+            "source_revision":provenance.source_revision,"query_id":provenance.query_id,
+            "query":provenance.query,"owner_ids":provenance.owner_ids,
+            "stale":stale,"outcome":if stale {"stale_source_revision"} else {"current"},
+        }))
+    }
+
     /// Compare resistance values after exact integer conversion to milliohms.
     pub fn resistance_query_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -28865,6 +28905,38 @@ mod tests {
             report["hits"],
             serde_json::json!([{"reference":"R1","property":{"value":1000,"unit":"ohm"}}])
         );
+    }
+
+    #[test]
+    fn stale_search_result_identifies_its_source_revision() {
+        let mut project = resistance_query_project(1);
+        let provenance = serde_json::json!({"op":"set_search_provenance","id":"saved-search","provenance":{
+            "source_revision":1,"owner_ids":["owner-a"],"query_id":"pullup",
+            "query":resistance_query_input(1)["query"].clone()
+        }});
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(provenance)?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+            .apply(2, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(resistance_query_input(2))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let report = project.search_provenance_report(3, "saved-search").unwrap();
+        assert_eq!(report["stale"], true);
+        assert_eq!(report["source_revision"], 1);
+        assert_eq!(report["source"]["revision"], 1);
+        assert_eq!(report["outcome"], "stale_source_revision");
     }
 
     #[test]
