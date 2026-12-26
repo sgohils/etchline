@@ -5773,6 +5773,20 @@ impl Project {
             .attrition_allowance_report(revision, name)
     }
 
+    /// Compare attrition allowances across two revisions.
+    pub fn compare_attrition_allowances(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "allowance_id":name,
+            "old":self.attrition_allowance_report(old,name)?,
+            "new":self.attrition_allowance_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -25196,6 +25210,31 @@ mod tests {
         assert_eq!(exact["planned_units"], 41);
         assert_eq!(exact["rounded_up"], false);
         assert_eq!(exact["outcome"], "allowance_exact");
+    }
+
+    #[test]
+    fn attrition_comparison_exchanges_old_and_new_values() {
+        let mut project = attrition_project(50, 50);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(attrition_input(50, 100))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_attrition_allowances(1, 2, "allowance-1")
+            .unwrap();
+        let reverse = project
+            .compare_attrition_allowances(2, 1, "allowance-1")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["spare_units"], 3);
+        assert_eq!(forward["new"]["spare_units"], 5);
+        assert_eq!(forward["old"]["planned_units"], 53);
+        assert_eq!(forward["new"]["planned_units"], 55);
+        assert_eq!(forward["old"]["outcome"], "fractional_spare_rounded_up");
+        assert_eq!(forward["new"]["outcome"], "allowance_exact");
     }
 
     #[test]
