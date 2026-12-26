@@ -5805,6 +5805,29 @@ impl Project {
             .minimum_order_multiple_report(revision, name)
     }
 
+    /// Collect minimum order multiple decisions with explanatory findings.
+    pub fn minimum_order_multiple_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.inventory_fixture.multiple_ids() {
+            let report = board
+                .inventory_fixture
+                .minimum_order_multiple_report(revision, name)?;
+            findings.push(serde_json::json!({
+                "record_id":name,"item":report["item"],
+                "required_units":report["required_units"],
+                "order_units":report["order_units"],"outcome":report["outcome"],
+                "message":"A required quantity above a pack multiple rounds up to whole packs.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,

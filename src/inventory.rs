@@ -168,6 +168,10 @@ impl InventoryFixture {
         }))
     }
 
+    pub(crate) fn multiple_ids(&self) -> impl Iterator<Item = &str> {
+        self.multiples.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_multiples(&self) -> bool {
         !self.multiples.is_empty()
     }

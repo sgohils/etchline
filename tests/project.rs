@@ -12026,3 +12026,61 @@ fn cli_unit_conversion_is_isolated_across_projects() {
     assert_eq!(inspect_unit_conversion(&second), b);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_multiple_project(path: &std::path::Path, required_units: u32, pack_size: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_minimum_order_multiple","id":"multiple-1","record":{
+                "item":"part-a","required_units":required_units,"pack_size":pack_size,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn offline_minimum_order_multiple_finding_explains_the_rounding() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("inventory.etch");
+    write_multiple_project(&path, 11, 10);
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["minimum-order-multiple-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("multiple-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(&offline).unwrap()).unwrap();
+    let report = &review["reports"][0];
+    let finding = &review["findings"][0];
+    assert_eq!(finding["record_id"], report["multiple_id"]);
+    assert_eq!(finding["record_id"], "multiple-1");
+    assert_eq!(finding["item"], report["item"]);
+    assert_eq!(finding["item"], "part-a");
+    assert_eq!(finding["required_units"], 11);
+    assert_eq!(finding["order_units"], report["order_units"]);
+    assert_eq!(finding["order_units"], json!(20));
+    assert_eq!(report["packs"], 2);
+    assert_eq!(finding["outcome"], "rounded_to_pack_multiple");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("rounds up to whole packs")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
