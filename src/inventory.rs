@@ -179,6 +179,66 @@ impl InventoryFixture {
         !self.multiples.is_empty()
     }
 
+    pub(crate) fn shortage_dates_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .shortages
+            .get(name)
+            .ok_or_else(|| format!("unknown shortage dates {name:?}"))?;
+        let mut deliveries: Vec<&ShortageDelivery> = record.deliveries.iter().collect();
+        deliveries.sort_by(|left, right| {
+            (left.arrival_day, left.delivery.as_str())
+                .cmp(&(right.arrival_day, right.delivery.as_str()))
+        });
+        let mut jobs: Vec<&ShortageJob> = record.jobs.iter().collect();
+        jobs.sort_by(|left, right| {
+            (left.due_day, left.job.as_str()).cmp(&(right.due_day, right.job.as_str()))
+        });
+        let mut available = u64::from(record.on_hand);
+        let mut delivery_index = 0;
+        let mut schedule = Vec::new();
+        let mut short_jobs = Vec::new();
+        let mut total_shortfall: u64 = 0;
+        for job in jobs {
+            while delivery_index < deliveries.len()
+                && deliveries[delivery_index].arrival_day <= job.due_day
+            {
+                available += u64::from(deliveries[delivery_index].quantity);
+                delivery_index += 1;
+            }
+            let requested = u64::from(job.quantity);
+            let fulfilled = requested.min(available);
+            available -= fulfilled;
+            let shortfall = requested - fulfilled;
+            total_shortfall += shortfall;
+            let outcome = if fulfilled == requested {
+                "fulfilled"
+            } else if fulfilled == 0 {
+                "short"
+            } else {
+                "partial"
+            };
+            if shortfall > 0 {
+                short_jobs.push(job.job.as_str());
+            }
+            schedule.push(serde_json::json!({
+                "job":job.job,"due_day":job.due_day,
+                "required_units":job.quantity,"fulfilled_units":fulfilled,
+                "shortfall_units":shortfall,"outcome":outcome,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"shortage_id":name,"inputs":record,
+            "item":record.item,"on_hand":record.on_hand,"schedule":schedule,
+            "short_jobs":short_jobs,"shortfall_units":total_shortfall,
+            "available_after":available,
+            "outcome":if total_shortfall > 0 { "shortage_projected" } else { "no_shortage" },
+        }))
+    }
+
     pub(crate) fn has_shortages(&self) -> bool {
         !self.shortages.is_empty()
     }

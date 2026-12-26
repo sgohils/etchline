@@ -5835,6 +5835,13 @@ impl Project {
         }))
     }
 
+    /// Project job shortages from on-hand stock and delivery dates.
+    pub fn shortage_dates_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .shortage_dates_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -25480,6 +25487,30 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_late_delivery_leaves_an_earlier_job_short() {
+        let project = shortage_project();
+        let report = project.shortage_dates_report(1, "shortage-1").unwrap();
+        assert_eq!(report["item"], "part-a");
+        assert_eq!(report["on_hand"], 0);
+        assert_eq!(report["schedule"].as_array().unwrap().len(), 2);
+        assert_eq!(report["schedule"][0]["job"], "job-a");
+        assert_eq!(report["schedule"][0]["due_day"], 3);
+        assert_eq!(report["schedule"][0]["required_units"], 5);
+        assert_eq!(report["schedule"][0]["fulfilled_units"], 0);
+        assert_eq!(report["schedule"][0]["shortfall_units"], 5);
+        assert_eq!(report["schedule"][0]["outcome"], "short");
+        assert_eq!(report["schedule"][1]["job"], "job-b");
+        assert_eq!(report["schedule"][1]["due_day"], 6);
+        assert_eq!(report["schedule"][1]["fulfilled_units"], 5);
+        assert_eq!(report["schedule"][1]["shortfall_units"], 0);
+        assert_eq!(report["schedule"][1]["outcome"], "fulfilled");
+        assert_eq!(report["short_jobs"], serde_json::json!(["job-a"]));
+        assert_eq!(report["shortfall_units"], 5);
+        assert_eq!(report["available_after"], 5);
+        assert_eq!(report["outcome"], "shortage_projected");
     }
 
     #[test]
