@@ -12084,3 +12084,81 @@ fn offline_minimum_order_multiple_finding_explains_the_rounding() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn shortage_dates_archive_reopens_with_the_projected_shortage() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("inventory.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_shortage_dates","id":"shortage-1","record":{
+                "item":"part-a","on_hand":0,
+                "deliveries":[{"delivery":"delivery-1","arrival_day":5,"quantity":10}],
+                "jobs":[
+                    {"job":"job-a","due_day":3,"quantity":5},
+                    {"job":"job-b","due_day":6,"quantity":5},
+                ],
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+    let revision_output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        revision_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&revision_output.stderr)
+    );
+    let expected_source: Value = serde_json::from_slice(&revision_output.stdout).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("shortage.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["shortage-dates", "1", "shortage-1"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("inventory-source.json");
+    let report = read("inventory-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["shortage_id"], "shortage-1");
+    assert_eq!(report["item"], "part-a");
+    assert_eq!(report["short_jobs"], json!(["job-a"]));
+    assert_eq!(report["shortfall_units"], 5);
+    assert_eq!(report["outcome"], "shortage_projected");
+    assert_eq!(report["schedule"][0]["due_day"], 3);
+    assert_eq!(report["schedule"][0]["fulfilled_units"], 0);
+    assert_eq!(report["schedule"][1]["fulfilled_units"], 5);
+    fs::remove_dir_all(offline).unwrap();
+}

@@ -5842,6 +5842,31 @@ impl Project {
             .shortage_dates_report(revision, name)
     }
 
+    /// Publish a shortage projection with its source snapshot identity.
+    pub fn export_shortage_dates(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.shortage_dates_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "inventory-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "inventory-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
