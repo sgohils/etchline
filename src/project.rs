@@ -28323,6 +28323,41 @@ mod tests {
     }
 
     #[test]
+    fn missing_observation_end_hour_produces_no_new_risk_set() {
+        let mut project = reliability_observation_project(5);
+        let original = project
+            .reliability_observation_report(2, "long-run")
+            .unwrap();
+        let mut input = reliability_observation_input(6);
+        input["observations"]["units"]["unit-a"]
+            .as_object_mut()
+            .unwrap()
+            .remove("end_hour")
+            .unwrap();
+        let failure = project
+            .apply(2, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            failure.to_string().contains("missing field `end_hour`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(
+            project
+                .reliability_observation_report(3, "long-run")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .reliability_observation_report(2, "long-run")
+                .unwrap(),
+            original
+        );
+    }
+
+    #[test]
     fn reliability_observation_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-reliability-observations-{}.etch",
