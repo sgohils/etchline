@@ -6576,6 +6576,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Open an explicitly supplied historical project and record its replay read-only.
+    pub fn historical_replay_report(
+        &self,
+        revision: u64,
+        name: &str,
+        source: &Path,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .board(revision)?
+            .qualification
+            .historical_replay(name)?;
+        let before = fs::read(source)?;
+        let replayed = Self::read(source)?;
+        let unchanged = fs::read(source)? == before;
+        let matched = replayed.format == record.expected_format
+            && replayed.head() == record.expected_revision;
+        Ok(serde_json::json!({
+            "revision":revision,"replay_id":name,"owner_id":record.owner_id,"source_id":record.source_id,
+            "source_format":replayed.format,"source_revision":replayed.head(),
+            "source_snapshot":replayed.snapshot_identity(replayed.head())?,
+            "bytes_preserved":unchanged,
+            "outcome":if unchanged && matched {"historical_project_replayed"} else {"replay_mismatch"},
+        }))
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30514,6 +30539,26 @@ mod tests {
             inputs["historical_replays"]["replay"],
             historical_replay_input("legacy-board")["historical_replays"]
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn historical_replay_retains_the_exact_original_project_bytes() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-historical-input-{}.etch",
+            std::process::id()
+        ));
+        let mut source = serde_json::to_vec_pretty(&Project::default()).unwrap();
+        source.extend_from_slice(b"  \n");
+        fs::write(&path, &source).unwrap();
+        let report = historical_replay_project("legacy-board")
+            .historical_replay_report(1, "replay", &path)
+            .unwrap();
+        assert_eq!(report["source_format"], 1);
+        assert_eq!(report["source_revision"], 0);
+        assert_eq!(report["bytes_preserved"], true);
+        assert_eq!(report["outcome"], "historical_project_replayed");
+        assert_eq!(fs::read(&path).unwrap(), source);
         fs::remove_file(path).unwrap();
     }
 

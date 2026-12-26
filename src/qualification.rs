@@ -20,6 +20,12 @@ impl QualificationEvidence {
         !self.historical_replays.is_empty()
     }
 
+    pub(crate) fn historical_replay(&self, id: &str) -> Result<&HistoricalReplay> {
+        self.historical_replays
+            .get(id)
+            .ok_or_else(|| format!("unknown historical replay {id:?}").into())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.historical_replays {
             id(name)?;
