@@ -25388,6 +25388,44 @@ mod tests {
     }
 
     #[test]
+    fn minimum_order_multiple_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = [
+                serde_json::json!({"op":"set_minimum_order_multiple","id":"multiple-1","record":{
+                    "item":"part-a","required_units":11,"pack_size":10,
+                }}),
+                serde_json::json!({"op":"set_minimum_order_multiple","id":"multiple-2","record":{
+                    "item":"part-b","required_units":5,"pack_size":10,
+                }}),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in records {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.minimum_order_multiple_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "multiple-1");
+            assert_eq!(report["findings"][1]["record_id"], "multiple-2");
+            assert_eq!(report["findings"][0]["order_units"], 20);
+            assert_eq!(report["findings"][1]["order_units"], 10);
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn minimum_order_multiple_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-minimum-order-multiple-{}.etch",
