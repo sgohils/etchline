@@ -37,6 +37,18 @@ impl ReliabilityFixture {
         !self.has_cohorts()
     }
 
+    pub(crate) fn cohort_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let cohort = self
+            .cohorts
+            .get(name)
+            .ok_or_else(|| format!("unknown reliability cohort {name:?}"))?;
+        let active: Vec<_> = cohort.units.difference(&cohort.withdrawn).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"cohort_id":name,"inputs":cohort,
+            "active_count":active.len(),"active_units":active,"outcome":"population_resolved",
+        }))
+    }
+
     pub(crate) fn has_cohorts(&self) -> bool {
         !self.cohorts.is_empty()
     }

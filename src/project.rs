@@ -6182,6 +6182,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Report the current active population and the cohort's authored withdrawals.
+    pub fn reliability_cohort_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .cohort_report(revision, name)
+    }
+
     /// Report whether each required verification allows an incident to close.
     pub fn corrective_closure_report(
         &self,
@@ -28099,6 +28110,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn withdrawn_units_leave_the_active_reliability_population() {
+        let project = cohort_project(&["unit-b"]);
+        let report = project.reliability_cohort_report(1, "cohort-1").unwrap();
+        assert_eq!(
+            report["inputs"]["units"],
+            serde_json::json!(["unit-a", "unit-b"])
+        );
+        assert_eq!(report["inputs"]["withdrawn"], serde_json::json!(["unit-b"]));
+        assert_eq!(report["active_units"], serde_json::json!(["unit-a"]));
+        assert_eq!(report["active_count"], 1);
+        assert_eq!(report["outcome"], "population_resolved");
     }
 
     #[test]
