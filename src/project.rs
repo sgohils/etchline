@@ -30020,6 +30020,35 @@ mod tests {
     }
 
     #[test]
+    fn power_redesign_restores_results_after_undo_and_checkpoint_restore() {
+        let mut project = power_redesign_project();
+        update_power_redesign(&mut project);
+        project.checkpoint(2, "replacement".into()).unwrap();
+        project.undo(2).unwrap();
+        let mut undo = project
+            .power_redesign_report(project.head(), "main-power")
+            .unwrap();
+        undo["revision"] = 1.into();
+        assert_eq!(
+            undo,
+            power_redesign_project()
+                .power_redesign_report(1, "main-power")
+                .unwrap()
+        );
+        project.restore(project.head(), "replacement").unwrap();
+        let mut restored = project
+            .power_redesign_report(project.head(), "main-power")
+            .unwrap();
+        restored["revision"] = 2.into();
+        let mut fresh = power_redesign_project();
+        update_power_redesign(&mut fresh);
+        assert_eq!(
+            restored,
+            fresh.power_redesign_report(2, "main-power").unwrap()
+        );
+    }
+
+    #[test]
     fn disclosure_profile_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-supplier-quote-{}.etch",
