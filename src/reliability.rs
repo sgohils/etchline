@@ -80,6 +80,39 @@ impl ReliabilityFixture {
         !self.cycle_exposures.is_empty()
     }
 
+    pub(crate) fn observation_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let study = self
+            .observations
+            .get(name)
+            .ok_or_else(|| format!("unknown reliability observations {name:?}"))?;
+        let hour = study.evaluation_hour;
+        let at_risk: Vec<_> = study
+            .units
+            .iter()
+            .filter_map(|(unit, observation)| {
+                (observation.entry_hour..=observation.end_hour)
+                    .contains(&hour)
+                    .then_some(unit)
+            })
+            .collect();
+        let ending: BTreeMap<_, _> = study
+            .units
+            .iter()
+            .filter_map(|(unit, observation)| {
+                (observation.end_hour == hour).then_some((unit, observation.outcome))
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"observation_id":name,"inputs":study,"at_risk":at_risk,
+            "at_risk_count":at_risk.len(),"ending_this_hour":ending,
+            "risk_set_timing":"before_exits","outcome":"risk_set_resolved",
+        }))
+    }
+
     pub(crate) fn has_observations(&self) -> bool {
         !self.observations.is_empty()
     }

@@ -6196,6 +6196,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the risk set just before observations ending at the evaluation hour.
+    pub fn reliability_observation_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .observation_report(revision, name)
+    }
+
     /// Count completed cycle attempts separately from interruptions.
     pub fn reliability_exposure_report(
         &self,
@@ -28249,6 +28260,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_surviving_sample_stays_at_risk_until_its_withdrawal() {
+        for (hour, count) in [(4, 2), (5, 2), (6, 1)] {
+            let report = reliability_observation_project(hour)
+                .reliability_observation_report(2, "long-run")
+                .unwrap();
+            assert_eq!(report["at_risk_count"], count);
+            if hour == 5 {
+                assert_eq!(report["ending_this_hour"]["unit-a"], "withdrawn");
+            }
+            if hour == 6 {
+                assert_eq!(report["at_risk"], serde_json::json!(["unit-b"]));
+            }
+        }
     }
 
     #[test]
