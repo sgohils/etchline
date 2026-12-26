@@ -5472,6 +5472,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve a package's hidden joint inventory for X-ray inspection.
+    pub fn joint_inventory_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .xray_fixture
+            .joint_inventory_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23751,6 +23758,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_populated_bga_contributes_every_declared_ball() {
+        let project = joint_project(4, 2);
+        let report = project.joint_inventory_report(1, "joints-1").unwrap();
+        assert_eq!(report["package"], "U1");
+        assert_eq!(report["package_type"], "bga");
+        assert_eq!(report["declared_balls"], 4);
+        assert_eq!(report["visible_balls"], 2);
+        assert_eq!(report["hidden_balls"], 2);
+        let balls = report["balls"].as_array().unwrap();
+        assert_eq!(balls.len(), 4);
+        assert_eq!(balls[0], "U1-1");
+        assert_eq!(balls[3], "U1-4");
+        assert_eq!(report["outcome"], "hidden_joints_inventoried");
+        let visible = joint_project(4, 4);
+        let accepted = visible.joint_inventory_report(1, "joints-1").unwrap();
+        assert_eq!(accepted["hidden_balls"], 0);
+        assert_eq!(accepted["outcome"], "all_joints_visible");
     }
 
     #[test]

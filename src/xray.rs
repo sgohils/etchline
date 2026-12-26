@@ -42,6 +42,28 @@ impl XrayFixture {
         !self.has_joint_inventories()
     }
 
+    pub(crate) fn joint_inventory_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .joint_inventories
+            .get(name)
+            .ok_or_else(|| format!("unknown hidden joint inventory {name:?}"))?;
+        let hidden = record.declared_balls - record.visible_balls;
+        let balls: Vec<String> = (1..=record.declared_balls)
+            .map(|ball| format!("{}-{ball}", record.package))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"inventory_id":name,"inputs":record,
+            "package":record.package,"package_type":record.package_type,
+            "declared_balls":record.declared_balls,"visible_balls":record.visible_balls,
+            "hidden_balls":hidden,"balls":balls,
+            "outcome":if hidden > 0 { "hidden_joints_inventoried" } else { "all_joints_visible" },
+        }))
+    }
+
     pub(crate) fn has_joint_inventories(&self) -> bool {
         !self.joint_inventories.is_empty()
     }
