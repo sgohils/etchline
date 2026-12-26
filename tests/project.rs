@@ -13491,3 +13491,52 @@ fn stale_native_write_reports_both_expected_and_actual_revisions() {
     assert_eq!(diagnostic["message"], "Retry with the current revision.");
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn only_one_concurrent_native_edit_from_the_same_base_commits() {
+    use serde_json::json;
+    use std::sync::Barrier;
+    let directory = cli_path_workspace();
+    let path = directory.join("concurrent-native.etch");
+    with_project(&path, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let barrier = Barrier::new(2);
+    let run = |width| {
+        let engine = Engine::new(&path, None);
+        barrier.wait();
+        engine
+            .call(
+                "apply",
+                json!({
+                    "revision":1,
+                    "edits":[{"op":"dfm_rules","rules":{"minimum_paste_web_mm":width}}]
+                }),
+            )
+            .map_err(|error| serde_json::from_str::<serde_json::Value>(&error.to_string()).unwrap())
+    };
+    let results = std::thread::scope(|scope| {
+        let a = scope.spawn(|| run(0.2));
+        let b = scope.spawn(|| run(0.3));
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    let committed: Vec<_> = results
+        .iter()
+        .filter_map(|result| result.as_ref().ok())
+        .collect();
+    assert_eq!(committed.len(), 1);
+    assert_eq!(committed[0]["revision"], 2);
+    let stale = results
+        .iter()
+        .find_map(|result| result.as_ref().err())
+        .unwrap();
+    assert_eq!(stale["code"], "stale_revision");
+    assert_eq!(stale["current_revision"], 2);
+    assert_eq!(stale["expected_revision"], 1);
+    with_project(&path, false, |project| {
+        assert_eq!(project.head(), 2);
+        let value = project.board(2)?.dfm_rules.minimum_paste_web_um;
+        assert!(matches!(value, Some(200 | 300)));
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(directory).unwrap();
+}
