@@ -26825,6 +26825,36 @@ mod tests {
     }
 
     #[test]
+    fn service_symptom_tree_follows_undo_and_checkpoint_restore() {
+        let mut project = service_symptom_tree_project("supply-check");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_symptom_tree_input("seat-check"))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "updated-diagnostics".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "updated-diagnostics").unwrap();
+        for (revision, step) in [(undone, "supply-check"), (project.head(), "seat-check")] {
+            let mut expected = service_symptom_tree_project(step)
+                .service_symptom_tree_report(1, "power-diagnostics")
+                .unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .service_symptom_tree_report(revision, "power-diagnostics")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn service_symptom_tree_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-service-symptoms-{}.etch",
