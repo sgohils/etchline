@@ -66,6 +66,49 @@ impl QualificationEvidence {
         !self.solver_comparisons.is_empty()
     }
 
+    pub(crate) fn factory_handoff_report(
+        &self,
+        revision: u64,
+        name: &str,
+        root: &std::path::Path,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        use std::{fs, io::ErrorKind};
+        let record = self
+            .factory_handoffs
+            .get(name)
+            .ok_or_else(|| format!("unknown factory handoff {name:?}"))?;
+        let root = fs::canonicalize(root)?;
+        if !root.is_dir() {
+            return Err("factory handoff workspace must be a directory".into());
+        }
+        let mut files = Vec::new();
+        let mut complete = true;
+        for (relative, expected_size) in &record.required_files {
+            let (actual_size, outcome) = match fs::canonicalize(root.join(relative)) {
+                Ok(path) if !path.starts_with(&root) => (None, "outside_workspace"),
+                Ok(path) => {
+                    let metadata = fs::metadata(path)?;
+                    if !metadata.is_file() {
+                        (None, "not_regular_file")
+                    } else if metadata.len() != *expected_size {
+                        (Some(metadata.len()), "size_mismatch")
+                    } else {
+                        (Some(metadata.len()), "resolved")
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => (None, "missing"),
+                Err(error) => return Err(error.into()),
+            };
+            complete &= outcome == "resolved";
+            files.push(json!({"path":relative,"expected_size":expected_size,"actual_size":actual_size,"outcome":outcome}));
+        }
+        Ok(json!({
+            "revision":revision,"handoff_id":name,"owner_id":record.owner_id,"files":files,
+            "outcome":if complete {"station_inputs_resolved"} else {"station_inputs_incomplete"},
+        }))
+    }
+
     pub(crate) fn has_factory_handoffs(&self) -> bool {
         !self.factory_handoffs.is_empty()
     }

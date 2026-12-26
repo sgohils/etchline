@@ -6674,6 +6674,18 @@ impl Project {
         }))
     }
 
+    /// Replay a factory input manifest in a detached workspace using declared file sizes.
+    pub fn factory_handoff_report(
+        &self,
+        revision: u64,
+        name: &str,
+        root: &Path,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .qualification
+            .factory_handoff_report(revision, name, root)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30898,6 +30910,30 @@ mod tests {
             input["factory_handoffs"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn detached_factory_station_resolves_every_declared_input() {
+        let root =
+            std::env::temp_dir().join(format!("etchline-factory-station-{}", std::process::id()));
+        fs::create_dir_all(root.join("inputs")).unwrap();
+        fs::write(root.join("inputs/config.json"), b"{}").unwrap();
+        let project = factory_handoff_project(vec![factory_handoff_input(
+            "station",
+            serde_json::json!({
+                "inputs/config.json":2,"station.csv":5,
+            }),
+        )]);
+        let missing = project.factory_handoff_report(1, "station", &root).unwrap();
+        assert_eq!(missing["files"][1]["outcome"], "missing");
+        assert_eq!(missing["outcome"], "station_inputs_incomplete");
+        fs::write(root.join("station.csv"), b"a,b,c").unwrap();
+        let report = project.factory_handoff_report(1, "station", &root).unwrap();
+        assert_eq!(report["outcome"], "station_inputs_resolved");
+        assert_eq!(report["files"].as_array().unwrap().len(), 2);
+        assert_eq!(report["files"][0]["path"], "inputs/config.json");
+        assert_eq!(report["files"][1]["path"], "station.csv");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
