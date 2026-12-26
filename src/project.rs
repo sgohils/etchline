@@ -24019,6 +24019,30 @@ mod tests {
     }
 
     #[test]
+    fn missing_void_fraction_input_leaves_the_project_unchanged() {
+        let mut project = void_project(100, 25);
+        let before = project.void_fraction_report(1, "void-1").unwrap();
+        let mut input = void_input(100, 10);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("void_area_mm2")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `void_area_mm2`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.void_fraction_report(2, "void-1").is_err());
+        assert_eq!(project.void_fraction_report(1, "void-1").unwrap(), before);
+    }
+
+    #[test]
     fn void_fraction_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-void-fraction-{}.etch",
