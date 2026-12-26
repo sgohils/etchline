@@ -1936,3 +1936,39 @@ assert inputs["query"]["expected"] == {"value": 1, "unit": "kiloohm"}
 assert outcome == result
 PYTHON
 ```
+
+
+## Audit approved drawings before distribution
+
+A disclosure audit compares recorded member names with the drawing files
+allowed by the selected profile. Missing, unexpected, or duplicate names
+block the audit. The evidence archive is for internal review and records
+the original project snapshot and the audit result.
+
+```sh etchline-verify
+cat > audit.json <<'JSON'
+[
+  {"op":"set_disclosure_profile","id":"supplier-profile","record":{
+    "recipient":"supplier-a","approved_layers":["top"]
+  }},
+  {"op":"set_disclosure_audit","id":"preflight","audit":{
+    "profile_id":"supplier-profile","observed_members":["drawing-L1.gbr","private-model.step"]
+  }}
+]
+JSON
+etchline apply review.etch 0 audit.json
+etchline tx review.etch disclosure-audit 1 preflight evidence.zip > audit-result.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("audit-result.json").read_text())
+assert report["expected_members"] == ["drawing-L1.gbr"]
+assert report["unexpected_members"] == ["private-model.step"]
+assert report["outcome"] == "distribution_blocked"
+with ZipFile("evidence.zip") as archive:
+    assert json.loads(archive.read("disclosure-source.json"))["revision"] == 1
+    assert json.loads(archive.read("disclosure-outcome.json")) == report
+PYTHON
+```
