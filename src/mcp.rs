@@ -958,6 +958,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","redaction"]),
+        edit("set_returned_review_comment",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["map_id","owner_id","alias","comment"],"properties":{
+                    "map_id":name,"owner_id":name,"alias":name,
+                    "comment":{"type":"string","minLength":1,"maxLength":2000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

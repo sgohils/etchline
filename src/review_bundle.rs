@@ -13,6 +13,8 @@ pub struct ReviewBundle {
     pseudonym_maps: BTreeMap<String, PseudonymMap>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attachment_redactions: BTreeMap<String, AttachmentRedaction>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    returned_comments: BTreeMap<String, ReturnedComment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -44,7 +46,10 @@ impl DisclosureProfile {
 
 impl ReviewBundle {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_profiles() && !self.has_pseudonym_maps() && !self.has_attachment_redactions()
+        !self.has_profiles()
+            && !self.has_pseudonym_maps()
+            && !self.has_attachment_redactions()
+            && !self.has_return_maps()
     }
 
     pub(crate) fn pseudonym_report(
@@ -165,10 +170,18 @@ impl ReviewBundle {
         !self.attachment_redactions.is_empty()
     }
 
+    pub(crate) fn has_return_maps(&self) -> bool {
+        !self.returned_comments.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.pseudonym_maps {
             id(name)?;
             map.validate(board, name)?;
+        }
+        for (name, record) in &self.returned_comments {
+            id(name)?;
+            record.validate(self)?;
         }
         for (name, redaction) in &self.attachment_redactions {
             id(name)?;
@@ -292,6 +305,49 @@ impl SetAttachmentRedaction {
             .review_bundle
             .attachment_redactions
             .insert(self.id, self.redaction);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReturnedComment {
+    map_id: String,
+    owner_id: String,
+    alias: String,
+    comment: String,
+}
+
+impl ReturnedComment {
+    fn validate(&self, bundle: &ReviewBundle) -> Result<()> {
+        id(&self.owner_id)?;
+        id(&self.alias)?;
+        if !bundle.pseudonym_maps.contains_key(&self.map_id) {
+            return Err(format!("unknown returned-comment pseudonym map {:?}", self.map_id).into());
+        }
+        if !(1..=2000).contains(&self.comment.len()) || self.comment.chars().any(char::is_control) {
+            return Err("returned comment must contain 1 to 2000 printable bytes".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record an offline review comment and the exact map used by its author.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReturnedReviewComment {
+    id: String,
+    record: ReturnedComment,
+}
+
+impl SetReturnedReviewComment {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.review_bundle)?;
+        board
+            .review_bundle
+            .returned_comments
+            .insert(self.id, self.record);
         Ok(())
     }
 }

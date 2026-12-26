@@ -301,6 +301,7 @@ const SEARCH_PROVENANCE_FORMAT: u32 = 280;
 const REVIEW_DISCLOSURE_FORMAT: u32 = 281;
 const REVIEW_PSEUDONYM_FORMAT: u32 = 282;
 const REVIEW_REDACTION_FORMAT: u32 = 283;
+const REVIEW_RETURN_MAP_FORMAT: u32 = 284;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -640,6 +641,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REVIEW_DISCLOSURE_FORMAT
             | REVIEW_PSEUDONYM_FORMAT
             | REVIEW_REDACTION_FORMAT
+            | REVIEW_RETURN_MAP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -662,7 +664,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 281] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 282] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1146,6 +1148,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 281] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REVIEW_RETURN_MAP_FORMAT,
+            "review_return_maps",
+            board.review_bundle.has_return_maps(),
         ),
         (
             REVIEW_REDACTION_FORMAT,
@@ -8994,6 +9001,7 @@ impl Project {
                 | REVIEW_DISCLOSURE_FORMAT
                 | REVIEW_PSEUDONYM_FORMAT
                 | REVIEW_REDACTION_FORMAT
+                | REVIEW_RETURN_MAP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9293,6 +9301,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REVIEW_RETURN_MAP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.review_bundle.has_return_maps())
+        {
+            return Err("review return maps require Etchline project format 284".into());
         }
         if project.format < REVIEW_REDACTION_FORMAT
             && project
@@ -29600,6 +29616,48 @@ mod tests {
         assert_eq!(
             inputs["attachment_redactions"]["case-model"],
             input["redaction"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn returned_comment_input(id: &str, alias: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_returned_review_comment","id":id,"record":{
+            "map_id":"supplier-aliases","owner_id":"supplier-reviewer","alias":alias,
+            "comment":"Check the copper connection",
+        }})
+    }
+
+    fn returned_comment_project(records: &[(&str, &str)]) -> Project {
+        let mut project = review_pseudonym_project("NET-A");
+        project
+            .apply(1, |board| {
+                for (id, alias) in records {
+                    crate::model::edit(
+                        board,
+                        serde_json::from_value(returned_comment_input(id, alias))?,
+                        crate::parts::get,
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn returned_comment_record_and_owner_survive_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-review-return-{}.etch",
+            std::process::id()
+        ));
+        let project = returned_comment_project(&[("comment-1", "NET-A")]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REVIEW_RETURN_MAP_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().review_bundle).unwrap();
+        assert_eq!(
+            inputs["returned_comments"]["comment-1"],
+            returned_comment_input("comment-1", "NET-A")["record"]
         );
         fs::remove_file(path).unwrap();
     }
