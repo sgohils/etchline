@@ -5783,6 +5783,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Convert integer minor units using the captured ratio and round half up.
+    pub fn currency_snapshot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .sourcing_fixture
+            .currency_report(revision, name)
+    }
+
     /// Select the highest eligible quantity tier from the saved scenario.
     pub fn quantity_price_break_report(
         &self,
@@ -25742,6 +25749,23 @@ mod tests {
         project.apply(project.head(), |board| {
             crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
         })
+    }
+
+    #[test]
+    fn a_frozen_currency_conversion_survives_later_rates() {
+        let mut project = Project::default();
+        apply_currency_snapshot(&mut project, currency_snapshot_input("initial", 3)).unwrap();
+        let expected = project.currency_snapshot_report(1, "initial").unwrap();
+        apply_currency_snapshot(&mut project, currency_snapshot_input("revised", 5)).unwrap();
+        let original = project.currency_snapshot_report(2, "initial").unwrap();
+        let revised = project.currency_snapshot_report(2, "revised").unwrap();
+        assert_eq!(original["target_minor"], 75);
+        assert_eq!(original["inputs"], expected["inputs"]);
+        assert_eq!(revised["target_minor"], 125);
+        assert!(
+            apply_currency_snapshot(&mut project, currency_snapshot_input("initial", 5)).is_err()
+        );
+        assert_eq!(project.head(), 2);
     }
 
     #[test]

@@ -94,6 +94,20 @@ impl SourcingFixture {
         !self.price_breaks.is_empty()
     }
 
+    pub(crate) fn currency_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let snapshot = self
+            .currency_snapshots
+            .get(name)
+            .ok_or_else(|| format!("unknown currency snapshot {name:?}"))?;
+        let denominator = u64::from(snapshot.denominator);
+        let scaled = u64::from(snapshot.source_minor) * u64::from(snapshot.numerator);
+        let converted = (scaled + denominator / 2) / denominator;
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":name,"inputs":snapshot,
+            "target_minor":converted,"rounding":"nearest_half_up","outcome":"converted",
+        }))
+    }
+
     pub(crate) fn has_currency_snapshots(&self) -> bool {
         !self.currency_snapshots.is_empty()
     }
