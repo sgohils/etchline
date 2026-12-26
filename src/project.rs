@@ -263,6 +263,7 @@ const LOTS_SUPPLIER_FORMAT: u32 = 241;
 const LOTS_REEL_SPLIT_FORMAT: u32 = 242;
 const LOTS_GENEALOGY_FORMAT: u32 = 243;
 const LOTS_QUARANTINE_FORMAT: u32 = 244;
+const LOTS_RECALL_FORMAT: u32 = 245;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -562,6 +563,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LOTS_REEL_SPLIT_FORMAT
             | LOTS_GENEALOGY_FORMAT
             | LOTS_QUARANTINE_FORMAT
+            | LOTS_RECALL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -584,7 +586,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 242] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 243] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -888,6 +890,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 242] {
             LOTS_QUARANTINE_FORMAT,
             "lots_lot_quarantine",
             board.lots_fixture.has_quarantines(),
+        ),
+        (
+            LOTS_RECALL_FORMAT,
+            "lots_recall_scope",
+            board.lots_fixture.has_recall_scopes(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7826,6 +7833,7 @@ impl Project {
                 | LOTS_REEL_SPLIT_FORMAT
                 | LOTS_GENEALOGY_FORMAT
                 | LOTS_QUARANTINE_FORMAT
+                | LOTS_RECALL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8117,6 +8125,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LOTS_RECALL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_recall_scopes())
+        {
+            return Err("lots recall scope requires Etchline project format 245".into());
         }
         if project.format < LOTS_QUARANTINE_FORMAT
             && project
@@ -24819,6 +24835,51 @@ mod tests {
             "job-200"
         );
         assert_eq!(inputs["quarantines"]["quarantine-1"]["blocked"], true);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn recall_input(affected_lot: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_recall_scope","id":"recall-1","record":{
+            "affected_lot":affected_lot,
+            "units":[
+                {"unit":"U1","lots":["lot-a","lot-b"]},
+                {"unit":"U2","lots":["lot-b"]},
+                {"unit":"U3","lots":["lot-a"]},
+            ],
+        }})
+    }
+
+    fn recall_project(affected_lot: &str) -> Project {
+        let input = recall_input(affected_lot);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn recall_scope_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-recall-scope-{}.etch", std::process::id()));
+        let input = recall_input("lot-a");
+        let project = recall_project("lot-a");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LOTS_RECALL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lots_fixture).unwrap();
+        assert_eq!(inputs["recall_scopes"]["recall-1"], input["record"]);
+        assert_eq!(inputs["recall_scopes"]["recall-1"]["affected_lot"], "lot-a");
+        assert_eq!(
+            inputs["recall_scopes"]["recall-1"]["units"][0]["lots"][0],
+            "lot-a"
+        );
+        assert_eq!(
+            inputs["recall_scopes"]["recall-1"]["units"][2]["unit"],
+            "U3"
+        );
         fs::remove_file(path).unwrap();
     }
 

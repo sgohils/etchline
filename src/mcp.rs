@@ -845,6 +845,20 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_recall_scope",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["affected_lot","units"],"properties":{
+                    "affected_lot":name,
+                    "units":{"type":"array","minItems":1,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["unit","lots"],"properties":{
+                            "unit":name,
+                            "lots":{"type":"array","minItems":1,"items":name}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_lot_quarantine",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["reel","requested_job","blocked"],"properties":{

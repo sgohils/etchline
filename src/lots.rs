@@ -15,6 +15,8 @@ pub struct LotsFixture {
     genealogies: BTreeMap<String, PlacementGenealogy>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     quarantines: BTreeMap<String, LotQuarantine>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    recall_scopes: BTreeMap<String, RecallScope>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -46,6 +48,7 @@ impl LotsFixture {
             && !self.has_reel_splits()
             && !self.has_genealogies()
             && !self.has_quarantines()
+            && !self.has_recall_scopes()
     }
 
     pub(crate) fn supplier_lot_report(
@@ -148,6 +151,10 @@ impl LotsFixture {
         !self.quarantines.is_empty()
     }
 
+    pub(crate) fn has_recall_scopes(&self) -> bool {
+        !self.recall_scopes.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.supplier_lots {
             id(name)?;
@@ -162,6 +169,10 @@ impl LotsFixture {
             record.validate()?;
         }
         for (name, record) in &self.quarantines {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.recall_scopes {
             id(name)?;
             record.validate()?;
         }
@@ -314,6 +325,59 @@ impl SetLotQuarantine {
         id(&self.id)?;
         self.record.validate()?;
         board.lots_fixture.quarantines.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RecallUnit {
+    unit: String,
+    lots: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RecallScope {
+    affected_lot: String,
+    units: Vec<RecallUnit>,
+}
+
+impl RecallScope {
+    fn validate(&self) -> Result<()> {
+        id(&self.affected_lot)?;
+        if self.units.is_empty() {
+            return Err("recall scope requires at least one unit".into());
+        }
+        for unit in &self.units {
+            id(&unit.unit)?;
+            if unit.lots.is_empty() {
+                return Err("recall scope unit must list at least one lot".into());
+            }
+            for lot in &unit.lots {
+                id(lot)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record a recall scope mapping units to the lots they consumed.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetRecallScope {
+    id: String,
+    record: RecallScope,
+}
+
+impl SetRecallScope {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .lots_fixture
+            .recall_scopes
+            .insert(self.id, self.record);
         Ok(())
     }
 }
