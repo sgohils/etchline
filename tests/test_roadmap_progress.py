@@ -86,3 +86,13 @@ class ProgressTests(unittest.TestCase):
         first.write_text("test result: ok. 1 passed; 0 failed\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "missing verification log for item 2002: .*etchline-roadmap-2002.log"):
             roadmap_audit.check_receipt_logs(self.root, rows)
+
+    def test_truncated_rust_log_does_not_count_as_completed(self):
+        self.receipts([2001])
+        rows = roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+        path = self.root / "etchline-roadmap-2001.log"
+        path.write_text("running 1 test\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "no completed verification for item 2001"):
+            roadmap_audit.check_receipt_logs(self.root, rows)
+        path.write_text("test result: ok. 1 passed; 0 failed\n", encoding="utf-8")
+        roadmap_audit.check_receipt_logs(self.root, rows)

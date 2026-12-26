@@ -109,12 +109,23 @@ def audit(repo, roadmap, ledger, base, tip=None):
     return rows
 
 
+COMPLETED_LOG_MARKERS = (
+    r"(?m)^test result: ok\. [1-9][0-9]* passed; 0 failed",
+    r"(?m)^Ran [1-9][0-9]* tests? in [^\n]+\n\nOK$",
+    r"(?m)^Validated [1-9][0-9]* consecutive roadmap items from [0-9]+ through [0-9]+\.$",
+)
+
+
 def check_receipt_logs(log_root, rows):
     for row in rows:
         item = int(row["item"])
         path = log_root / f"etchline-roadmap-{item}.log"
         if not path.is_file():
             raise ValueError(f"missing verification log for item {item}: {path}")
+
+        report = path.read_text(encoding="utf-8")
+        if not any(re.search(pattern, report) for pattern in COMPLETED_LOG_MARKERS):
+            raise ValueError(f"no completed verification for item {item}: {path}")
 
 
 def audit_counts(roadmap, rows):
