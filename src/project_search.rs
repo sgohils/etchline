@@ -10,7 +10,9 @@ pub struct ProjectSearch {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     indexes: BTreeMap<String, ReferenceIndex>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    resistance_queries: BTreeMap<String, ResistanceQuery>,
+    pub(crate) resistance_queries: BTreeMap<String, ResistanceQuery>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) provenance: BTreeMap<String, SearchProvenance>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     connectivity_queries: BTreeMap<String, ConnectivityQuery>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -57,6 +59,7 @@ impl ProjectSearch {
             && !self.has_resistance_queries()
             && !self.has_connectivity_queries()
             && !self.has_saved_queries()
+            && !self.has_provenance()
     }
 
     pub(crate) fn reference_index_report(
@@ -110,6 +113,10 @@ impl ProjectSearch {
             "revision":revision,"query_id":name,"inputs":query,"expected_milliohms":expected,
             "hits":hits,"outcome":"search_resolved",
         }))
+    }
+
+    pub(crate) fn has_provenance(&self) -> bool {
+        !self.provenance.is_empty()
     }
 
     pub(crate) fn has_resistance_queries(&self) -> bool {
@@ -230,6 +237,10 @@ impl ProjectSearch {
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (name, provenance) in &self.provenance {
+            id(name)?;
+            provenance.validate()?;
+        }
         for (name, query) in &self.resistance_queries {
             id(name)?;
             query.validate()?;
@@ -284,7 +295,7 @@ struct Resistance {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ResistanceQuery {
+pub(crate) struct ResistanceQuery {
     expected: Resistance,
     candidates: BTreeMap<String, Resistance>,
 }
@@ -297,6 +308,52 @@ impl ResistanceQuery {
         for candidate in self.candidates.keys() {
             id(candidate)?;
         }
+        Ok(())
+    }
+}
+
+/// Provenance recorded beside a saved project-local search.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SearchProvenance {
+    pub(crate) source_revision: u64,
+    pub(crate) owner_ids: BTreeSet<String>,
+    pub(crate) query_id: String,
+    pub(crate) query: serde_json::Value,
+}
+
+impl SearchProvenance {
+    fn validate(&self) -> Result<()> {
+        id(&self.query_id)?;
+        if self.owner_ids.is_empty() || self.owner_ids.len() > 64 {
+            return Err("search provenance requires 1 to 64 owner IDs".into());
+        }
+        for owner in &self.owner_ids {
+            id(owner)?;
+        }
+        if !self.query.is_object() {
+            return Err("search provenance query must be an object".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save the complete provenance for a query in this local project.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSearchProvenance {
+    id: String,
+    provenance: SearchProvenance,
+}
+
+impl SetSearchProvenance {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.provenance.validate()?;
+        board
+            .project_search
+            .provenance
+            .insert(self.id, self.provenance);
         Ok(())
     }
 }

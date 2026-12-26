@@ -297,6 +297,7 @@ const RELIABILITY_CAMPAIGN_FORMAT: u32 = 275;
 const SEARCH_REFERENCE_INDEX_FORMAT: u32 = 276;
 const SEARCH_RESISTANCE_FORMAT: u32 = 277;
 const SEARCH_CONNECTIVITY_FORMAT: u32 = 278;
+const SEARCH_PROVENANCE_FORMAT: u32 = 280;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -632,6 +633,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SEARCH_RESISTANCE_FORMAT
             | SEARCH_CONNECTIVITY_FORMAT
             | SEARCH_PARAMETERS_FORMAT
+            | SEARCH_PROVENANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -654,7 +656,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 277] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 278] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1113,6 +1115,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 277] {
             RELIABILITY_COHORT_FORMAT,
             "reliability_sample_cohorts",
             board.reliability_fixture.has_cohorts(),
+        ),
+        (
+            SEARCH_PROVENANCE_FORMAT,
+            "search_provenance",
+            board.project_search.has_provenance(),
         ),
         (
             SEARCH_PARAMETERS_FORMAT,
@@ -8829,6 +8836,7 @@ impl Project {
                 | SEARCH_RESISTANCE_FORMAT
                 | SEARCH_CONNECTIVITY_FORMAT
                 | SEARCH_PARAMETERS_FORMAT
+                | SEARCH_PROVENANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9128,6 +9136,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SEARCH_PROVENANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.project_search.has_provenance())
+        {
+            return Err("search provenance requires Etchline project format 280".into());
         }
         if project.format < SEARCH_PARAMETERS_FORMAT
             && project
@@ -29056,6 +29072,37 @@ mod tests {
         assert_eq!(
             inputs["connectivity_queries"]["rail-check"],
             connectivity_query_input("SUPPLY")["query"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn search_provenance_round_trips_all_fields_and_owner_ids() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-search-provenance-{}.etch",
+            std::process::id()
+        ));
+        let mut project = resistance_query_project(1);
+        let input = serde_json::json!({"op":"set_search_provenance","id":"saved-search","provenance":{
+            "source_revision":1,"owner_ids":["owner-a","owner-b"],"query_id":"pullup",
+            "query":{"expected":{"value":1,"unit":"kiloohm"},"candidates":{"R1":{"value":1000,"unit":"ohm"}}}
+        }});
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(input.clone())?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SEARCH_PROVENANCE_FORMAT);
+        assert_eq!(
+            serde_json::to_value(&reopened.board(2).unwrap().project_search).unwrap()["provenance"]
+                ["saved-search"],
+            input["provenance"]
         );
         fs::remove_file(path).unwrap();
     }
