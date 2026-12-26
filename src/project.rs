@@ -5888,6 +5888,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Locate the nominated pin-one pad after the planned replacement rotation.
+    pub fn repair_orientation_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .repair_fixture
+            .orientation_report(board, revision, name)
+    }
+
     /// Find component courtyards that intersect a declared planar repair tool sweep.
     pub fn repair_tool_access_report(
         &self,
@@ -26289,6 +26301,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn rotated_replacement_preserves_pin_one_identity_and_guidance() {
+        let report = repair_orientation_project(90000)
+            .repair_orientation_report(1, "replacement")
+            .unwrap();
+        assert_eq!(report["pin_one_endpoint"], "U1.1");
+        assert_eq!(
+            report["original_pin_one_um"],
+            serde_json::json!([3050, 4000])
+        );
+        assert_eq!(
+            report["replacement_pin_one_um"],
+            serde_json::json!([4000, 3050])
+        );
+        assert_eq!(report["outcome"], "pin_one_located");
     }
 
     #[test]

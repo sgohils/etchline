@@ -121,6 +121,48 @@ impl RepairFixture {
         !self.access_regions.is_empty()
     }
 
+    pub(crate) fn orientation_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::model::{ComponentTransform, Point};
+        let orientation = self
+            .orientations
+            .get(name)
+            .ok_or_else(|| format!("unknown replacement orientation {name:?}"))?;
+        let component = &board.components[&orientation.target];
+        let footprint = board.footprint(
+            &component.part,
+            component.library_revision,
+            crate::parts::get,
+        )?;
+        let ends = match &component.local_geometry {
+            Some(geometry) => geometry
+                .pads
+                .get(&orientation.pin_one_pad)
+                .map(|pad| (pad.a, pad.b)),
+            None => footprint
+                .pads
+                .get(&orientation.pin_one_pad)
+                .map(|pad| (pad.a, pad.b)),
+        };
+        let (a, b) =
+            ends.ok_or_else(|| format!("missing local pin-one pad {:?}", orientation.pin_one_pad))?;
+        let center: Point = std::array::from_fn(|axis| i32::midpoint(a[axis], b[axis]));
+        let old = ComponentTransform::from_component(component).checked_point(center)?;
+        let replacement =
+            ComponentTransform::from_mdeg(component.at, orientation.rotation_mdeg, component.side)
+                .checked_point(center)?;
+        Ok(serde_json::json!({
+            "revision":revision,"orientation_id":name,"inputs":orientation,"side":component.side,
+            "pin_one_endpoint":format!("{}.{}",orientation.target,orientation.pin_one_pad),
+            "original_pin_one_um":old,"replacement_pin_one_um":replacement,
+            "outcome":"pin_one_located",
+        }))
+    }
+
     pub(crate) fn has_orientations(&self) -> bool {
         !self.orientations.is_empty()
     }
