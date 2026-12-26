@@ -12994,3 +12994,25 @@ fn cli_review_drawings_identifies_the_profile_recipient_and_approved_layer() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_review_drawing_profiles_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_review_drawing_profile(&first, "top");
+    write_review_drawing_profile(&second, "bottom");
+    let original = inspect_review_drawings(&first);
+    let switched = inspect_review_drawings(&second);
+    assert_eq!(original["profile_id"], switched["profile_id"]);
+    assert_eq!(
+        original["drawings"],
+        serde_json::json!([{"layer":"top","file":"drawing-L1.gbr"}])
+    );
+    assert_eq!(
+        switched["drawings"],
+        serde_json::json!([{"layer":"bottom","file":"drawing-L2.gbr"}])
+    );
+    assert_eq!(inspect_review_drawings(&first), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
