@@ -5888,6 +5888,19 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the orientation guidance across two saved revisions.
+    pub fn compare_repair_orientations(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "orientation_id":name,"old":self.repair_orientation_report(old,name)?,
+            "new":self.repair_orientation_report(new,name)?,
+        }))
+    }
+
     /// Locate the nominated pin-one pad after the planned replacement rotation.
     pub fn repair_orientation_report(
         &self,
@@ -26318,6 +26331,36 @@ mod tests {
             serde_json::json!([4000, 3050])
         );
         assert_eq!(report["outcome"], "pin_one_located");
+    }
+
+    #[test]
+    fn repair_orientation_comparison_swaps_old_and_new_pin_one_positions() {
+        let mut project = repair_orientation_project(0);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(repair_orientation_input(90000))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let forward = project
+            .compare_repair_orientations(1, 2, "replacement")
+            .unwrap();
+        let reverse = project
+            .compare_repair_orientations(2, 1, "replacement")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["replacement_pin_one_um"],
+            serde_json::json!([3050, 4000])
+        );
+        assert_eq!(
+            forward["new"]["replacement_pin_one_um"],
+            serde_json::json!([4000, 3050])
+        );
     }
 
     #[test]
