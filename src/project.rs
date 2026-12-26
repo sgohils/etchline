@@ -987,7 +987,7 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 262] {
         (
             SERVICE_KIT_FORMAT,
             "service_kits",
-            board.service_fixture.has_service_kits(),
+            board.service_fixture.has_service_kits() || board.service_fixture.has_procedures(),
         ),
         (
             SERVICE_MEASUREMENT_FORMAT,
@@ -6011,6 +6011,18 @@ impl Project {
         }))
     }
 
+    /// Find tools required by both named service procedures.
+    pub fn shared_service_procedure_tools(
+        &self,
+        revision: u64,
+        first: &str,
+        second: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .shared_required_tools(first, second)
+    }
+
     /// Locate the signal and reference pads for a recorded voltage expectation.
     pub fn service_measurement_report(
         &self,
@@ -8682,10 +8694,10 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
         if project.format < SERVICE_KIT_FORMAT
-            && project
-                .revisions
-                .iter()
-                .any(|entry| entry.board.service_fixture.has_service_kits())
+            && project.revisions.iter().any(|entry| {
+                entry.board.service_fixture.has_service_kits()
+                    || entry.board.service_fixture.has_procedures()
+            })
         {
             return Err("service kits require Etchline project format 264".into());
         }
@@ -27036,6 +27048,43 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    fn shared_tool_project() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (id, tools) in [
+                    ("replace-fuse", vec!["insulated-driver", "puller"]),
+                    ("inspect-connector", vec!["insulated-driver", "magnifier"]),
+                ] {
+                    crate::model::edit(
+                        board,
+                        serde_json::from_value(serde_json::json!({
+                            "op":"set_service_procedure","id":id,"procedure":{
+                                "required_tools":tools,"steps":["Complete the documented procedure"]
+                            }
+                        }))?,
+                        crate::parts::get,
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn two_service_procedures_report_their_shared_required_tool() {
+        let shared = shared_tool_project()
+            .shared_service_procedure_tools(1, "replace-fuse", "inspect-connector")
+            .unwrap();
+        assert_eq!(shared["first_procedure"], "replace-fuse");
+        assert_eq!(shared["second_procedure"], "inspect-connector");
+        assert_eq!(
+            shared["shared_required_tools"],
+            serde_json::json!(["insulated-driver"])
+        );
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub struct ServiceFixture {
     measurement_callouts: BTreeMap<String, MeasurementCallout>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     service_kits: BTreeMap<String, ServiceKit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    procedures: BTreeMap<String, ServiceProcedure>,
 }
 
 impl ServiceFixture {
@@ -23,6 +25,7 @@ impl ServiceFixture {
             && !self.has_symptom_trees()
             && !self.has_measurement_callouts()
             && !self.has_service_kits()
+            && !self.has_procedures()
     }
 
     pub(crate) fn field_replaceable_report(
@@ -118,10 +121,43 @@ impl ServiceFixture {
         !self.service_kits.is_empty()
     }
 
+    pub(crate) fn shared_required_tools(
+        &self,
+        first: &str,
+        second: &str,
+    ) -> Result<serde_json::Value> {
+        let a = self
+            .procedures
+            .get(first)
+            .ok_or_else(|| format!("unknown service procedure {first:?}"))?;
+        let b = self
+            .procedures
+            .get(second)
+            .ok_or_else(|| format!("unknown service procedure {second:?}"))?;
+        let shared: Vec<_> = a
+            .required_tools
+            .intersection(&b.required_tools)
+            .cloned()
+            .collect();
+        Ok(
+            serde_json::json!({"first_procedure":first,"second_procedure":second,
+            "first_required_tools":a.required_tools,"second_required_tools":b.required_tools,
+            "shared_required_tools":shared}),
+        )
+    }
+
+    pub(crate) fn has_procedures(&self) -> bool {
+        !self.procedures.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, tree) in &self.symptom_trees {
             id(name)?;
             tree.validate()?;
+        }
+        for (name, procedure) in &self.procedures {
+            id(name)?;
+            procedure.validate()?;
         }
         for (name, kit) in &self.service_kits {
             id(name)?;
@@ -318,6 +354,50 @@ impl SetServiceKit {
         id(&self.id)?;
         self.kit.validate()?;
         board.service_fixture.service_kits.insert(self.id, self.kit);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceProcedure {
+    required_tools: BTreeSet<String>,
+    steps: Vec<String>,
+}
+
+impl ServiceProcedure {
+    fn validate(&self) -> Result<()> {
+        if self.required_tools.is_empty() || self.steps.is_empty() {
+            return Err("service procedures require tools and at least one step".into());
+        }
+        for tool in &self.required_tools {
+            id(tool)?;
+        }
+        for step in &self.steps {
+            if step.trim().is_empty() || step.chars().any(char::is_control) {
+                return Err("service procedure steps must be non-empty and printable".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record required tools and ordered steps for a service procedure.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceProcedure {
+    id: String,
+    procedure: ServiceProcedure,
+}
+
+impl SetServiceProcedure {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.procedure.validate()?;
+        board
+            .service_fixture
+            .procedures
+            .insert(self.id, self.procedure);
         Ok(())
     }
 }

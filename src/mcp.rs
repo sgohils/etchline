@@ -879,6 +879,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_service_procedure",json!({
+            "id":name,"procedure":{"type":"object","additionalProperties":false,
+                "required":["required_tools","steps"],"properties":{
+                    "required_tools":{"type":"array","minItems":1,"uniqueItems":true,"items":name},
+                    "steps":{"type":"array","minItems":1,"items":{"type":"string","minLength":1}}
+                }
+            }
+        }), & ["id","procedure"]),
         edit("set_service_kit",json!({
             "id":name,"kit":{"type":"object","additionalProperties":false,
                 "required":["owner_id","contents","storage_location"],"properties":{
