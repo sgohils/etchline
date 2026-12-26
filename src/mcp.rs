@@ -1021,6 +1021,11 @@ fn build_full_tools() -> Value {
         "tolerance_uv":{"type":"integer","minimum":0}}
             }
         }), &["id","solver_comparisons"]),
+        edit("set_factory_handoff",json!({
+            "id":name,"factory_handoffs":{"type":"object","additionalProperties":false,
+                "required":["owner_id","required_files"],"properties":{"owner_id":name,"required_files":{"type":"object","minProperties":1,"additionalProperties":{"type":"integer","minimum":0}}}
+            }
+        }), &["id","factory_handoffs"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

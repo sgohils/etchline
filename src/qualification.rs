@@ -13,11 +13,16 @@ pub struct QualificationEvidence {
     native_runs: BTreeMap<String, NativeRun>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     solver_comparisons: BTreeMap<String, SolverComparison>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    factory_handoffs: BTreeMap<String, FactoryHandoff>,
 }
 
 impl QualificationEvidence {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_historical_replays() && !self.has_native_runs() && !self.has_solver_comparisons()
+        !self.has_historical_replays()
+            && !self.has_native_runs()
+            && !self.has_solver_comparisons()
+            && !self.has_factory_handoffs()
     }
 
     pub(crate) fn native_run(&self, id: &str) -> Option<&NativeRun> {
@@ -61,12 +66,20 @@ impl QualificationEvidence {
         !self.solver_comparisons.is_empty()
     }
 
+    pub(crate) fn has_factory_handoffs(&self) -> bool {
+        !self.factory_handoffs.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.native_runs {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.solver_comparisons {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.factory_handoffs {
             id(name)?;
             record.validate()?;
         }
@@ -198,6 +211,56 @@ impl SetSolverComparison {
             .qualification
             .solver_comparisons
             .insert(self.id, self.solver_comparisons);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FactoryHandoff {
+    owner_id: String,
+    required_files: BTreeMap<String, u64>,
+}
+
+impl FactoryHandoff {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner_id)?;
+        if self.required_files.is_empty() {
+            return Err("factory handoff requires at least one manifest file".into());
+        }
+        for path in self.required_files.keys() {
+            for segment in path.split('/') {
+                if segment == "."
+                    || segment == ".."
+                    || segment.is_empty()
+                    || segment.bytes().any(|byte| {
+                        !(byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+                    })
+                {
+                    return Err(format!("invalid portable factory handoff path {path:?}").into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the authored inputs for a project-local qualification record.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFactoryHandoff {
+    id: String,
+    factory_handoffs: FactoryHandoff,
+}
+
+impl SetFactoryHandoff {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.factory_handoffs.validate()?;
+        board
+            .qualification
+            .factory_handoffs
+            .insert(self.id, self.factory_handoffs);
         Ok(())
     }
 }

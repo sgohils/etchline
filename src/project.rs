@@ -311,6 +311,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const QUALIFICATION_FACTORY_FORMAT: u32 = 294;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -660,6 +661,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | QUALIFICATION_REPLAY_FORMAT
             | QUALIFICATION_NATIVE_FORMAT
             | QUALIFICATION_SOLVER_FORMAT
+            | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -682,7 +684,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 291] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 292] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1166,6 +1168,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 291] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            QUALIFICATION_FACTORY_FORMAT,
+            "qualification_factory_handoffs",
+            board.qualification.has_factory_handoffs(),
         ),
         (
             QUALIFICATION_SOLVER_FORMAT,
@@ -9329,6 +9336,7 @@ impl Project {
                 | QUALIFICATION_REPLAY_FORMAT
                 | QUALIFICATION_NATIVE_FORMAT
                 | QUALIFICATION_SOLVER_FORMAT
+                | QUALIFICATION_FACTORY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9628,6 +9636,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < QUALIFICATION_FACTORY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.qualification.has_factory_handoffs())
+        {
+            return Err(
+                "qualification_factory_handoffs requires Etchline project format 294".into(),
+            );
         }
         if project.format < QUALIFICATION_SOLVER_FORMAT
             && project
@@ -30839,6 +30857,47 @@ mod tests {
             before
         );
         assert!(project.solver_comparison_report(2, "divider").is_err());
+    }
+
+    fn factory_handoff_input(id: &str, files: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({"op":"set_factory_handoff","id":id,"factory_handoffs":{
+            "owner_id":"factory-packet","required_files":files,
+        }})
+    }
+
+    fn factory_handoff_project(inputs: Vec<serde_json::Value>) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn factory_handoff_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-factory-handoff-{}.etch",
+            std::process::id()
+        ));
+        let input = factory_handoff_input(
+            "station",
+            serde_json::json!({"inputs/config.json":2,"station.csv":5}),
+        );
+        let project = factory_handoff_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, QUALIFICATION_FACTORY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().qualification).unwrap();
+        assert_eq!(
+            inputs["factory_handoffs"]["station"],
+            input["factory_handoffs"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
