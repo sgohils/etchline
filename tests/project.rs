@@ -13919,3 +13919,61 @@ fn optional_inspection_warning_leaves_stdout_as_one_json_result() {
     assert!(report["issue_count"].as_u64().unwrap() > 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn svg_export_group_plan_matches_later_export_filename_roles() {
+    use serde_json::{Value, json};
+    use std::{path::Path, process::Command};
+    let dir = cli_path_workspace();
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    Engine::new(&project, None)
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,15]}
+            ]}),
+        )
+        .unwrap();
+    let binary = env!("CARGO_BIN_EXE_etchline");
+    let plan = Command::new(binary)
+        .arg("export")
+        .arg(&project)
+        .args(["1", "--plan", "svg,schematic"])
+        .output()
+        .unwrap();
+    assert!(
+        plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
+    assert!(!artifacts.exists());
+    let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(plan["revision"], 1);
+    let published = ["svg", "schematic"]
+        .into_iter()
+        .map(|role| {
+            let output = Command::new(binary)
+                .arg("export")
+                .arg(&project)
+                .arg("1")
+                .arg(&artifacts)
+                .arg(format!("--{role}"))
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(report["revision"], 1);
+            let filename = Path::new(report["svg"].as_str().unwrap())
+                .file_name()
+                .unwrap();
+            json!({"role":role,"filename":filename.to_str().unwrap()})
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(plan["members"], json!(published));
+    std::fs::remove_dir_all(dir).unwrap();
+}

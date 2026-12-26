@@ -833,6 +833,28 @@ impl Engine {
     }
 
     /// Render into a sibling staging directory and publish the files as a group.
+    pub fn plan_svg_exports(&self, revision: u64, formats: &[&str]) -> Result<Value> {
+        use std::collections::BTreeSet;
+        if formats.is_empty() {
+            return Err("supply at least one SVG export format".into());
+        }
+        let mut selected = BTreeSet::new();
+        let mut members = Vec::with_capacity(formats.len());
+        for &format in formats {
+            if !selected.insert(format) {
+                return Err(format!("duplicate export format {format}").into());
+            }
+            let name = match format {
+                "svg" => board_svg_filename(revision, "", "", ""),
+                "schematic" => schematic_svg_filename(revision),
+                _ => return Err(format!("unknown SVG export format {format}").into()),
+            };
+            members.push(json!({"role":format,"filename":name}));
+        }
+        read_snapshot(&self.project)?.board(revision)?;
+        Ok(json!({"revision":revision,"members":members}))
+    }
+
     pub fn publish_export(&self, mut input: Value, directory: &Path) -> Result<Value> {
         let replace = input
             .as_object_mut()
@@ -2653,7 +2675,7 @@ impl Engine {
                     }
                     if matches!(format, Some(ExportFormat::Schematic)) {
                         let name = sheet.as_deref().map_or_else(
-                            || format!("schematic-r{revision}.svg"),
+                            || schematic_svg_filename(revision),
                             |sheet| {
                                 if sheet.starts_with("root/") {
                                     let digest = Sha256::digest(sheet.as_bytes());
@@ -2730,8 +2752,11 @@ impl Engine {
                         } else {
                             String::new()
                         };
-                        let path = self.output_path(&format!(
-                            "board-r{revision}{suffix}{pair_suffix}{probe_suffix}.svg"
+                        let path = self.output_path(&board_svg_filename(
+                            revision,
+                            &suffix,
+                            &pair_suffix,
+                            &probe_suffix,
                         ))?;
                         crate::visual::svg::save(
                             board,
@@ -3470,6 +3495,14 @@ impl Engine {
             Ok(result)
         })
     }
+}
+
+fn board_svg_filename(revision: u64, side: &str, pair: &str, probe: &str) -> String {
+    format!("board-r{revision}{side}{pair}{probe}.svg")
+}
+
+fn schematic_svg_filename(revision: u64) -> String {
+    format!("schematic-r{revision}.svg")
 }
 
 fn read_history_bundle(path: &Path) -> Result<crate::project::Project> {

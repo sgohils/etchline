@@ -60,6 +60,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb [--kicad-version legacy|modern] | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger] [--verification-report] [--release]\n\
+    export PROJECT REVISION --plan svg,schematic\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--insertion|--polarity|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
@@ -808,6 +809,20 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .with_catalogs(catalogs)?
             .call("export", input)?
         )?;
+        return Ok(());
+    }
+    if let ["export", _, rev, "--plan", formats] = args {
+        if publication.is_some() {
+            return Err(CallError::new(
+                "invalid_arguments",
+                "An export plan does not create a publication.",
+            )
+            .at("publication")
+            .into());
+        }
+        let formats: Vec<_> = formats.split(',').collect();
+        let report = Engine::new(&native[1], None).plan_svg_exports(revision(rev)?, &formats)?;
+        writeln!(output, "{report}")?;
         return Ok(());
     }
     let mut kicad_version = None;
