@@ -896,6 +896,13 @@ impl Engine {
         read_history_bundle(&self.project)?.compare_archived_history(&read_history_bundle(other)?)
     }
 
+    pub fn rotate_project_backup(&self, path: &Path) -> Result<Value> {
+        let destination = self.project_copy_destination(path)?;
+        let source = read_snapshot(&self.project)?;
+        crate::project::backup::rotate_bundle(&destination, &source)?;
+        Ok(json!({"revision":source.head(),"backup":crate::native_path::encode(&destination)}))
+    }
+
     pub fn write_history_bundle(&self, path: &Path) -> Result<Value> {
         let destination = self.project_copy_destination(path)?;
         let source = read_snapshot(&self.project)?;

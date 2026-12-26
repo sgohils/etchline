@@ -136,6 +136,25 @@ pub fn read_bundle(input: impl Read) -> Result<super::Project> {
     Ok(project)
 }
 
+pub(crate) fn rotate_bundle(destination: &std::path::Path, project: &super::Project) -> Result<()> {
+    let _lock = super::lock_project(destination)?;
+    rotate_bundle_checked(destination, project, |pending| {
+        let saved = read_bundle(std::io::BufReader::new(std::fs::File::open(pending)?))?;
+        if saved.head() != project.head() {
+            return Err("new backup has a different revision".into());
+        }
+        Ok(())
+    })
+}
+
+fn rotate_bundle_checked(
+    destination: &std::path::Path,
+    project: &super::Project,
+    validate: impl FnOnce(&std::path::Path) -> Result<()>,
+) -> Result<()> {
+    super::write_atomic_checked(destination, |out| write_bundle(out, project), validate)
+}
+
 pub(crate) fn restore_bundle(input: impl Read, destination: &std::path::Path) -> Result<u64> {
     let project = read_bundle(input)?;
     let _lock = super::lock_project(destination)?;
@@ -177,6 +196,46 @@ fn valid_digest(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refused_backup_rotation_leaves_previous_verified_backup_readable() {
+        let directory =
+            std::env::temp_dir().join(format!("etchline-backup-rotation-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let latest = directory.join("latest.zip");
+        let mut project = super::super::Project::default();
+        rotate_bundle(&latest, &project).unwrap();
+        let older = std::fs::read(&latest).unwrap();
+        project.apply(0, |_| Ok(())).unwrap();
+
+        let error = rotate_bundle_checked(&latest, &project, |pending| {
+            assert_eq!(
+                read_bundle(std::fs::File::open(pending).unwrap())
+                    .unwrap()
+                    .head(),
+                1
+            );
+            Err("injected refusal before backup rotation".into())
+        })
+        .unwrap_err();
+        assert_eq!(error.to_string(), "injected refusal before backup rotation");
+        assert_eq!(std::fs::read(&latest).unwrap(), older);
+        assert_eq!(
+            read_bundle(std::fs::File::open(&latest).unwrap())
+                .unwrap()
+                .head(),
+            0
+        );
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 2);
+        rotate_bundle(&latest, &project).unwrap();
+        assert_eq!(
+            read_bundle(std::fs::File::open(&latest).unwrap())
+                .unwrap()
+                .head(),
+            1
+        );
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     fn archive(manifest: &[u8], project: &[u8]) -> Vec<u8> {
         let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
