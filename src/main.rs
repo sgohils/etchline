@@ -54,7 +54,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
+    inspect PROJECT --verify | --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -90,6 +90,12 @@ fn main() {
             let _ = writeln!(stderr, "{error}");
         } else {
             let _ = writeln!(stderr, "{error}");
+        }
+        if error
+            .downcast_ref::<CallError>()
+            .is_some_and(|error| error.code() == "verification_rule_failure")
+        {
+            std::process::exit(2);
         }
         std::process::exit(1);
     }
@@ -500,6 +506,21 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             artifact_directory.as_deref(),
         )?;
         writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["inspect", _, "--verify"] = args {
+        let engine = Engine::new(&native[1], artifact_directory.or(descriptor_artifacts))
+            .with_catalogs(catalogs)?;
+        let report = engine.call("inspect", json!({"view":"board"}))?;
+        writeln!(output, "{report}")?;
+        if report["ok"] != true {
+            return Err(CallError::new(
+                "verification_rule_failure",
+                "Completed verification found design rule issues.",
+            )
+            .at("report")
+            .into());
+        }
         return Ok(());
     }
     if let ["inspect", _, "--workspace-verify"] = args {

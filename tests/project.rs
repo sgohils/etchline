@@ -13762,3 +13762,78 @@ fn cli_dry_run_reports_current_and_planned_revision() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn interrupted_cli_verification_has_a_distinct_exit_from_completed_drc_failure() {
+    use serde_json::{Value, json};
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let dir = cli_path_workspace();
+    let path = dir.join("drc.etch");
+    let engine = Engine::new(&path, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let binary = env!("CARGO_BIN_EXE_etchline");
+    let completed = Command::new(binary)
+        .arg("inspect")
+        .arg(&path)
+        .arg("--verify")
+        .output()
+        .unwrap();
+    assert_eq!(completed.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&completed.stdout).unwrap();
+    assert_eq!(report["ok"], false);
+    assert!(report["issue_count"].as_u64().unwrap() > 0);
+    let error: Value = serde_json::from_slice(&completed.stderr).unwrap();
+    assert_eq!(error["code"], "verification_rule_failure");
+
+    let slow = dir.join("slow.etch");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&slow)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut child = Command::new(binary)
+        .arg("inspect")
+        .arg(&slow)
+        .arg("--verify")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lock = dir.join("slow.etch.lock");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !lock.exists() && child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if !lock.exists() {
+        let _ = child.kill();
+        child.wait().unwrap();
+        panic!("CLI verification did not enter its blocked native read");
+    }
+    assert!(
+        Command::new("kill")
+            .arg("-INT")
+            .arg(child.id().to_string())
+            .status()
+            .unwrap()
+            .success()
+    );
+    let until = Instant::now() + Duration::from_secs(5);
+    while child.try_wait().unwrap().is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if child.try_wait().unwrap().is_none() {
+        child.kill().unwrap();
+    }
+    let interrupted = child.wait_with_output().unwrap();
+    assert_eq!(interrupted.status.signal(), Some(2));
+    assert!(interrupted.stdout.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
