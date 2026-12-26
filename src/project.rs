@@ -5507,6 +5507,19 @@ impl Project {
             .void_fraction_report(revision, name)
     }
 
+    /// Compare void fraction measurements across two revisions.
+    pub fn compare_void_fractions(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "measurement_id":name,"old":self.void_fraction_report(old,name)?,
+            "new":self.void_fraction_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23984,6 +23997,25 @@ mod tests {
         let empty = none.void_fraction_report(1, "void-1").unwrap();
         assert_eq!(empty["void_percent"], 0);
         assert_eq!(empty["outcome"], "no_void");
+    }
+
+    #[test]
+    fn void_fraction_comparison_exchanges_old_and_new_values() {
+        let mut project = void_project(100, 25);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(void_input(100, 10))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_void_fractions(1, 2, "void-1").unwrap();
+        let reverse = project.compare_void_fractions(2, 1, "void-1").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["void_percent"], 25);
+        assert_eq!(forward["new"]["void_percent"], 10);
+        assert_eq!(forward["old"]["outcome"], "void_limit_exceeded");
+        assert_eq!(forward["new"]["outcome"], "within_void_limit");
     }
 
     #[test]
