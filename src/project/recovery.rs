@@ -219,6 +219,42 @@ fn invalid_recovery_destination_is_reported_before_candidate_parse_failure() {
 }
 
 #[test]
+fn known_good_pending_snapshot_recovers_past_a_malformed_history() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-damaged-history-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let source = directory.join("source.etch");
+    let pending = sibling(&source, ".pending");
+    let restored = directory.join("restored.etch");
+    let mut backup = Project::default();
+    backup
+        .apply(0, |board| {
+            board.thickness_um = Some(1700);
+            Ok(())
+        })
+        .unwrap();
+    backup.checkpoint(1, "known-good".into()).unwrap();
+    backup.save_deduplicated_copy(&pending).unwrap();
+    let verified_bytes = fs::read(&pending).unwrap();
+    let verified = Project::read(&pending).unwrap();
+    let mut damaged: Value = serde_json::from_slice(&verified_bytes).unwrap();
+    damaged["revisions"][0]["snapshot_id"] = json!("missing");
+    let original = serde_json::to_vec(&damaged).unwrap();
+    fs::write(&source, &original).unwrap();
+    assert!(Project::read(&source).is_err());
+    assert_eq!(
+        recover_pending(&source, "source.etch.pending", &restored).unwrap(),
+        1
+    );
+    let saved = Project::read(&restored).unwrap();
+    assert_eq!(saved.history_report(), verified.history_report());
+    assert_eq!(saved.board(1).unwrap(), verified.board(1).unwrap());
+    assert_eq!(fs::read(source).unwrap(), original);
+    assert_eq!(fs::read(pending).unwrap(), verified_bytes);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn recovers_the_selected_save_as_a_fresh_project() {
     let dir = std::env::temp_dir().join(format!("etchline-recover-pending-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
