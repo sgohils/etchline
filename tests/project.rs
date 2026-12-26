@@ -13206,3 +13206,26 @@ fn cli_historical_replay_is_isolated_across_projects() {
     assert_eq!(inspect_historical_replay(&first, &source), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn dry_run_format_matches_the_committed_native_edit() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("predicted-format.etch");
+    let engine = Engine::new(&path, None);
+    with_project(&path, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let initial = engine.call("tx", json!({"action":"format"})).unwrap();
+    let edits = json!([{"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.2}}]);
+    let preview = engine
+        .call("apply", json!({"revision":1,"dry_run":true,"edits":edits}))
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    engine
+        .call("apply", json!({"revision":1,"edits":edits}))
+        .unwrap();
+    let current = engine.call("tx", json!({"action":"format"})).unwrap();
+    assert_ne!(current["format"], initial["format"]);
+    assert_eq!(preview["candidate_format"], current["format"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

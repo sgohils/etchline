@@ -8773,12 +8773,15 @@ impl Project {
         self.append_snapshot(Arc::new(board), parent);
     }
 
+    pub(crate) fn resulting_format(&self, board: &Board) -> u32 {
+        format_features(board)
+            .into_iter()
+            .filter_map(|(format, _, enabled)| enabled.then_some(format))
+            .fold(self.format, u32::max)
+    }
+
     fn append_snapshot(&mut self, board: Arc<Board>, parent: Option<u64>) {
-        for (format, _, enabled) in format_features(&board) {
-            if enabled {
-                self.format = self.format.max(format);
-            }
-        }
+        self.format = self.resulting_format(&board);
         self.head = self.revisions.len() as u64;
         self.revisions.push(Revision { parent, board });
         if let Some(index) = self.descendants.get_mut() {

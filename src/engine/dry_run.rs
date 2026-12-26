@@ -57,6 +57,7 @@ impl Engine {
         let copper_by_net = copper_delta_by_net(before, &after);
         let mut report = json!({
             "revision": revision,
+            "candidate_format": project.resulting_format(&after),
             "dry_run": true,
             "fingerprint": fingerprint,
             "changed": before != &after,
