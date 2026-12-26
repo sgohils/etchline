@@ -5667,6 +5667,27 @@ impl Project {
             .quarantine_report(revision, name)
     }
 
+    /// Collect lot quarantine decisions and explain blocked reels.
+    pub fn lot_quarantine_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.lots_fixture.quarantine_ids() {
+            let report = board.lots_fixture.quarantine_report(revision, name)?;
+            findings.push(serde_json::json!({
+                "record_id":name,"reel":report["reel"],
+                "requested_job":report["requested_job"],
+                "can_supply":report["can_supply"],"outcome":report["outcome"],
+                "message":"A blocked reel cannot supply a new job.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,

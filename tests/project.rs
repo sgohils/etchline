@@ -11827,3 +11827,61 @@ fn cli_supplier_lot_is_isolated_across_projects() {
     assert_eq!(inspect_supplier_lot(&second), b);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_quarantine_project(path: &std::path::Path, blocked: bool) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_lot_quarantine","id":"quarantine-1","record":{
+                "reel":"reel-a","requested_job":"job-200","blocked":blocked,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn offline_lot_quarantine_finding_explains_the_blocked_reel() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("lots.etch");
+    write_quarantine_project(&path, true);
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["lot-quarantine-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("quarantine-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(&offline).unwrap()).unwrap();
+    let report = &review["reports"][0];
+    let finding = &review["findings"][0];
+    assert_eq!(finding["record_id"], report["quarantine_id"]);
+    assert_eq!(finding["record_id"], "quarantine-1");
+    assert_eq!(finding["reel"], report["reel"]);
+    assert_eq!(finding["reel"], "reel-a");
+    assert_eq!(finding["requested_job"], "job-200");
+    assert_eq!(finding["can_supply"], report["can_supply"]);
+    assert_eq!(finding["can_supply"], json!(false));
+    assert_eq!(report["blocked"], true);
+    assert_eq!(finding["outcome"], "job_blocked");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("blocked reel cannot supply a new job")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

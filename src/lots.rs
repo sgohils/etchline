@@ -140,6 +140,10 @@ impl LotsFixture {
         }))
     }
 
+    pub(crate) fn quarantine_ids(&self) -> impl Iterator<Item = &str> {
+        self.quarantines.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_quarantines(&self) -> bool {
         !self.quarantines.is_empty()
     }
