@@ -4233,3 +4233,40 @@ fn mcp_numeric_query_returns_matches_from_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_review_pseudonyms_follow_the_requested_revision() {
+    let dir = temporary("review-pseudonyms");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let input = |alias| {
+        json!({"op":"set_review_pseudonyms","id":"supplier-aliases","map":{
+            "profile_id":"supplier-profile","aliases":{"PRIVATE_PWR":alias},
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"PRIVATE_PWR","pads":["P1.POS"]},
+        {"op":"set_disclosure_profile","id":"supplier-profile","record":{
+            "recipient":"supplier-a","approved_layers":["top","bottom"],
+        }},
+        input("net-07"),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[input("net-08")]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, alias) in [(1, "net-07"), (2, "net-08")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"review_pseudonyms","revision":revision,"record_id":"supplier-aliases",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["map_id"], "supplier-aliases");
+        assert_eq!(report["drawings"][0]["aliases"], json!([alias]));
+        assert_eq!(report["drawings"][1]["aliases"], json!([alias]));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

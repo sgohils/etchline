@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    ReviewPseudonyms {
+        revision: u64,
+        record_id: String,
+    },
     SearchResistanceQuery {
         revision: u64,
         record_id: String,
@@ -1917,6 +1921,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::ReviewPseudonyms { .. }
                             | Transaction::SearchResistanceQuery { .. }
                             | Transaction::ReliabilityCycleExposure { .. }
                             | Transaction::FailureModeCatalog { .. }
@@ -2046,6 +2051,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::ReviewPseudonyms {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.review_pseudonym_report(revision, &record_id);
                             }
                             Transaction::SearchResistanceQuery {
                                 revision,
