@@ -109,6 +109,14 @@ def audit(repo, roadmap, ledger, base, tip=None):
     return rows
 
 
+def check_receipt_logs(log_root, rows):
+    for row in rows:
+        item = int(row["item"])
+        path = log_root / f"etchline-roadmap-{item}.log"
+        if not path.is_file():
+            raise ValueError(f"missing verification log for item {item}: {path}")
+
+
 def audit_counts(roadmap, rows):
     planned = len(read_roadmap(roadmap))
     return {"planned": planned, "verified_count": len(rows), "pending": planned - len(rows)}
@@ -188,6 +196,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
+    audit_parser.add_argument("--logs", type=Path, help="check receipt logs in this directory")
     audit_parser.add_argument("--summary", action="store_true", help="include planned, verified and pending counts")
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
@@ -212,6 +221,8 @@ def main():
         if args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
             result = {"verified": True, "receipts": len(rows)}
+            if args.logs is not None:
+                check_receipt_logs(args.logs, rows)
             if args.summary:
                 result.update(audit_counts(args.roadmap, rows))
         elif args.command == "next":

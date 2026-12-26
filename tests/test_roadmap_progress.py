@@ -78,3 +78,11 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(roadmap_audit.audit_counts(self.plan, rows), {
             "planned": 3, "verified_count": 2, "pending": 1,
         })
+
+    def test_required_log_reports_its_missing_path_and_item(self):
+        self.receipts([2001, 2002])
+        rows = roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+        first = self.root / "etchline-roadmap-2001.log"
+        first.write_text("test result: ok. 1 passed; 0 failed\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing verification log for item 2002: .*etchline-roadmap-2002.log"):
+            roadmap_audit.check_receipt_logs(self.root, rows)
