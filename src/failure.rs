@@ -2,13 +2,15 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct FailureFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     incidents: BTreeMap<String, IncidentIntake>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    mode_catalogs: BTreeMap<String, ModeCatalog>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -32,7 +34,7 @@ impl IncidentIntake {
 
 impl FailureFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_incidents()
+        !self.has_incidents() && !self.has_mode_catalogs()
     }
 
     pub(crate) fn incident_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -50,7 +52,15 @@ impl FailureFixture {
         !self.incidents.is_empty()
     }
 
+    pub(crate) fn has_mode_catalogs(&self) -> bool {
+        !self.mode_catalogs.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, catalog) in &self.mode_catalogs {
+            id(name)?;
+            catalog.validate()?;
+        }
         for (name, record) in &self.incidents {
             id(name)?;
             record.validate()?;
@@ -72,6 +82,56 @@ impl SetIncidentIntake {
         id(&self.id)?;
         self.record.validate()?;
         board.failure_fixture.incidents.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FailureMode {
+    symptoms: BTreeSet<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ModeCatalog {
+    modes: BTreeMap<String, FailureMode>,
+}
+
+impl ModeCatalog {
+    fn validate(&self) -> Result<()> {
+        if !(1..=128).contains(&self.modes.len()) {
+            return Err("failure mode catalogs require 1 to 128 modes".into());
+        }
+        for (name, mode) in &self.modes {
+            id(name)?;
+            if !(1..=64).contains(&mode.symptoms.len()) {
+                return Err(format!("failure mode {name:?} requires 1 to 64 symptoms").into());
+            }
+            for symptom in &mode.symptoms {
+                id(symptom)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record candidate failure modes and the symptoms associated with each mode.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFailureModeCatalog {
+    id: String,
+    catalog: ModeCatalog,
+}
+
+impl SetFailureModeCatalog {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.catalog.validate()?;
+        board
+            .failure_fixture
+            .mode_catalogs
+            .insert(self.id, self.catalog);
         Ok(())
     }
 }

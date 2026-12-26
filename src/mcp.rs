@@ -896,6 +896,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), & ["id","kit"]),
+        edit("set_failure_mode_catalog",json!({
+            "id":name,"catalog":{"type":"object","additionalProperties":false,
+                "required":["modes"],"properties":{
+                    "modes":{"type":"object","minProperties":1,"maxProperties":128,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["symptoms"],"properties":{
+                                "symptoms":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":name}
+                            }}}
+                }
+            }
+        }), &["id","catalog"]),
         edit("set_incident_intake",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["source","summary"],

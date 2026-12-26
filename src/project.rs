@@ -285,6 +285,7 @@ const SERVICE_MEASUREMENT_FORMAT: u32 = 263;
 const SERVICE_KIT_FORMAT: u32 = 264;
 const SERVICE_APPLICABILITY_FORMAT: u32 = 265;
 const FAILURE_INCIDENT_FORMAT: u32 = 266;
+const FAILURE_MODE_FORMAT: u32 = 267;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -606,6 +607,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_KIT_FORMAT
             | SERVICE_APPLICABILITY_FORMAT
             | FAILURE_INCIDENT_FORMAT
+            | FAILURE_MODE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -628,7 +630,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 264] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 265] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1037,6 +1039,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 264] {
             REPAIR_REMOVAL_FORMAT,
             "repair_removal_sequences",
             board.repair_fixture.has_sequences(),
+        ),
+        (
+            FAILURE_MODE_FORMAT,
+            "failure_mode_catalogs",
+            board.failure_fixture.has_mode_catalogs(),
         ),
         (
             FAILURE_INCIDENT_FORMAT,
@@ -8471,6 +8478,7 @@ impl Project {
                 | SERVICE_KIT_FORMAT
                 | SERVICE_APPLICABILITY_FORMAT
                 | FAILURE_INCIDENT_FORMAT
+                | FAILURE_MODE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8770,6 +8778,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < FAILURE_MODE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.failure_fixture.has_mode_catalogs())
+        {
+            return Err("failure mode catalogs require Etchline project format 267".into());
         }
         if project.format < FAILURE_INCIDENT_FORMAT
             && project
@@ -27508,6 +27524,44 @@ mod tests {
             updated["inputs"]["summary"],
             "Intermittent status LED after restart"
         );
+    }
+
+    fn failure_mode_input(second_symptom: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_failure_mode_catalog","id":"status-led","catalog":{
+            "modes":{"bad-contact":{"symptoms":["no-status"]},"missing-supply":{"symptoms":[second_symptom]}},
+        }})
+    }
+
+    fn failure_mode_project(second_symptom: &str) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(failure_mode_input(second_symptom))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn failure_mode_catalog_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-failure-modes-{}.etch",
+            std::process::id()
+        ));
+        let project = failure_mode_project("no-status");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FAILURE_MODE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().failure_fixture).unwrap();
+        assert_eq!(
+            inputs["mode_catalogs"]["status-led"],
+            failure_mode_input("no-status")["catalog"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
