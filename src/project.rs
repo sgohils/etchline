@@ -5762,6 +5762,17 @@ impl Project {
             .reservation_report(revision, name)
     }
 
+    /// Resolve an attrition allowance with upward rounding of fractional spares.
+    pub fn attrition_allowance_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .attrition_allowance_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -25162,6 +25173,29 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_fractional_spare_rounds_upward() {
+        let project = attrition_project(50, 50);
+        let report = project
+            .attrition_allowance_report(1, "allowance-1")
+            .unwrap();
+        assert_eq!(report["item"], "part-a");
+        assert_eq!(report["base_units"], 50);
+        assert_eq!(report["allowance_per_mille"], 50);
+        assert_eq!(report["spare_units"], 3);
+        assert_eq!(report["spare_units"].as_u64().unwrap(), 3);
+        assert_eq!(report["planned_units"], 53);
+        assert_eq!(report["rounded_up"], true);
+        assert_eq!(report["outcome"], "fractional_spare_rounded_up");
+        let exact = attrition_project(40, 25)
+            .attrition_allowance_report(1, "allowance-1")
+            .unwrap();
+        assert_eq!(exact["spare_units"], 1);
+        assert_eq!(exact["planned_units"], 41);
+        assert_eq!(exact["rounded_up"], false);
+        assert_eq!(exact["outcome"], "allowance_exact");
     }
 
     #[test]

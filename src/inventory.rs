@@ -115,6 +115,29 @@ impl InventoryFixture {
         !self.reservations.is_empty()
     }
 
+    pub(crate) fn attrition_allowance_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .attritions
+            .get(name)
+            .ok_or_else(|| format!("unknown attrition allowance {name:?}"))?;
+        let scaled = u64::from(record.base_units) * u64::from(record.allowance_per_mille);
+        let spare_units = scaled.div_ceil(1_000);
+        let planned_units = u64::from(record.base_units) + spare_units;
+        let rounded_up = scaled % 1_000 != 0;
+        Ok(serde_json::json!({
+            "revision":revision,"allowance_id":name,"inputs":record,
+            "item":record.item,"base_units":record.base_units,
+            "allowance_per_mille":record.allowance_per_mille,
+            "spare_units":spare_units,"planned_units":planned_units,
+            "rounded_up":rounded_up,
+            "outcome":if rounded_up { "fractional_spare_rounded_up" } else { "allowance_exact" },
+        }))
+    }
+
     pub(crate) fn has_attritions(&self) -> bool {
         !self.attritions.is_empty()
     }
