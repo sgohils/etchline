@@ -1,4 +1,8 @@
-use super::{Project, sibling};
+use super::{
+    Project,
+    ancestry::{self, AncestryIssue},
+    sibling,
+};
 use crate::model::Result;
 use serde_json::{Value, json};
 use std::fs;
@@ -54,22 +58,34 @@ pub(crate) fn pending_report(project: &Path) -> Result<Value> {
             .expect("directory entry has a name")
             .to_string_lossy()
             .into_owned();
-        let result = (|| -> Result<_> {
-            let bytes = fs::read(&path)?;
-            let digest: [u8; 32] = Sha256::digest(&bytes).into();
-            Ok((digest, Project::from_reader(bytes.as_slice())?.head()))
-        })();
-        match result {
-            Ok((digest, head)) => {
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                candidates.push(
+                    json!({"candidate":candidate,"status":"invalid","message":error.to_string()}),
+                );
+                continue;
+            }
+        };
+        match Project::from_reader(bytes.as_slice()) {
+            Ok(project) => {
+                let digest: [u8; 32] = Sha256::digest(&bytes).into();
+                let head = project.head();
                 identical
                     .entry(digest)
                     .or_insert_with(|| (head, Vec::new()))
                     .1
                     .push(candidate);
             }
-            Err(error) => candidates.push(
-                json!({"candidate":candidate,"status":"invalid","message":error.to_string()}),
-            ),
+            Err(error) => {
+                let mut row =
+                    json!({"candidate":candidate,"status":"invalid","message":error.to_string()});
+                if let Some((readable, unusable)) = recovery_revision_status(&bytes) {
+                    row["readable_revisions"] = json!(readable);
+                    row["unusable_revisions"] = json!(unusable);
+                }
+                candidates.push(row);
+            }
         }
     }
     for (_, (head, mut source_names)) in identical {
@@ -82,6 +98,24 @@ pub(crate) fn pending_report(project: &Path) -> Result<Value> {
     }
     candidates.sort_by(|left, right| left["candidate"].as_str().cmp(&right["candidate"].as_str()));
     Ok(json!({"candidates":candidates}))
+}
+
+fn recovery_revision_status(bytes: &[u8]) -> Option<(Vec<u64>, Vec<AncestryIssue>)> {
+    let audit = ancestry::audit_reader(bytes).ok()?;
+    let mut invalid = std::collections::BTreeSet::new();
+    for issue in &audit.issues {
+        let AncestryIssue::InvalidBoard { revision, .. } = issue else {
+            return None;
+        };
+        invalid.insert(*revision);
+    }
+    if invalid.is_empty() {
+        return None;
+    }
+    let readable = (0..audit.revision_count as u64)
+        .filter(|revision| !invalid.contains(revision))
+        .collect();
+    Some((readable, audit.issues))
 }
 
 fn pending_candidate(project: &Path, candidate: &str) -> Result<PathBuf> {
@@ -200,6 +234,57 @@ fn pending_revision_inventory_distinguishes_shared_and_exclusive_revisions() {
 }
 
 #[cfg(test)]
+#[test]
+fn recovery_preview_separates_missing_snapshots_from_readable_revisions() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "etchline-partial-recovery-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&directory).unwrap();
+    let source = directory.join("source.etch");
+    let mut project = Project::default();
+    project.apply(0, |_| Ok(())).unwrap();
+    project
+        .apply(1, |board| {
+            board.thickness_um = Some(1800);
+            Ok(())
+        })
+        .unwrap();
+    project.save_deduplicated_copy(&source).unwrap();
+    let original = fs::read(&source).unwrap();
+    let mut candidate: Value = serde_json::from_slice(&original).unwrap();
+    let id = candidate["revisions"][2]["snapshot_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        candidate["snapshots"]
+            .as_object_mut()
+            .unwrap()
+            .remove(&id)
+            .is_some()
+    );
+    let pending = sibling(&source, ".pending");
+    let broken = serde_json::to_vec(&candidate).unwrap();
+    fs::write(&pending, &broken).unwrap();
+    let report = pending_report(&source).unwrap();
+    let candidate = &report["candidates"][0];
+    assert_eq!(candidate["status"], "invalid");
+    assert_eq!(candidate["readable_revisions"], json!([0, 1]));
+    assert_eq!(
+        candidate["unusable_revisions"],
+        json!([{
+            "kind": "invalid_board", "revision": 2, "message": format!("Missing board snapshot {id}"),
+        }])
+    );
+    assert_eq!(fs::read(source).unwrap(), original);
+    assert_eq!(fs::read(pending).unwrap(), broken);
+    fs::remove_dir_all(directory).unwrap();
+}
+
 #[test]
 fn pending_report_groups_identical_snapshots_and_keeps_distinct_revisions() {
     let dir = std::env::temp_dir().join(format!("etchline-pending-groups-{}", std::process::id()));
