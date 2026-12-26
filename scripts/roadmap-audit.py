@@ -176,8 +176,33 @@ def scoped_changes(repo, paths):
     return {"paths": declared, "blocking": [entry["path"] for entry in details], "changes": details}
 
 
+def status_report(repo, roadmap, ledger, base, checks_dir, tip=None):
+    state = next_item(repo, roadmap, ledger, base, tip)
+    item = state["next_item"]
+    if item is None:
+        return {**state, "checks": []}
+    evidence = checks_dir / f"etchline-roadmap-{item}.json"
+    if not evidence.is_file():
+        return {**state, "checks": [{"status": "missing"}]}
+    saved = json.loads(evidence.read_text(encoding="utf-8"))
+    if not isinstance(saved, dict) or saved.get("item") != item or not isinstance(saved.get("checks"), list):
+        raise ValueError(f"invalid check evidence for item {item}: {evidence}")
+    checks = []
+    for record in saved["checks"]:
+        if not isinstance(record, dict) or not isinstance(record.get("name"), str):
+            raise ValueError(f"invalid check record for item {item}: {evidence}")
+        status = "skipped" if record.get("skipped") else ("passed" if record.get("passed") is True else "failed" if record.get("passed") is False else "missing")
+        checks.append({**record, "status": status})
+    return {**state, "checks": checks or [{"status": "missing"}]}
+
+
 def next_item(repo, roadmap, ledger, base, tip=None):
     subjects = read_roadmap(roadmap)
+    if not subjects:
+        raise ValueError("roadmap has no items")
+    if not read_ledger(ledger):
+        revision = git(repo, "rev-parse", "--verify", base + "^{commit}")
+        return {"next_item": min(subjects), "verified_tip": revision, "verified_count": 0}
     rows = audit(repo, roadmap, ledger, base, tip)
     verified = {int(row["item"]) for row in rows}
     return {
@@ -495,6 +520,8 @@ def main():
     append_parser.add_argument("--evidence", type=Path, required=True)
     append_parser.add_argument("--logs", type=Path, required=True)
     append_parser.add_argument("--expected-tip", required=True)
+    status_parser = sub.add_parser("status", help="report pending item and local verification outcomes")
+    status_parser.add_argument("--checks-dir", type=Path, required=True)
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
     checks_parser = sub.add_parser("check", help="execute named local argv checks into a fresh receipt record")
@@ -517,7 +544,7 @@ def main():
     scope_parser.add_argument("--repo", type=Path, default=Path("."))
     scope_parser.add_argument("--path", action="append", required=True)
     verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
-    for command_parser in (audit_parser, next_parser, recovery_parser, append_parser, export_parser):
+    for command_parser in (audit_parser, next_parser, status_parser, recovery_parser, append_parser, export_parser):
         command_parser.add_argument("--repo", type=Path, default=Path("."))
         command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
         command_parser.add_argument("--ledger", type=Path, required=True)
@@ -530,7 +557,7 @@ def main():
     verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
     try:
-        if args.command in {"audit", "next", "recover-preview", "recover-append", "export"} and args.previous_ledger is not None:
+        if args.command in {"audit", "next", "status", "recover-preview", "recover-append", "export"} and args.previous_ledger is not None:
             subjects = read_roadmap(args.roadmap)
             if not subjects:
                 raise ValueError("roadmap has no items")
@@ -557,6 +584,9 @@ def main():
                 result["rust_tests"] = rust_test_counts(args.rust_result)
             if args.summary:
                 result.update(audit_counts(args.roadmap, rows))
+        elif args.command == "status":
+            result = status_report(args.repo, args.roadmap, args.ledger, args.base,
+                                   args.checks_dir, args.tip)
         elif args.command == "next":
             result = next_item(args.repo, args.roadmap, args.ledger, args.base, args.tip)
         elif args.command == "recover-preview":

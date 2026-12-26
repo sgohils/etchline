@@ -265,3 +265,21 @@ class ProgressTests(unittest.TestCase):
         spaced_audit = subprocess.run(audit_args, cwd=fixture, check=True, capture_output=True, text=True).stdout
         self.assertEqual(spaced_plan_result, before)
         self.assertEqual(json.loads(spaced_audit), json.loads(normal))
+
+    def test_status_reports_first_pending_item_and_its_failed_check(self):
+        self.receipts([])
+        evidence = self.root / "checks"
+        evidence.mkdir()
+        (self.root / "pending.txt").write_text("applied patch", encoding="utf-8")
+        path = evidence / "etchline-roadmap-2001.json"
+        initial = roadmap_audit.status_report(self.root, self.plan, self.ledger, self.base, evidence)
+        self.assertEqual(initial["checks"], [{"status": "missing"}])
+        roadmap_audit.run_checks(self.root, 2001, path, [
+            {"name": "unit suite", "argv": [sys.executable, "-c", "raise SystemExit(1)"]},
+        ])
+        before = (self.ledger.read_bytes(), path.read_bytes())
+        report = roadmap_audit.status_report(self.root, self.plan, self.ledger, self.base, evidence)
+        self.assertEqual(report["next_item"], 2001)
+        self.assertEqual(report["checks"][0]["name"], "unit suite")
+        self.assertEqual(report["checks"][0]["status"], "failed")
+        self.assertEqual((self.ledger.read_bytes(), path.read_bytes()), before)
