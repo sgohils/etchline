@@ -11,6 +11,8 @@ pub struct AoiFixture {
     camera_coverages: BTreeMap<String, CameraFieldCoverage>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     polarity_regions: BTreeMap<String, PolarityInspectionRegion>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    occlusion_masks: BTreeMap<String, OcclusionMask>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl CameraFieldCoverage {
 
 impl AoiFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_camera_coverages() && !self.has_polarity_regions()
+        !self.has_camera_coverages() && !self.has_polarity_regions() && !self.has_occlusion_masks()
     }
 
     pub(crate) fn camera_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -99,12 +101,20 @@ impl AoiFixture {
         !self.polarity_regions.is_empty()
     }
 
+    pub(crate) fn has_occlusion_masks(&self) -> bool {
+        !self.occlusion_masks.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.camera_coverages {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.polarity_regions {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.occlusion_masks {
             id(name)?;
             record.validate()?;
         }
@@ -167,6 +177,56 @@ impl SetPolarityInspectionRegion {
         board
             .aoi_fixture
             .polarity_regions
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OcclusionMask {
+    lead: String,
+    neighbor: String,
+    lead_height_mm: u32,
+    neighbor_height_mm: u32,
+    neighbor_distance_mm: u32,
+    occlusion_reach_mm: u32,
+}
+
+impl OcclusionMask {
+    fn validate(&self) -> Result<()> {
+        id(&self.lead)?;
+        id(&self.neighbor)?;
+        if !(1..=1000).contains(&self.lead_height_mm)
+            || !(1..=1000).contains(&self.neighbor_height_mm)
+        {
+            return Err("occlusion heights must be 1 to 1000 millimetres".into());
+        }
+        if self.neighbor_distance_mm > 1000 {
+            return Err("neighbor distance must be at most 1000 millimetres".into());
+        }
+        if !(1..=1000).contains(&self.occlusion_reach_mm) {
+            return Err("occlusion reach must be 1 to 1000 millimetres".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a lead visibility check against a neighboring component height.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetOcclusionMask {
+    id: String,
+    record: OcclusionMask,
+}
+
+impl SetOcclusionMask {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .aoi_fixture
+            .occlusion_masks
             .insert(self.id, self.record);
         Ok(())
     }

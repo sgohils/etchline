@@ -251,6 +251,7 @@ const REFLOW_LIQUIDUS_FORMAT: u32 = 229;
 const REFLOW_PEAK_FORMAT: u32 = 230;
 const AOI_CAMERA_FORMAT: u32 = 231;
 const AOI_POLARITY_FORMAT: u32 = 232;
+const AOI_OCCLUSION_FORMAT: u32 = 233;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -538,6 +539,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REFLOW_PEAK_FORMAT
             | AOI_CAMERA_FORMAT
             | AOI_POLARITY_FORMAT
+            | AOI_OCCLUSION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -560,7 +562,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 230] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 231] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -804,6 +806,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 230] {
             AOI_POLARITY_FORMAT,
             "aoi_polarity_inspection_regions",
             board.aoi_fixture.has_polarity_regions(),
+        ),
+        (
+            AOI_OCCLUSION_FORMAT,
+            "aoi_occlusion_masks",
+            board.aoi_fixture.has_occlusion_masks(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7490,6 +7497,7 @@ impl Project {
                 | REFLOW_PEAK_FORMAT
                 | AOI_CAMERA_FORMAT
                 | AOI_POLARITY_FORMAT
+                | AOI_OCCLUSION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7781,6 +7789,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < AOI_OCCLUSION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.aoi_fixture.has_occlusion_masks())
+        {
+            return Err("aoi occlusion masks require Etchline project format 233".into());
         }
         if project.format < AOI_POLARITY_FORMAT
             && project
@@ -23329,6 +23345,42 @@ mod tests {
             "left"
         );
         assert_eq!(inputs["polarity_regions"]["polarity-1"]["mirrored"], true);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn occlusion_input(neighbor_height_mm: u32, distance_mm: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_occlusion_mask","id":"mask-1","record":{
+            "lead":"lead-1","neighbor":"neighbor-1","lead_height_mm":2,
+            "neighbor_height_mm":neighbor_height_mm,
+            "neighbor_distance_mm":distance_mm,"occlusion_reach_mm":5,
+        }})
+    }
+
+    fn occlusion_project(neighbor_height_mm: u32, distance_mm: u32) -> Project {
+        let input = occlusion_input(neighbor_height_mm, distance_mm);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn occlusion_mask_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-occlusion-mask-{}.etch",
+            std::process::id()
+        ));
+        let input = occlusion_input(8, 3);
+        let project = occlusion_project(8, 3);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, AOI_OCCLUSION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().aoi_fixture).unwrap();
+        assert_eq!(inputs["occlusion_masks"]["mask-1"], input["record"]);
+        assert_eq!(inputs["occlusion_masks"]["mask-1"]["neighbor_height_mm"], 8);
         fs::remove_file(path).unwrap();
     }
 
