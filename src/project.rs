@@ -5783,6 +5783,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare two independently captured exchange-rate snapshots.
+    pub fn compare_currency_snapshots(
+        &self,
+        old: (u64, &str),
+        new: (u64, &str),
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "old":self.currency_snapshot_report(old.0,old.1)?,
+            "new":self.currency_snapshot_report(new.0,new.1)?,
+        }))
+    }
+
     /// Convert integer minor units using the captured ratio and round half up.
     pub fn currency_snapshot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -25766,6 +25778,21 @@ mod tests {
             apply_currency_snapshot(&mut project, currency_snapshot_input("initial", 5)).is_err()
         );
         assert_eq!(project.head(), 2);
+    }
+
+    #[test]
+    fn currency_snapshot_comparison_swaps_the_saved_conversions() {
+        let mut project = Project::default();
+        apply_currency_snapshot(&mut project, currency_snapshot_input("initial", 3)).unwrap();
+        apply_currency_snapshot(&mut project, currency_snapshot_input("revised", 5)).unwrap();
+        let old = (1, "initial");
+        let new = (2, "revised");
+        let forward = project.compare_currency_snapshots(old, new).unwrap();
+        let reverse = project.compare_currency_snapshots(new, old).unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["target_minor"], 75);
+        assert_eq!(forward["new"]["target_minor"], 125);
     }
 
     #[test]
