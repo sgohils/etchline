@@ -25238,6 +25238,43 @@ mod tests {
     }
 
     #[test]
+    fn missing_attrition_allowance_input_leaves_the_project_unchanged() {
+        let mut project = attrition_project(50, 50);
+        let before = project
+            .attrition_allowance_report(1, "allowance-1")
+            .unwrap();
+        let mut input = attrition_input(50, 100);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("allowance_per_mille")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("missing field `allowance_per_mille`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(
+            project
+                .attrition_allowance_report(2, "allowance-1")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .attrition_allowance_report(1, "allowance-1")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn attrition_allowance_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-attrition-allowance-{}.etch",
