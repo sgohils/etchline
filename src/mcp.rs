@@ -906,6 +906,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","root_cause"]),
+        edit("set_corrective_closure",json!({
+            "id":name,"closure":{"type":"object","additionalProperties":false,
+                "required":["incident_id","verifications"],
+                "properties":{"incident_id":name,"verifications":{
+                    "type":"object","minProperties":1,"maxProperties":128,
+                    "additionalProperties":{"enum":["pending","passed","failed"]}
+                }}
+            }
+        }), &["id","closure"]),
         edit("set_failure_attachment",json!({
             "id":name,"attachment":{"type":"object","additionalProperties":false,
                 "required":["incident_id","relative_path","sha256"],"properties":{

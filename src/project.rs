@@ -288,6 +288,7 @@ const FAILURE_INCIDENT_FORMAT: u32 = 266;
 const FAILURE_MODE_FORMAT: u32 = 267;
 const FAILURE_ATTACHMENT_FORMAT: u32 = 268;
 const FAILURE_ROOT_CAUSE_FORMAT: u32 = 269;
+const FAILURE_CLOSURE_FORMAT: u32 = 270;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -612,6 +613,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FAILURE_MODE_FORMAT
             | FAILURE_ATTACHMENT_FORMAT
             | FAILURE_ROOT_CAUSE_FORMAT
+            | FAILURE_CLOSURE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -634,7 +636,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 267] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 268] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1043,6 +1045,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 267] {
             REPAIR_REMOVAL_FORMAT,
             "repair_removal_sequences",
             board.repair_fixture.has_sequences(),
+        ),
+        (
+            FAILURE_CLOSURE_FORMAT,
+            "failure_corrective_action_closure",
+            board.failure_fixture.has_closure_checks(),
         ),
         (
             FAILURE_ROOT_CAUSE_FORMAT,
@@ -8549,6 +8556,7 @@ impl Project {
                 | FAILURE_MODE_FORMAT
                 | FAILURE_ATTACHMENT_FORMAT
                 | FAILURE_ROOT_CAUSE_FORMAT
+                | FAILURE_CLOSURE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8848,6 +8856,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < FAILURE_CLOSURE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.failure_fixture.has_closure_checks())
+        {
+            return Err("corrective action closure requires Etchline project format 270".into());
         }
         if project.format < FAILURE_ROOT_CAUSE_FORMAT
             && project
@@ -27896,6 +27912,44 @@ mod tests {
             input["root_cause"]["evidence"]
         );
         assert_eq!(saved["root_causes"]["cause-1"]["owner_id"], "engineer-7");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn corrective_closure_input(state: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_corrective_closure","id":"status-led-fix","closure":{
+            "incident_id":"incident-1","verifications":{"inspection":"passed","bench-replay":state},
+        }})
+    }
+
+    fn corrective_closure_project(state: &str) -> Project {
+        let mut project = incident_project("Intermittent status LED");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(corrective_closure_input(state))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn corrective_closure_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-corrective-closure-{}.etch",
+            std::process::id()
+        ));
+        let project = corrective_closure_project("pending");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FAILURE_CLOSURE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().failure_fixture).unwrap();
+        assert_eq!(
+            inputs["closure_checks"]["status-led-fix"],
+            corrective_closure_input("pending")["closure"]
+        );
         fs::remove_file(path).unwrap();
     }
 

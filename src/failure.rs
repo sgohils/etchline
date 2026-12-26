@@ -14,6 +14,8 @@ pub struct FailureFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attachments: BTreeMap<String, EvidenceAttachment>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    closure_checks: BTreeMap<String, ClosureCheck>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     root_causes: BTreeMap<String, FailureRootCause>,
 }
 
@@ -42,6 +44,7 @@ impl FailureFixture {
             && !self.has_mode_catalogs()
             && !self.has_attachments()
             && !self.has_root_causes()
+            && !self.has_closure_checks()
     }
 
     pub(crate) fn incident_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -165,6 +168,10 @@ impl FailureFixture {
         !self.root_causes.is_empty()
     }
 
+    pub(crate) fn has_closure_checks(&self) -> bool {
+        !self.closure_checks.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, catalog) in &self.mode_catalogs {
             id(name)?;
@@ -177,6 +184,10 @@ impl FailureFixture {
         for (name, cause) in &self.root_causes {
             id(name)?;
             cause.validate(self)?;
+        }
+        for (name, check) in &self.closure_checks {
+            id(name)?;
+            check.validate(self)?;
         }
         for (name, record) in &self.incidents {
             id(name)?;
@@ -362,6 +373,58 @@ impl SetFailureAttachment {
             .failure_fixture
             .attachments
             .insert(self.id, self.attachment);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Verification {
+    Pending,
+    Passed,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ClosureCheck {
+    incident_id: String,
+    verifications: BTreeMap<String, Verification>,
+}
+
+impl ClosureCheck {
+    fn validate(&self, fixture: &FailureFixture) -> Result<()> {
+        if !fixture.incidents.contains_key(&self.incident_id) {
+            return Err(
+                format!("unknown corrective action incident {:?}", self.incident_id).into(),
+            );
+        }
+        if !(1..=128).contains(&self.verifications.len()) {
+            return Err("corrective action closure requires 1 to 128 verification records".into());
+        }
+        for name in self.verifications.keys() {
+            id(name)?;
+        }
+        Ok(())
+    }
+}
+
+/// Record the verification states required to close a corrective action.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCorrectiveClosure {
+    id: String,
+    closure: ClosureCheck,
+}
+
+impl SetCorrectiveClosure {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.closure.validate(&board.failure_fixture)?;
+        board
+            .failure_fixture
+            .closure_checks
+            .insert(self.id, self.closure);
         Ok(())
     }
 }
