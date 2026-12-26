@@ -15,6 +15,7 @@ pub use crate::import::Format as AssetFormat;
 
 mod dry_run;
 mod inspection;
+pub(crate) use inspection::MAX_BATCH_INSPECTIONS;
 mod library;
 
 #[derive(Clone)]

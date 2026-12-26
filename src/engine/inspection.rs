@@ -206,6 +206,8 @@ impl Request {
     }
 }
 
+pub(crate) const MAX_BATCH_INSPECTIONS: usize = 32;
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct BatchRequest {
@@ -273,6 +275,17 @@ impl Engine {
     }
 
     pub(super) fn inspect_batch(&self, request: BatchRequest) -> Result<Value> {
+        if !(1..=MAX_BATCH_INSPECTIONS).contains(&request.requests.len()) {
+            let mut error = CallError::new(
+                tool_codes::INVALID_ARGUMENTS,
+                format!("Supply between 1 and {MAX_BATCH_INSPECTIONS} inspection requests"),
+            )
+            .at("requests");
+            error.path = Some("/requests".into());
+            error.details =
+                Some(json!({"maximum":MAX_BATCH_INSPECTIONS,"provided":request.requests.len()}));
+            return Err(error.into());
+        }
         let mut keys = std::collections::BTreeSet::new();
         for (index, request) in request.requests.iter().enumerate() {
             let key = match request {

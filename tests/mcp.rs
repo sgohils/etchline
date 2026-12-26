@@ -4705,3 +4705,32 @@ fn failed_net_membership_is_bound_only_to_its_batch_key() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn inspection_batch_limit_matches_discovery_and_precedes_project_loading() {
+    let dir = temporary("inspect-batch-size");
+    let path = dir.join("damaged.etch");
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    std::fs::write(&path, b"invalid project").unwrap();
+    let (list, _) = client.request("tools/list", json!({}));
+    let rows = list["tools"].as_array().unwrap();
+    let inspect = rows.iter().find(|tool| tool["name"] == "inspect").unwrap();
+    let maximum = inspect["inputSchema"]["properties"]["requests"]["maxItems"]
+        .as_u64()
+        .unwrap();
+    let requests = vec![json!({"view":"stackup"}); maximum as usize + 1];
+    let (response, _) = client.request(
+        "tools/call",
+        json!({"name":"inspect","arguments":{
+            "view":"batch","revision":0,"requests":requests
+        }}),
+    );
+    assert_eq!(response["isError"], true);
+    let failure: Value =
+        serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(failure["path"], "/requests");
+    assert_eq!(failure["details"]["maximum"], maximum);
+    assert_eq!(failure["details"]["provided"], maximum + 1);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
