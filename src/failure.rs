@@ -52,6 +52,27 @@ impl FailureFixture {
         !self.incidents.is_empty()
     }
 
+    pub(crate) fn mode_catalog_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let catalog = self
+            .mode_catalogs
+            .get(name)
+            .ok_or_else(|| format!("unknown failure mode catalog {name:?}"))?;
+        let mut by_symptom = BTreeMap::<_, Vec<_>>::new();
+        for (mode, record) in &catalog.modes {
+            for symptom in &record.symptoms {
+                by_symptom.entry(symptom).or_default().push(mode);
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"catalog_id":name,"mode_count":catalog.modes.len(),
+            "modes":catalog.modes,"modes_by_symptom":by_symptom,"outcome":"catalog_resolved",
+        }))
+    }
+
     pub(crate) fn has_mode_catalogs(&self) -> bool {
         !self.mode_catalogs.is_empty()
     }

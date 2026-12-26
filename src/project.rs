@@ -6098,6 +6098,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Index failure modes by symptom while preserving each candidate mode identity.
+    pub fn failure_mode_catalog_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .failure_fixture
+            .mode_catalog_report(revision, name)
+    }
+
     /// Inspect a recorded incident and the total distinct cases in the revision.
     pub fn incident_intake_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -27544,6 +27555,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_shared_symptom_leaves_two_distinct_failure_modes() {
+        let report = failure_mode_project("no-status")
+            .failure_mode_catalog_report(1, "status-led")
+            .unwrap();
+        assert_eq!(report["mode_count"], 2);
+        assert_eq!(
+            report["modes_by_symptom"]["no-status"],
+            serde_json::json!(["bad-contact", "missing-supply"])
+        );
+        assert_eq!(
+            report["modes"]["bad-contact"]["symptoms"],
+            serde_json::json!(["no-status"])
+        );
+        assert_eq!(
+            report["modes"]["missing-supply"]["symptoms"],
+            serde_json::json!(["no-status"])
+        );
     }
 
     #[test]
