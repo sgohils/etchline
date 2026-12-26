@@ -1852,3 +1852,36 @@ with ZipFile("case.zip") as archive:
     assert json.loads(archive.read("closure-outcome.json")) == report
 PYTHON
 ```
+
+
+## Compare reliability campaigns by exposure
+
+A campaign comparison keeps raw failure counts next to their exposure in
+unit-hours. The synthetic candidate below recorded three failures over 75
+unit-hours. The baseline recorded four over 200 unit-hours.
+
+```sh etchline-verify
+cat > campaign.json <<'JSON'
+[
+  {"op":"set_campaign_comparison","id":"campaign-review","comparison":{
+    "baseline_campaign_id":"baseline-run","candidate_campaign_id":"candidate-run",
+    "baseline":{"failures":4,"exposure_unit_hours":200},
+    "candidate":{"failures":3,"exposure_unit_hours":75}
+  }}
+]
+JSON
+etchline apply campaign.etch 0 campaign.json
+etchline tx campaign.etch reliability-campaign 1 campaign-review > report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("report.json").read_text())
+assert report["baseline"]["raw_failures"] == 4
+assert report["baseline"]["exposure_unit_hours"] == 200
+assert report["candidate"]["raw_failures"] == 3
+assert report["candidate"]["exposure_unit_hours"] == 75
+assert report["exposure_equal"] is False
+assert report["outcome"] == "campaigns_compared"
+PYTHON
+```
