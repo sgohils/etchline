@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_void_fraction_measurement",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["joint","measured_area_mm2","void_area_mm2"],
+                "properties":{
+                    "joint":name,
+                    "measured_area_mm2":{"type":"integer","minimum":1,"maximum":100000},
+                    "void_area_mm2":{"type":"integer","minimum":0,"maximum":100000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_view_angle_assignment",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["projection","oblique_deg","azimuth_deg"],

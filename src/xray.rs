@@ -11,6 +11,8 @@ pub struct XrayFixture {
     joint_inventories: BTreeMap<String, HiddenJointInventory>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     view_angles: BTreeMap<String, ViewAngleAssignment>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    void_fractions: BTreeMap<String, VoidFractionMeasurement>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -41,7 +43,7 @@ impl HiddenJointInventory {
 
 impl XrayFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_joint_inventories() && !self.has_view_angles()
+        !self.has_joint_inventories() && !self.has_view_angles() && !self.has_void_fractions()
     }
 
     pub(crate) fn joint_inventory_report(
@@ -91,12 +93,20 @@ impl XrayFixture {
         !self.view_angles.is_empty()
     }
 
+    pub(crate) fn has_void_fractions(&self) -> bool {
+        !self.void_fractions.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.joint_inventories {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.view_angles {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.void_fractions {
             id(name)?;
             record.validate()?;
         }
@@ -158,6 +168,47 @@ impl SetViewAngleAssignment {
         id(&self.id)?;
         self.record.validate()?;
         board.xray_fixture.view_angles.insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VoidFractionMeasurement {
+    joint: String,
+    measured_area_mm2: u32,
+    void_area_mm2: u32,
+}
+
+impl VoidFractionMeasurement {
+    fn validate(&self) -> Result<()> {
+        id(&self.joint)?;
+        if !(1..=100_000).contains(&self.measured_area_mm2) {
+            return Err("void measured area must be 1 to 100000 square millimetres".into());
+        }
+        if self.void_area_mm2 > self.measured_area_mm2 {
+            return Err("void area must not exceed the measured area".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a joint's measured and void areas for X-ray void fraction review.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetVoidFractionMeasurement {
+    id: String,
+    record: VoidFractionMeasurement,
+}
+
+impl SetVoidFractionMeasurement {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .xray_fixture
+            .void_fractions
+            .insert(self.id, self.record);
         Ok(())
     }
 }

@@ -256,6 +256,7 @@ const AOI_DEFECT_FORMAT: u32 = 234;
 const AOI_FALSE_POSITIVE_FORMAT: u32 = 235;
 const XRAY_JOINT_FORMAT: u32 = 236;
 const XRAY_ANGLE_FORMAT: u32 = 237;
+const XRAY_VOID_FORMAT: u32 = 238;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -548,6 +549,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | AOI_FALSE_POSITIVE_FORMAT
             | XRAY_JOINT_FORMAT
             | XRAY_ANGLE_FORMAT
+            | XRAY_VOID_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -570,7 +572,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 235] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 236] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -839,6 +841,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 235] {
             XRAY_ANGLE_FORMAT,
             "xray_view_angle_assignments",
             board.xray_fixture.has_view_angles(),
+        ),
+        (
+            XRAY_VOID_FORMAT,
+            "xray_void_fraction_measurements",
+            board.xray_fixture.has_void_fractions(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7623,6 +7630,7 @@ impl Project {
                 | AOI_FALSE_POSITIVE_FORMAT
                 | XRAY_JOINT_FORMAT
                 | XRAY_ANGLE_FORMAT
+                | XRAY_VOID_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7914,6 +7922,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < XRAY_VOID_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.xray_fixture.has_void_fractions())
+        {
+            return Err(
+                "xray void fraction measurements require Etchline project format 238".into(),
+            );
         }
         if project.format < XRAY_ANGLE_FORMAT
             && project
@@ -23921,6 +23939,42 @@ mod tests {
         assert_eq!(inputs["view_angles"]["angle-1"], input["record"]);
         assert_eq!(inputs["view_angles"]["angle-1"]["oblique_deg"], 35);
         assert_eq!(inputs["view_angles"]["angle-1"]["azimuth_deg"], 120);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn void_input(measured_area_mm2: u32, void_area_mm2: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_void_fraction_measurement","id":"void-1","record":{
+            "joint":"BGA1-A1","measured_area_mm2":measured_area_mm2,
+            "void_area_mm2":void_area_mm2,
+        }})
+    }
+
+    fn void_project(measured_area_mm2: u32, void_area_mm2: u32) -> Project {
+        let input = void_input(measured_area_mm2, void_area_mm2);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn void_fraction_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-void-fraction-{}.etch",
+            std::process::id()
+        ));
+        let input = void_input(100, 25);
+        let project = void_project(100, 25);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, XRAY_VOID_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().xray_fixture).unwrap();
+        assert_eq!(inputs["void_fractions"]["void-1"], input["record"]);
+        assert_eq!(inputs["void_fractions"]["void-1"]["joint"], "BGA1-A1");
+        assert_eq!(inputs["void_fractions"]["void-1"]["void_area_mm2"], 25);
         fs::remove_file(path).unwrap();
     }
 
