@@ -9086,7 +9086,13 @@ impl Project {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        Self::from_reader(File::open(path)?)
+        Self::from_reader(File::open(path)?).map_err(|error| {
+            if error.is::<serde_json::Error>() {
+                format!("could not parse native project {}: {error}", path.display()).into()
+            } else {
+                error
+            }
+        })
     }
 
     fn from_reader(reader: impl std::io::Read) -> Result<Self> {
@@ -12615,6 +12621,22 @@ mod tests {
             "[".repeat(130)
         );
         assert_eq!(Project::from_reader(quoted.as_bytes()).unwrap().head(), 0);
+    }
+
+    #[test]
+    fn native_parse_failure_mentions_a_filename_containing_spaces() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline malformed native {}.etch",
+            std::process::id()
+        ));
+        fs::write(&path, b"{broken").unwrap();
+        let error = Project::read(&path).unwrap_err().to_string();
+        assert!(
+            error.contains(path.file_name().unwrap().to_str().unwrap()),
+            "{error}"
+        );
+        assert!(error.contains("could not parse native project"), "{error}");
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
