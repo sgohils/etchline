@@ -11806,3 +11806,24 @@ fn cli_supplier_lot_reports_the_supplier_identity() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_supplier_lot_is_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("lots-a.etch");
+    let second = workspace.join("lots-b.etch");
+    write_supplier_lot_project(&first, "supplier-a");
+    write_supplier_lot_project(&second, "supplier-b");
+    let a = inspect_supplier_lot(&first);
+    let b = inspect_supplier_lot(&second);
+    assert_eq!(a["lot_id"], b["lot_id"]);
+    assert_eq!(a["lot_code"], b["lot_code"]);
+    assert_eq!(a["supplier"], "supplier-a");
+    assert_eq!(b["supplier"], "supplier-b");
+    assert_eq!(a["identity_key"], "supplier-a:lot-code-x");
+    assert_eq!(b["identity_key"], "supplier-b:lot-code-x");
+    assert_ne!(a["identity_key"], b["identity_key"]);
+    assert_eq!(inspect_supplier_lot(&first), a);
+    assert_eq!(inspect_supplier_lot(&second), b);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
