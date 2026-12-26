@@ -300,6 +300,7 @@ const SEARCH_CONNECTIVITY_FORMAT: u32 = 278;
 const SEARCH_PROVENANCE_FORMAT: u32 = 280;
 const REVIEW_DISCLOSURE_FORMAT: u32 = 281;
 const REVIEW_PSEUDONYM_FORMAT: u32 = 282;
+const REVIEW_REDACTION_FORMAT: u32 = 283;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -638,6 +639,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SEARCH_PROVENANCE_FORMAT
             | REVIEW_DISCLOSURE_FORMAT
             | REVIEW_PSEUDONYM_FORMAT
+            | REVIEW_REDACTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -660,7 +662,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 280] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 281] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1144,6 +1146,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 280] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REVIEW_REDACTION_FORMAT,
+            "review_attachment_redactions",
+            board.review_bundle.has_attachment_redactions(),
         ),
         (
             REVIEW_PSEUDONYM_FORMAT,
@@ -8949,6 +8956,7 @@ impl Project {
                 | SEARCH_PROVENANCE_FORMAT
                 | REVIEW_DISCLOSURE_FORMAT
                 | REVIEW_PSEUDONYM_FORMAT
+                | REVIEW_REDACTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9248,6 +9256,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REVIEW_REDACTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.review_bundle.has_attachment_redactions())
+        {
+            return Err("review attachment redactions require Etchline project format 283".into());
         }
         if project.format < REVIEW_PSEUDONYM_FORMAT
             && project
@@ -29441,6 +29457,38 @@ mod tests {
         assert_eq!(
             inputs["pseudonym_maps"]["supplier-aliases"],
             review_pseudonym_input("net-07")["map"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn attachment_redaction_input(label: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_attachment_redaction","id":"case-model","redaction":{
+            "owner":"drawing-team","public_label":label,"private_model_path":"internal/models/private.step",
+        }})
+    }
+
+    fn apply_attachment_redaction(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    #[test]
+    fn attachment_redaction_records_and_owner_survive_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-review-redaction-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let input = attachment_redaction_input("case-outline");
+        apply_attachment_redaction(&mut project, input.clone()).unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REVIEW_REDACTION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().review_bundle).unwrap();
+        assert_eq!(
+            inputs["attachment_redactions"]["case-model"],
+            input["redaction"]
         );
         fs::remove_file(path).unwrap();
     }

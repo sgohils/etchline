@@ -11,6 +11,8 @@ pub struct ReviewBundle {
     profiles: BTreeMap<String, DisclosureProfile>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pseudonym_maps: BTreeMap<String, PseudonymMap>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    attachment_redactions: BTreeMap<String, AttachmentRedaction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,7 @@ impl DisclosureProfile {
 
 impl ReviewBundle {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_profiles() && !self.has_pseudonym_maps()
+        !self.has_profiles() && !self.has_pseudonym_maps() && !self.has_attachment_redactions()
     }
 
     pub(crate) fn pseudonym_report(
@@ -144,10 +146,18 @@ impl ReviewBundle {
         !self.pseudonym_maps.is_empty()
     }
 
+    pub(crate) fn has_attachment_redactions(&self) -> bool {
+        !self.attachment_redactions.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.pseudonym_maps {
             id(name)?;
             map.validate(board, name)?;
+        }
+        for (name, redaction) in &self.attachment_redactions {
+            id(name)?;
+            redaction.validate()?;
         }
         for (name, record) in &self.profiles {
             id(name)?;
@@ -226,6 +236,47 @@ impl SetReviewPseudonyms {
         id(&self.id)?;
         self.map.validate(board, &self.id)?;
         board.review_bundle.pseudonym_maps.insert(self.id, self.map);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AttachmentRedaction {
+    owner: String,
+    public_label: String,
+    private_model_path: String,
+}
+
+impl AttachmentRedaction {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner)?;
+        id(&self.public_label)?;
+        if !(1..=512).contains(&self.private_model_path.len())
+            || self.private_model_path.chars().any(char::is_control)
+        {
+            return Err("private model path must contain 1 to 512 printable bytes".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record the public label and private source path of an attachment.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAttachmentRedaction {
+    id: String,
+    redaction: AttachmentRedaction,
+}
+
+impl SetAttachmentRedaction {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.redaction.validate()?;
+        board
+            .review_bundle
+            .attachment_redactions
+            .insert(self.id, self.redaction);
         Ok(())
     }
 }
