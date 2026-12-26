@@ -6267,6 +6267,17 @@ impl Project {
             .exposure_report(revision, name)
     }
 
+    /// Compare campaign failure counts while preserving each exposure denominator.
+    pub fn reliability_campaign_comparison_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .campaign_comparison_report(revision, name)
+    }
+
     /// Report the current active population and the cohort's authored withdrawals.
     pub fn reliability_cohort_report(
         &self,
@@ -28454,6 +28465,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn unequal_campaign_exposure_is_visible_beside_raw_failures() {
+        let report = campaign_comparison_project()
+            .reliability_campaign_comparison_report(1, "campaign-review")
+            .unwrap();
+        assert_eq!(report["baseline"]["raw_failures"], 4);
+        assert_eq!(report["baseline"]["exposure_unit_hours"], 200);
+        assert_eq!(report["candidate"]["raw_failures"], 3);
+        assert_eq!(report["candidate"]["exposure_unit_hours"], 75);
+        assert_eq!(report["exposure_equal"], false);
+        assert_eq!(report["outcome"], "campaigns_compared");
     }
 
     #[test]

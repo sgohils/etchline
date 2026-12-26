@@ -41,6 +41,32 @@ impl SampleCohort {
 }
 
 impl ReliabilityFixture {
+    pub(crate) fn campaign_comparison_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let comparison = self
+            .campaign_comparisons
+            .get(name)
+            .ok_or_else(|| format!("unknown reliability campaign comparison {name:?}"))?;
+        let rate =
+            |input: &CampaignRateInput| input.failures as f64 / input.exposure_unit_hours as f64;
+        Ok(serde_json::json!({
+            "revision":revision,"comparison_id":name,"inputs":comparison,
+            "baseline":{"campaign_id":comparison.baseline_campaign_id,
+                "raw_failures":comparison.baseline.failures,
+                "exposure_unit_hours":comparison.baseline.exposure_unit_hours,
+                "failures_per_unit_hour":rate(&comparison.baseline)},
+            "candidate":{"campaign_id":comparison.candidate_campaign_id,
+                "raw_failures":comparison.candidate.failures,
+                "exposure_unit_hours":comparison.candidate.exposure_unit_hours,
+                "failures_per_unit_hour":rate(&comparison.candidate)},
+            "exposure_equal":comparison.baseline.exposure_unit_hours == comparison.candidate.exposure_unit_hours,
+            "outcome":"campaigns_compared",
+        }))
+    }
+
     pub(crate) fn has_campaign_comparisons(&self) -> bool {
         !self.campaign_comparisons.is_empty()
     }
