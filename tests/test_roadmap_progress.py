@@ -58,3 +58,10 @@ class ProgressTests(unittest.TestCase):
         self.receipts([2001, 2003])
         with self.assertRaisesRegex(ValueError, "missing roadmap receipt for item 2002 before 2003"):
             roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+
+    def test_failed_receipt_does_not_count_toward_completion(self):
+        self.receipts([2001])
+        contents = self.ledger.read_text(encoding="utf-8")
+        self.ledger.write_text(contents.replace("\tverified\tpassed\t", "\tfailed\tcheck failed\t"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "item 2001 has unverified result status 'failed'"):
+            roadmap_audit.next_item(self.root, self.plan, self.ledger, self.base)
