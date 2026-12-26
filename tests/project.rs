@@ -12673,3 +12673,19 @@ fn cli_reliability_cohort_reports_the_active_sample_ids() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_reliability_cohorts_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_reliability_cohort(&first, &["unit-b"]);
+    write_reliability_cohort(&second, &["unit-a"]);
+    let original = inspect_reliability_cohort(&first);
+    let switched = inspect_reliability_cohort(&second);
+    assert_eq!(original["cohort_id"], switched["cohort_id"]);
+    assert_eq!(original["active_units"], serde_json::json!(["unit-a"]));
+    assert_eq!(switched["active_units"], serde_json::json!(["unit-b"]));
+    assert_eq!(inspect_reliability_cohort(&first), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
