@@ -5399,6 +5399,13 @@ impl Project {
         }))
     }
 
+    /// Resolve a machine defect coordinate to its inspection cell.
+    pub fn inspection_defect_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .aoi_fixture
+            .defect_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23500,6 +23507,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_machine_coordinate_maps_to_the_correct_cell() {
+        let project = defect_project(25, 38);
+        let report = project.inspection_defect_report(1, "defect-1").unwrap();
+        assert_eq!(report["inspector"], "inspector-1");
+        assert_eq!(report["machine_x_mm"], 25);
+        assert_eq!(report["machine_y_mm"], 38);
+        assert_eq!(report["origin_x_mm"], 5);
+        assert_eq!(report["origin_y_mm"], 8);
+        assert_eq!(report["cell_size_mm"], 10);
+        assert_eq!(report["cell_x"], 2);
+        assert_eq!(report["cell_y"], 3);
+        assert_eq!(report["cell_id"], "cell-2-3");
+        assert_eq!(report["outcome"], "cell_mapped");
     }
 
     #[test]

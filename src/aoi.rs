@@ -129,6 +129,24 @@ impl AoiFixture {
         !self.occlusion_masks.is_empty()
     }
 
+    pub(crate) fn defect_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .defect_imports
+            .get(name)
+            .ok_or_else(|| format!("unknown inspection defect import {name:?}"))?;
+        let cell_x = (record.machine_x_mm - record.origin_x_mm) / record.cell_size_mm;
+        let cell_y = (record.machine_y_mm - record.origin_y_mm) / record.cell_size_mm;
+        let cell_id = format!("cell-{cell_x}-{cell_y}");
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,
+            "inspector":record.inspector,
+            "machine_x_mm":record.machine_x_mm,"machine_y_mm":record.machine_y_mm,
+            "origin_x_mm":record.origin_x_mm,"origin_y_mm":record.origin_y_mm,
+            "cell_size_mm":record.cell_size_mm,"cell_x":cell_x,"cell_y":cell_y,
+            "cell_id":cell_id,"outcome":"cell_mapped",
+        }))
+    }
+
     pub(crate) fn has_defect_imports(&self) -> bool {
         !self.defect_imports.is_empty()
     }
