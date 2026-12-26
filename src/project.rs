@@ -355,11 +355,11 @@ pub(crate) fn supported_format_range() -> [u32; 2] {
     [TWO_LAYER_FORMAT, maximum.max(DEDUPLICATED_SNAPSHOT_FORMAT)]
 }
 
-/// Inspect only a project's version header so a newer unsupported history can receive guidance
-/// without loading it or creating a downgraded copy.
+/// Read the header of any project and include feature origins for readable histories.
 pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json::Value> {
-    let document: serde_json::Value =
-        serde_json::from_reader(std::io::BufReader::new(File::open(path)?))?;
+    use std::io::Seek;
+    let mut file = std::io::BufReader::new(File::open(path)?);
+    let document: serde_json::Value = serde_json::from_reader(&mut file)?;
     let format = document
         .get("format")
         .and_then(serde_json::Value::as_u64)
@@ -664,7 +664,8 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
-    Ok(serde_json::json!({
+    drop(document);
+    let mut report = serde_json::json!({
         "source_format": format,
         "supported_format_range": [minimum, maximum],
         "compatible": compatible,
@@ -674,7 +675,14 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             else if format > maximum { "Use an Etchline reader that supports this project format; do not rewrite the source history." }
             else { "This project format is not recognized by the current reader." },
         "creates_output": false
-    }))
+    });
+    if compatible {
+        file.rewind()?;
+        if let Ok(project) = Project::from_reader(file) {
+            report["features"] = project.format_report()["features"].clone();
+        }
+    }
+    Ok(report)
 }
 
 pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {

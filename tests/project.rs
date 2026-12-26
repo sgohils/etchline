@@ -13313,3 +13313,36 @@ fn history_export_reports_exact_uncompressed_sizes_for_three_members() {
     );
     std::fs::remove_dir_all(temp).unwrap();
 }
+
+#[test]
+fn compatibility_preview_reports_feature_origins_from_the_saved_history() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("feature-origin.etch");
+    let engine = Engine::new(&path, None);
+    with_project(&path, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":1,"edits":[
+                {"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.2}}
+            ]}),
+        )
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("tx", serde_json::json!({"action":"compatibility_preview"}))
+        .unwrap();
+    assert_eq!(result["compatible"], true);
+    assert!(
+        result["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|feature| {
+                feature["feature"] == "minimum_paste_web" && feature["first_revision"] == 2
+            }),
+        "{result}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
