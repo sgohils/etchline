@@ -280,8 +280,10 @@ def _relative_file(root, relative):
     return path
 
 
-def export_index(repo, roadmap, ledger, base, destination, tip=None):
+def export_index(repo, roadmap, ledger, base, destination, tip=None, logs=None):
     rows = audit(repo, roadmap, ledger, base, tip)
+    if logs is not None:
+        check_receipt_logs(logs, rows)
     destination = Path(destination).resolve()
     if destination.exists():
         raise ValueError("index destination already exists")
@@ -294,8 +296,17 @@ def export_index(repo, roadmap, ledger, base, destination, tip=None):
         payload = (json.dumps(row, sort_keys=True, indent=2) + "\n").encode("utf-8")
         target = _relative_file(destination, relative)
         target.write_bytes(payload)
-        receipt_records.append({"item": int(row["item"]), "path": relative,
-                                "sha256": hashlib.sha256(payload).hexdigest()})
+        record = {"item": int(row["item"]), "path": relative,
+                  "sha256": hashlib.sha256(payload).hexdigest()}
+        if logs is not None:
+            name = f"etchline-roadmap-{record['item']}.log"
+            log_bytes = (logs / name).read_bytes()
+            log_relative = f"checks/item-{record['item']}/{name}"
+            log_target = _relative_file(destination, log_relative)
+            log_target.parent.mkdir(parents=True)
+            log_target.write_bytes(log_bytes)
+            record["log"] = {"path": log_relative, "sha256": hashlib.sha256(log_bytes).hexdigest()}
+        receipt_records.append(record)
     plan_path = "roadmap.md"
     plan_bytes = Path(roadmap).read_bytes()
     (destination / plan_path).write_bytes(plan_bytes)
@@ -334,6 +345,15 @@ def verify_index(index_path):
         receipt = json.loads(payload)
         if str(receipt.get("item")) != str(item):
             raise ValueError(f"receipt ID mismatch for item {item}")
+        if "log" in record:
+            log = record["log"]
+            if not isinstance(log, dict) or not isinstance(log.get("path"), str):
+                raise ValueError(f"invalid portable log record for item {item}")
+            log_file = _relative_file(index_path.parent, log["path"])
+            if not log_file.is_file():
+                raise ValueError(f"verification log is missing for item {item}: {log['path']}")
+            if hashlib.sha256(log_file.read_bytes()).hexdigest() != log.get("sha256"):
+                raise ValueError(f"verification log checksum mismatch for item {item}: {log['path']}")
     if "plan" in index:
         plan = index["plan"]
         if not isinstance(plan, dict) or not isinstance(plan.get("path"), str):
@@ -423,6 +443,7 @@ def main():
         base_options = command_parser.add_mutually_exclusive_group(required=True)
         base_options.add_argument("--base", help="commit before first receipt")
         base_options.add_argument("--previous-ledger", type=Path, help="audited preceding phase receipt TSV")
+    export_parser.add_argument("--logs", type=Path, help="include verified logs in the portable index")
     export_parser.add_argument("--output", type=Path, required=True)
     verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
@@ -456,7 +477,7 @@ def main():
             result = recover_append(args.repo, args.roadmap, args.ledger, args.base,
                                     args.logs, args.evidence, args.expected_tip, args.tip)
         elif args.command == "export":
-            export_index(args.repo, args.roadmap, args.ledger, args.base, args.output, args.tip)
+            export_index(args.repo, args.roadmap, args.ledger, args.base, args.output, args.tip, args.logs)
             result = verify_index(args.output / "index.json")
         else:
             result = verify_index(args.index)

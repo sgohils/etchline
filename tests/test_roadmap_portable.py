@@ -99,6 +99,27 @@ class PortableIndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archived roadmap plan does not match"):
             roadmap_audit.verify_index(index_file)
 
+    def test_nested_log_relative_path_survives_relocation(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        logs = root / "local logs"
+        logs.mkdir()
+        content = b"test result: ok. 1 passed; 0 failed\n"
+        (logs / "etchline-roadmap-1999.log").write_bytes(content)
+        original = root / "exported"
+        roadmap_audit.export_index(repo, roadmap, ledger, base, original, logs=logs)
+        relocated = root / "another location"
+        shutil.move(original, relocated)
+        path = relocated / "index.json"
+        record = json.loads(path.read_text(encoding="utf-8"))["receipts"][0]["log"]
+        nested = "checks/item-1999/etchline-roadmap-1999.log"
+        self.assertEqual(record["path"], nested)
+        self.assertEqual((relocated / nested).read_bytes(), content)
+        self.assertTrue(roadmap_audit.verify_index(path)["verified"])
+        (relocated / nested).unlink()
+        with self.assertRaisesRegex(ValueError, "verification log is missing for item 1999"):
+            roadmap_audit.verify_index(path)
+
     def test_rejects_removed_receipt_after_relocation(self):
         temp, root, repo, roadmap, ledger, base = self.fixture()
         self.addCleanup(temp.cleanup)
