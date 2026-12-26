@@ -41,6 +41,24 @@ impl SourcingFixture {
         !self.has_quotes()
     }
 
+    pub(crate) fn quote_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let quote = self
+            .quotes
+            .get(name)
+            .ok_or_else(|| format!("unknown supplier quote {name:?}"))?;
+        let status = if quote.evaluation_day < quote.issued_day {
+            "not_yet_valid"
+        } else if quote.evaluation_day > quote.expires_day {
+            "expired"
+        } else {
+            "eligible"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"quote_id":name,"inputs":quote,
+            "eligible":status == "eligible","outcome":status,
+        }))
+    }
+
     pub(crate) fn has_quotes(&self) -> bool {
         !self.quotes.is_empty()
     }

@@ -5769,6 +5769,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Check the supplier quote against its recorded procurement day.
+    pub fn dated_supplier_quote_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .sourcing_fixture
+            .quote_report(revision, name)
+    }
+
     /// Resolve a tray unit conversion to a total device count.
     pub fn unit_conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -25595,6 +25606,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn an_expired_supplier_quote_is_excluded() {
+        for (day, status, eligible) in [
+            (1, "not_yet_valid", false),
+            (10, "eligible", true),
+            (11, "expired", false),
+        ] {
+            let project = quote_project(day);
+            let report = project.dated_supplier_quote_report(1, "quote-1").unwrap();
+            assert_eq!(report["quote_id"], "quote-1");
+            assert_eq!(report["inputs"]["supplier"], "supplier-a");
+            assert_eq!(report["eligible"], eligible);
+            assert_eq!(report["outcome"], status);
+        }
     }
 
     #[test]
