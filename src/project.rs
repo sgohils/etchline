@@ -6501,6 +6501,12 @@ impl Project {
         }))
     }
 
+    /// Identify the pilot serials whose recorded placements used a held reel.
+    pub fn pilot_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.lifecycle.pilot_lot_report(board, revision, name)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30256,6 +30262,18 @@ mod tests {
             pilot_lot_input("pilot")["pilot_lots"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn quarantined_reel_isolates_only_its_serials() {
+        let report = pilot_lot_project(&["pilot"])
+            .pilot_lot_report(1, "pilot")
+            .unwrap();
+        assert_eq!(report["outcome"], "affected_serials_isolated");
+        assert_eq!(
+            report["isolated"],
+            serde_json::json!([{"serial":"serial-1","genealogy_ids":["g-1"]}])
+        );
     }
 
     #[test]

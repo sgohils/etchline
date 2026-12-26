@@ -114,6 +114,50 @@ impl LifecycleRehearsals {
         !self.flex_assemblies.is_empty()
     }
 
+    pub(crate) fn pilot_lot_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .pilot_lots
+            .get(name)
+            .ok_or_else(|| format!("unknown pilot lot rehearsal {name:?}"))?;
+        let hold = board
+            .lots_fixture
+            .quarantine_report(revision, &record.quarantine_id)?;
+        let mut isolated = BTreeMap::<String, Vec<&str>>::new();
+        for genealogy in &record.genealogy_ids {
+            let trace = board.lots_fixture.genealogy_report(revision, genealogy)?;
+            if hold["blocked"] == true
+                && trace["reels"]
+                    .as_array()
+                    .ok_or("missing trace reels")?
+                    .contains(&hold["reel"])
+            {
+                let serial = trace["unit"].as_str().ok_or("missing trace unit")?;
+                isolated
+                    .entry(serial.to_owned())
+                    .or_default()
+                    .push(genealogy);
+            }
+        }
+        let matches: Vec<_> = isolated
+            .iter()
+            .map(|(serial, ids)| {
+                serde_json::json!({
+                    "serial":serial,"genealogy_ids":ids,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"rehearsal_id":name,"owner_id":record.owner_id,
+            "quarantine_id":record.quarantine_id,"reel":hold["reel"],
+            "isolated":matches,"outcome":if matches.is_empty() {"no_affected_serials"} else {"affected_serials_isolated"},
+        }))
+    }
+
     pub(crate) fn has_pilot_lots(&self) -> bool {
         !self.pilot_lots.is_empty()
     }
