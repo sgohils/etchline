@@ -6377,6 +6377,18 @@ impl Project {
             .saved_query_report(revision, name)
     }
 
+    /// Compare the public attachment manifests from two design revisions.
+    pub fn compare_review_attachment_redactions(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "old":self.review_attachment_report(old,name)?,"new":self.review_attachment_report(new,name)?,
+        }))
+    }
+
     /// Build the allowlisted attachment representation for a review bundle.
     pub fn review_attachment_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -29526,6 +29538,25 @@ mod tests {
         assert!(!manifest.contains("private.step"));
         assert!(!manifest.contains("drawing-team"));
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn attachment_redaction_comparison_is_directional_and_reversible() {
+        let mut project = Project::default();
+        apply_attachment_redaction(&mut project, attachment_redaction_input("case-outline"))
+            .unwrap();
+        apply_attachment_redaction(&mut project, attachment_redaction_input("mounting-outline"))
+            .unwrap();
+        let forward = project
+            .compare_review_attachment_redactions(1, 2, "case-model")
+            .unwrap();
+        let reverse = project
+            .compare_review_attachment_redactions(2, 1, "case-model")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["public_label"], "case-outline");
+        assert_eq!(forward["new"]["public_label"], "mounting-outline");
     }
 
     #[test]
