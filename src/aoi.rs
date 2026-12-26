@@ -158,6 +158,25 @@ impl AoiFixture {
         !self.defect_imports.is_empty()
     }
 
+    pub(crate) fn disposition_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .false_positives
+            .get(name)
+            .ok_or_else(|| format!("unknown false positive disposition {name:?}"))?;
+        let expired = record.current_footprint_revision > record.footprint_revision;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"waiver":record.waiver,
+            "footprint_revision":record.footprint_revision,
+            "current_footprint_revision":record.current_footprint_revision,
+            "active":!expired,
+            "outcome":if expired { "exception_expired" } else { "exception_active" },
+        }))
+    }
+
     pub(crate) fn has_false_positives(&self) -> bool {
         !self.false_positives.is_empty()
     }

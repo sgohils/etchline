@@ -5433,6 +5433,13 @@ impl Project {
         }))
     }
 
+    /// Resolve whether a revised footprint expired a false positive waiver.
+    pub fn false_positive_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .aoi_fixture
+            .disposition_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23640,6 +23647,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_revised_footprint_expires_an_old_exception() {
+        let revised = disposition_project(1, 2);
+        let report = revised.false_positive_report(1, "disposition-1").unwrap();
+        assert_eq!(report["waiver"], "waiver-1");
+        assert_eq!(report["footprint_revision"], 1);
+        assert_eq!(report["current_footprint_revision"], 2);
+        assert_eq!(report["active"], false);
+        assert_eq!(report["outcome"], "exception_expired");
+        let same = disposition_project(1, 1);
+        let active = same.false_positive_report(1, "disposition-1").unwrap();
+        assert_eq!(active["active"], true);
+        assert_eq!(active["outcome"], "exception_active");
+        assert_eq!(
+            active["footprint_revision"],
+            active["current_footprint_revision"]
+        );
     }
 
     #[test]
