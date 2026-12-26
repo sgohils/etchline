@@ -6105,6 +6105,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Verify the saved attachment identity using an explicit evidence workspace.
+    pub fn verify_failure_attachment(
+        &self,
+        revision: u64,
+        name: &str,
+        root: &Path,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .failure_fixture
+            .verify_attachment(revision, name, root)
+    }
+
     /// Index failure modes by symptom while preserving each candidate mode identity.
     pub fn failure_mode_catalog_report(
         &self,
@@ -27637,6 +27649,39 @@ mod tests {
         project.apply(project.head(), |board| {
             crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
         })
+    }
+
+    #[test]
+    fn a_moved_photo_retains_its_verified_content_identity() {
+        let workspace =
+            std::env::temp_dir().join(format!("etchline-failure-photo-{}", std::process::id()));
+        fs::create_dir(&workspace).unwrap();
+        fs::write(workspace.join("photo.jpg"), SYNTHETIC_PHOTO).unwrap();
+        let mut project = incident_project("Intermittent status LED");
+        apply_attachment(&mut project, attachment_input("photo.jpg")).unwrap();
+        let first = project
+            .verify_failure_attachment(2, "photo", &workspace)
+            .unwrap();
+        fs::rename(workspace.join("photo.jpg"), workspace.join("moved.jpg")).unwrap();
+        apply_attachment(&mut project, attachment_input("moved.jpg")).unwrap();
+        let second = project
+            .verify_failure_attachment(3, "photo", &workspace)
+            .unwrap();
+        assert_eq!(first["outcome"], "content_verified");
+        assert_eq!(second["outcome"], "content_verified");
+        assert_eq!(first["actual_sha256"], second["actual_sha256"]);
+        assert_ne!(
+            first["inputs"]["relative_path"],
+            second["inputs"]["relative_path"]
+        );
+        fs::write(workspace.join("moved.jpg"), b"Different image").unwrap();
+        assert_eq!(
+            project
+                .verify_failure_attachment(3, "photo", &workspace)
+                .unwrap()["outcome"],
+            "content_mismatch"
+        );
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]

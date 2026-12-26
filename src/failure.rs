@@ -79,6 +79,51 @@ impl FailureFixture {
         !self.mode_catalogs.is_empty()
     }
 
+    pub(crate) fn attachment_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let attachment = self
+            .attachments
+            .get(name)
+            .ok_or_else(|| format!("unknown incident attachment {name:?}"))?;
+        Ok(serde_json::json!({"revision":revision,"attachment_id":name,"inputs":attachment}))
+    }
+
+    pub(crate) fn verify_attachment(
+        &self,
+        revision: u64,
+        name: &str,
+        root: &std::path::Path,
+    ) -> Result<serde_json::Value> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        let mut report = self.attachment_report(revision, name)?;
+        let attachment = &self.attachments[name];
+        let root = root.canonicalize()?;
+        let paths = crate::fab::signoff::resolve_bundled_evidence(
+            &root,
+            std::slice::from_ref(&attachment.relative_path),
+        )?;
+        let path = paths[0].canonicalize()?;
+        if !path.starts_with(&root) {
+            return Err("resolved attachment escapes the evidence workspace".into());
+        }
+        let mut data = Vec::new();
+        const MAX_BYTES: u64 = 64 * 1024 * 1024;
+        std::fs::File::open(path)?
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut data)?;
+        if data.len() as u64 > MAX_BYTES {
+            return Err("attachment exceeds the 64 MiB verification limit".into());
+        }
+        let digest = format!("{:x}", Sha256::digest(&data));
+        report["actual_sha256"] = serde_json::json!(digest);
+        report["outcome"] = serde_json::json!(if digest == attachment.sha256 {
+            "content_verified"
+        } else {
+            "content_mismatch"
+        });
+        Ok(report)
+    }
+
     pub(crate) fn has_attachments(&self) -> bool {
         !self.attachments.is_empty()
     }
