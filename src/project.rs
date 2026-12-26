@@ -24634,6 +24634,30 @@ mod tests {
     }
 
     #[test]
+    fn missing_placement_genealogy_input_leaves_the_project_unchanged() {
+        let mut project = genealogy_project(&["reel-a", "reel-b"]);
+        let before = project.genealogy_report(1, "genealogy-1").unwrap();
+        let mut input = genealogy_input(&["reel-a", "reel-c"]);
+        input["record"]
+            .as_object_mut()
+            .unwrap()
+            .remove("placements")
+            .unwrap();
+        let error = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("missing field `placements`"),
+            "{error}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.genealogy_report(2, "genealogy-1").is_err());
+        assert_eq!(project.genealogy_report(1, "genealogy-1").unwrap(), before);
+    }
+
+    #[test]
     fn placement_genealogy_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-placement-genealogy-{}.etch",
