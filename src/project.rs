@@ -271,6 +271,7 @@ const INVENTORY_MULTIPLE_FORMAT: u32 = 249;
 const INVENTORY_SHORTAGE_FORMAT: u32 = 250;
 const SOURCING_QUOTE_FORMAT: u32 = 251;
 const SOURCING_PRICE_BREAK_FORMAT: u32 = 252;
+const SOURCING_CURRENCY_FORMAT: u32 = 253;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -578,6 +579,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | INVENTORY_SHORTAGE_FORMAT
             | SOURCING_QUOTE_FORMAT
             | SOURCING_PRICE_BREAK_FORMAT
+            | SOURCING_CURRENCY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -600,7 +602,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 250] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 251] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -934,6 +936,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 250] {
             INVENTORY_SHORTAGE_FORMAT,
             "inventory_shortage_dates",
             board.inventory_fixture.has_shortages(),
+        ),
+        (
+            SOURCING_CURRENCY_FORMAT,
+            "sourcing_currency_snapshots",
+            board.sourcing_fixture.has_currency_snapshots(),
         ),
         (
             SOURCING_PRICE_BREAK_FORMAT,
@@ -8051,6 +8058,7 @@ impl Project {
                 | INVENTORY_SHORTAGE_FORMAT
                 | SOURCING_QUOTE_FORMAT
                 | SOURCING_PRICE_BREAK_FORMAT
+                | SOURCING_CURRENCY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8342,6 +8350,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SOURCING_CURRENCY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.sourcing_fixture.has_currency_snapshots())
+        {
+            return Err("currency snapshots require Etchline project format 253".into());
         }
         if project.format < SOURCING_PRICE_BREAK_FORMAT
             && project
@@ -25713,6 +25729,36 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn currency_snapshot_input(id: &str, numerator: u32) -> serde_json::Value {
+        serde_json::json!({"op":"capture_currency_snapshot","id":id,"snapshot":{
+            "source_currency":"USD","target_currency":"EUR","source_minor":100,
+            "numerator":numerator,"denominator":4,
+        }})
+    }
+
+    fn apply_currency_snapshot(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    #[test]
+    fn currency_snapshot_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-currency-snapshot-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let input = currency_snapshot_input("initial", 3);
+        apply_currency_snapshot(&mut project, input.clone()).unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SOURCING_CURRENCY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().sourcing_fixture).unwrap();
+        assert_eq!(inputs["currency_snapshots"]["initial"], input["snapshot"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

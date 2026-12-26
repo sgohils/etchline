@@ -11,6 +11,8 @@ pub struct SourcingFixture {
     quotes: BTreeMap<String, DatedSupplierQuote>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     price_breaks: BTreeMap<String, QuantityPriceBreaks>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    currency_snapshots: BTreeMap<String, CurrencySnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl DatedSupplierQuote {
 
 impl SourcingFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_quotes() && !self.has_price_breaks()
+        !self.has_quotes() && !self.has_price_breaks() && !self.has_currency_snapshots()
     }
 
     pub(crate) fn quote_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -92,10 +94,18 @@ impl SourcingFixture {
         !self.price_breaks.is_empty()
     }
 
+    pub(crate) fn has_currency_snapshots(&self) -> bool {
+        !self.currency_snapshots.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.price_breaks {
             id(name)?;
             record.validate()?;
+        }
+        for (name, snapshot) in &self.currency_snapshots {
+            id(name)?;
+            snapshot.validate()?;
         }
         for (name, record) in &self.quotes {
             id(name)?;
@@ -173,6 +183,59 @@ impl SetQuantityPriceBreaks {
             .sourcing_fixture
             .price_breaks
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CurrencySnapshot {
+    source_currency: String,
+    target_currency: String,
+    source_minor: u32,
+    numerator: u32,
+    denominator: u32,
+}
+
+impl CurrencySnapshot {
+    fn validate(&self) -> Result<()> {
+        for code in [&self.source_currency, &self.target_currency] {
+            if code.len() != 3 || !code.bytes().all(|byte| byte.is_ascii_uppercase()) {
+                return Err("currency code must be three uppercase ASCII letters".into());
+            }
+        }
+        if self.numerator == 0 || self.denominator == 0 {
+            return Err("currency rate numerator and denominator must be positive".into());
+        }
+        Ok(())
+    }
+}
+
+/// Capture an immutable ratio of target minor units to source minor units.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CaptureCurrencySnapshot {
+    id: String,
+    snapshot: CurrencySnapshot,
+}
+
+impl CaptureCurrencySnapshot {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.snapshot.validate()?;
+        match board.sourcing_fixture.currency_snapshots.entry(self.id) {
+            std::collections::btree_map::Entry::Occupied(entry)
+                if entry.get() != &self.snapshot =>
+            {
+                return Err(
+                    format!("currency snapshot {:?} is already frozen", entry.key()).into(),
+                );
+            }
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(self.snapshot);
+            }
+            _ => {}
+        }
         Ok(())
     }
 }

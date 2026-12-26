@@ -865,6 +865,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("capture_currency_snapshot",json!({
+            "id":name,"snapshot":{"type":"object","additionalProperties":false,
+                "required":["source_currency","target_currency","source_minor","numerator","denominator"],
+                "properties":{
+                    "source_currency":{"type":"string","pattern":"^[A-Z]{3}$"},
+                    "target_currency":{"type":"string","pattern":"^[A-Z]{3}$"},
+                    "source_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "numerator":{"type":"integer","minimum":1,"maximum":4294967295_u64},
+                    "denominator":{"type":"integer","minimum":1,"maximum":4294967295_u64}
+                }
+            }
+        }), &["id","snapshot"]),
         edit("set_quantity_price_breaks",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["quote_id","quantity","tiers"],"properties":{
