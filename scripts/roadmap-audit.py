@@ -196,6 +196,31 @@ def status_report(repo, roadmap, ledger, base, checks_dir, tip=None):
     return {**state, "checks": checks or [{"status": "missing"}]}
 
 
+def phase_numbers(plan):
+    items = list(read_roadmap(plan))
+    if not items or any(item != items[0] + offset for offset, item in enumerate(items)):
+        raise ValueError("phase plan must have consecutive roadmap items in ascending order")
+    return items
+
+
+def completed_phase(repo, plan, ledger, base, tip=None):
+    items = phase_numbers(plan)
+    rows = audit(repo, plan, ledger, base, tip)
+    if len(rows) != len(items):
+        raise ValueError(f"phase ledger is incomplete at item {items[len(rows)]}")
+    return {"first_item": items[0], "last_item": items[-1], "verified_count": len(rows),
+            "base": git(repo, "rev-parse", "--verify", base + "^{commit}"),
+            "tip": git(repo, "rev-parse", "--verify", rows[-1]["revision"] + "^{commit}")}
+
+
+def next_phase(repo, plan, ledger, base, following_plan):
+    completed = completed_phase(repo, plan, ledger, base)
+    next_item_id = phase_numbers(following_plan)[0]
+    if next_item_id != completed["last_item"] + 1:
+        raise ValueError("next phase does not immediately follow the completed phase")
+    return {"next_item": next_item_id, "base": completed["tip"], "completed": completed}
+
+
 def next_item(repo, roadmap, ledger, base, tip=None):
     subjects = read_roadmap(roadmap)
     if not subjects:
@@ -520,6 +545,12 @@ def main():
     append_parser.add_argument("--evidence", type=Path, required=True)
     append_parser.add_argument("--logs", type=Path, required=True)
     append_parser.add_argument("--expected-tip", required=True)
+    phase_parser = sub.add_parser("next-phase", help="preview the first item of an adjacent plan")
+    phase_parser.add_argument("--repo", type=Path, default=Path("."))
+    phase_parser.add_argument("--roadmap", type=Path, required=True)
+    phase_parser.add_argument("--ledger", type=Path, required=True)
+    phase_parser.add_argument("--base", required=True)
+    phase_parser.add_argument("--following-plan", type=Path, required=True)
     status_parser = sub.add_parser("status", help="report pending item and local verification outcomes")
     status_parser.add_argument("--checks-dir", type=Path, required=True)
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
@@ -584,6 +615,8 @@ def main():
                 result["rust_tests"] = rust_test_counts(args.rust_result)
             if args.summary:
                 result.update(audit_counts(args.roadmap, rows))
+        elif args.command == "next-phase":
+            result = next_phase(args.repo, args.roadmap, args.ledger, args.base, args.following_plan)
         elif args.command == "status":
             result = status_report(args.repo, args.roadmap, args.ledger, args.base,
                                    args.checks_dir, args.tip)

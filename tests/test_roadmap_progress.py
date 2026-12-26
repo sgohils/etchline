@@ -283,3 +283,19 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(report["checks"][0]["name"], "unit suite")
         self.assertEqual(report["checks"][0]["status"], "failed")
         self.assertEqual((self.ledger.read_bytes(), path.read_bytes()), before)
+
+    def test_next_phase_requires_a_complete_and_adjacent_first_phase(self):
+        self.receipts([2001, 2002, 2003])
+        next_plan = self.root / "next-roadmap.md"
+        next_plan.write_text("| 2004 | `feat(roadmap): next fixture` | Check next phase. |\n", encoding="utf-8")
+        command = [sys.executable, str(SCRIPT), "next-phase", "--repo", str(self.root),
+                   "--roadmap", str(self.plan), "--ledger", str(self.ledger), "--base", self.base,
+                   "--following-plan", str(next_plan)]
+        result = json.loads(subprocess.check_output(command, text=True))
+        self.assertEqual(result["next_item"], 2004)
+        self.assertEqual(result["base"], self.revisions[2003])
+        self.assertEqual(result["completed"]["verified_count"], 3)
+        self.receipts([2001, 2002])
+        failed = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("phase ledger is incomplete at item 2003", failed.stderr)
