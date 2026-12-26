@@ -1,5 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from threading import Barrier
 import unittest
 
@@ -92,3 +93,13 @@ class ReceiptRecoveryTests(unittest.TestCase):
         self.assertTrue(after.startswith(before))
         self.assertEqual(len(after[len(before):].splitlines()), 1)
         self.assertEqual(len(roadmap_audit.read_ledger(self.ledger)), 2)
+
+    def test_failure_before_publish_preserves_prefix_and_removes_temp(self):
+        self.prepare_recovery()
+        before = self.ledger.read_bytes()
+        with patch.object(roadmap_audit.os, "replace", side_effect=OSError("fixture publish failure")):
+            with self.assertRaisesRegex(OSError, "fixture publish failure"):
+                self.append_recovered()
+        self.assertEqual(self.ledger.read_bytes(), before)
+        self.assertEqual(list(self.root.glob(f".{self.ledger.name}.*")), [])
+        self.assertEqual(self.append_recovered()["item"], "2002")

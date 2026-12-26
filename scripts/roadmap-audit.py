@@ -214,16 +214,22 @@ def write_receipt(ledger, row):
     prefix = ledger.read_bytes()
     columns = ("item", "revision", "status", "checks", "subject")
     receipt = ("\t".join(row[column] for column in columns) + "\n").encode("utf-8")
-    with tempfile.NamedTemporaryFile(dir=ledger.parent, prefix=f".{ledger.name}.", delete=False) as output:
-        temporary = Path(output.name)
-        os.chmod(temporary, stat.S_IMODE(ledger.stat().st_mode))
-        output.write(prefix)
-        if not prefix.endswith(b"\n"):
-            output.write(b"\n")
-        output.write(receipt)
-        output.flush()
-        os.fsync(output.fileno())
-    os.replace(temporary, ledger)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=ledger.parent, prefix=f".{ledger.name}.", delete=False) as output:
+            temporary = Path(output.name)
+            os.chmod(temporary, stat.S_IMODE(ledger.stat().st_mode))
+            output.write(prefix)
+            if not prefix.endswith(b"\n"):
+                output.write(b"\n")
+            output.write(receipt)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, ledger)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def recover_append(repo, roadmap, ledger, base, logs, evidence, expected_tip, tip=None):
