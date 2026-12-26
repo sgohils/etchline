@@ -936,6 +936,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","exposure"]),
+        edit("set_search_connectivity",json!({
+            "id":name,"query":{"type":"object","additionalProperties":false,
+                "required":["rails"],"properties":{
+                    "rails":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name}
+                }
+            }
+        }), &["id","query"]),
         edit("set_resistance_query",json!({
             "id":name,"query":{"type":"object","additionalProperties":false,
                 "required":["expected","candidates"],"properties":{

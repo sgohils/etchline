@@ -296,6 +296,7 @@ const RELIABILITY_RATE_FORMAT: u32 = 274;
 const RELIABILITY_CAMPAIGN_FORMAT: u32 = 275;
 const SEARCH_REFERENCE_INDEX_FORMAT: u32 = 276;
 const SEARCH_RESISTANCE_FORMAT: u32 = 277;
+const SEARCH_CONNECTIVITY_FORMAT: u32 = 278;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -628,6 +629,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_CAMPAIGN_FORMAT
             | SEARCH_REFERENCE_INDEX_FORMAT
             | SEARCH_RESISTANCE_FORMAT
+            | SEARCH_CONNECTIVITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -650,7 +652,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 275] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 276] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1109,6 +1111,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 275] {
             RELIABILITY_COHORT_FORMAT,
             "reliability_sample_cohorts",
             board.reliability_fixture.has_cohorts(),
+        ),
+        (
+            SEARCH_CONNECTIVITY_FORMAT,
+            "search_connectivity_predicates",
+            board.project_search.has_connectivity_queries(),
         ),
         (
             SEARCH_RESISTANCE_FORMAT,
@@ -8770,6 +8777,7 @@ impl Project {
                 | RELIABILITY_CAMPAIGN_FORMAT
                 | SEARCH_REFERENCE_INDEX_FORMAT
                 | SEARCH_RESISTANCE_FORMAT
+                | SEARCH_CONNECTIVITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9069,6 +9077,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SEARCH_CONNECTIVITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.project_search.has_connectivity_queries())
+        {
+            return Err("connectivity queries require Etchline project format 278".into());
         }
         if project.format < SEARCH_RESISTANCE_FORMAT
             && project
@@ -28802,6 +28818,48 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn connectivity_query_input(other: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_search_connectivity","id":"rail-check","query":{"rails":["GND",other]}})
+    }
+
+    fn connectivity_query_project(other: &str) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+                json!({"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+                json!({"op":"place","id":"P3","part":"POWER-2","library_revision":1,"at":[12,4],"rotation":0,"side":"top"}),
+                json!({"op":"connect","net":"GND","pads":["P1.GND","P2.GND"]}),
+                json!({"op":"connect","net":"SUPPLY","pads":["P1.POS","P3.POS"]}),
+                json!({"op":"connect","net":"ALT","pads":["P2.POS"]}),
+                connectivity_query_input(other),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn connectivity_query_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-connectivity-query-{}.etch",
+            std::process::id()
+        ));
+        let project = connectivity_query_project("SUPPLY");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SEARCH_CONNECTIVITY_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().project_search).unwrap();
+        assert_eq!(
+            inputs["connectivity_queries"]["rail-check"],
+            connectivity_query_input("SUPPLY")["query"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

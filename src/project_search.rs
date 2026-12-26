@@ -11,6 +11,8 @@ pub struct ProjectSearch {
     indexes: BTreeMap<String, ReferenceIndex>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     resistance_queries: BTreeMap<String, ResistanceQuery>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    connectivity_queries: BTreeMap<String, ConnectivityQuery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -49,7 +51,7 @@ impl ReferenceIndex {
 
 impl ProjectSearch {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_indexes() && !self.has_resistance_queries()
+        !self.has_indexes() && !self.has_resistance_queries() && !self.has_connectivity_queries()
     }
 
     pub(crate) fn reference_index_report(
@@ -109,10 +111,18 @@ impl ProjectSearch {
         !self.resistance_queries.is_empty()
     }
 
-    pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+    pub(crate) fn has_connectivity_queries(&self) -> bool {
+        !self.connectivity_queries.is_empty()
+    }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, query) in &self.resistance_queries {
             id(name)?;
             query.validate()?;
+        }
+        for (name, query) in &self.connectivity_queries {
+            id(name)?;
+            query.validate(board)?;
         }
         for (name, record) in &self.indexes {
             id(name)?;
@@ -188,6 +198,44 @@ impl SetResistanceQuery {
         board
             .project_search
             .resistance_queries
+            .insert(self.id, self.query);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ConnectivityQuery {
+    rails: BTreeSet<String>,
+}
+
+impl ConnectivityQuery {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if self.rails.len() != 2 {
+            return Err("a connectivity query requires two distinct rail names".into());
+        }
+        for rail in &self.rails {
+            board.require_net(rail)?;
+        }
+        Ok(())
+    }
+}
+
+/// Save a predicate requiring placed parts to connect to both declared rails.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSearchConnectivity {
+    id: String,
+    query: ConnectivityQuery,
+}
+
+impl SetSearchConnectivity {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.query.validate(board)?;
+        board
+            .project_search
+            .connectivity_queries
             .insert(self.id, self.query);
         Ok(())
     }
