@@ -12,6 +12,8 @@ pub struct ReviewBundle {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pseudonym_maps: BTreeMap<String, PseudonymMap>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    disclosure_audits: BTreeMap<String, DisclosureAudit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attachment_redactions: BTreeMap<String, AttachmentRedaction>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     returned_comments: BTreeMap<String, ReturnedComment>,
@@ -50,6 +52,7 @@ impl ReviewBundle {
             && !self.has_pseudonym_maps()
             && !self.has_attachment_redactions()
             && !self.has_return_maps()
+            && !self.has_disclosure_audits()
     }
 
     pub(crate) fn pseudonym_report(
@@ -209,6 +212,10 @@ impl ReviewBundle {
         !self.returned_comments.is_empty()
     }
 
+    pub(crate) fn has_disclosure_audits(&self) -> bool {
+        !self.disclosure_audits.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, map) in &self.pseudonym_maps {
             id(name)?;
@@ -221,6 +228,10 @@ impl ReviewBundle {
         for (name, redaction) in &self.attachment_redactions {
             id(name)?;
             redaction.validate()?;
+        }
+        for (name, audit) in &self.disclosure_audits {
+            id(name)?;
+            audit.validate(self)?;
         }
         for (name, record) in &self.profiles {
             id(name)?;
@@ -383,6 +394,52 @@ impl SetReturnedReviewComment {
             .review_bundle
             .returned_comments
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DisclosureAudit {
+    profile_id: String,
+    observed_members: Vec<String>,
+}
+
+impl DisclosureAudit {
+    fn validate(&self, bundle: &ReviewBundle) -> Result<()> {
+        if !bundle.profiles.contains_key(&self.profile_id) {
+            return Err(format!("unknown audit disclosure profile {:?}", self.profile_id).into());
+        }
+        if self.observed_members.len() > 1000 {
+            return Err("disclosure audit accepts at most 1000 reported archive members".into());
+        }
+        for member in &self.observed_members {
+            if !(1..=512).contains(&member.len()) || member.chars().any(char::is_control) {
+                return Err(
+                    "disclosure audit member names must contain 1 to 512 printable bytes".into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record observed archive member names for a local disclosure audit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDisclosureAudit {
+    id: String,
+    audit: DisclosureAudit,
+}
+
+impl SetDisclosureAudit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.audit.validate(&board.review_bundle)?;
+        board
+            .review_bundle
+            .disclosure_audits
+            .insert(self.id, self.audit);
         Ok(())
     }
 }

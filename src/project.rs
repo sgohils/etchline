@@ -302,6 +302,7 @@ const REVIEW_DISCLOSURE_FORMAT: u32 = 281;
 const REVIEW_PSEUDONYM_FORMAT: u32 = 282;
 const REVIEW_REDACTION_FORMAT: u32 = 283;
 const REVIEW_RETURN_MAP_FORMAT: u32 = 284;
+const REVIEW_AUDIT_FORMAT: u32 = 285;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -642,6 +643,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REVIEW_PSEUDONYM_FORMAT
             | REVIEW_REDACTION_FORMAT
             | REVIEW_RETURN_MAP_FORMAT
+            | REVIEW_AUDIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -664,7 +666,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 282] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 283] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1148,6 +1150,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 282] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REVIEW_AUDIT_FORMAT,
+            "review_disclosure_audits",
+            board.review_bundle.has_disclosure_audits(),
         ),
         (
             REVIEW_RETURN_MAP_FORMAT,
@@ -9014,6 +9021,7 @@ impl Project {
                 | REVIEW_PSEUDONYM_FORMAT
                 | REVIEW_REDACTION_FORMAT
                 | REVIEW_RETURN_MAP_FORMAT
+                | REVIEW_AUDIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9313,6 +9321,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REVIEW_AUDIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.review_bundle.has_disclosure_audits())
+        {
+            return Err("disclosure audits require Etchline project format 285".into());
         }
         if project.format < REVIEW_RETURN_MAP_FORMAT
             && project
@@ -29719,6 +29735,45 @@ mod tests {
         assert_eq!(
             inputs["returned_comments"]["comment-1"],
             returned_comment_input("comment-1", "NET-A")["record"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn disclosure_audit_input(members: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_disclosure_audit","id":"preflight","audit":{
+            "profile_id":"supplier-profile","observed_members":members,
+        }})
+    }
+
+    fn disclosure_audit_project(members: &[&str]) -> Project {
+        let mut project = disclosure_profile_project("top");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(disclosure_audit_input(members))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn disclosure_audit_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-disclosure-audit-{}.etch",
+            std::process::id()
+        ));
+        let members = ["drawing-L1.gbr", "private-model.step"];
+        let project = disclosure_audit_project(&members);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REVIEW_AUDIT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().review_bundle).unwrap();
+        assert_eq!(
+            inputs["disclosure_audits"]["preflight"],
+            disclosure_audit_input(&members)["audit"]
         );
         fs::remove_file(path).unwrap();
     }

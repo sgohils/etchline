@@ -966,6 +966,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_disclosure_audit",json!({
+            "id":name,"audit":{"type":"object","additionalProperties":false,
+                "required":["profile_id","observed_members"],"properties":{
+                    "profile_id":name,"observed_members":{"type":"array","maxItems":1000,
+                        "items":{"type":"string","minLength":1,"maxLength":512}}
+                }
+            }
+        }), &["id","audit"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{
