@@ -23884,6 +23884,31 @@ mod tests {
     }
 
     #[test]
+    fn view_angle_assignment_follows_undo_and_redo() {
+        let mut project = view_angle_project(30, 45);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(view_angle_input(60, 120))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-angle".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-angle").unwrap();
+        let redone = project.head();
+        for (revision, oblique, azimuth) in [(undone, 30, 45), (redone, 60, 120)] {
+            let fresh = view_angle_project(oblique, azimuth);
+            let mut expected = fresh.view_angle_report(1, "angle-1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.view_angle_report(revision, "angle-1").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn view_angle_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-view-angle-{}.etch", std::process::id()));
