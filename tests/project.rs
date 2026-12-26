@@ -13658,3 +13658,66 @@ fn history_bundle_comparison_reports_only_checkpoint_labels_when_boards_match() 
     assert_eq!(difference["changed_parents"], json!([]));
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn cli_and_engine_return_the_same_native_history_error_codes() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+    let directory = cli_path_workspace();
+    let valid = directory.join("valid.etch");
+    with_project(&valid, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let native: Value = serde_json::from_slice(&std::fs::read(&valid).unwrap()).unwrap();
+    let mut missing = native.clone();
+    missing["revisions"][1]["parent"] = json!(9);
+    let mut unsupported = native;
+    unsupported["format"] = json!(u32::MAX);
+    let packed = directory.join("deduplicated.etch");
+    Engine::new(&valid, None)
+        .deduplicate_project(&packed)
+        .unwrap();
+    let packed = std::fs::read_to_string(packed).unwrap();
+    let entries = packed.split_once(r#""snapshots":{"#).unwrap().1;
+    let key = entries.split_once(':').unwrap().0;
+    let id: String = serde_json::from_str(key).unwrap();
+    let board = serde_json::from_str::<Value>(&packed).unwrap()["snapshots"][&id].clone();
+    let duplicate = packed.replacen(
+        r#""snapshots":{"#,
+        &format!(r#""snapshots":{{{key}:{board},"#),
+        1,
+    );
+    for (name, bytes, code) in [
+        (
+            "missing.etch",
+            serde_json::to_vec(&missing).unwrap(),
+            "native_history_missing_parent",
+        ),
+        (
+            "unknown.etch",
+            serde_json::to_vec(&unsupported).unwrap(),
+            "native_history_unsupported_format",
+        ),
+        (
+            "duplicate.etch",
+            duplicate.into_bytes(),
+            "native_history_duplicate_snapshot",
+        ),
+    ] {
+        let path = directory.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let engine = Engine::new(&path, None);
+        let api = engine.call("tx", json!({"action":"history"})).unwrap_err();
+        let api: Value = serde_json::from_str(&api.to_string()).unwrap();
+        let cli = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .args(["--json-errors", "tx"])
+            .arg(&path)
+            .arg("history")
+            .output()
+            .unwrap();
+        assert_eq!(cli.status.code(), Some(1));
+        assert!(cli.stdout.is_empty());
+        let cli: Value = serde_json::from_slice(&cli.stderr).unwrap();
+        assert_eq!(cli, api);
+        assert_eq!(cli["code"], code);
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
