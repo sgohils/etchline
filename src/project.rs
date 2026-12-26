@@ -272,6 +272,7 @@ const INVENTORY_SHORTAGE_FORMAT: u32 = 250;
 const SOURCING_QUOTE_FORMAT: u32 = 251;
 const SOURCING_PRICE_BREAK_FORMAT: u32 = 252;
 const SOURCING_CURRENCY_FORMAT: u32 = 253;
+const SOURCING_SPLIT_ORDER_FORMAT: u32 = 254;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -580,6 +581,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SOURCING_QUOTE_FORMAT
             | SOURCING_PRICE_BREAK_FORMAT
             | SOURCING_CURRENCY_FORMAT
+            | SOURCING_SPLIT_ORDER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -602,7 +604,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 251] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 252] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -936,6 +938,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 251] {
             INVENTORY_SHORTAGE_FORMAT,
             "inventory_shortage_dates",
             board.inventory_fixture.has_shortages(),
+        ),
+        (
+            SOURCING_SPLIT_ORDER_FORMAT,
+            "sourcing_split_order_costing",
+            board.sourcing_fixture.has_split_orders(),
         ),
         (
             SOURCING_CURRENCY_FORMAT,
@@ -8078,6 +8085,7 @@ impl Project {
                 | SOURCING_QUOTE_FORMAT
                 | SOURCING_PRICE_BREAK_FORMAT
                 | SOURCING_CURRENCY_FORMAT
+                | SOURCING_SPLIT_ORDER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8369,6 +8377,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SOURCING_SPLIT_ORDER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.sourcing_fixture.has_split_orders())
+        {
+            return Err("split order costing requires Etchline project format 254".into());
         }
         if project.format < SOURCING_CURRENCY_FORMAT
             && project
@@ -25817,6 +25833,40 @@ mod tests {
             project.currency_snapshot_report(1, "initial").unwrap(),
             original
         );
+    }
+
+    fn split_order_costing_input(id: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_split_order_costing","id":id,"costing":{
+            "allocations":[
+                {"supplier_id":"alpha","quantity":4,"unit_minor":100,"fixed_fee_minor":300},
+                {"supplier_id":"beta","quantity":6,"unit_minor":80,"fixed_fee_minor":500}],
+            "assumptions":{"fee_applies_once_per_supplier":true,"lead_time_scope":"excluded"}
+        }})
+    }
+
+    fn apply_split_order_costing(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    #[test]
+    fn split_order_costing_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-split-order-{}.etch", std::process::id()));
+        let mut project = Project::default();
+        let input = split_order_costing_input("split");
+        apply_split_order_costing(&mut project, input.clone()).unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SOURCING_SPLIT_ORDER_FORMAT);
+        let stored = serde_json::to_value(&reopened.board(1).unwrap().sourcing_fixture).unwrap();
+        assert_eq!(stored["split_orders"]["split"], input["costing"]);
+        assert_eq!(
+            stored["split_orders"]["split"]["assumptions"]["lead_time_scope"],
+            "excluded"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

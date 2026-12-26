@@ -865,6 +865,20 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_split_order_costing",json!({
+            "id":name,"costing":{"type":"object","additionalProperties":false,
+                "required":["allocations","assumptions"],"properties":{
+                    "allocations":{"type":"array","minItems":1,"items":{"type":"object","additionalProperties":false,
+                        "required":["supplier_id","quantity","unit_minor","fixed_fee_minor"],"properties":{
+                            "supplier_id":{"type":"string"},"quantity":{"type":"integer","minimum":1,"maximum":4294967295_u64},
+                            "unit_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                            "fixed_fee_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64}}}},
+                    "assumptions":{"type":"object","additionalProperties":false,
+                        "required":["fee_applies_once_per_supplier","lead_time_scope"],"properties":{
+                            "fee_applies_once_per_supplier":{"type":"boolean"},"lead_time_scope":{"type":"string","enum":["excluded"]}}}
+                }
+            }
+        }), &["id","costing"]),
         edit("capture_currency_snapshot",json!({
             "id":name,"snapshot":{"type":"object","additionalProperties":false,
                 "required":["source_currency","target_currency","source_minor","numerator","denominator"],

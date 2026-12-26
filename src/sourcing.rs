@@ -13,6 +13,8 @@ pub struct SourcingFixture {
     price_breaks: BTreeMap<String, QuantityPriceBreaks>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     currency_snapshots: BTreeMap<String, CurrencySnapshot>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    split_orders: BTreeMap<String, SplitOrderCosting>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,10 @@ impl DatedSupplierQuote {
 
 impl SourcingFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_quotes() && !self.has_price_breaks() && !self.has_currency_snapshots()
+        !self.has_quotes()
+            && !self.has_price_breaks()
+            && !self.has_currency_snapshots()
+            && !self.has_split_orders()
     }
 
     pub(crate) fn quote_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -112,10 +117,18 @@ impl SourcingFixture {
         !self.currency_snapshots.is_empty()
     }
 
+    pub(crate) fn has_split_orders(&self) -> bool {
+        !self.split_orders.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.price_breaks {
             id(name)?;
             record.validate()?;
+        }
+        for (name, costing) in &self.split_orders {
+            id(name)?;
+            costing.validate()?;
         }
         for (name, snapshot) in &self.currency_snapshots {
             id(name)?;
@@ -221,6 +234,83 @@ impl CurrencySnapshot {
         if self.numerator == 0 || self.denominator == 0 {
             return Err("currency rate numerator and denominator must be positive".into());
         }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SplitOrderCosting {
+    allocations: Vec<SplitOrderAllocation>,
+    assumptions: SplitOrderAssumptions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SplitOrderAllocation {
+    supplier_id: String,
+    quantity: u32,
+    unit_minor: u32,
+    fixed_fee_minor: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SplitOrderAssumptions {
+    fee_applies_once_per_supplier: bool,
+    lead_time_scope: String,
+}
+
+impl SplitOrderCosting {
+    fn validate(&self) -> Result<()> {
+        if self.allocations.is_empty() {
+            return Err("split order costing requires at least one supplier allocation".into());
+        }
+        let mut suppliers = std::collections::BTreeSet::new();
+        for allocation in &self.allocations {
+            id(&allocation.supplier_id)?;
+            if !suppliers.insert(&allocation.supplier_id) {
+                return Err(format!(
+                    "duplicate split order supplier {:?}",
+                    allocation.supplier_id
+                )
+                .into());
+            }
+            if allocation.quantity == 0 {
+                return Err("split order allocation quantity must be positive".into());
+            }
+        }
+        if !self.assumptions.fee_applies_once_per_supplier {
+            return Err(
+                "split order costing requires the fixed fee once per supplier assumption".into(),
+            );
+        }
+        if self.assumptions.lead_time_scope != "excluded" {
+            return Err(
+                "split order lead_time_scope must be explicitly recorded as excluded".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Save per-supplier quantities, costs, fees, and scope assumptions.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSplitOrderCosting {
+    id: String,
+    costing: SplitOrderCosting,
+}
+
+impl SetSplitOrderCosting {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.costing.validate()?;
+        let mut costing = self.costing;
+        costing
+            .allocations
+            .sort_by(|left, right| left.supplier_id.cmp(&right.supplier_id));
+        board.sourcing_fixture.split_orders.insert(self.id, costing);
         Ok(())
     }
 }
