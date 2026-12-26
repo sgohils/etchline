@@ -2564,6 +2564,44 @@ impl Project {
         Ok(Some(left))
     }
 
+    fn branch_difference(&self, left: u64, right: u64) -> Result<serde_json::Value> {
+        let base = self
+            .common_ancestor(left, right)?
+            .ok_or("revisions have no common ancestor")?;
+        let path_to_base = |mut tip| -> Result<Vec<u64>> {
+            let mut revisions = Vec::new();
+            while tip != base {
+                revisions.push(tip);
+                tip = self
+                    .entry(tip)?
+                    .parent
+                    .ok_or("revision has no path to the common ancestor")?;
+            }
+            revisions.reverse();
+            Ok(revisions)
+        };
+        let left_path = path_to_base(left)?;
+        let right_path = path_to_base(right)?;
+        let mut different = None;
+        for index in 0..left_path.len().max(right_path.len()) {
+            let left_revision = left_path.get(index).copied();
+            let right_revision = right_path.get(index).copied();
+            let left_board = left_revision
+                .map(|revision| self.board(revision))
+                .transpose()?;
+            let right_board = right_revision
+                .map(|revision| self.board(revision))
+                .transpose()?;
+            if left_board != right_board {
+                different = Some(
+                    serde_json::json!({"left_revision":left_revision,"right_revision":right_revision}),
+                );
+                break;
+            }
+        }
+        Ok(serde_json::json!({"common_base":base,"first_difference":different}))
+    }
+
     /// Resolve branch-origin records for one revision, with their provenance status.
     pub fn branch_origin_report(&self, revision: u64) -> Result<serde_json::Value> {
         let origins = &self.board(revision)?.branch_origins;
@@ -12259,6 +12297,15 @@ fn lock_project(path: &Path) -> Result<File> {
         .open(sibling(path, ".lock"))?;
     lock.lock()?;
     Ok(lock)
+}
+
+/// Compare saved snapshots along two branch histories without editing the project.
+pub fn compare_branch_snapshots(
+    project: &Path,
+    left: u64,
+    right: u64,
+) -> Result<serde_json::Value> {
+    Project::read(project)?.branch_difference(left, right)
 }
 
 /// Compare the saved revision inventories of two recognized pending project files.

@@ -13389,3 +13389,33 @@ fn rejected_edit_at_revision_three_leaves_revision_four_available() {
     assert_eq!(history["revisions"][4]["parent"], 3);
     std::fs::remove_dir_all(temp).unwrap();
 }
+
+#[test]
+fn first_branch_difference_follows_equal_initial_snapshots_on_both_sides() {
+    use serde_json::json;
+    let dir = cli_path_workspace();
+    let path = dir.join("branched.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.thickness_um = Some(1600);
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            board.thickness_um = Some(1800);
+            Ok(())
+        })?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            board.thickness_um = Some(1900);
+            Ok(())
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let result = etchline::project::compare_branch_snapshots(&path, 2, 4).unwrap();
+    assert_eq!(
+        result,
+        json!({"common_base":0,"first_difference":{"left_revision":2,"right_revision":4}})
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
