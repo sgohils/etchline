@@ -24765,6 +24765,42 @@ mod tests {
     }
 
     #[test]
+    fn lot_quarantine_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut records = [
+                quarantine_input("quarantine-1", "reel-a", "job-200", true),
+                quarantine_input("quarantine-2", "reel-b", "job-201", false),
+            ];
+            if reverse {
+                records.reverse();
+            }
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for input in records {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.lot_quarantine_review(1).unwrap();
+            assert_eq!(report["findings"][0]["record_id"], "quarantine-1");
+            assert_eq!(report["findings"][1]["record_id"], "quarantine-2");
+            assert_eq!(report["findings"][0]["reel"], "reel-a");
+            assert_eq!(report["findings"][1]["reel"], "reel-b");
+            assert_eq!(report["findings"][0]["can_supply"], false);
+            assert_eq!(report["findings"][1]["can_supply"], true);
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn lot_quarantine_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-lot-quarantine-{}.etch",
