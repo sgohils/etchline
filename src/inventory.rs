@@ -11,6 +11,8 @@ pub struct InventoryFixture {
     conversions: BTreeMap<String, UnitConversion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reservations: BTreeMap<String, StockReservation>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    attritions: BTreeMap<String, AttritionAllowance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,7 +38,7 @@ impl UnitConversion {
 
 impl InventoryFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_conversions() && !self.has_reservations()
+        !self.has_conversions() && !self.has_reservations() && !self.has_attritions()
     }
 
     pub(crate) fn conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -113,12 +115,20 @@ impl InventoryFixture {
         !self.reservations.is_empty()
     }
 
+    pub(crate) fn has_attritions(&self) -> bool {
+        !self.attritions.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.conversions {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.reservations {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.attritions {
             id(name)?;
             record.validate()?;
         }
@@ -195,6 +205,47 @@ impl SetStockReservation {
         board
             .inventory_fixture
             .reservations
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct AttritionAllowance {
+    item: String,
+    base_units: u32,
+    allowance_per_mille: u32,
+}
+
+impl AttritionAllowance {
+    fn validate(&self) -> Result<()> {
+        id(&self.item)?;
+        if !(1..=1_000_000).contains(&self.base_units) {
+            return Err("attrition base quantity must be 1 to 1000000 units".into());
+        }
+        if self.allowance_per_mille > 1_000 {
+            return Err("attrition allowance must be at most 1000 per mille".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record an attrition allowance applied to a planned base quantity.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAttritionAllowance {
+    id: String,
+    record: AttritionAllowance,
+}
+
+impl SetAttritionAllowance {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .attritions
             .insert(self.id, self.record);
         Ok(())
     }

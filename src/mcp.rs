@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_attrition_allowance",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item","base_units","allowance_per_mille"],
+                "properties":{
+                    "item":name,
+                    "base_units":{"type":"integer","minimum":1,"maximum":1000000},
+                    "allowance_per_mille":{"type":"integer","minimum":0,"maximum":1000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_stock_reservation",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["part","on_hand","jobs"],"properties":{
