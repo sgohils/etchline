@@ -12559,3 +12559,21 @@ fn cli_incident_intake_reports_the_case_and_recorded_source() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_incident_intake_is_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_incident_project(&first, "Intermittent status LED");
+    write_incident_project(&second, "Display does not initialize");
+    let original = inspect_incident(&first);
+    let switched = inspect_incident(&second);
+    assert_eq!(original["incident_id"], switched["incident_id"]);
+    assert_eq!(original["case_count"], 1);
+    assert_eq!(switched["case_count"], 1);
+    assert_eq!(original["inputs"]["summary"], "Intermittent status LED");
+    assert_eq!(switched["inputs"]["summary"], "Display does not initialize");
+    assert_eq!(inspect_incident(&first), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
