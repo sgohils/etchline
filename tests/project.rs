@@ -14099,3 +14099,51 @@ fn cli_inspection_writes_literal_report_name_after_option_terminator() {
     assert_eq!(report["revision"], 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_reads_edit_request_with_unicode_and_spaces_then_reopens_the_project() {
+    use serde_json::{Value, json};
+    let dir = cli_path_workspace();
+    let located = dir.join("révision de la carte");
+    std::fs::create_dir(&located).unwrap();
+    let file = located.join("édit numéro un.json");
+    let path = located.join("circuit imprimé.etch");
+    std::fs::write(
+        &file,
+        serde_json::to_vec(&json!([{
+            "op":"outline","min":[0,0],"max":[18,12]
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let applied = std::process::Command::new(bin)
+        .arg("apply")
+        .arg(&path)
+        .arg("0")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    let result: Value = serde_json::from_slice(&applied.stdout).unwrap();
+    assert_eq!(result["revision"], 1);
+    let reopened = std::process::Command::new(bin)
+        .arg("tx")
+        .arg(&path)
+        .arg("history")
+        .output()
+        .unwrap();
+    assert!(
+        reopened.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reopened.stderr)
+    );
+    let history: Value = serde_json::from_slice(&reopened.stdout).unwrap();
+    assert_eq!(history["revision"], 1);
+    assert_eq!(history["revisions"][1]["parent"], 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}
