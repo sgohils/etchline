@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Validate roadmap receipts, known revisions, and Git ancestry."""
+"""Audit roadmap receipt TSV files and export portable, rechecked indexes."""
 import argparse
 import csv
-from pathlib import Path
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
 import re
+import shutil
 import subprocess
+
+REQUIRED_COLUMNS = {"item", "revision", "status", "checks", "subject"}
 
 
 def git(repo, *args):
@@ -15,45 +20,47 @@ def read_roadmap(path):
     subjects = {}
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         match = re.fullmatch(r"\| (\d+) \| `([^`]+)` \| (.+) \|", line)
-        if match:
-            item, subject, acceptance = match.groups()
-            number = int(item)
-            if number in subjects:
-                raise ValueError(f"duplicate roadmap item {number}")
-            if not acceptance.strip():
-                raise ValueError(f"missing acceptance check for item {number}")
-            subjects[number] = subject
+        if not match:
+            continue
+        item, subject, acceptance = match.groups()
+        number = int(item)
+        if number in subjects:
+            raise ValueError(f"duplicate roadmap item {number}")
+        if not acceptance.strip():
+            raise ValueError(f"missing acceptance check for item {number}")
+        subjects[number] = subject
     return subjects
 
 
 def read_ledger(path):
     with Path(path).open(encoding="utf-8", newline="") as stream:
         reader = csv.DictReader(stream, delimiter="\t")
-        required = {"item", "revision", "status", "checks", "subject"}
-        if not required.issubset(reader.fieldnames or []):
+        if not REQUIRED_COLUMNS.issubset(reader.fieldnames or []):
             raise ValueError("receipt TSV is missing required columns")
-        records = list(reader)
+        rows = list(reader)
     seen = set()
-    for row in records:
+    for row in rows:
         item = (row["item"] or "").strip()
         if not item.isascii() or not item.isdecimal():
             raise ValueError(f"invalid receipt ID {item!r}")
         item = str(int(item))
         if item in seen:
-            raise ValueError(f"duplicate receipt ID {item}")
+            raise ValueError(f"duplicate receipt ID {item!r}")
         seen.add(item)
         if not (row["status"] or "").strip() or not (row["checks"] or "").strip():
-            raise ValueError(f"missing result for item {row['item']}")
-    return records
+            raise ValueError(f"missing result for item {item}")
+        if not (row["revision"] or "").strip():
+            raise ValueError(f"missing revision for item {item}")
+    return rows
 
 
 def audit(repo, roadmap, ledger, base):
     subjects = read_roadmap(roadmap)
-    records = read_ledger(ledger)
-    if not records:
+    rows = read_ledger(ledger)
+    if not rows:
         raise ValueError("receipt TSV has no results")
     previous = git(repo, "rev-parse", "--verify", base + "^{commit}")
-    for row in records:
+    for row in rows:
         item = int(row["item"])
         if item not in subjects or row["subject"] != subjects[item]:
             raise ValueError(f"receipt does not match roadmap item {item}")
@@ -61,25 +68,98 @@ def audit(repo, roadmap, ledger, base):
             revision = git(repo, "rev-parse", "--verify", row["revision"] + "^{commit}")
         except subprocess.CalledProcessError as exc:
             raise ValueError(f"unknown revision for item {item}: {row['revision']}") from exc
-        result = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", previous, revision], capture_output=True, text=True)
+        result = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", previous, revision], capture_output=True)
         if previous == revision or result.returncode != 0:
             raise ValueError(f"revision for item {item} is not after the previous receipt")
         previous = revision
-    return records
+    return rows
+
+
+def _relative_file(root, relative):
+    candidate = PurePosixPath(relative)
+    if candidate.is_absolute() or ".." in candidate.parts or not candidate.parts:
+        raise ValueError(f"unsafe relative path: {relative}")
+    root = Path(root).resolve()
+    path = (root / Path(*candidate.parts)).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"path escapes index directory: {relative}")
+    return path
+
+
+def export_index(repo, roadmap, ledger, base, destination):
+    rows = audit(repo, roadmap, ledger, base)
+    destination = Path(destination).resolve()
+    if destination.exists():
+        raise ValueError("index destination already exists")
+    destination.mkdir(parents=True)
+    receipt_dir = destination / "receipts"
+    receipt_dir.mkdir()
+    receipt_records = []
+    for row in rows:
+        relative = f"receipts/item-{int(row['item'])}.json"
+        payload = (json.dumps(row, sort_keys=True, indent=2) + "\n").encode("utf-8")
+        target = _relative_file(destination, relative)
+        target.write_bytes(payload)
+        receipt_records.append({"item": int(row["item"]), "path": relative,
+                                "sha256": hashlib.sha256(payload).hexdigest()})
+    index = {"schema_version": 1, "base": git(repo, "rev-parse", "--verify", base + "^{commit}"),
+             "receipt_count": len(rows), "receipts": receipt_records}
+    (destination / "index.json").write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    verify_index(destination / "index.json")
+    return index
+
+
+def verify_index(index_path):
+    index_path = Path(index_path).resolve()
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    if index.get("schema_version") != 1 or not isinstance(index.get("receipts"), list):
+        raise ValueError("unsupported or invalid roadmap index")
+    if index.get("receipt_count") != len(index["receipts"]):
+        raise ValueError("roadmap index receipt count mismatch")
+    seen = set()
+    for record in index["receipts"]:
+        item = record.get("item")
+        if item in seen:
+            raise ValueError(f"duplicate index receipt ID {item}")
+        seen.add(item)
+        path = _relative_file(index_path.parent, record.get("path", ""))
+        if not path.is_file():
+            raise ValueError(f"receipt is missing for item {item}")
+        payload = path.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != record.get("sha256"):
+            raise ValueError(f"receipt checksum mismatch for item {item}")
+        receipt = json.loads(payload)
+        if str(receipt.get("item")) != str(item):
+            raise ValueError(f"receipt ID mismatch for item {item}")
+    return {"verified": True, "receipts": len(seen)}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", type=Path, default=Path("."))
-    parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
-    parser.add_argument("--ledger", type=Path, required=True)
-    parser.add_argument("--base", required=True, help="commit before the first receipt")
+    sub = parser.add_subparsers(dest="command", required=True)
+    audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
+    export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
+    verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
+    for command_parser in (audit_parser, export_parser):
+        command_parser.add_argument("--repo", type=Path, default=Path("."))
+        command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
+        command_parser.add_argument("--ledger", type=Path, required=True)
+        command_parser.add_argument("--base", required=True, help="commit before first receipt")
+    export_parser.add_argument("--output", type=Path, required=True)
+    verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
     try:
-        result = audit(args.repo, args.roadmap, args.ledger, args.base)
-    except (ValueError, OSError) as exc:
+        if args.command == "audit":
+            rows = audit(args.repo, args.roadmap, args.ledger, args.base)
+            result = {"verified": True, "receipts": len(rows)}
+        elif args.command == "export":
+            export_index(args.repo, args.roadmap, args.ledger, args.base, args.output)
+            result = verify_index(args.output / "index.json")
+        else:
+            result = verify_index(args.index)
+    except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         parser.error(str(exc))
-    print(f"Validated {len(result)} receipts through item {result[-1]['item']}.")
+    print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":

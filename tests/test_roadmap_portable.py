@@ -1,0 +1,66 @@
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "roadmap-audit.py"
+SPEC = importlib.util.spec_from_file_location("roadmap_audit", SCRIPT)
+roadmap_audit = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(roadmap_audit)
+SUBJECT = "feat(qualification): export a portable roadmap audit index"
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True).strip()
+
+
+class PortableIndexTests(unittest.TestCase):
+    def fixture(self):
+        temp = tempfile.TemporaryDirectory()
+        root = Path(temp.name)
+        repo = root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        git(repo, "config", "user.email", "audit@example.invalid")
+        git(repo, "config", "user.name", "Audit Fixture")
+        def commit(value):
+            (repo / "file").write_text(value + "\n", encoding="utf-8")
+            git(repo, "add", "file")
+            git(repo, "commit", "-qm", value)
+            return git(repo, "rev-parse", "HEAD")
+        base = commit("base")
+        revision = commit("receipt")
+        roadmap = root / "roadmap.md"
+        roadmap.write_text(f"| 1999 | `{SUBJECT}` | Move the index and receipts to a fresh directory. Verify all links and detect a removed receipt. |\n", encoding="utf-8")
+        ledger = root / "ledger.tsv"
+        ledger.write_text("item\trevision\tstatus\tchecks\tsubject\n" +
+                          f"1999\t{revision}\tverified\tportable index check passed\t{SUBJECT}\n", encoding="utf-8")
+        return temp, root, repo, roadmap, ledger, base
+
+    def test_index_rechecks_after_relocation(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        original = root / "exported"
+        roadmap_audit.export_index(repo, roadmap, ledger, base, original)
+        moved = root / "fresh" / "renamed-audit"
+        moved.parent.mkdir()
+        shutil.move(original, moved)
+        self.assertEqual(roadmap_audit.verify_index(moved / "index.json"), {"verified": True, "receipts": 1})
+        index = json.loads((moved / "index.json").read_text(encoding="utf-8"))
+        self.assertFalse(Path(index["receipts"][0]["path"]).is_absolute())
+
+    def test_rejects_removed_receipt_after_relocation(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        exported = root / "exported"
+        roadmap_audit.export_index(repo, roadmap, ledger, base, exported)
+        shutil.rmtree(exported / "receipts")
+        with self.assertRaisesRegex(ValueError, "receipt is missing"):
+            roadmap_audit.verify_index(exported / "index.json")
+
+
+if __name__ == "__main__":
+    unittest.main()
