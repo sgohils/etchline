@@ -28,3 +28,75 @@ Items 501–1000 add incremental evidence for client compatibility, workspace pu
 | Cross-target release index and ZIP comparison | Requires the native Windows and macOS artifacts and remains a workflow-level check. |
 
 Do not interpret an unavailable environment or unmet prerequisite as a successful platform check. Use the release workflow and its generated evidence to close these gaps before making cross-platform claims.
+
+
+## Recover a missing roadmap receipt
+
+Use the previous receipt tip, the exact commit identity, its changed paths and
+a completed local verification log to preview a missing receipt. The example
+uses temporary Git history and a real local check whose result is captured in a
+small log. Run a read-only preview first, then append only while the ledger
+still ends at the supplied verified tip.
+
+```sh etchline-verify
+audit="$ETCHLINE_FIXTURES/../scripts/roadmap-audit.py"
+git init -q
+git config user.name "Roadmap Example"
+git config user.email example@example.invalid
+printf 'base\n' > design.txt
+git add design.txt
+git commit -qm 'chore(example): create a design'
+base=$(git rev-parse HEAD)
+cat > roadmap.md <<'PLAN'
+| 1 | `feat(example): record the first design` | Check the first design. |
+| 2 | `fix(example): finish the second design` | Check the second design. |
+| 3 | `docs(example): record the last design` | Check the last design. |
+PLAN
+printf 'first\n' > design.txt
+git add design.txt
+git commit -qm 'feat(example): record the first design'
+first=$(git rev-parse HEAD)
+test "$(cat design.txt)" = first
+printf 'item\trevision\tstatus\tchecks\tsubject\n1\t%s\tverified\tfirst check passed\tfeat(example): record the first design\n' "$first" > receipts.tsv
+cp receipts.tsv original-prefix.tsv
+
+printf 'second\n' > design.txt
+git add design.txt
+git commit -qm 'fix(example): finish the second design'
+second=$(git rev-parse HEAD)
+test "$(cat design.txt)" = second
+printf 'test result: ok. 1 passed; 0 failed\n' > etchline-roadmap-2.log
+python3 - "$second" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+Path("verification.json").write_text(json.dumps({
+    "item": 2,
+    "revision": sys.argv[1],
+    "status": "verified",
+    "checks": "second design check passed",
+    "paths": ["design.txt"],
+}))
+PYTHON
+
+python3 "$audit" recover-preview --roadmap roadmap.md --ledger receipts.tsv --base "$base" --logs . --evidence verification.json > preview.json
+cmp original-prefix.tsv receipts.tsv
+python3 "$audit" recover-append --roadmap roadmap.md --ledger receipts.tsv --base "$base" --logs . --evidence verification.json --expected-tip "$first" > recovered.json
+cmp preview.json recovered.json
+printf 'third\n' > design.txt
+git add design.txt
+git commit -qm 'docs(example): record the last design'
+python3 "$audit" next --roadmap roadmap.md --ledger receipts.tsv --base "$base" > next.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+prefix = Path("original-prefix.tsv").read_bytes()
+ledger = Path("receipts.tsv").read_bytes()
+assert ledger.startswith(prefix)
+assert len(ledger[len(prefix):].splitlines()) == 1
+assert json.loads(Path("recovered.json").read_text())["item"] == "2"
+assert json.loads(Path("next.json").read_text())["next_item"] == 3
+PYTHON
+```
