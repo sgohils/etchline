@@ -879,6 +879,25 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_lead_time_alternatives",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item","baseline_lead_time_days","baseline_cost_minor","alternatives"],
+                "properties":{
+                    "item":name,
+                    "baseline_lead_time_days":{"type":"integer","minimum":1,"maximum":3650},
+                    "baseline_cost_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "alternatives":{"type":"array","minItems":1,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["id","lead_time_days","additional_cost_minor"],
+                        "properties":{
+                            "id":name,
+                            "lead_time_days":{"type":"integer","minimum":1,"maximum":3650},
+                            "additional_cost_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("capture_currency_snapshot",json!({
             "id":name,"snapshot":{"type":"object","additionalProperties":false,
                 "required":["source_currency","target_currency","source_minor","numerator","denominator"],

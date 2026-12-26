@@ -15,6 +15,8 @@ pub struct SourcingFixture {
     currency_snapshots: BTreeMap<String, CurrencySnapshot>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     split_orders: BTreeMap<String, SplitOrderCosting>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    lead_time_changes: BTreeMap<String, LeadTimeAlternatives>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl SourcingFixture {
             && !self.has_price_breaks()
             && !self.has_currency_snapshots()
             && !self.has_split_orders()
+            && !self.has_lead_time_changes()
     }
 
     pub(crate) fn quote_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -153,6 +156,10 @@ impl SourcingFixture {
         !self.split_orders.is_empty()
     }
 
+    pub(crate) fn has_lead_time_changes(&self) -> bool {
+        !self.lead_time_changes.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.price_breaks {
             id(name)?;
@@ -161,6 +168,10 @@ impl SourcingFixture {
         for (name, costing) in &self.split_orders {
             id(name)?;
             costing.validate()?;
+        }
+        for (name, alternatives) in &self.lead_time_changes {
+            id(name)?;
+            alternatives.validate()?;
         }
         for (name, snapshot) in &self.currency_snapshots {
             id(name)?;
@@ -372,6 +383,66 @@ impl CaptureCurrencySnapshot {
             }
             _ => {}
         }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LeadTimeOption {
+    id: String,
+    lead_time_days: u32,
+    additional_cost_minor: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LeadTimeAlternatives {
+    item: String,
+    baseline_lead_time_days: u32,
+    baseline_cost_minor: u32,
+    alternatives: Vec<LeadTimeOption>,
+}
+
+impl LeadTimeAlternatives {
+    fn validate(&self) -> Result<()> {
+        id(&self.item)?;
+        if self.baseline_lead_time_days == 0 || self.baseline_lead_time_days > 3650 {
+            return Err("baseline lead time must be 1 to 3650 days".into());
+        }
+        if self.alternatives.is_empty() {
+            return Err("lead time alternatives require at least one option".into());
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for option in &self.alternatives {
+            id(&option.id)?;
+            if !ids.insert(&option.id) {
+                return Err(format!("duplicate lead time option {:?}", option.id).into());
+            }
+            if option.lead_time_days == 0 || option.lead_time_days > 3650 {
+                return Err("alternative lead time must be 1 to 3650 days".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store a baseline and named lead-time alternatives for a sourcing item.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetLeadTimeAlternatives {
+    id: String,
+    record: LeadTimeAlternatives,
+}
+
+impl SetLeadTimeAlternatives {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .sourcing_fixture
+            .lead_time_changes
+            .insert(self.id, self.record);
         Ok(())
     }
 }

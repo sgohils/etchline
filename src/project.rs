@@ -273,6 +273,7 @@ const SOURCING_QUOTE_FORMAT: u32 = 251;
 const SOURCING_PRICE_BREAK_FORMAT: u32 = 252;
 const SOURCING_CURRENCY_FORMAT: u32 = 253;
 const SOURCING_SPLIT_ORDER_FORMAT: u32 = 254;
+const SOURCING_LEAD_TIME_FORMAT: u32 = 255;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -582,6 +583,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SOURCING_PRICE_BREAK_FORMAT
             | SOURCING_CURRENCY_FORMAT
             | SOURCING_SPLIT_ORDER_FORMAT
+            | SOURCING_LEAD_TIME_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -604,7 +606,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 252] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 253] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -938,6 +940,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 252] {
             INVENTORY_SHORTAGE_FORMAT,
             "inventory_shortage_dates",
             board.inventory_fixture.has_shortages(),
+        ),
+        (
+            SOURCING_LEAD_TIME_FORMAT,
+            "sourcing_lead_time_alternatives",
+            board.sourcing_fixture.has_lead_time_changes(),
         ),
         (
             SOURCING_SPLIT_ORDER_FORMAT,
@@ -8112,6 +8119,7 @@ impl Project {
                 | SOURCING_PRICE_BREAK_FORMAT
                 | SOURCING_CURRENCY_FORMAT
                 | SOURCING_SPLIT_ORDER_FORMAT
+                | SOURCING_LEAD_TIME_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8411,6 +8419,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SOURCING_LEAD_TIME_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.sourcing_fixture.has_lead_time_changes())
+        {
+            return Err("lead time alternatives require Etchline project format 255".into());
         }
         if project.format < SOURCING_CURRENCY_FORMAT
             && project
@@ -25947,6 +25963,37 @@ mod tests {
             stored["split_orders"]["split"]["assumptions"]["lead_time_scope"],
             "excluded"
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn lead_time_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_lead_time_alternatives","id":"lead-time-1","record":{
+            "item":"part-a","baseline_lead_time_days":10,"baseline_cost_minor":1000,
+            "alternatives":[
+                {"id":"standard","lead_time_days":10,"additional_cost_minor":0},
+                {"id":"expedite","lead_time_days":3,"additional_cost_minor":250}
+            ]
+        }})
+    }
+
+    fn apply_lead_time(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    #[test]
+    fn lead_time_alternative_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-lead-time-{}.etch", std::process::id()));
+        let mut project = Project::default();
+        let input = lead_time_input();
+        apply_lead_time(&mut project, input.clone()).unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SOURCING_LEAD_TIME_FORMAT);
+        let fixture = serde_json::to_value(&reopened.board(1).unwrap().sourcing_fixture).unwrap();
+        assert_eq!(fixture["lead_time_changes"]["lead-time-1"], input["record"]);
         fs::remove_file(path).unwrap();
     }
 
