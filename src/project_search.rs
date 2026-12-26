@@ -50,6 +50,29 @@ impl ProjectSearch {
         !self.has_indexes()
     }
 
+    pub(crate) fn reference_index_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let index = self
+            .indexes
+            .get(name)
+            .ok_or_else(|| format!("unknown cross-project reference index {name:?}"))?;
+        let mut hits = Vec::new();
+        for (project, boards) in &index.projects {
+            for (board, references) in boards {
+                if references.contains(&index.reference) {
+                    hits.push(serde_json::json!({"project_id":project,"board_id":board,"reference":index.reference}));
+                }
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"index_id":name,"query":index.reference,
+            "hit_count":hits.len(),"hits":hits,"outcome":"search_resolved",
+        }))
+    }
+
     pub(crate) fn has_indexes(&self) -> bool {
         !self.indexes.is_empty()
     }

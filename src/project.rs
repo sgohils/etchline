@@ -6310,6 +6310,13 @@ impl Project {
             .campaign_comparison_report(revision, name)
     }
 
+    /// Find a reference across the explicitly supplied project and board scopes.
+    pub fn reference_index_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .project_search
+            .reference_index_report(revision, name)
+    }
+
     /// Report the current active population and the cohort's authored withdrawals.
     pub fn reliability_cohort_report(
         &self,
@@ -28697,6 +28704,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn the_same_reference_on_two_boards_returns_two_scoped_hits() {
+        let project = reference_index_project("R1");
+        let report = project.reference_index_report(1, "index-1").unwrap();
+        assert_eq!(report["query"], "R1");
+        assert_eq!(
+            report["hits"],
+            serde_json::json!([
+                {"project_id":"alpha","board_id":"main","reference":"R1"},
+                {"project_id":"beta","board_id":"main","reference":"R1"},
+            ])
+        );
+        assert_eq!(report["hit_count"], 2);
     }
 
     #[test]
