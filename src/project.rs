@@ -25877,6 +25877,24 @@ mod tests {
     }
 
     #[test]
+    fn split_order_report_bytes_are_stable_when_independent_allocations_are_reversed() {
+        let mut original = Project::default();
+        let mut reversed = Project::default();
+        let mut input = split_order_costing_input("split");
+        apply_split_order_costing(&mut original, input.clone()).unwrap();
+        input["costing"]["allocations"]
+            .as_array_mut()
+            .unwrap()
+            .reverse();
+        apply_split_order_costing(&mut reversed, input).unwrap();
+        let first =
+            serde_json::to_vec(&original.split_order_review_report(1, "split").unwrap()).unwrap();
+        let second =
+            serde_json::to_vec(&reversed.split_order_review_report(1, "split").unwrap()).unwrap();
+        assert_eq!(first, second);
+    }
+
+    #[test]
     fn split_order_review_finding_links_fee_to_affected_supplier() {
         let mut project = Project::default();
         apply_split_order_costing(&mut project, split_order_costing_input("split")).unwrap();
