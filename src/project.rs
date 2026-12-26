@@ -30180,6 +30180,26 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_flex_rehearsal_reports_missing_field_without_revision() {
+        let mut project = flex_assembly_project("sweep");
+        let before = project.flex_assembly_report(6, "approval").unwrap();
+        let mut input = flex_assembly_input("clear");
+        input["flex_assemblies"]
+            .as_object_mut()
+            .unwrap()
+            .remove("fixture_envelope_id");
+        let error = update_flex_assembly(&mut project, input).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("missing field `fixture_envelope_id`")
+        );
+        assert_eq!(project.head(), 6);
+        assert_eq!(project.flex_assembly_report(6, "approval").unwrap(), before);
+        assert!(project.flex_assembly_report(7, "approval").is_err());
+    }
+
+    #[test]
     fn disclosure_profile_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-supplier-quote-{}.etch",
