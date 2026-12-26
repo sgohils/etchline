@@ -1013,6 +1013,14 @@ fn build_full_tools() -> Value {
                 "required":["source_id","logs"],"properties":{"source_id":name,"logs":{"type":"object","additionalProperties":{"type":"string","minLength":1}}}
             }
         }), &["id","native_runs"]),
+        edit("set_solver_comparison",json!({
+            "id":name,"solver_comparisons":{"type":"object","additionalProperties":false,
+                "required":["owner_id","solver_id","supply_uv","top_milliohms","bottom_milliohms","observed_uv","tolerance_uv"],"properties":{"owner_id":name,"solver_id":name,
+        "supply_uv":{"type":"integer","minimum":1},"top_milliohms":{"type":"integer","minimum":1},
+        "bottom_milliohms":{"type":"integer","minimum":1},"observed_uv":{"type":"integer","minimum":0},
+        "tolerance_uv":{"type":"integer","minimum":0}}
+            }
+        }), &["id","solver_comparisons"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

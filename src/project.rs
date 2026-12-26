@@ -310,6 +310,7 @@ const LIFECYCLE_PILOT_FORMAT: u32 = 289;
 const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
+const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -658,6 +659,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LIFECYCLE_RECALL_FORMAT
             | QUALIFICATION_REPLAY_FORMAT
             | QUALIFICATION_NATIVE_FORMAT
+            | QUALIFICATION_SOLVER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -680,7 +682,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 290] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 291] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1164,6 +1166,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 290] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            QUALIFICATION_SOLVER_FORMAT,
+            "qualification_solver_comparisons",
+            board.qualification.has_solver_comparisons(),
         ),
         (
             QUALIFICATION_NATIVE_FORMAT,
@@ -9302,6 +9309,7 @@ impl Project {
                 | LIFECYCLE_RECALL_FORMAT
                 | QUALIFICATION_REPLAY_FORMAT
                 | QUALIFICATION_NATIVE_FORMAT
+                | QUALIFICATION_SOLVER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9601,6 +9609,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < QUALIFICATION_SOLVER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.qualification.has_solver_comparisons())
+        {
+            return Err(
+                "qualification_solver_comparisons requires Etchline project format 293".into(),
+            );
         }
         if project.format < QUALIFICATION_NATIVE_FORMAT
             && project
@@ -30721,6 +30739,43 @@ mod tests {
             fresh.native_run_report(2, "evidence-17", &targets).unwrap()
         );
         assert_eq!(fresh_old["complete"], false);
+    }
+
+    fn solver_comparison_input(observed: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_solver_comparison","id":"divider","solver_comparisons":{
+            "owner_id":"qualification","solver_id":"recorded-fixture","supply_uv":5000000,
+            "top_milliohms":1000000,"bottom_milliohms":1000000,"observed_uv":observed,"tolerance_uv":200,
+        }})
+    }
+
+    fn apply_solver_comparison(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    fn solver_comparison_project() -> Project {
+        let mut project = Project::default();
+        apply_solver_comparison(&mut project, solver_comparison_input(2500100)).unwrap();
+        project
+    }
+
+    #[test]
+    fn independent_solver_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-solver-replay-{}.etch",
+            std::process::id()
+        ));
+        let project = solver_comparison_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, QUALIFICATION_SOLVER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().qualification).unwrap();
+        assert_eq!(
+            inputs["solver_comparisons"]["divider"],
+            solver_comparison_input(2500100)["solver_comparisons"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

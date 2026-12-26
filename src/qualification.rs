@@ -11,11 +11,13 @@ pub struct QualificationEvidence {
     historical_replays: BTreeMap<String, HistoricalReplay>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     native_runs: BTreeMap<String, NativeRun>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    solver_comparisons: BTreeMap<String, SolverComparison>,
 }
 
 impl QualificationEvidence {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_historical_replays() && !self.has_native_runs()
+        !self.has_historical_replays() && !self.has_native_runs() && !self.has_solver_comparisons()
     }
 
     pub(crate) fn native_run(&self, id: &str) -> Option<&NativeRun> {
@@ -36,8 +38,16 @@ impl QualificationEvidence {
             .ok_or_else(|| format!("unknown historical replay {id:?}").into())
     }
 
+    pub(crate) fn has_solver_comparisons(&self) -> bool {
+        !self.solver_comparisons.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.native_runs {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.solver_comparisons {
             id(name)?;
             record.validate()?;
         }
@@ -126,6 +136,49 @@ impl SetNativeRun {
             .qualification
             .native_runs
             .insert(self.id, self.native_runs);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SolverComparison {
+    owner_id: String,
+    solver_id: String,
+    supply_uv: u32,
+    top_milliohms: std::num::NonZeroU32,
+    bottom_milliohms: std::num::NonZeroU32,
+    observed_uv: u32,
+    tolerance_uv: u32,
+}
+
+impl SolverComparison {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner_id)?;
+        id(&self.solver_id)?;
+        if self.supply_uv == 0 {
+            return Err("solver comparison requires a positive supply_uv".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the authored inputs for a project-local qualification record.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSolverComparison {
+    id: String,
+    solver_comparisons: SolverComparison,
+}
+
+impl SetSolverComparison {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.solver_comparisons.validate()?;
+        board
+            .qualification
+            .solver_comparisons
+            .insert(self.id, self.solver_comparisons);
         Ok(())
     }
 }
