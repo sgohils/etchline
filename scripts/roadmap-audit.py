@@ -375,6 +375,22 @@ def verify_index(index_path):
     return {"verified": True, "receipts": len(seen)}
 
 
+def rust_test_counts(paths):
+    counts = {"passed": 0, "failed": 0, "ignored": 0}
+    found = False
+    pattern = re.compile(
+        r"(?m)^test result: (?:ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed; ([0-9]+) ignored;"
+    )
+    for path in paths:
+        for match in pattern.finditer(path.read_text(encoding="utf-8")):
+            found = True
+            for key, value in zip(counts, match.groups(), strict=True):
+                counts[key] += int(value)
+    if not found:
+        raise ValueError("no finished Rust test result in the supplied logs")
+    return counts
+
+
 def summarize_checks(records):
     executed = [row for row in records if not row.get("skipped")]
     return {"skipped": len(records) - len(executed), "executed": len(executed),
@@ -435,6 +451,8 @@ def main():
     audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
     audit_parser.add_argument("--rust-host", action="store_true",
                               help="include the local Rust compiler host target in audit evidence")
+    audit_parser.add_argument("--rust-result", type=Path, action="append",
+                              help="count Rust passed, failed and ignored outcomes from this log")
     audit_parser.add_argument("--require-head", action="store_true", help="require HEAD to match the last receipt")
     audit_parser.add_argument("--logs", type=Path, help="check receipt logs in this directory")
     audit_parser.add_argument("--summary", action="store_true", help="include planned, verified and pending counts")
@@ -490,6 +508,8 @@ def main():
                 check_receipt_logs(args.logs, rows)
             if args.rust_host:
                 result["rust_host"] = rust_host_target()
+            if args.rust_result:
+                result["rust_tests"] = rust_test_counts(args.rust_result)
             if args.summary:
                 result.update(audit_counts(args.roadmap, rows))
         elif args.command == "next":

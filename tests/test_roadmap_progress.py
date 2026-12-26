@@ -206,3 +206,13 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(json.loads(evidence.read_text(encoding="utf-8")), report)
         only_skipped = roadmap_audit.run_checks(self.root, 2029, self.root / "skipped.json", checks[:1])
         self.assertFalse(only_skipped["passed"])
+
+    def test_rust_summary_preserves_ignored_cases_separately(self):
+        path = self.root / "verification.log"
+        path.write_text(
+            "test result: ok. 7 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out\n"
+            "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(roadmap_audit.rust_test_counts([path]),
+                         {"passed": 10, "failed": 0, "ignored": 1})
