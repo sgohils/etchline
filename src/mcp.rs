@@ -845,6 +845,20 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_inspection_defect_import",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["inspector","machine_x_mm","machine_y_mm","origin_x_mm",
+                    "origin_y_mm","cell_size_mm"],
+                "properties":{
+                    "inspector":name,
+                    "machine_x_mm":{"type":"integer","minimum":0,"maximum":100000},
+                    "machine_y_mm":{"type":"integer","minimum":0,"maximum":100000},
+                    "origin_x_mm":{"type":"integer","minimum":0,"maximum":100000},
+                    "origin_y_mm":{"type":"integer","minimum":0,"maximum":100000},
+                    "cell_size_mm":{"type":"integer","minimum":1,"maximum":1000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_occlusion_mask",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["lead","neighbor","lead_height_mm","neighbor_height_mm",

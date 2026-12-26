@@ -13,6 +13,8 @@ pub struct AoiFixture {
     polarity_regions: BTreeMap<String, PolarityInspectionRegion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     occlusion_masks: BTreeMap<String, OcclusionMask>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    defect_imports: BTreeMap<String, InspectionDefectImport>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,7 +44,10 @@ impl CameraFieldCoverage {
 
 impl AoiFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_camera_coverages() && !self.has_polarity_regions() && !self.has_occlusion_masks()
+        !self.has_camera_coverages()
+            && !self.has_polarity_regions()
+            && !self.has_occlusion_masks()
+            && !self.has_defect_imports()
     }
 
     pub(crate) fn camera_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -124,6 +129,10 @@ impl AoiFixture {
         !self.occlusion_masks.is_empty()
     }
 
+    pub(crate) fn has_defect_imports(&self) -> bool {
+        !self.defect_imports.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.camera_coverages {
             id(name)?;
@@ -134,6 +143,10 @@ impl AoiFixture {
             record.validate()?;
         }
         for (name, record) in &self.occlusion_masks {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.defect_imports {
             id(name)?;
             record.validate()?;
         }
@@ -246,6 +259,53 @@ impl SetOcclusionMask {
         board
             .aoi_fixture
             .occlusion_masks
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct InspectionDefectImport {
+    inspector: String,
+    machine_x_mm: u32,
+    machine_y_mm: u32,
+    origin_x_mm: u32,
+    origin_y_mm: u32,
+    cell_size_mm: u32,
+}
+
+impl InspectionDefectImport {
+    fn validate(&self) -> Result<()> {
+        id(&self.inspector)?;
+        if self.machine_x_mm < self.origin_x_mm || self.machine_y_mm < self.origin_y_mm {
+            return Err("defect coordinate must lie beyond the machine origin".into());
+        }
+        if self.machine_x_mm > 100_000 || self.machine_y_mm > 100_000 {
+            return Err("defect coordinates must be at most 100000 millimetres".into());
+        }
+        if !(1..=1000).contains(&self.cell_size_mm) {
+            return Err("inspection cell size must be 1 to 1000 millimetres".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a machine defect coordinate for cell registration.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetInspectionDefectImport {
+    id: String,
+    record: InspectionDefectImport,
+}
+
+impl SetInspectionDefectImport {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .aoi_fixture
+            .defect_imports
             .insert(self.id, self.record);
         Ok(())
     }
