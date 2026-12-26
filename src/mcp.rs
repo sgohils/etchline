@@ -865,6 +865,31 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_shortage_dates",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item","on_hand","deliveries","jobs"],
+                "properties":{
+                    "item":name,
+                    "on_hand":{"type":"integer","minimum":0,"maximum":1000000},
+                    "deliveries":{"type":"array","items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["delivery","arrival_day","quantity"],"properties":{
+                            "delivery":name,
+                            "arrival_day":{"type":"integer","minimum":0,"maximum":3650},
+                            "quantity":{"type":"integer","minimum":1,"maximum":1000000}
+                        }
+                    }},
+                    "jobs":{"type":"array","minItems":1,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["job","due_day","quantity"],"properties":{
+                            "job":name,
+                            "due_day":{"type":"integer","minimum":0,"maximum":3650},
+                            "quantity":{"type":"integer","minimum":1,"maximum":1000000}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_stock_reservation",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["part","on_hand","jobs"],"properties":{

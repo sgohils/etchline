@@ -268,6 +268,7 @@ const INVENTORY_CONVERSION_FORMAT: u32 = 246;
 const INVENTORY_RESERVATION_FORMAT: u32 = 247;
 const INVENTORY_ATTRITION_FORMAT: u32 = 248;
 const INVENTORY_MULTIPLE_FORMAT: u32 = 249;
+const INVENTORY_SHORTAGE_FORMAT: u32 = 250;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -572,6 +573,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | INVENTORY_RESERVATION_FORMAT
             | INVENTORY_ATTRITION_FORMAT
             | INVENTORY_MULTIPLE_FORMAT
+            | INVENTORY_SHORTAGE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -594,7 +596,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 247] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 248] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -923,6 +925,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 247] {
             INVENTORY_MULTIPLE_FORMAT,
             "inventory_minimum_order_multiples",
             board.inventory_fixture.has_multiples(),
+        ),
+        (
+            INVENTORY_SHORTAGE_FORMAT,
+            "inventory_shortage_dates",
+            board.inventory_fixture.has_shortages(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7972,6 +7979,7 @@ impl Project {
                 | INVENTORY_RESERVATION_FORMAT
                 | INVENTORY_ATTRITION_FORMAT
                 | INVENTORY_MULTIPLE_FORMAT
+                | INVENTORY_SHORTAGE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8263,6 +8271,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < INVENTORY_SHORTAGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.inventory_fixture.has_shortages())
+        {
+            return Err("inventory shortage dates require Etchline project format 250".into());
         }
         if project.format < INVENTORY_MULTIPLE_FORMAT
             && project
@@ -25441,6 +25457,51 @@ mod tests {
         assert_eq!(inputs["multiples"]["multiple-1"]["item"], "part-a");
         assert_eq!(inputs["multiples"]["multiple-1"]["required_units"], 11);
         assert_eq!(inputs["multiples"]["multiple-1"]["pack_size"], 10);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn shortage_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_shortage_dates","id":"shortage-1","record":{
+            "item":"part-a","on_hand":0,
+            "deliveries":[{"delivery":"delivery-1","arrival_day":5,"quantity":10}],
+            "jobs":[
+                {"job":"job-a","due_day":3,"quantity":5},
+                {"job":"job-b","due_day":6,"quantity":5},
+            ],
+        }})
+    }
+
+    fn shortage_project() -> Project {
+        let input = shortage_input();
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn shortage_date_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-shortage-dates-{}.etch",
+            std::process::id()
+        ));
+        let input = shortage_input();
+        let project = shortage_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, INVENTORY_SHORTAGE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().inventory_fixture).unwrap();
+        assert_eq!(inputs["shortages"]["shortage-1"], input["record"]);
+        assert_eq!(inputs["shortages"]["shortage-1"]["item"], "part-a");
+        assert_eq!(
+            inputs["shortages"]["shortage-1"]["deliveries"][0]["arrival_day"],
+            5
+        );
+        assert_eq!(inputs["shortages"]["shortage-1"]["jobs"][1]["due_day"], 6);
+        assert_eq!(inputs["shortages"]["shortage-1"]["jobs"][0]["quantity"], 5);
         fs::remove_file(path).unwrap();
     }
 

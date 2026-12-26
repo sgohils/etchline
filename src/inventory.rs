@@ -15,6 +15,8 @@ pub struct InventoryFixture {
     attritions: BTreeMap<String, AttritionAllowance>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     multiples: BTreeMap<String, MinimumOrderMultiple>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    shortages: BTreeMap<String, ShortageDates>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -44,6 +46,7 @@ impl InventoryFixture {
             && !self.has_reservations()
             && !self.has_attritions()
             && !self.has_multiples()
+            && !self.has_shortages()
     }
 
     pub(crate) fn conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -176,6 +179,10 @@ impl InventoryFixture {
         !self.multiples.is_empty()
     }
 
+    pub(crate) fn has_shortages(&self) -> bool {
+        !self.shortages.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.conversions {
             id(name)?;
@@ -190,6 +197,10 @@ impl InventoryFixture {
             record.validate()?;
         }
         for (name, record) in &self.multiples {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.shortages {
             id(name)?;
             record.validate()?;
         }
@@ -348,6 +359,82 @@ impl SetMinimumOrderMultiple {
         board
             .inventory_fixture
             .multiples
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ShortageDelivery {
+    delivery: String,
+    arrival_day: u32,
+    quantity: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ShortageJob {
+    job: String,
+    due_day: u32,
+    quantity: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ShortageDates {
+    item: String,
+    on_hand: u32,
+    deliveries: Vec<ShortageDelivery>,
+    jobs: Vec<ShortageJob>,
+}
+
+impl ShortageDates {
+    fn validate(&self) -> Result<()> {
+        id(&self.item)?;
+        if self.on_hand > 1_000_000 {
+            return Err("shortage on-hand quantity must be at most 1000000 units".into());
+        }
+        if self.jobs.is_empty() {
+            return Err("shortage dates require at least one job".into());
+        }
+        for delivery in &self.deliveries {
+            id(&delivery.delivery)?;
+            if delivery.arrival_day > 3_650 {
+                return Err("shortage delivery arrival day must be at most 3650".into());
+            }
+            if !(1..=1_000_000).contains(&delivery.quantity) {
+                return Err("shortage delivery quantity must be 1 to 1000000 units".into());
+            }
+        }
+        for job in &self.jobs {
+            id(&job.job)?;
+            if job.due_day > 3_650 {
+                return Err("shortage job due day must be at most 3650".into());
+            }
+            if !(1..=1_000_000).contains(&job.quantity) {
+                return Err("shortage job quantity must be 1 to 1000000 units".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record delivery dates and job due dates for a shortage projection.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetShortageDates {
+    id: String,
+    record: ShortageDates,
+}
+
+impl SetShortageDates {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .shortages
             .insert(self.id, self.record);
         Ok(())
     }
