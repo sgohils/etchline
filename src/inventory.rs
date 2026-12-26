@@ -13,6 +13,8 @@ pub struct InventoryFixture {
     reservations: BTreeMap<String, StockReservation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attritions: BTreeMap<String, AttritionAllowance>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    multiples: BTreeMap<String, MinimumOrderMultiple>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,7 +40,10 @@ impl UnitConversion {
 
 impl InventoryFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_conversions() && !self.has_reservations() && !self.has_attritions()
+        !self.has_conversions()
+            && !self.has_reservations()
+            && !self.has_attritions()
+            && !self.has_multiples()
     }
 
     pub(crate) fn conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -142,6 +147,10 @@ impl InventoryFixture {
         !self.attritions.is_empty()
     }
 
+    pub(crate) fn has_multiples(&self) -> bool {
+        !self.multiples.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.conversions {
             id(name)?;
@@ -152,6 +161,10 @@ impl InventoryFixture {
             record.validate()?;
         }
         for (name, record) in &self.attritions {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.multiples {
             id(name)?;
             record.validate()?;
         }
@@ -269,6 +282,47 @@ impl SetAttritionAllowance {
         board
             .inventory_fixture
             .attritions
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MinimumOrderMultiple {
+    item: String,
+    required_units: u32,
+    pack_size: u32,
+}
+
+impl MinimumOrderMultiple {
+    fn validate(&self) -> Result<()> {
+        id(&self.item)?;
+        if !(1..=1_000_000).contains(&self.required_units) {
+            return Err("minimum order requirement must be 1 to 1000000 units".into());
+        }
+        if !(1..=1_000_000).contains(&self.pack_size) {
+            return Err("minimum order pack size must be 1 to 1000000 units".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a requirement and supplier pack size for minimum order rounding.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetMinimumOrderMultiple {
+    id: String,
+    record: MinimumOrderMultiple,
+}
+
+impl SetMinimumOrderMultiple {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .multiples
             .insert(self.id, self.record);
         Ok(())
     }

@@ -855,6 +855,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_minimum_order_multiple",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item","required_units","pack_size"],
+                "properties":{
+                    "item":name,
+                    "required_units":{"type":"integer","minimum":1,"maximum":1000000},
+                    "pack_size":{"type":"integer","minimum":1,"maximum":1000000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_stock_reservation",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["part","on_hand","jobs"],"properties":{

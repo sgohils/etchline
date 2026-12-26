@@ -267,6 +267,7 @@ const LOTS_RECALL_FORMAT: u32 = 245;
 const INVENTORY_CONVERSION_FORMAT: u32 = 246;
 const INVENTORY_RESERVATION_FORMAT: u32 = 247;
 const INVENTORY_ATTRITION_FORMAT: u32 = 248;
+const INVENTORY_MULTIPLE_FORMAT: u32 = 249;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -570,6 +571,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | INVENTORY_CONVERSION_FORMAT
             | INVENTORY_RESERVATION_FORMAT
             | INVENTORY_ATTRITION_FORMAT
+            | INVENTORY_MULTIPLE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -592,7 +594,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 246] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 247] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -916,6 +918,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 246] {
             INVENTORY_ATTRITION_FORMAT,
             "inventory_attrition_allowances",
             board.inventory_fixture.has_attritions(),
+        ),
+        (
+            INVENTORY_MULTIPLE_FORMAT,
+            "inventory_minimum_order_multiples",
+            board.inventory_fixture.has_multiples(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7930,6 +7937,7 @@ impl Project {
                 | INVENTORY_CONVERSION_FORMAT
                 | INVENTORY_RESERVATION_FORMAT
                 | INVENTORY_ATTRITION_FORMAT
+                | INVENTORY_MULTIPLE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8221,6 +8229,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < INVENTORY_MULTIPLE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.inventory_fixture.has_multiples())
+        {
+            return Err(
+                "inventory minimum order multiples require Etchline project format 249".into(),
+            );
         }
         if project.format < INVENTORY_ATTRITION_FORMAT
             && project
@@ -25293,6 +25311,42 @@ mod tests {
             inputs["attritions"]["allowance-1"]["allowance_per_mille"],
             50
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn multiple_input(required_units: u32, pack_size: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_minimum_order_multiple","id":"multiple-1","record":{
+            "item":"part-a","required_units":required_units,"pack_size":pack_size,
+        }})
+    }
+
+    fn multiple_project(required_units: u32, pack_size: u32) -> Project {
+        let input = multiple_input(required_units, pack_size);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn minimum_order_multiple_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-minimum-order-multiple-{}.etch",
+            std::process::id()
+        ));
+        let input = multiple_input(11, 10);
+        let project = multiple_project(11, 10);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, INVENTORY_MULTIPLE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().inventory_fixture).unwrap();
+        assert_eq!(inputs["multiples"]["multiple-1"], input["record"]);
+        assert_eq!(inputs["multiples"]["multiple-1"]["item"], "part-a");
+        assert_eq!(inputs["multiples"]["multiple-1"]["required_units"], 11);
+        assert_eq!(inputs["multiples"]["multiple-1"]["pack_size"], 10);
         fs::remove_file(path).unwrap();
     }
 
