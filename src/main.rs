@@ -3253,11 +3253,16 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             input["view"] = json!("plane_continuity");
             ("inspect", tail.first().map(PathBuf::from), input)
         }
-        ["inspect", _, "--request", _, tail @ ..] if tail.len() <= 1 => (
-            "inspect",
-            tail.first().map(PathBuf::from),
-            read_input_json(&native[3])?,
-        ),
+        ["inspect", _, "--request", source, tail @ ..] if tail.len() <= 1 => {
+            let input = if *source == "-" {
+                serde_json::from_reader(io::stdin().lock()).map_err(|error| {
+                    CallError::new("invalid_arguments", error).at("standard_input")
+                })?
+            } else {
+                read_input_json(&native[3])?
+            };
+            ("inspect", tail.first().map(PathBuf::from), input)
+        }
         [tool @ ("inspect" | "export"), _, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;
             (

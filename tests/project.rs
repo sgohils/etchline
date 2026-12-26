@@ -14182,3 +14182,56 @@ fn cli_apply_lists_the_two_operations_that_committed_in_input_order() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_json_inspection_matches_between_file_and_stdin_requests() {
+    use serde_json::{Value, json};
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    let dir = cli_path_workspace();
+    let path = dir.join("board.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}
+    ]})).unwrap()["revision"],1);
+    let json = serde_json::to_vec(&json!({"view":"components","revision":1})).unwrap();
+    let file = dir.join("inspection request.json");
+    std::fs::write(&file, &json).unwrap();
+    let binary = env!("CARGO_BIN_EXE_etchline");
+    let stored = Command::new(binary)
+        .arg("inspect")
+        .arg(&path)
+        .arg("--request")
+        .arg(file)
+        .output()
+        .unwrap();
+    let mut child = Command::new(binary)
+        .arg("inspect")
+        .arg(&path)
+        .args(["--request", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&json).unwrap();
+    let piped = child.wait_with_output().unwrap();
+    assert!(
+        stored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stored.stderr)
+    );
+    assert!(
+        piped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&piped.stderr)
+    );
+    let stored: Value = serde_json::from_slice(&stored.stdout).unwrap();
+    let piped: Value = serde_json::from_slice(&piped.stdout).unwrap();
+    assert_eq!(stored, piped);
+    assert_eq!(piped["revision"], 1);
+    assert_eq!(piped["rows"][0]["reference"], "R1");
+    std::fs::remove_dir_all(dir).unwrap();
+}
