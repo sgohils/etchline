@@ -1972,3 +1972,44 @@ with ZipFile("evidence.zip") as archive:
     assert json.loads(archive.read("disclosure-outcome.json")) == report
 PYTHON
 ```
+
+
+## Rehearse a returned unit trace
+
+This synthetic example connects a returned serial and its affected lot to a
+recorded corrective change. Verification status comes from the saved
+corrective action record.
+
+```sh etchline-verify
+cat > recall.json <<'JSON'
+[
+  {"op":"set_incident_intake","id":"incident-1","record":{
+    "source":"bench-a","summary":"Intermittent status LED"
+  }},
+  {"op":"set_corrective_closure","id":"status-led-fix","closure":{
+    "incident_id":"incident-1","verifications":{"bench-replay":"passed"}
+  }},
+  {"op":"set_recall_scope","id":"recall-1","record":{
+    "affected_lot":"lot-a","units":[{"unit":"U1","lots":["lot-a"]},{"unit":"U2","lots":["lot-b"]}]
+  }},
+  {"op":"set_field_recall_rehearsal","id":"case","field_recalls":{
+    "owner_id":"field-team","scope_id":"recall-1","returned_unit":"U1",
+    "corrective_change_id":"status-led-fix"
+  }}
+]
+JSON
+etchline apply recall.etch 0 recall.json
+etchline tx recall.etch field-recall-rehearsal 1 case recall-evidence.zip > outcome.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+result = json.loads(Path("outcome.json").read_text())
+assert result["returned_unit"] == "U1"
+assert result["corrective_change"]["change_id"] == "status-led-fix"
+with ZipFile("recall-evidence.zip") as archive:
+    assert json.loads(archive.read("recall-rehearsal-source.json"))["revision"] == 1
+    assert json.loads(archive.read("recall-rehearsal-outcome.json")) == result
+PYTHON
+```
