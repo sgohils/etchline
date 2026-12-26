@@ -1767,3 +1767,55 @@ with ZipFile("post-repair-evidence.zip") as evidence:
     assert outcome == report
 PYTHON
 ```
+
+## Select a procedure for an older service unit
+
+Service revision applicability ties a named procedure to its owner, unit ID,
+and exact unit revision. When a replacement has a newer procedure, the older
+unit still selects the instructions authored for its own revision. The ZIP
+evidence carries the saved project revision and the selected outcome.
+
+```sh etchline-verify
+cat > applicability-v1.json <<'JSON'
+[
+  {"op":"set_service_procedure","id":"replace-display-v1","procedure":{
+    "required_tools":["insulated-driver"],
+    "steps":["Disconnect power","Replace display module","Run display check"]
+  }},
+  {"op":"set_service_procedure","id":"replace-display-v2","procedure":{
+    "required_tools":["insulated-driver"],
+    "steps":["Disconnect power","Release revised display latch","Run display check"]
+  }},
+  {"op":"set_service_revision_applicability","id":"display-service-v1","applicability":{
+    "owner_id":"assembly-main","unit_id":"display-module","unit_revision":1,
+    "procedure_id":"replace-display-v1"
+  }},
+  {"op":"set_service_revision_applicability","id":"display-service-v2","applicability":{
+    "owner_id":"assembly-main","unit_id":"display-module","unit_revision":2,
+    "procedure_id":"replace-display-v2"
+  }}
+]
+JSON
+etchline apply service.etch 0 applicability-v1.json
+etchline tx service.etch service-revision-applicability 1 assembly-main display-module 1 service-evidence.zip > service-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("service-report.json").read_text())
+assert report["owner_id"] == "assembly-main"
+assert report["unit_id"] == "display-module"
+assert report["unit_revision"] == 1
+assert report["procedure_id"] == "replace-display-v1"
+assert report["steps"] == [
+    "Disconnect power", "Replace display module", "Run display check"
+]
+assert report["outcome"] == "matching_procedure_selected"
+with ZipFile("service-evidence.zip") as evidence:
+    source = json.loads(evidence.read("service-source.json"))
+    outcome = json.loads(evidence.read("service-outcome.json"))
+    assert source["revision"] == report["revision"] == 1
+    assert outcome == report
+PYTHON
+```
