@@ -1731,3 +1731,39 @@ with ZipFile("sourcing-evidence.zip") as evidence:
     assert json.loads(evidence.read("sourcing-outcome.json")) == report
 PYTHON
 ```
+
+## Record post-repair continuity checks
+
+Save a continuity result against a named installation. When a connector is
+replaced, use its new installation identity: the saved result remains visible
+and continuity is marked pending until a fresh check is recorded. Evidence
+contains the input revision and resolved outcome.
+
+```sh etchline-verify
+cat > post-repair.json <<'JSON'
+[
+  {"op":"set_post_repair_check","id":"connector-check","check":{
+    "installation":"J1-original","continuity_result":"pass: J1.1 to J1.2"
+  }}
+]
+JSON
+etchline apply repair.etch 0 post-repair.json
+etchline tx repair.etch repair-post-check 1 connector-check J1-replacement post-repair-evidence.zip > post-repair-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("post-repair-report.json").read_text())
+assert report["revision"] == 1
+assert report["inputs"]["installation"] == "J1-original"
+assert report["continuity_pending"] is True
+assert report["outcome"] == "replacement_requires_recheck"
+with ZipFile("post-repair-evidence.zip") as evidence:
+    source = json.loads(evidence.read("post-repair-check-source.json"))
+    outcome = json.loads(evidence.read("post-repair-check-outcome.json"))
+    assert source["revision"] == outcome["revision"] == 1
+    assert outcome["inputs"]["continuity_result"] == "pass: J1.1 to J1.2"
+    assert outcome == report
+PYTHON
+```
