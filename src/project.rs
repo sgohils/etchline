@@ -12127,8 +12127,7 @@ fn write_atomic_checked(
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
     validate: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
-    let pending = sibling(path, ".pending");
-    let file = File::create(&pending)?;
+    let (pending, file) = create_replacement_pending(path)?;
     let mut validate = Some(validate);
     finish_atomic_with(path, &pending, file, write, |step| {
         if step == SaveStep::Replace {
@@ -12142,12 +12141,17 @@ pub(crate) fn publish_atomic(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {
+    let (pending, file) = create_replacement_pending(path)?;
+    finish_atomic(path, &pending, file, write)
+}
+
+fn create_replacement_pending(path: &Path) -> Result<(PathBuf, File)> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let pending = sibling(path, &format!(".pending-{}-{id}", std::process::id()));
         match File::create_new(&pending) {
-            Ok(file) => return finish_atomic(path, &pending, file, write),
+            Ok(file) => return Ok((pending, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.into()),
         }
@@ -12728,6 +12732,30 @@ mod tests {
             Project::read(&path).unwrap().board(1).unwrap().thickness_um,
             Some(1800)
         );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn failed_native_replacement_cleans_only_its_private_pending_file() {
+        use std::io::Write;
+        let directory =
+            std::env::temp_dir().join(format!("etchline-failed-native-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("board.etch");
+        let project = serde_json::to_vec(&Project::default()).unwrap();
+        fs::write(&path, &project).unwrap();
+        let existing = sibling(&path, ".pending");
+        fs::write(&existing, &project).unwrap();
+        let error = write_atomic(&path, |output| {
+            output.write_all(b"partial replacement")?;
+            Err("injected native write failure".into())
+        })
+        .unwrap_err();
+        assert_eq!(error.to_string(), "injected native write failure");
+        assert_eq!(fs::read(&path).unwrap(), project);
+        assert_eq!(Project::read(&path).unwrap().head(), 0);
+        assert_eq!(fs::read(&existing).unwrap(), project);
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
         fs::remove_dir_all(directory).unwrap();
     }
 
