@@ -294,7 +294,11 @@ def export_index(repo, roadmap, ledger, base, destination, tip=None):
         target.write_bytes(payload)
         receipt_records.append({"item": int(row["item"]), "path": relative,
                                 "sha256": hashlib.sha256(payload).hexdigest()})
+    plan_path = "roadmap.md"
+    plan_bytes = Path(roadmap).read_bytes()
+    (destination / plan_path).write_bytes(plan_bytes)
     index = {"schema_version": 1, "base": git(repo, "rev-parse", "--verify", base + "^{commit}"),
+             "plan": {"path": plan_path, "sha256": hashlib.sha256(plan_bytes).hexdigest()},
              "receipt_count": len(rows), "receipts": receipt_records}
     (destination / "index.json").write_text(json.dumps(index, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     verify_index(destination / "index.json")
@@ -328,6 +332,19 @@ def verify_index(index_path):
         receipt = json.loads(payload)
         if str(receipt.get("item")) != str(item):
             raise ValueError(f"receipt ID mismatch for item {item}")
+    if "plan" in index:
+        plan = index["plan"]
+        if not isinstance(plan, dict) or not isinstance(plan.get("path"), str):
+            raise ValueError("invalid archived roadmap plan record")
+        plan_file = _relative_file(index_path.parent, plan["path"])
+        if not plan_file.is_file():
+            raise ValueError("archived roadmap plan is missing")
+        if hashlib.sha256(plan_file.read_bytes()).hexdigest() != plan.get("sha256"):
+            raise ValueError("archived roadmap plan checksum mismatch")
+        plan_ids = sorted(read_roadmap(plan_file))
+        receipt_ids = [record["item"] for record in index["receipts"]]
+        if not plan_ids or receipt_ids != plan_ids[:len(receipt_ids)]:
+            raise ValueError("archived roadmap plan does not match the verified receipt prefix")
     return {"verified": True, "receipts": len(seen)}
 
 

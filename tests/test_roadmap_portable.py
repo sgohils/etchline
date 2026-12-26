@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -76,6 +77,27 @@ class PortableIndexTests(unittest.TestCase):
         receipt.write_text(json.dumps(payload), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, f"receipt checksum mismatch for item 1999 at {relative}"):
             roadmap_audit.verify_index(exported / "index.json")
+
+    def test_archived_plan_and_receipts_relocate_and_recheck_the_prefix(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        with roadmap.open("a", encoding="utf-8") as stream:
+            stream.write("| 2000 | `docs(release): record remaining decisions` | Record the choices. |\n")
+        original = root / "exported"
+        roadmap_audit.export_index(repo, roadmap, ledger, base, original)
+        relocated = root / "relocated"
+        shutil.move(original, relocated)
+        index_file = relocated / "index.json"
+        self.assertEqual(roadmap_audit.verify_index(index_file), {"verified": True, "receipts": 1})
+        self.assertEqual((relocated / "roadmap.md").read_bytes(), roadmap.read_bytes())
+
+        index = json.loads(index_file.read_text(encoding="utf-8"))
+        wrong_plan = b"| 1998 | `docs(release): describe prior evidence` | Record evidence. |\n"
+        (relocated / "roadmap.md").write_bytes(wrong_plan)
+        index["plan"]["sha256"] = hashlib.sha256(wrong_plan).hexdigest()
+        index_file.write_text(json.dumps(index), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "archived roadmap plan does not match"):
+            roadmap_audit.verify_index(index_file)
 
     def test_rejects_removed_receipt_after_relocation(self):
         temp, root, repo, roadmap, ledger, base = self.fixture()
