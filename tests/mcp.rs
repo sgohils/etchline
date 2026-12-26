@@ -4167,3 +4167,38 @@ fn mcp_failure_mode_catalog_uses_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_cycle_exposure_reports_the_requested_revisions() {
+    let dir = temporary("reliability-exposure");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let input = |status| {
+        json!({"op":"set_reliability_cycle_exposure","id":"run-a","exposure":{
+            "cohort_id":"cohort-1","unit_id":"unit-a","cycles":{"cycle-1":"completed","cycle-2":status},
+        }})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_sample_cohort","id":"cohort-1","record":{"units":["unit-a"],"withdrawn":[]}},
+            input("interrupted"),
+        ]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[input("completed")]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, count) in [(1, 1), (2, 2)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"reliability_cycle_exposure","revision":revision,"record_id":"run-a",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["exposure_id"], "run-a");
+        assert_eq!(report["total_completed"], count);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
