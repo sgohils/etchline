@@ -11,6 +11,8 @@ pub struct ReliabilityFixture {
     cohorts: BTreeMap<String, SampleCohort>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cycle_exposures: BTreeMap<String, CycleExposure>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    observations: BTreeMap<String, ObservationSet>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,7 +38,7 @@ impl SampleCohort {
 
 impl ReliabilityFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_cohorts() && !self.has_cycle_exposures()
+        !self.has_cohorts() && !self.has_cycle_exposures() && !self.has_observations()
     }
 
     pub(crate) fn cohort_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -78,10 +80,18 @@ impl ReliabilityFixture {
         !self.cycle_exposures.is_empty()
     }
 
+    pub(crate) fn has_observations(&self) -> bool {
+        !self.observations.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, exposure) in &self.cycle_exposures {
             id(name)?;
             exposure.validate(self)?;
+        }
+        for (name, observations) in &self.observations {
+            id(name)?;
+            observations.validate(self)?;
         }
         for (name, record) in &self.cohorts {
             id(name)?;
@@ -165,6 +175,71 @@ impl SetReliabilityCycleExposure {
             .reliability_fixture
             .cycle_exposures
             .insert(self.id, self.exposure);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ObservationOutcome {
+    Failed,
+    Withdrawn,
+    Survived,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UnitObservation {
+    entry_hour: u32,
+    end_hour: u32,
+    outcome: ObservationOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ObservationSet {
+    cohort_id: String,
+    evaluation_hour: u32,
+    units: BTreeMap<String, UnitObservation>,
+}
+
+impl ObservationSet {
+    fn validate(&self, fixture: &ReliabilityFixture) -> Result<()> {
+        let cohort = fixture
+            .cohorts
+            .get(&self.cohort_id)
+            .ok_or_else(|| format!("unknown observation cohort {:?}", self.cohort_id))?;
+        if self.units.is_empty() {
+            return Err("an observation set requires at least one unit".into());
+        }
+        for (unit, observation) in &self.units {
+            if !cohort.units.contains(unit) {
+                return Err(format!("observation unit {unit:?} is outside the cohort").into());
+            }
+            if observation.entry_hour > observation.end_hour {
+                return Err(format!("observation for unit {unit:?} ends before entry").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record entry, terminal observation and evaluation hours for a reliability cohort.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityObservations {
+    id: String,
+    observations: ObservationSet,
+}
+
+impl SetReliabilityObservations {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.observations.validate(&board.reliability_fixture)?;
+        board
+            .reliability_fixture
+            .observations
+            .insert(self.id, self.observations);
         Ok(())
     }
 }

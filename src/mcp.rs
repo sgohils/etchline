@@ -906,6 +906,20 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","root_cause"]),
+        edit("set_reliability_observations",json!({
+            "id":name,"observations":{"type":"object","additionalProperties":false,
+                "required":["cohort_id","evaluation_hour","units"],"properties":{
+                    "cohort_id":name,"evaluation_hour":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                    "units":{"type":"object","minProperties":1,"maxProperties":1024,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["entry_hour","end_hour","outcome"],"properties":{
+                                "entry_hour":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                                "end_hour":{"type":"integer","minimum":0,"maximum":4294967295_u64},
+                                "outcome":{"enum":["failed","withdrawn","survived"]}
+                            }}}
+                }
+            }
+        }), &["id","observations"]),
         edit("set_reliability_cycle_exposure",json!({
             "id":name,"exposure":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","unit_id","cycles"],"properties":{
