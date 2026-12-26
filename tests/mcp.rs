@@ -5012,3 +5012,36 @@ fn alternating_mcp_sessions_keep_matching_component_ids_project_local() {
     second.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn recorded_catalog_diff_distinguishes_compatible_response_fields_from_required_inputs() {
+    let dir = temporary("tool-schema-summary");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let before = json!({"operations":[{
+        "name":"apply","inputSchema":{"required":["revision"]},
+        "responseSchemas":{"commit":{"properties":{"revision":{"type":"integer"}}}}
+    }]});
+    let after = json!({"operations":[{
+        "name":"apply","inputSchema":{"required":["revision","edits"]},
+        "responseSchemas":{"commit":{"properties":{"revision":{"type":"integer"},"operations":{"type":"array"}}}}
+    }]});
+    let (report, _) = client.tool(
+        "inspect",
+        json!({"view":"schema_change_summary","before":before,"after":after}),
+    );
+    assert_eq!(
+        report["additive"],
+        json!([{
+            "tool":"apply","kind":"response_field_added","response":"commit","field":"operations"
+        }])
+    );
+    assert_eq!(
+        report["incompatible"],
+        json!([{
+            "tool":"apply","kind":"required_input_added","field":"edits"
+        }])
+    );
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

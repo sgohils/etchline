@@ -77,3 +77,70 @@ pub(crate) fn inspect(arguments: Value) -> Result<Value> {
     report["schema_version"] = 1.into();
     Ok(report)
 }
+
+#[derive(Deserialize)]
+struct RecordedToolCatalog {
+    #[serde(alias = "operations")]
+    tools: Vec<RecordedTool>,
+}
+
+#[derive(Deserialize)]
+struct RecordedTool {
+    name: String,
+    #[serde(rename = "inputSchema")]
+    input_schema: Value,
+    #[serde(default, rename = "responseSchemas")]
+    response_schemas: std::collections::BTreeMap<String, Value>,
+}
+
+pub(crate) fn schema_change_summary(arguments: Value) -> Result<Value> {
+    let request: Request = serde_json::from_value(arguments)
+        .map_err(|cause| CallError::new(tool_codes::INVALID_ARGUMENTS, cause).at("arguments"))?;
+    let before: RecordedToolCatalog = serde_json::from_value(Value::Object(request.before))?;
+    let after: RecordedToolCatalog = serde_json::from_value(Value::Object(request.after))?;
+    let previous: std::collections::BTreeMap<_, _> = before
+        .tools
+        .iter()
+        .map(|tool| (tool.name.as_str(), tool))
+        .collect();
+    let mut additive = Vec::new();
+    let mut incompatible = Vec::new();
+    for tool in after.tools {
+        let Some(old) = previous.get(tool.name.as_str()) else {
+            continue;
+        };
+        let required = |schema: &Value| {
+            schema["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        for field in required(&tool.input_schema).difference(&required(&old.input_schema)) {
+            incompatible.push(
+                serde_json::json!({"tool":tool.name,"kind":"required_input_added","field":field}),
+            );
+        }
+        for (response, after) in &tool.response_schemas {
+            if let Some(before) = old.response_schemas.get(response)
+                && let Some(properties) = after["properties"].as_object()
+            {
+                for field in properties
+                    .keys()
+                    .filter(|field| before["properties"].get(*field).is_none())
+                {
+                    additive.push(
+                        serde_json::json!({"tool":tool.name,"kind":"response_field_added",
+                        "response":response,"field":field}),
+                    );
+                }
+            }
+        }
+    }
+    for changes in [&mut additive, &mut incompatible] {
+        changes.sort_by_key(|change| change.to_string());
+    }
+    Ok(serde_json::json!({"schema_version":1,"additive":additive,"incompatible":incompatible}))
+}

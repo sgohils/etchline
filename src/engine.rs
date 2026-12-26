@@ -1109,6 +1109,9 @@ impl Engine {
                 if input["view"] == "net_membership" {
                     return self.inspect_net_membership(args(input)?);
                 }
+                if input["view"] == "schema_change_summary" {
+                    return crate::mcp::capability_diff::schema_change_summary(input);
+                }
                 if input["view"] == "capability_diff" {
                     return crate::mcp::capability_diff::inspect(input);
                 }
