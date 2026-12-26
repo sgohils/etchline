@@ -13122,3 +13122,19 @@ fn cli_controller_rehearsal_reports_source_maps_and_outcome() {
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_controller_rehearsals_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_controller_rehearsal(&first, ["FP1", "FP2"]);
+    write_controller_rehearsal(&second, ["FP3", "FP4"]);
+    let original = inspect_controller_rehearsal(&first);
+    let switched = inspect_controller_rehearsal(&second);
+    assert_eq!(original["fixture_map_id"], switched["fixture_map_id"]);
+    assert_eq!(original["fixture_after"]["READY"], "FP2");
+    assert_eq!(switched["fixture_after"]["READY"], "FP4");
+    assert_eq!(inspect_controller_rehearsal(&first), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
