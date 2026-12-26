@@ -5842,6 +5842,31 @@ impl Project {
             .lead_time_report(revision, name)
     }
 
+    /// Export a lead-time result with the exact source revision identity.
+    pub fn export_lead_time(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.lead_time_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "sourcing-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "sourcing-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Convert integer minor units using the captured ratio and round half up.
     pub fn currency_snapshot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

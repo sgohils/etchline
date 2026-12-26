@@ -12227,3 +12227,74 @@ fn cli_supplier_quotes_are_isolated_across_projects() {
     assert_eq!(inspect_supplier_quote(&early), eligible);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn lead_time_evidence_reopens_on_a_second_path_with_source_and_outcome() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("sourcing.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_lead_time_alternatives","id":"lead-time-1","record":{
+                "item":"part-a","baseline_lead_time_days":10,"baseline_cost_minor":1000,
+                "alternatives":[
+                    {"id":"standard","lead_time_days":10,"additional_cost_minor":0},
+                    {"id":"expedite","lead_time_days":3,"additional_cost_minor":250}
+                ]
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+    let expected_source: Value = serde_json::from_slice(
+        &std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("tx")
+            .arg(&path)
+            .args(["snapshot-identity", "1"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("sourcing-evidence.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["lead-time", "1", "lead-time-1"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("sourcing-source.json");
+    let report = read("sourcing-outcome.json");
+    assert_eq!(source, expected_source);
+    assert_eq!(source["revision"], 1);
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["alternatives_id"], "lead-time-1");
+    assert_eq!(report["selected_option"], "expedite");
+    assert_eq!(report["additional_cost_minor"], 250);
+    assert_eq!(report["total_cost_minor"], 1250);
+    fs::remove_dir_all(offline).unwrap();
+}
