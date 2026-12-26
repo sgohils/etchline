@@ -6043,6 +6043,19 @@ impl Project {
             .kit_review(revision, name, first, second)
     }
 
+    /// Select the procedure authored for an owner's exact service unit revision.
+    pub fn service_revision_applicability_report(
+        &self,
+        revision: u64,
+        owner_id: &str,
+        unit_id: &str,
+        unit_revision: u32,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .revision_applicability_report(revision, owner_id, unit_id, unit_revision)
+    }
+
     /// Locate the signal and reference pads for a recorded voltage expectation.
     pub fn service_measurement_report(
         &self,
@@ -27231,6 +27244,41 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn older_service_unit_receives_its_matching_procedure() {
+        let mut project = service_revision_applicability_project(1);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_revision_procedure_input(2))?,
+                    crate::parts::get,
+                )?;
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_revision_applicability_input(2))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let report = project
+            .service_revision_applicability_report(2, "assembly-main", "display-module", 1)
+            .unwrap();
+        assert_eq!(report["owner_id"], "assembly-main");
+        assert_eq!(report["unit_id"], "display-module");
+        assert_eq!(report["unit_revision"], 1);
+        assert_eq!(report["procedure_id"], "replace-display-v1");
+        assert_eq!(
+            report["steps"],
+            serde_json::json!([
+                "Disconnect power",
+                "Replace display module",
+                "Run display check"
+            ])
+        );
+        assert_eq!(report["outcome"], "matching_procedure_selected");
     }
 
     #[test]

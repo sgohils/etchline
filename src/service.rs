@@ -188,6 +188,42 @@ impl ServiceFixture {
         !self.procedures.is_empty()
     }
 
+    pub(crate) fn revision_applicability_report(
+        &self,
+        revision: u64,
+        owner_id: &str,
+        unit_id: &str,
+        unit_revision: u32,
+    ) -> Result<serde_json::Value> {
+        let matching: Vec<_> = self
+            .revision_applicability
+            .iter()
+            .filter(|(_, record)| {
+                record.owner_id == owner_id
+                    && record.unit_id == unit_id
+                    && record.unit_revision == unit_revision
+            })
+            .collect();
+        if matching.len() != 1 {
+            return Err(if matching.is_empty() {
+                format!("no service procedure applies to owner {owner_id:?}, unit {unit_id:?}, revision {unit_revision}")
+            } else {
+                format!("multiple service procedures apply to owner {owner_id:?}, unit {unit_id:?}, revision {unit_revision}")
+            }.into());
+        }
+        let (applicability_id, record) = matching[0];
+        let procedure = self
+            .procedures
+            .get(&record.procedure_id)
+            .ok_or_else(|| format!("unknown service procedure {:?}", record.procedure_id))?;
+        Ok(serde_json::json!({
+            "revision":revision,"owner_id":owner_id,"unit_id":unit_id,"unit_revision":unit_revision,
+            "applicability_id":applicability_id,"procedure_id":record.procedure_id,
+            "required_tools":procedure.required_tools,"steps":procedure.steps,
+            "outcome":"matching_procedure_selected",
+        }))
+    }
+
     pub(crate) fn has_revision_applicability(&self) -> bool {
         !self.revision_applicability.is_empty()
     }
