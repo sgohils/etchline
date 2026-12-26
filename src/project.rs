@@ -306,6 +306,7 @@ const REVIEW_AUDIT_FORMAT: u32 = 285;
 const LIFECYCLE_CONTROLLER_FORMAT: u32 = 286;
 const LIFECYCLE_POWER_FORMAT: u32 = 287;
 const LIFECYCLE_FLEX_FORMAT: u32 = 288;
+const LIFECYCLE_PILOT_FORMAT: u32 = 289;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -650,6 +651,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LIFECYCLE_CONTROLLER_FORMAT
             | LIFECYCLE_POWER_FORMAT
             | LIFECYCLE_FLEX_FORMAT
+            | LIFECYCLE_PILOT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -672,7 +674,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 286] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 287] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1156,6 +1158,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 286] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            LIFECYCLE_PILOT_FORMAT,
+            "lifecycle_pilot_lots",
+            board.lifecycle.has_pilot_lots(),
         ),
         (
             LIFECYCLE_FLEX_FORMAT,
@@ -9150,6 +9157,7 @@ impl Project {
                 | LIFECYCLE_CONTROLLER_FORMAT
                 | LIFECYCLE_POWER_FORMAT
                 | LIFECYCLE_FLEX_FORMAT
+                | LIFECYCLE_PILOT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9449,6 +9457,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < LIFECYCLE_PILOT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lifecycle.has_pilot_lots())
+        {
+            return Err("lifecycle_pilot_lots requires Etchline project format 289".into());
         }
         if project.format < LIFECYCLE_FLEX_FORMAT
             && project
@@ -30197,6 +30213,49 @@ mod tests {
         assert_eq!(project.head(), 6);
         assert_eq!(project.flex_assembly_report(6, "approval").unwrap(), before);
         assert!(project.flex_assembly_report(7, "approval").is_err());
+    }
+
+    fn pilot_lot_input(name: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_pilot_lot_rehearsal","id":name,"pilot_lots":{
+            "owner_id":"prototype-run","quarantine_id":"quality-hold","genealogy_ids":["g-1","g-2"],
+        }})
+    }
+
+    fn pilot_lot_project(ids: &[&str]) -> Project {
+        let mut project = Project::default();
+        project.apply(0,|board| {
+            for input in [
+                serde_json::json!({"op":"set_lot_quarantine","id":"quality-hold","record":{
+                    "reel":"reel-b","requested_job":"pilot","blocked":true,
+                }}),
+                serde_json::json!({"op":"set_placement_genealogy","id":"g-1","record":{
+                    "unit":"serial-1","placements":[{"reference":"U1","reel":"reel-a"},{"reference":"R1","reel":"reel-b"}],
+                }}),
+                serde_json::json!({"op":"set_placement_genealogy","id":"g-2","record":{
+                    "unit":"serial-2","placements":[{"reference":"U1","reel":"reel-a"}],
+                }}),
+            ].into_iter().chain(ids.iter().map(|id| pilot_lot_input(id))) {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn pilot_lot_rehearsal_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-pilot-lot-{}.etch", std::process::id()));
+        let project = pilot_lot_project(&["pilot"]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LIFECYCLE_PILOT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lifecycle).unwrap();
+        assert_eq!(
+            inputs["pilot_lots"]["pilot"],
+            pilot_lot_input("pilot")["pilot_lots"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

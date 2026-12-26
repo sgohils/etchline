@@ -993,6 +993,11 @@ fn build_full_tools() -> Value {
                 "required":["owner_id","sequence_id","fixture_envelope_id"],"properties":{"owner_id":name,"sequence_id":name,"fixture_envelope_id":name}
             }
         }), &["id","flex_assemblies"]),
+        edit("set_pilot_lot_rehearsal",json!({
+            "id":name,"pilot_lots":{"type":"object","additionalProperties":false,
+                "required":["owner_id","quarantine_id","genealogy_ids"],"properties":{"owner_id":name,"quarantine_id":name,"genealogy_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":name}}
+            }
+        }), &["id","pilot_lots"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{

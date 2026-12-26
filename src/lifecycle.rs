@@ -13,11 +13,16 @@ pub struct LifecycleRehearsals {
     power_redesigns: BTreeMap<String, PowerRedesign>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     flex_assemblies: BTreeMap<String, FlexAssembly>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pilot_lots: BTreeMap<String, PilotLot>,
 }
 
 impl LifecycleRehearsals {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_controller_changes() && !self.has_power_redesigns() && !self.has_flex_assemblies()
+        !self.has_controller_changes()
+            && !self.has_power_redesigns()
+            && !self.has_flex_assemblies()
+            && !self.has_pilot_lots()
     }
 
     pub(crate) fn has_controller_changes(&self) -> bool {
@@ -109,12 +114,20 @@ impl LifecycleRehearsals {
         !self.flex_assemblies.is_empty()
     }
 
+    pub(crate) fn has_pilot_lots(&self) -> bool {
+        !self.pilot_lots.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.power_redesigns {
             id(name)?;
             record.validate()?;
         }
         for (name, record) in &self.flex_assemblies {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.pilot_lots {
             id(name)?;
             record.validate()?;
         }
@@ -248,6 +261,42 @@ impl SetFlexAssemblyRehearsal {
             .lifecycle
             .flex_assemblies
             .insert(self.id, self.flex_assemblies);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PilotLot {
+    owner_id: String,
+    quarantine_id: String,
+    genealogy_ids: std::collections::BTreeSet<String>,
+}
+
+impl PilotLot {
+    fn validate(&self) -> Result<()> {
+        id(&self.owner_id)?;
+        id(&self.quarantine_id)?;
+        if self.genealogy_ids.is_empty() {
+            return Err("pilot lot rehearsal requires at least one genealogy".into());
+        }
+        self.genealogy_ids.iter().try_for_each(|name| id(name))
+    }
+}
+
+/// Store the authored inputs for a project-local rehearsal.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPilotLotRehearsal {
+    id: String,
+    pilot_lots: PilotLot,
+}
+
+impl SetPilotLotRehearsal {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.pilot_lots.validate()?;
+        board.lifecycle.pilot_lots.insert(self.id, self.pilot_lots);
         Ok(())
     }
 }
