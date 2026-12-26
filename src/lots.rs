@@ -126,6 +126,20 @@ impl LotsFixture {
         !self.genealogies.is_empty()
     }
 
+    pub(crate) fn quarantine_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .quarantines
+            .get(name)
+            .ok_or_else(|| format!("unknown lot quarantine {name:?}"))?;
+        let can_supply = !record.blocked;
+        Ok(serde_json::json!({
+            "revision":revision,"quarantine_id":name,"inputs":record,"reel":record.reel,
+            "requested_job":record.requested_job,"blocked":record.blocked,
+            "can_supply":can_supply,
+            "outcome":if can_supply { "job_allowed" } else { "job_blocked" },
+        }))
+    }
+
     pub(crate) fn has_quarantines(&self) -> bool {
         !self.quarantines.is_empty()
     }

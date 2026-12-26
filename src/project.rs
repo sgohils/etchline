@@ -5660,6 +5660,13 @@ impl Project {
         }))
     }
 
+    /// Resolve whether a quarantined reel may supply a requested job.
+    pub fn quarantine_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .quarantine_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24718,6 +24725,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_blocked_reel_cannot_supply_a_new_job() {
+        let blocked = quarantine_project(true);
+        let report = blocked.quarantine_report(1, "quarantine-1").unwrap();
+        assert_eq!(report["reel"], "reel-a");
+        assert_eq!(report["requested_job"], "job-200");
+        assert_eq!(report["blocked"], true);
+        assert_eq!(report["can_supply"], false);
+        assert_eq!(report["outcome"], "job_blocked");
+        let released = quarantine_project(false);
+        let allowed = released.quarantine_report(1, "quarantine-1").unwrap();
+        assert_eq!(allowed["blocked"], false);
+        assert_eq!(allowed["can_supply"], true);
+        assert_eq!(allowed["outcome"], "job_allowed");
     }
 
     #[test]
