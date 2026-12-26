@@ -5573,6 +5573,31 @@ impl Project {
             .sampling_report(revision, name)
     }
 
+    /// Publish an inspection sampling rule with the source snapshot identity.
+    pub fn export_inspection_sampling_rule(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.inspection_sampling_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "xray-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "xray-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
