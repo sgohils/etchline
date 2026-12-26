@@ -26501,6 +26501,39 @@ mod tests {
     }
 
     #[test]
+    fn repair_heat_review_bytes_ignore_independent_record_order() {
+        let evaluate = |reverse| {
+            let mut project = repair_heat_exposure_project(&["first"]);
+            let mut inputs = vec![
+                repair_heat_exposure_input(&["first", "second"]),
+                repair_heat_exposure_input(&["third"]),
+            ];
+            inputs[0]["id"] = serde_json::json!("alpha");
+            inputs[1]["id"] = serde_json::json!("beta");
+            if reverse {
+                inputs.reverse();
+            }
+            project
+                .apply(1, |board| {
+                    for input in inputs {
+                        crate::model::edit(
+                            board,
+                            serde_json::from_value(input)?,
+                            crate::parts::get,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let report = project.repair_heat_review(2).unwrap();
+            assert_eq!(report["findings"][0]["exposure_id"], "alpha");
+            assert_eq!(report["findings"][1]["exposure_id"], "beta");
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn repair_heat_exposure_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-repair-heat-exposure-{}.etch",
