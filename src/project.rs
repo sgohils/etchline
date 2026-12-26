@@ -6377,6 +6377,31 @@ impl Project {
             .saved_query_report(revision, name)
     }
 
+    /// Build the allowlisted attachment representation for a review bundle.
+    pub fn review_attachment_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .review_bundle
+            .redacted_attachment_report(revision, name)
+    }
+
+    /// Publish the redacted attachment manifest without reading any private source paths.
+    pub fn export_review_attachment(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.review_attachment_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([(
+                "review-attachment.json".into(),
+                serde_json::to_string_pretty(&report)?,
+            )]),
+        )?;
+        Ok(report)
+    }
+
     /// Inspect the public aliases carried by the approved drawing layers.
     pub fn review_pseudonym_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -29471,6 +29496,36 @@ mod tests {
         project.apply(project.head(), |board| {
             crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
         })
+    }
+
+    #[test]
+    fn local_review_bundle_drops_private_model_path_before_report_creation() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-review-redacted-manifest-{}.zip",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        apply_attachment_redaction(&mut project, attachment_redaction_input("case-outline"))
+            .unwrap();
+        let report = project
+            .export_review_attachment(1, "case-model", &path)
+            .unwrap();
+        let mut archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(archive.len(), 1);
+        let mut manifest = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("review-attachment.json").unwrap(),
+            &mut manifest,
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&manifest).unwrap(),
+            report
+        );
+        assert_eq!(report["public_label"], "case-outline");
+        assert!(!manifest.contains("private.step"));
+        assert!(!manifest.contains("drawing-team"));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

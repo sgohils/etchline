@@ -146,6 +146,21 @@ impl ReviewBundle {
         !self.pseudonym_maps.is_empty()
     }
 
+    pub(crate) fn redacted_attachment_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let redaction = self
+            .attachment_redactions
+            .get(name)
+            .ok_or_else(|| format!("unknown attachment redaction {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"redaction_id":name,"public_label":redaction.public_label,
+            "outcome":"public_metadata_only",
+        }))
+    }
+
     pub(crate) fn has_attachment_redactions(&self) -> bool {
         !self.attachment_redactions.is_empty()
     }
