@@ -6655,6 +6655,18 @@ impl Project {
             .solver_report(revision, name)
     }
 
+    /// Compare a recorded independent solver result in both revision directions.
+    pub fn compare_solver_comparisons(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "old":self.solver_comparison_report(old,name)?,"new":self.solver_comparison_report(new,name)?,
+        }))
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -30796,6 +30808,18 @@ mod tests {
         let outside = project.solver_comparison_report(2, "divider").unwrap();
         assert_eq!(outside["absolute_deviation_uv_ceil"], 201);
         assert_eq!(outside["within_tolerance"], false);
+    }
+
+    #[test]
+    fn independent_solver_comparison_exchanges_values_and_result() {
+        let mut project = solver_comparison_project();
+        apply_solver_comparison(&mut project, solver_comparison_input(2500300)).unwrap();
+        let forward = project.compare_solver_comparisons(1, 2, "divider").unwrap();
+        let reverse = project.compare_solver_comparisons(2, 1, "divider").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["outcome"], "agreement");
+        assert_eq!(forward["new"]["outcome"], "deviation_exceeds_tolerance");
     }
 
     #[test]
