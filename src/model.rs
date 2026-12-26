@@ -1515,6 +1515,11 @@ pub struct Board {
         skip_serializing_if = "crate::failure::FailureFixture::is_empty"
     )]
     pub failure_fixture: crate::failure::FailureFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::reliability::ReliabilityFixture::is_empty"
+    )]
+    pub reliability_fixture: crate::reliability::ReliabilityFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2313,6 +2318,7 @@ pub enum Edit {
     SetFailureModeCatalog(crate::failure::SetFailureModeCatalog),
     SetFailureAttachment(crate::failure::SetFailureAttachment),
     SetCorrectiveClosure(crate::failure::SetCorrectiveClosure),
+    SetSampleCohort(crate::reliability::SetSampleCohort),
     SetFailureRootCause(crate::failure::SetFailureRootCause),
     SetServiceKit(crate::service::SetServiceKit),
     SetServiceProcedure(crate::service::SetServiceProcedure),
@@ -3048,6 +3054,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFailureModeCatalog(catalog) => catalog.put(board)?,
         Edit::SetFailureAttachment(attachment) => attachment.put(board)?,
         Edit::SetCorrectiveClosure(closure) => closure.put(board)?,
+        Edit::SetSampleCohort(record) => record.put(board)?,
         Edit::SetFailureRootCause(cause) => cause.put(board)?,
         Edit::SetServiceKit(kit) => kit.put(board)?,
         Edit::SetServiceProcedure(procedure) => procedure.put(board)?,

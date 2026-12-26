@@ -289,6 +289,7 @@ const FAILURE_MODE_FORMAT: u32 = 267;
 const FAILURE_ATTACHMENT_FORMAT: u32 = 268;
 const FAILURE_ROOT_CAUSE_FORMAT: u32 = 269;
 const FAILURE_CLOSURE_FORMAT: u32 = 270;
+const RELIABILITY_COHORT_FORMAT: u32 = 271;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -614,6 +615,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FAILURE_ATTACHMENT_FORMAT
             | FAILURE_ROOT_CAUSE_FORMAT
             | FAILURE_CLOSURE_FORMAT
+            | RELIABILITY_COHORT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -636,7 +638,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 268] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 269] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1070,6 +1072,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 268] {
             FAILURE_INCIDENT_FORMAT,
             "failure_incident_intake",
             board.failure_fixture.has_incidents(),
+        ),
+        (
+            RELIABILITY_COHORT_FORMAT,
+            "reliability_sample_cohorts",
+            board.reliability_fixture.has_cohorts(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -8024,6 +8031,7 @@ impl Project {
         board.repair_fixture.validate(&board)?;
         board.service_fixture.validate(&board)?;
         board.failure_fixture.validate(&board)?;
+        board.reliability_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8593,6 +8601,7 @@ impl Project {
                 | FAILURE_ATTACHMENT_FORMAT
                 | FAILURE_ROOT_CAUSE_FORMAT
                 | FAILURE_CLOSURE_FORMAT
+                | RELIABILITY_COHORT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8892,6 +8901,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < RELIABILITY_COHORT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_cohorts())
+        {
+            return Err("sample cohorts require Etchline project format 271".into());
         }
         if project.format < FAILURE_CLOSURE_FORMAT
             && project
@@ -10987,6 +11004,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.repair_fixture.validate(board)?;
     board.service_fixture.validate(board)?;
     board.failure_fixture.validate(board)?;
+    board.reliability_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -28063,6 +28081,39 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().failure_fixture).unwrap();
         assert_eq!(inputs["incidents"]["incident-1"], input["record"]);
         assert_eq!(inputs["incidents"]["incident-1"]["source"], "bench-a");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn cohort_input(withdrawn: &[&str]) -> serde_json::Value {
+        serde_json::json!({"op":"set_sample_cohort","id":"cohort-1","record":{
+            "units":["unit-a","unit-b"],"withdrawn":withdrawn,
+        }})
+    }
+
+    fn cohort_project(withdrawn: &[&str]) -> Project {
+        let input = cohort_input(withdrawn);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn sample_cohort_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-supplier-quote-{}.etch",
+            std::process::id()
+        ));
+        let input = cohort_input(&["unit-b"]);
+        let project = cohort_project(&["unit-b"]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RELIABILITY_COHORT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reliability_fixture).unwrap();
+        assert_eq!(inputs["cohorts"]["cohort-1"], input["record"]);
         fs::remove_file(path).unwrap();
     }
 

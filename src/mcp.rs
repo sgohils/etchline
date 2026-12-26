@@ -906,6 +906,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","root_cause"]),
+        edit("set_sample_cohort",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["units","withdrawn"],"properties":{
+                    "units":{"type":"array","minItems":1,"maxItems":1024,"uniqueItems":true,"items":name},
+                    "withdrawn":{"type":"array","maxItems":1024,"uniqueItems":true,"items":name}
+                }
+            }
+        }), &["id","record"]),
         edit("set_corrective_closure",json!({
             "id":name,"closure":{"type":"object","additionalProperties":false,
                 "required":["incident_id","verifications"],

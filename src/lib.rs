@@ -49,6 +49,7 @@ pub mod profile;
 pub mod project;
 mod ratsnest;
 pub mod reflow;
+pub mod reliability;
 pub mod repair;
 pub mod route_edit;
 pub mod router;
