@@ -54,6 +54,7 @@ pub mod rules;
 pub mod schematic;
 pub mod serial;
 pub mod silk;
+pub mod sourcing;
 pub mod spice;
 pub mod spice_model;
 mod stackup;

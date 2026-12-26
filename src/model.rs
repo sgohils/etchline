@@ -1495,6 +1495,11 @@ pub struct Board {
         skip_serializing_if = "crate::inventory::InventoryFixture::is_empty"
     )]
     pub inventory_fixture: crate::inventory::InventoryFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::sourcing::SourcingFixture::is_empty"
+    )]
+    pub sourcing_fixture: crate::sourcing::SourcingFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2276,6 +2281,7 @@ pub enum Edit {
     SetAttritionAllowance(crate::inventory::SetAttritionAllowance),
     SetMinimumOrderMultiple(crate::inventory::SetMinimumOrderMultiple),
     SetShortageDates(crate::inventory::SetShortageDates),
+    SetDatedSupplierQuote(crate::sourcing::SetDatedSupplierQuote),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2990,6 +2996,7 @@ pub(crate) fn edit_with_report(
         Edit::SetAttritionAllowance(record) => record.put(board)?,
         Edit::SetMinimumOrderMultiple(record) => record.put(board)?,
         Edit::SetShortageDates(record) => record.put(board)?,
+        Edit::SetDatedSupplierQuote(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

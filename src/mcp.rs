@@ -865,6 +865,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_dated_supplier_quote",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item","supplier","issued_day","expires_day","evaluation_day","unit_price_minor"],
+                "properties":{
+                    "item":name,"supplier":name,
+                    "issued_day":{"type":"integer","minimum":0,"maximum":3650},
+                    "expires_day":{"type":"integer","minimum":0,"maximum":3650},
+                    "evaluation_day":{"type":"integer","minimum":0,"maximum":3650},
+                    "unit_price_minor":{"type":"integer","minimum":0,"maximum":4294967295_u64}
+                }
+            }
+        }), &["id","record"]),
         edit("set_shortage_dates",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["item","on_hand","deliveries","jobs"],

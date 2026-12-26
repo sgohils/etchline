@@ -269,6 +269,7 @@ const INVENTORY_RESERVATION_FORMAT: u32 = 247;
 const INVENTORY_ATTRITION_FORMAT: u32 = 248;
 const INVENTORY_MULTIPLE_FORMAT: u32 = 249;
 const INVENTORY_SHORTAGE_FORMAT: u32 = 250;
+const SOURCING_QUOTE_FORMAT: u32 = 251;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -574,6 +575,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | INVENTORY_ATTRITION_FORMAT
             | INVENTORY_MULTIPLE_FORMAT
             | INVENTORY_SHORTAGE_FORMAT
+            | SOURCING_QUOTE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -596,7 +598,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 248] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 249] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -930,6 +932,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 248] {
             INVENTORY_SHORTAGE_FORMAT,
             "inventory_shortage_dates",
             board.inventory_fixture.has_shortages(),
+        ),
+        (
+            SOURCING_QUOTE_FORMAT,
+            "sourcing_dated_supplier_quotes",
+            board.sourcing_fixture.has_quotes(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7463,6 +7470,7 @@ impl Project {
         board.xray_fixture.validate(&board)?;
         board.lots_fixture.validate(&board)?;
         board.inventory_fixture.validate(&board)?;
+        board.sourcing_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8012,6 +8020,7 @@ impl Project {
                 | INVENTORY_ATTRITION_FORMAT
                 | INVENTORY_MULTIPLE_FORMAT
                 | INVENTORY_SHORTAGE_FORMAT
+                | SOURCING_QUOTE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8303,6 +8312,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SOURCING_QUOTE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.sourcing_fixture.has_quotes())
+        {
+            return Err("supplier quotes require Etchline project format 251".into());
         }
         if project.format < INVENTORY_SHORTAGE_FORMAT
             && project
@@ -10240,6 +10257,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.xray_fixture.validate(board)?;
     board.lots_fixture.validate(board)?;
     board.inventory_fixture.validate(board)?;
+    board.sourcing_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -25558,6 +25576,41 @@ mod tests {
         );
         assert_eq!(inputs["shortages"]["shortage-1"]["jobs"][1]["due_day"], 6);
         assert_eq!(inputs["shortages"]["shortage-1"]["jobs"][0]["quantity"], 5);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn quote_input(evaluation_day: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_dated_supplier_quote","id":"quote-1","record":{
+            "item":"part-a","supplier":"supplier-a","issued_day":2,"expires_day":10,
+            "evaluation_day":evaluation_day,"unit_price_minor":42,
+        }})
+    }
+
+    fn quote_project(evaluation_day: u32) -> Project {
+        let input = quote_input(evaluation_day);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dated_supplier_quote_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-supplier-quote-{}.etch",
+            std::process::id()
+        ));
+        let input = quote_input(11);
+        let project = quote_project(11);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SOURCING_QUOTE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().sourcing_fixture).unwrap();
+        assert_eq!(inputs["quotes"]["quote-1"], input["record"]);
+        assert_eq!(inputs["quotes"]["quote-1"]["item"], "part-a");
         fs::remove_file(path).unwrap();
     }
 
