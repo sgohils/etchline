@@ -12594,6 +12594,39 @@ mod tests {
     }
 
     #[test]
+    fn reopens_empty_edits_and_checkpoints_on_different_history_branches() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-empty-history-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        project.apply(0, |_| Ok(())).unwrap();
+        project.apply(1, |_| Ok(())).unwrap();
+        project.checkpoint(2, "original".into()).unwrap();
+        project.undo(2).unwrap();
+        project.apply(3, |_| Ok(())).unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let saved = Project::read(&path).unwrap();
+        assert_eq!(
+            saved.history_report(),
+            serde_json::json!({
+                "revision":4,"checkpoints":{"original":2},
+                "revisions":[
+                    {"revision":0,"parent":null,"children":[1,3]},
+                    {"revision":1,"parent":0,"children":[2]},
+                    {"revision":2,"parent":1,"children":[]},
+                    {"revision":3,"parent":0,"children":[4]},
+                    {"revision":4,"parent":3,"children":[]}
+                ],
+            })
+        );
+        for revision in 1..=4 {
+            assert_eq!(saved.board(revision).unwrap(), saved.board(0).unwrap());
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn history_reports_branches_created_after_undo() {
         use serde_json::json;
         let mut project = Project::default();
