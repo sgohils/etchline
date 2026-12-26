@@ -172,6 +172,18 @@ impl RepairFixture {
         !self.orientations.is_empty()
     }
 
+    pub(crate) fn heat_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .heat_exposures
+            .get(name)
+            .ok_or_else(|| format!("unknown heat exposure record {name:?}"))?;
+        let total = u64::from(record.prior_cycles) + record.completed_repairs.len() as u64;
+        Ok(serde_json::json!({
+            "revision":revision,"exposure_id":name,"inputs":record,
+            "total_cycles":total,"outcome":"cycles_counted",
+        }))
+    }
+
     pub(crate) fn has_heat_exposures(&self) -> bool {
         !self.heat_exposures.is_empty()
     }

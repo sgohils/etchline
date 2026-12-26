@@ -5895,6 +5895,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Count recorded local repair events and the prior heat cycles.
+    pub fn repair_heat_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .repair_fixture
+            .heat_report(revision, name)
+    }
+
     /// Compare the orientation guidance across two saved revisions.
     pub fn compare_repair_orientations(
         &self,
@@ -26428,6 +26435,29 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_second_repair_increments_the_local_heat_cycle_count() {
+        let mut project = repair_heat_exposure_project(&["first"]);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(repair_heat_exposure_input(&["first", "second"]))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let first = project.repair_heat_report(1, "board-rework").unwrap();
+        let second = project.repair_heat_report(2, "board-rework").unwrap();
+        assert_eq!(first["total_cycles"], 2);
+        assert_eq!(second["total_cycles"], 3);
+        assert_eq!(second["inputs"]["target"], "U1");
+        assert_eq!(
+            second["inputs"]["completed_repairs"],
+            serde_json::json!(["first", "second"])
+        );
     }
 
     #[test]
