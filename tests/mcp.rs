@@ -4817,3 +4817,28 @@ fn placement_dry_run_reports_predicted_revision_changed_component_and_diagnostic
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn rejected_replacement_keeps_a_successful_dry_run_reproducible() {
+    let dir = temporary("repeat-preview-after-failure");
+    let path = dir.join("board.etch");
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let request = json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]});
+    let (saved, _) = client.tool("apply", request);
+    assert_eq!(saved["revision"], 1);
+    let committed = std::fs::read(&path).unwrap();
+    let good = json!({"revision":1,"dry_run":true,"edits":[
+        {"op":"outline","min":[0,0],"max":[22,16]}
+    ]});
+    let (first, _) = client.tool("apply", good.clone());
+    assert_eq!(first["candidate_revision"], 2);
+    let (rejected, _) = client.request("tools/call",json!({"name":"apply","arguments":{
+        "revision":1,"dry_run":true,"edits":[{"op":"move_component","id":"missing","at":[1,1],"rotation":0,"side":"top"}]
+    }}));
+    assert_eq!(rejected["isError"], true);
+    assert_eq!(std::fs::read(&path).unwrap(), committed);
+    let (repeat, _) = client.tool("apply", good);
+    assert_eq!(repeat, first);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
