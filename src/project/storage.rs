@@ -11,9 +11,49 @@ struct StoredProject {
     head: u64,
     revisions: Vec<StoredRevision>,
     checkpoints: BTreeMap<String, u64>,
-    snapshots: Option<BTreeMap<String, DecodedSnapshot>>,
+    snapshots: Option<SnapshotMap>,
     #[serde(default)]
     annotations: BTreeMap<u64, super::annotations::Annotation>,
+}
+
+struct SnapshotMap(BTreeMap<String, DecodedSnapshot>);
+
+impl<'de> Deserialize<'de> for SnapshotMap {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct SnapshotVisitor;
+
+        impl<'de> de::Visitor<'de> for SnapshotVisitor {
+            type Value = SnapshotMap;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a native board snapshot map with unique keys")
+            }
+
+            fn visit_map<M: de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> std::result::Result<Self::Value, M::Error> {
+                use std::collections::btree_map::Entry;
+                let mut snapshots = BTreeMap::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    match snapshots.entry(key) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(map.next_value()?);
+                        }
+                        Entry::Occupied(entry) => {
+                            return Err(de::Error::custom(format!(
+                                "duplicate board snapshot key {:?}",
+                                entry.key()
+                            )));
+                        }
+                    }
+                }
+                Ok(SnapshotMap(snapshots))
+            }
+        }
+
+        deserializer.deserialize_map(SnapshotVisitor)
+    }
 }
 
 struct DecodedSnapshot(Board);
@@ -94,7 +134,7 @@ impl<'de> Deserialize<'de> for Project {
             stored.format == DEDUPLICATED_SNAPSHOT_FORMAT,
             stored.snapshots,
         ) {
-            (true, Some(snapshots)) => Some(snapshots),
+            (true, Some(SnapshotMap(snapshots))) => Some(snapshots),
             (false, None) => None,
             _ => {
                 return Err(de::Error::custom(
@@ -177,6 +217,26 @@ impl Project {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn different_native_boards_cannot_share_one_stored_snapshot_key() {
+        let initial = Board::default();
+        let mut revised = initial.clone();
+        revised.thickness_um = Some(1800);
+        let initial_bytes = serde_json::to_string(&initial).unwrap();
+        let revised_bytes = serde_json::to_string(&revised).unwrap();
+        let snapshot_id = snapshot_digest(&initial).unwrap();
+        let raw = format!(
+            r#"{{"format":{DEDUPLICATED_SNAPSHOT_FORMAT},"head":0,"revisions":[{{"snapshot_id":"{snapshot_id}"}}],"checkpoints":{{}},"snapshots":{{"{snapshot_id}":{initial_bytes},"{snapshot_id}":{revised_bytes}}}}}"#
+        );
+        let error = Project::from_reader(raw.as_bytes())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("duplicate board snapshot key {snapshot_id:?}")),
+            "{error}"
+        );
+    }
 
     #[test]
     fn read_only_history_traversal_bounds_decoded_boards_and_retained_payload_bytes() {
