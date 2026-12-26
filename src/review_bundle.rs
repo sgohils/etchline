@@ -170,6 +170,29 @@ impl ReviewBundle {
         !self.attachment_redactions.is_empty()
     }
 
+    pub(crate) fn returned_alias(&self, name: &str) -> Result<&str> {
+        let comment = self
+            .returned_comments
+            .get(name)
+            .ok_or_else(|| format!("unknown returned review comment {name:?}"))?;
+        let map = self.pseudonym_maps.get(&comment.map_id).ok_or_else(|| {
+            format!(
+                "unknown returned-comment pseudonym map {:?}",
+                comment.map_id
+            )
+        })?;
+        map.aliases
+            .iter()
+            .find_map(|(net, alias)| (alias == &comment.alias).then_some(net.as_str()))
+            .ok_or_else(|| {
+                format!(
+                    "returned alias {:?} is missing from map {:?}",
+                    comment.alias, comment.map_id
+                )
+                .into()
+            })
+    }
+
     pub(crate) fn has_return_maps(&self) -> bool {
         !self.returned_comments.is_empty()
     }

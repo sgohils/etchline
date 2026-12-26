@@ -6396,6 +6396,11 @@ impl Project {
         }))
     }
 
+    /// Resolve a stored review comment to the original net in the requested revision.
+    pub fn review_returned_alias(&self, revision: u64, name: &str) -> Result<&str> {
+        self.board(revision)?.review_bundle.returned_alias(name)
+    }
+
     /// Build the allowlisted attachment representation for a review bundle.
     pub fn review_attachment_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -29642,6 +29647,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn returned_alias_resolves_to_original_board_net() {
+        let project = returned_comment_project(&[("comment-1", "NET-A"), ("unknown", "NET-X")]);
+        assert_eq!(
+            project.review_returned_alias(2, "comment-1").unwrap(),
+            "PRIVATE_PWR"
+        );
+        assert!(
+            project
+                .review_returned_alias(2, "unknown")
+                .unwrap_err()
+                .to_string()
+                .contains("NET-X")
+        );
     }
 
     #[test]
