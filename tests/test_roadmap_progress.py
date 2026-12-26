@@ -216,3 +216,14 @@ class ProgressTests(unittest.TestCase):
         )
         self.assertEqual(roadmap_audit.rust_test_counts([path]),
                          {"passed": 10, "failed": 0, "ignored": 1})
+
+    def test_event_order_is_independent_of_input_order_and_offset(self):
+        events = [
+            {"timestamp": "2029-01-01T00:00:00Z", "item": 2031, "kind": "log", "evidence": "b"},
+            {"timestamp": "2028-12-31T19:00:00-05:00", "item": 2030, "kind": "receipt", "evidence": "c"},
+            {"timestamp": "2029-01-01T00:00:00+00:00", "item": 2031, "kind": "log", "evidence": "a"},
+        ]
+        normalized = roadmap_audit.order_evidence_events(events)
+        self.assertEqual(normalized, roadmap_audit.order_evidence_events(list(reversed(events))))
+        self.assertEqual([row["evidence"] for row in normalized], ["c", "a", "b"])
+        self.assertEqual({row["timestamp"] for row in normalized}, {"2029-01-01T00:00:00Z"})

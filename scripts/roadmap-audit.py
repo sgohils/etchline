@@ -3,6 +3,7 @@
 import argparse
 import csv
 import hashlib
+from datetime import UTC, datetime
 import json
 from pathlib import Path, PurePosixPath
 import os
@@ -375,6 +376,25 @@ def verify_index(index_path):
     return {"verified": True, "receipts": len(seen)}
 
 
+def order_evidence_events(records):
+    if not isinstance(records, list):
+        raise ValueError("evidence events must be a JSON array")
+    ordered = []
+    for row in records:
+        if (not isinstance(row, dict) or type(row.get("item")) is not int
+                or not all(isinstance(row.get(key), str) and row[key]
+                           for key in ("timestamp", "kind", "evidence"))):
+            raise ValueError("an event needs timestamp, item, kind and evidence fields")
+        stamp = datetime.fromisoformat(row["timestamp"])
+        if stamp.utcoffset() is None:
+            raise ValueError("event timestamps require a UTC offset")
+        ordered.append({**row, "timestamp": stamp.astimezone(UTC).isoformat().replace("+00:00", "Z")})
+    return sorted(ordered, key=lambda event: (
+        datetime.fromisoformat(event["timestamp"]), event["item"], event["kind"], event["evidence"],
+        json.dumps(event, sort_keys=True),
+    ))
+
+
 def rust_test_counts(paths):
     counts = {"passed": 0, "failed": 0, "ignored": 0}
     found = False
@@ -472,6 +492,8 @@ def main():
     checks_parser.add_argument("--summary", action="store_true", help="show skipped and executed counts")
     checks_parser.add_argument("--check", action="append", required=True,
                                help="JSON object with name and argv")
+    events_parser = sub.add_parser("events", help="normalize evidence timestamps and event order")
+    events_parser.add_argument("input", type=Path)
     scope_parser = sub.add_parser("scope", help="check the caller’s declared item paths")
     scope_parser.add_argument("--repo", type=Path, default=Path("."))
     scope_parser.add_argument("--path", action="append", required=True)
@@ -494,7 +516,9 @@ def main():
             if not subjects:
                 raise ValueError("roadmap has no items")
             args.base = preceding_phase_base(args.previous_ledger, min(subjects))
-        if args.command == "check":
+        if args.command == "events":
+            result = order_evidence_events(json.loads(args.input.read_text(encoding="utf-8")))
+        elif args.command == "check":
             result = run_checks(args.repo, args.item, args.evidence, [json.loads(raw) for raw in args.check],
                                 summarize=args.summary)
         elif args.command == "scope":
