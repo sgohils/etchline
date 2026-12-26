@@ -421,6 +421,10 @@ enum Transaction {
         revision: u64,
         polarity_id: String,
     },
+    XrayViewAngle {
+        revision: u64,
+        view_angle_id: String,
+    },
     FixtureSpringTravel {
         revision: u64,
         check_id: String,
@@ -1881,6 +1885,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::XrayViewAngle { .. }
                             | Transaction::AoiPolarityRegion { .. }
                             | Transaction::ReflowRampRate { .. }
                             | Transaction::FunctionalStimulusLimit { .. }
@@ -2001,6 +2006,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::XrayViewAngle {
+                                revision,
+                                view_angle_id,
+                            } => {
+                                return p.view_angle_report(revision, &view_angle_id);
                             }
                             Transaction::AoiPolarityRegion {
                                 revision,

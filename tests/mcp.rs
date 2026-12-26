@@ -3905,3 +3905,40 @@ fn mcp_aoi_polarity_region_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_xray_view_angle_reports_each_requested_revision() {
+    let dir = temporary("xray-view-angle");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let angle = |oblique_deg, azimuth_deg| {
+        json!({
+            "op":"set_view_angle_assignment","id":"angle-1","record":{
+                "projection":"projection-a","oblique_deg":oblique_deg,
+                "azimuth_deg":azimuth_deg,
+            }
+        })
+    };
+    session.tool("apply", json!({"revision":0,"edits":[angle(30, 45)]}));
+    session.tool("apply", json!({"revision":1,"edits":[angle(60, 120)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, oblique, azimuth) in [(1, 30, 45), (2, 60, 120)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"xray_view_angle","revision":revision,"view_angle_id":"angle-1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["projection_id"], "angle-1");
+        assert_eq!(report["projection"], "projection-a");
+        assert_eq!(report["inputs"]["oblique_deg"], oblique);
+        assert_eq!(report["inputs"]["azimuth_deg"], azimuth);
+        assert_eq!(report["oblique_deg"], oblique);
+        assert_eq!(report["azimuth_deg"], azimuth);
+        assert_eq!(report["outcome"], "angle_assigned");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
