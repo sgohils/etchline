@@ -24480,6 +24480,32 @@ mod tests {
     }
 
     #[test]
+    fn reel_split_follows_undo_and_redo() {
+        let mut project = reel_split_project(500, 200, 300);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(reel_split_input(700, 200, 500))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-split".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-split").unwrap();
+        let redone = project.head();
+        for (revision, parent, first, second) in [(undone, 500, 200, 300), (redone, 700, 200, 500)]
+        {
+            let fresh = reel_split_project(parent, first, second);
+            let mut expected = fresh.reel_split_report(1, "split-1").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project.reel_split_report(revision, "split-1").unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn reel_split_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-reel-split-{}.etch", std::process::id()));
