@@ -1,5 +1,7 @@
 import importlib.util
 from pathlib import Path
+import json
+import sys
 import subprocess
 import tempfile
 import unittest
@@ -59,6 +61,43 @@ class AncestryTests(unittest.TestCase):
         self.ledger(ledger, [second, first])
         with self.assertRaisesRegex(ValueError, "not after the previous receipt"):
             roadmap_audit.audit(repo, roadmap, ledger, base)
+
+class AdjacentPhaseTests(unittest.TestCase):
+    def test_preceding_final_receipt_controls_the_cli_base(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git(root, "init", "-q")
+            git(root, "config", "user.email", "audit@example.invalid")
+            git(root, "config", "user.name", "Audit Fixture")
+
+            def commit(subject):
+                git(root, "commit", "--allow-empty", "-qm", subject)
+                return git(root, "rev-parse", "HEAD")
+
+            base = commit("docs(release): qualify the previous roadmap")
+            first_subject = "docs(roadmap): publish the follow-on plan"
+            first = commit(first_subject)
+            header = "item\trevision\tstatus\tchecks\tsubject\n"
+            plan = root / "roadmap.md"
+            plan.write_text(f"| 2001 | `{first_subject}` | Check a valid roadmap. |\n", encoding="utf-8")
+            previous = root / "previous.tsv"
+            current = root / "current.tsv"
+            previous.write_text(
+                header + f"2000\t{base}\tverified\tdocs passed\tdocs(release): qualify the previous roadmap\n",
+                encoding="utf-8",
+            )
+            current.write_text(
+                header + f"2001\t{first}\tverified\tplan passed\t{first_subject}\n",
+                encoding="utf-8",
+            )
+            command = [sys.executable, str(SCRIPT), "audit", "--repo", str(root),
+                       "--roadmap", str(plan), "--ledger", str(current), "--previous-ledger", str(previous)]
+            completed = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(completed.stdout), {"verified": True, "receipts": 1})
+            previous.write_text(previous.read_text(encoding="utf-8").replace(base, first), encoding="utf-8")
+            denied = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertIn("not after the previous receipt", denied.stderr)
 
 
 if __name__ == "__main__":

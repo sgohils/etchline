@@ -54,6 +54,16 @@ def read_ledger(path):
     return rows
 
 
+def preceding_phase_base(path, first_item):
+    rows = read_ledger(path)
+    if not rows:
+        raise ValueError("preceding phase ledger has no results")
+    final = rows[-1]
+    if int(final["item"]) != first_item - 1 or final["status"] != "verified":
+        raise ValueError(f"preceding ledger must end with verified item {first_item - 1}")
+    return final["revision"]
+
+
 def audit(repo, roadmap, ledger, base):
     subjects = read_roadmap(roadmap)
     rows = read_ledger(ledger)
@@ -144,11 +154,18 @@ def main():
         command_parser.add_argument("--repo", type=Path, default=Path("."))
         command_parser.add_argument("--roadmap", type=Path, default=Path("docs/roadmap-1001-2000.md"))
         command_parser.add_argument("--ledger", type=Path, required=True)
-        command_parser.add_argument("--base", required=True, help="commit before first receipt")
+        base_options = command_parser.add_mutually_exclusive_group(required=True)
+        base_options.add_argument("--base", help="commit before first receipt")
+        base_options.add_argument("--previous-ledger", type=Path, help="audited preceding phase receipt TSV")
     export_parser.add_argument("--output", type=Path, required=True)
     verify_parser.add_argument("index", type=Path)
     args = parser.parse_args()
     try:
+        if args.command in {"audit", "export"} and args.previous_ledger is not None:
+            subjects = read_roadmap(args.roadmap)
+            if not subjects:
+                raise ValueError("roadmap has no items")
+            args.base = preceding_phase_base(args.previous_ledger, min(subjects))
         if args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base)
             result = {"verified": True, "receipts": len(rows)}
