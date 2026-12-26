@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    RepairToolAccess {
+        revision: u64,
+        region_id: String,
+    },
     SourcingQuantityPriceBreaks {
         revision: u64,
         record_id: String,
@@ -1897,6 +1901,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::RepairToolAccess { .. }
                             | Transaction::SourcingQuantityPriceBreaks { .. }
                             | Transaction::InventoryStockReservation { .. }
                             | Transaction::LotsReelSplit { .. }
@@ -2021,6 +2026,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::RepairToolAccess {
+                                revision,
+                                region_id,
+                            } => {
+                                return p.repair_tool_access_report(revision, &region_id);
                             }
                             Transaction::SourcingQuantityPriceBreaks {
                                 revision,

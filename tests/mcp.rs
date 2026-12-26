@@ -4063,3 +4063,37 @@ fn mcp_sourcing_price_breaks_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_repair_tool_access_uses_each_revisions_sweep() {
+    let dir = temporary("repair-tool-access");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let sweep = |right| {
+        json!({"op":"set_repair_tool_access","id":"iron","region":{
+            "target":"U1","face":"top","bounds_um":{"min":[3500,3500],"max":[right,4500]},
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"U1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"J1","part":"B2B-PH-K-S","library_revision":1,"at":[10,4],"rotation":0,"side":"top"},
+        sweep(9000),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[sweep(6000)]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, right, outcome) in [(1, 9000, "approach_blocked"), (2, 6000, "approach_clear")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"repair_tool_access","revision":revision,"region_id":"iron",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["region_id"], "iron");
+        assert_eq!(report["inputs"]["bounds_um"]["max"][0], right);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
