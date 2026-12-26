@@ -13620,3 +13620,41 @@ fn branch_inspection_selects_latest_checkpoint_on_shared_ancestry() {
     );
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn history_bundle_comparison_reports_only_checkpoint_labels_when_boards_match() {
+    use serde_json::json;
+    let directory = cli_path_workspace();
+    let source = directory.join("branch.etch");
+    with_project(&source, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let copy = directory.join("branch-copy.etch");
+    std::fs::copy(&source, &copy).unwrap();
+    with_project(&source, true, |project| {
+        project.checkpoint(1, "review-in-progress".into())
+    })
+    .unwrap();
+    with_project(&copy, true, |project| {
+        project.checkpoint(1, "review-complete".into())
+    })
+    .unwrap();
+    let earlier = directory.join("earlier.zip");
+    let later = directory.join("later.zip");
+    Engine::new(&source, None)
+        .write_history_bundle(&earlier)
+        .unwrap();
+    Engine::new(&copy, None)
+        .write_history_bundle(&later)
+        .unwrap();
+    let difference = Engine::new(&earlier, None)
+        .compare_history_bundles(&later)
+        .unwrap();
+    assert_eq!(
+        difference["checkpoint_label_changes"],
+        json!([{
+            "revision":1,"before":["review-in-progress"],"after":["review-complete"],
+        }])
+    );
+    assert_eq!(difference["changed_boards"], json!([]));
+    assert_eq!(difference["changed_parents"], json!([]));
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -35,6 +35,26 @@ impl Project {
                 (before != after).then(|| json!({"name":name,"before":before,"after":after}))
             })
             .collect();
+        let labels_by_revision = |project: &Project| {
+            let mut labels = BTreeMap::<u64, Vec<String>>::new();
+            for (name, revision) in &project.checkpoints {
+                labels.entry(*revision).or_default().push(name.clone());
+            }
+            labels
+        };
+        let earlier_labels = labels_by_revision(self);
+        let later_labels = labels_by_revision(other);
+        let labeled_revisions: BTreeSet<_> =
+            earlier_labels.keys().chain(later_labels.keys()).collect();
+        let checkpoint_label_changes: Vec<_> = labeled_revisions
+            .into_iter()
+            .filter_map(|revision| {
+                let before = earlier_labels.get(revision).map_or(&[][..], Vec::as_slice);
+                let after = later_labels.get(revision).map_or(&[][..], Vec::as_slice);
+                (before != after)
+                    .then(|| json!({"revision":revision,"before":before,"after":after}))
+            })
+            .collect();
         let before: BTreeMap<_, _> = self
             .format_requirements()
             .into_iter()
@@ -63,6 +83,7 @@ impl Project {
             "added_revisions":(shared+1..=other.head).collect::<Vec<_>>(),
             "retired_revisions":(shared+1..=self.head).collect::<Vec<_>>(),
             "changed_parents":changed_parents,"changed_boards":changed_boards,
+            "checkpoint_label_changes":checkpoint_label_changes,
             "changed_checkpoints":changed_checkpoints,"changed_features":changed_features
         }))
     }
