@@ -5881,6 +5881,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Find component courtyards that intersect a declared planar repair tool sweep.
+    pub fn repair_tool_access_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .repair_fixture
+            .tool_access_report(board, revision, name)
+    }
+
     /// Order removals from the declared prerequisites and report blocked targets.
     pub fn repair_removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -26193,6 +26205,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn the_connector_blocks_the_iron_approach() {
+        let project = repair_tool_access_project([3500, 3500], [9000, 4500]);
+        let report = project.repair_tool_access_report(1, "iron").unwrap();
+        assert_eq!(report["inputs"]["target"], "U1");
+        assert_eq!(report["blocking_components"], serde_json::json!(["J1"]));
+        assert_eq!(report["outcome"], "approach_blocked");
+        let clear = repair_tool_access_project([3500, 3500], [6000, 4500]);
+        assert_eq!(
+            clear.repair_tool_access_report(1, "iron").unwrap()["outcome"],
+            "approach_clear"
+        );
     }
 
     #[test]

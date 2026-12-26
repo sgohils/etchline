@@ -69,6 +69,52 @@ impl RepairFixture {
         !self.sequences.is_empty()
     }
 
+    pub(crate) fn tool_access_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use crate::pour::polygon::{boolean, corners};
+        use i_overlay::core::overlay_rule::OverlayRule;
+        let region = self
+            .access_regions
+            .get(name)
+            .ok_or_else(|| format!("unknown repair tool access {name:?}"))?;
+        let sweep = corners(region.bounds_um).to_vec();
+        let courtyards = crate::placement::courtyards(board);
+        let obstacles: Vec<_> = courtyards
+            .outlines
+            .iter()
+            .filter_map(|(component, faces)| {
+                let contours = faces.get(&region.face)?;
+                (*component != region.target
+                    && contours.iter().any(|contour| {
+                        !boolean([&sweep], [contour], OverlayRule::Intersect).is_empty()
+                    }))
+                .then_some(*component)
+            })
+            .collect();
+        let missing: Vec<_> = courtyards
+            .missing
+            .into_iter()
+            .filter(|component| {
+                *component != region.target && board.components[*component].side == region.face
+            })
+            .collect();
+        let outcome = if !obstacles.is_empty() {
+            "approach_blocked"
+        } else if !missing.is_empty() {
+            "incomplete_courtyard_data"
+        } else {
+            "approach_clear"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"region_id":name,"inputs":region,
+            "blocking_components":obstacles,"components_missing_courtyards":missing,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_access_regions(&self) -> bool {
         !self.access_regions.is_empty()
     }
