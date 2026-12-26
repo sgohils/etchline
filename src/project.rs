@@ -5562,6 +5562,17 @@ impl Project {
         }))
     }
 
+    /// Resolve an X-ray inspection sampling rule to its sample count.
+    pub fn inspection_sampling_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .xray_fixture
+            .sampling_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24236,6 +24247,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_small_lot_rounds_up_to_one_sample() {
+        let small = sampling_project(3, 10);
+        let report = small.inspection_sampling_report(1, "sampling-1").unwrap();
+        assert_eq!(report["lot"], "lot-2026-01");
+        assert_eq!(report["lot_size"], 3);
+        assert_eq!(report["sampling_percent"], 10);
+        assert_eq!(report["defect_limit"], 1);
+        assert_eq!(report["sample_count"], 1);
+        assert!(report["sample_count"].as_u64().unwrap() >= 1);
+        assert_eq!(report["outcome"], "partial_lot_sample");
+        let full = sampling_project(3, 100);
+        let accepted = full.inspection_sampling_report(1, "sampling-1").unwrap();
+        assert_eq!(accepted["sample_count"], 3);
+        assert_eq!(accepted["outcome"], "full_lot_sample");
     }
 
     #[test]

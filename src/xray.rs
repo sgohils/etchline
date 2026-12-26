@@ -152,6 +152,27 @@ impl XrayFixture {
         !self.bridges.is_empty()
     }
 
+    pub(crate) fn sampling_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .sampling_rules
+            .get(name)
+            .ok_or_else(|| format!("unknown inspection sampling rule {name:?}"))?;
+        let sample_count = (u64::from(record.lot_size) * u64::from(record.sampling_percent))
+            .div_ceil(100)
+            .max(1);
+        let outcome = if sample_count == u64::from(record.lot_size) {
+            "full_lot_sample"
+        } else {
+            "partial_lot_sample"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"rule_id":name,"inputs":record,"lot":record.lot,
+            "lot_size":record.lot_size,"sampling_percent":record.sampling_percent,
+            "defect_limit":record.defect_limit,"sample_count":sample_count,
+            "outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_sampling_rules(&self) -> bool {
         !self.sampling_rules.is_empty()
     }
