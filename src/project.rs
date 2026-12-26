@@ -5802,6 +5802,25 @@ impl Project {
         }))
     }
 
+    /// Produce a review report with findings linked to each supplier allocation.
+    pub fn split_order_review_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let report = self.split_order_report(revision, name)?;
+        let findings: Vec<_> = report["suppliers"].as_array().into_iter().flatten().map(|supplier| {
+            serde_json::json!({"costing_id":name,"supplier_id":supplier["supplier_id"],
+                "record":{"supplier_id":supplier["supplier_id"],"quantity":supplier["quantity"],
+                    "goods_minor":supplier["goods_minor"],"fixed_fee_minor":supplier["fixed_fee_minor"],
+                    "total_minor":supplier["total_minor"]},
+                "explanation":"supplier goods cost includes its separately applied fixed fee"})
+        }).collect();
+        Ok(
+            serde_json::json!({"revision":revision,"costing_id":name,"report":report,"findings":findings}),
+        )
+    }
+
     /// Resolve goods and one fixed fee for each supplier allocation.
     pub fn split_order_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -25855,6 +25874,24 @@ mod tests {
         project.apply(project.head(), |board| {
             crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
         })
+    }
+
+    #[test]
+    fn split_order_review_finding_links_fee_to_affected_supplier() {
+        let mut project = Project::default();
+        apply_split_order_costing(&mut project, split_order_costing_input("split")).unwrap();
+        let review = project.split_order_review_report(1, "split").unwrap();
+        let finding = &review["findings"][1];
+        assert_eq!(finding["costing_id"], "split");
+        assert_eq!(finding["supplier_id"], "beta");
+        assert_eq!(finding["record"]["fixed_fee_minor"], 500);
+        assert_eq!(finding["record"]["total_minor"], 980);
+        assert!(
+            finding["explanation"]
+                .as_str()
+                .unwrap()
+                .contains("separately applied fixed fee")
+        );
     }
 
     #[test]
