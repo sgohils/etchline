@@ -321,3 +321,19 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual([phase["verified_count"] for phase in result["phases"]], [4, 4])
         self.assertEqual([phase["base"] for phase in result["phases"]], [self.base, first[2004]])
         self.assertEqual(result["final_tip"], second[2008])
+
+    def test_later_incomplete_phase_keeps_first_phase_evidence(self):
+        first_plan, first_ledger, first = self.phase_fixture("phase-one", range(2001, 2005))
+        second_plan, second_ledger, _ = self.phase_fixture("phase-two", range(2005, 2009))
+        lines = second_ledger.read_text(encoding="utf-8").splitlines(keepends=True)
+        second_ledger.write_text("".join(lines[:-1]), encoding="utf-8")
+        command = [sys.executable, str(SCRIPT), "audit-phases", "--repo", str(self.root),
+                   "--first-plan", str(first_plan), "--first-ledger", str(first_ledger), "--base", self.base,
+                   "--second-plan", str(second_plan), "--second-ledger", str(second_ledger)]
+        process = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(process.returncode, 0)
+        result = json.loads(process.stdout)
+        self.assertFalse(result["verified"])
+        self.assertIn("incomplete at item 2008", result["error"])
+        self.assertEqual(result["phases"][0]["verified_count"], 4)
+        self.assertEqual(result["final_tip"], first[2004])

@@ -223,10 +223,14 @@ def next_phase(repo, plan, ledger, base, following_plan):
 
 def audit_two_phases(repo, first_plan, first_ledger, first_base, second_plan, second_ledger, tip=None):
     first = completed_phase(repo, first_plan, first_ledger, first_base, tip)
-    second_ids = phase_numbers(second_plan)
-    if second_ids[0] != first["last_item"] + 1:
-        raise ValueError("phase plans are not adjacent")
-    second = completed_phase(repo, second_plan, second_ledger, first["tip"], tip)
+    try:
+        second_ids = phase_numbers(second_plan)
+        if second_ids[0] != first["last_item"] + 1:
+            raise ValueError("phase plans are not adjacent")
+        second = completed_phase(repo, second_plan, second_ledger, first["tip"], tip)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        return {"verified": False, "phases": [first], "final_tip": first["tip"],
+                "failed_phase": 2, "error": str(error)}
     return {"verified": True, "phases": [first, second], "final_tip": second["tip"]}
 
 
@@ -655,7 +659,8 @@ def main():
             result = verify_index(args.index)
     except (ValueError, OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
         parser.error(str(exc))
-    if args.command == "check" and not result["passed"]:
+    if ((args.command == "check" and not result["passed"])
+            or (args.command == "audit-phases" and not result["verified"])):
         print(json.dumps(result, sort_keys=True))
         parser.exit(1)
     print(json.dumps(result, sort_keys=True))
