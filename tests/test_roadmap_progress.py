@@ -299,3 +299,25 @@ class ProgressTests(unittest.TestCase):
         failed = subprocess.run(command, capture_output=True, text=True)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("phase ledger is incomplete at item 2003", failed.stderr)
+
+    def phase_fixture(self, path, items):
+        roadmap, ledger = self.root / (path + ".md"), self.root / (path + ".tsv")
+        subjects = {item: f"feat(roadmap): phase fixture {item}" for item in items}
+        revisions = {item: self.commit(subject) for item, subject in subjects.items()}
+        roadmap.write_text("".join(
+            f"| {item} | `{subject}` | Check phase. |\n" for item, subject in subjects.items()
+        ), encoding="utf-8")
+        ledger.write_text("item\trevision\tstatus\tchecks\tsubject\n" + "".join(
+            f"{item}\t{revisions[item]}\tverified\tpassed\t{subject}\n" for item, subject in subjects.items()
+        ), encoding="utf-8")
+        return roadmap, ledger, revisions
+
+    def test_two_phase_summary_reports_bases_counts_and_final_tip(self):
+        first_plan, first_ledger, first = self.phase_fixture("phase-one", range(2001, 2005))
+        second_plan, second_ledger, second = self.phase_fixture("phase-two", range(2005, 2009))
+        result = roadmap_audit.audit_two_phases(
+            self.root, first_plan, first_ledger, self.base, second_plan, second_ledger,
+        )
+        self.assertEqual([phase["verified_count"] for phase in result["phases"]], [4, 4])
+        self.assertEqual([phase["base"] for phase in result["phases"]], [self.base, first[2004]])
+        self.assertEqual(result["final_tip"], second[2008])

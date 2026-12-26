@@ -221,6 +221,15 @@ def next_phase(repo, plan, ledger, base, following_plan):
     return {"next_item": next_item_id, "base": completed["tip"], "completed": completed}
 
 
+def audit_two_phases(repo, first_plan, first_ledger, first_base, second_plan, second_ledger, tip=None):
+    first = completed_phase(repo, first_plan, first_ledger, first_base, tip)
+    second_ids = phase_numbers(second_plan)
+    if second_ids[0] != first["last_item"] + 1:
+        raise ValueError("phase plans are not adjacent")
+    second = completed_phase(repo, second_plan, second_ledger, first["tip"], tip)
+    return {"verified": True, "phases": [first, second], "final_tip": second["tip"]}
+
+
 def next_item(repo, roadmap, ledger, base, tip=None):
     subjects = read_roadmap(roadmap)
     if not subjects:
@@ -545,6 +554,14 @@ def main():
     append_parser.add_argument("--evidence", type=Path, required=True)
     append_parser.add_argument("--logs", type=Path, required=True)
     append_parser.add_argument("--expected-tip", required=True)
+    phases_parser = sub.add_parser("audit-phases", help="audit two adjacent completed phases")
+    phases_parser.add_argument("--repo", type=Path, default=Path("."))
+    phases_parser.add_argument("--first-plan", type=Path, required=True)
+    phases_parser.add_argument("--first-ledger", type=Path, required=True)
+    phases_parser.add_argument("--base", required=True)
+    phases_parser.add_argument("--second-plan", type=Path, required=True)
+    phases_parser.add_argument("--second-ledger", type=Path, required=True)
+    phases_parser.add_argument("--tip")
     phase_parser = sub.add_parser("next-phase", help="preview the first item of an adjacent plan")
     phase_parser.add_argument("--repo", type=Path, default=Path("."))
     phase_parser.add_argument("--roadmap", type=Path, required=True)
@@ -615,6 +632,9 @@ def main():
                 result["rust_tests"] = rust_test_counts(args.rust_result)
             if args.summary:
                 result.update(audit_counts(args.roadmap, rows))
+        elif args.command == "audit-phases":
+            result = audit_two_phases(args.repo, args.first_plan, args.first_ledger, args.base,
+                                      args.second_plan, args.second_ledger, args.tip)
         elif args.command == "next-phase":
             result = next_phase(args.repo, args.roadmap, args.ledger, args.base, args.following_plan)
         elif args.command == "status":
