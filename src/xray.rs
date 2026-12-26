@@ -127,6 +127,20 @@ impl XrayFixture {
         !self.void_fractions.is_empty()
     }
 
+    pub(crate) fn bridge_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .bridges
+            .get(name)
+            .ok_or_else(|| format!("unknown bridge annotation {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"annotation_id":name,"inputs":record,
+            "package":record.package,"first_ball":record.first_ball,
+            "second_ball":record.second_ball,
+            "neighboring_balls":[record.first_ball, record.second_ball],
+            "resistance_m_ohm":record.resistance_m_ohm,"outcome":"bridge_identified",
+        }))
+    }
+
     pub(crate) fn has_bridges(&self) -> bool {
         !self.bridges.is_empty()
     }

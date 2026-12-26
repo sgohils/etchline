@@ -5527,6 +5527,13 @@ impl Project {
         }))
     }
 
+    /// Resolve an X-ray bridge annotation to both neighboring balls.
+    pub fn bridge_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .xray_fixture
+            .bridge_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24096,6 +24103,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_bridge_identifies_both_neighboring_balls() {
+        let project = bridge_project("A1", "A2", 150);
+        let report = project.bridge_report(1, "bridge-1").unwrap();
+        assert_eq!(report["package"], "U1");
+        assert_eq!(report["first_ball"], "A1");
+        assert_eq!(report["second_ball"], "A2");
+        assert_eq!(report["neighboring_balls"], serde_json::json!(["A1", "A2"]));
+        assert_eq!(report["neighboring_balls"].as_array().unwrap().len(), 2);
+        assert_eq!(report["resistance_m_ohm"], 150);
+        assert_eq!(report["outcome"], "bridge_identified");
     }
 
     #[test]
