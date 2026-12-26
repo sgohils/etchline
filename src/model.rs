@@ -1500,6 +1500,11 @@ pub struct Board {
         skip_serializing_if = "crate::sourcing::SourcingFixture::is_empty"
     )]
     pub sourcing_fixture: crate::sourcing::SourcingFixture,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::repair::RepairFixture::is_empty"
+    )]
+    pub repair_fixture: crate::repair::RepairFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2285,6 +2290,7 @@ pub enum Edit {
     SetQuantityPriceBreaks(crate::sourcing::SetQuantityPriceBreaks),
     CaptureCurrencySnapshot(crate::sourcing::CaptureCurrencySnapshot),
     SetLeadTimeAlternatives(crate::sourcing::SetLeadTimeAlternatives),
+    SetRemovalSequence(crate::repair::SetRemovalSequence),
     SetSplitOrderCosting(crate::sourcing::SetSplitOrderCosting),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
@@ -3004,6 +3010,7 @@ pub(crate) fn edit_with_report(
         Edit::SetQuantityPriceBreaks(record) => record.put(board)?,
         Edit::CaptureCurrencySnapshot(snapshot) => snapshot.put(board)?,
         Edit::SetLeadTimeAlternatives(record) => record.put(board)?,
+        Edit::SetRemovalSequence(record) => record.put(board)?,
         Edit::SetSplitOrderCosting(costing) => costing.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,

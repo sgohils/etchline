@@ -274,6 +274,7 @@ const SOURCING_PRICE_BREAK_FORMAT: u32 = 252;
 const SOURCING_CURRENCY_FORMAT: u32 = 253;
 const SOURCING_SPLIT_ORDER_FORMAT: u32 = 254;
 const SOURCING_LEAD_TIME_FORMAT: u32 = 255;
+const REPAIR_REMOVAL_FORMAT: u32 = 256;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -584,6 +585,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SOURCING_CURRENCY_FORMAT
             | SOURCING_SPLIT_ORDER_FORMAT
             | SOURCING_LEAD_TIME_FORMAT
+            | REPAIR_REMOVAL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -606,7 +608,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 253] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 254] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -965,6 +967,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 253] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            REPAIR_REMOVAL_FORMAT,
+            "repair_removal_sequences",
+            board.repair_fixture.has_sequences(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7598,6 +7605,7 @@ impl Project {
         board.lots_fixture.validate(&board)?;
         board.inventory_fixture.validate(&board)?;
         board.sourcing_fixture.validate(&board)?;
+        board.repair_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8152,6 +8160,7 @@ impl Project {
                 | SOURCING_CURRENCY_FORMAT
                 | SOURCING_SPLIT_ORDER_FORMAT
                 | SOURCING_LEAD_TIME_FORMAT
+                | REPAIR_REMOVAL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8451,6 +8460,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REPAIR_REMOVAL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.repair_fixture.has_sequences())
+        {
+            return Err("removal sequences require Etchline project format 256".into());
         }
         if project.format < SOURCING_LEAD_TIME_FORMAT
             && project
@@ -10421,6 +10438,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.lots_fixture.validate(board)?;
     board.inventory_fixture.validate(board)?;
     board.sourcing_fixture.validate(board)?;
+    board.repair_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -26090,6 +26108,42 @@ mod tests {
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().sourcing_fixture).unwrap();
         assert_eq!(inputs["quotes"]["quote-1"], input["record"]);
         assert_eq!(inputs["quotes"]["quote-1"]["item"], "part-a");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn removal_input(blocker: &str) -> serde_json::Value {
+        let targets = BTreeMap::from([
+            ("device", vec![blocker]),
+            ("shield", vec![]),
+            ("clip", vec![]),
+        ]);
+        serde_json::json!({"op":"set_removal_sequence","id":"removal-1","record":{"requires_removed":targets}})
+    }
+
+    fn removal_project(blocker: &str) -> Project {
+        let input = removal_input(blocker);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn removal_sequence_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-removal-sequence-{}.etch",
+            std::process::id()
+        ));
+        let input = removal_input("shield");
+        let project = removal_project("shield");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REPAIR_REMOVAL_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().repair_fixture).unwrap();
+        assert_eq!(inputs["sequences"]["removal-1"], input["record"]);
         fs::remove_file(path).unwrap();
     }
 
