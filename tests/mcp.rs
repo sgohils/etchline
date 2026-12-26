@@ -4560,3 +4560,48 @@ fn inline_and_file_inspections_share_revision_and_schema_version() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_file_report_reference_preserves_its_relative_filename_after_relocation() {
+    let dir = temporary("mcp-relative-report");
+    let original = dir.join("original");
+    let moved = dir.join("relocated");
+    std::fs::create_dir(&original).unwrap();
+    let path = original.join("board.etch");
+    let mut client = mcp::Session::spawn(BIN, &path, &original.join("reports"), None);
+    let (schemas, _) = client.request("tools/list", json!({}));
+    let inspect = schemas["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "inspect")
+        .unwrap();
+    assert_eq!(
+        inspect["inputSchema"]["properties"]["relative_reports"]["type"],
+        "boolean"
+    );
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let (saved, _) = client.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(saved["revision"], 1);
+    let (report, _) = client.tool(
+        "inspect",
+        json!({
+            "view":"components","revision":1,"inline_bytes":256,"relative_reports":true
+        }),
+    );
+    let reference = &report["report_ref"];
+    assert_eq!(reference["base"], "project_directory");
+    let relative = std::path::Path::new(reference["path"].as_str().unwrap());
+    assert!(relative.starts_with("reports"));
+    let earlier = std::fs::read(original.join(relative)).unwrap();
+    client.close();
+    std::fs::rename(&original, &moved).unwrap();
+    let result = etchline::workspace::resolve_report(&moved.join("board.etch"), reference).unwrap();
+    assert_eq!(result["exists"], true);
+    assert_eq!(
+        result["path"],
+        json!(moved.canonicalize().unwrap().join(relative))
+    );
+    assert_eq!(std::fs::read(moved.join(relative)).unwrap(), earlier);
+    std::fs::remove_dir_all(dir).unwrap();
+}
