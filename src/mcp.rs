@@ -845,6 +845,22 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_reel_split",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["parent_reel","parent_quantity","children"],
+                "properties":{
+                    "parent_reel":name,
+                    "parent_quantity":{"type":"integer","minimum":1,"maximum":1000000},
+                    "children":{"type":"array","minItems":1,"items":{
+                        "type":"object","additionalProperties":false,
+                        "required":["reel","quantity"],"properties":{
+                            "reel":name,
+                            "quantity":{"type":"integer","minimum":1,"maximum":1000000}
+                        }
+                    }}
+                }
+            }
+        }), &["id","record"]),
         edit("set_supplier_lot_identity",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["supplier","lot_code","received_units"],

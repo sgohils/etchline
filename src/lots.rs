@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct LotsFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     supplier_lots: BTreeMap<String, SupplierLotIdentity>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reel_splits: BTreeMap<String, ReelSplit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,7 +38,7 @@ impl SupplierLotIdentity {
 
 impl LotsFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_supplier_lots()
+        !self.has_supplier_lots() && !self.has_reel_splits()
     }
 
     pub(crate) fn supplier_lot_report(
@@ -60,8 +62,16 @@ impl LotsFixture {
         !self.supplier_lots.is_empty()
     }
 
+    pub(crate) fn has_reel_splits(&self) -> bool {
+        !self.reel_splits.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.supplier_lots {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.reel_splits {
             id(name)?;
             record.validate()?;
         }
@@ -85,6 +95,57 @@ impl SetSupplierLotIdentity {
             .lots_fixture
             .supplier_lots
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReelSplitChild {
+    reel: String,
+    quantity: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReelSplit {
+    parent_reel: String,
+    parent_quantity: u32,
+    children: Vec<ReelSplitChild>,
+}
+
+impl ReelSplit {
+    fn validate(&self) -> Result<()> {
+        id(&self.parent_reel)?;
+        if !(1..=1_000_000).contains(&self.parent_quantity) {
+            return Err("parent reel quantity must be 1 to 1000000 units".into());
+        }
+        if self.children.is_empty() {
+            return Err("reel split requires at least one child reel".into());
+        }
+        for child in &self.children {
+            id(&child.reel)?;
+            if !(1..=1_000_000).contains(&child.quantity) {
+                return Err("child reel quantity must be 1 to 1000000 units".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record a parent reel's split into child reel quantities.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReelSplit {
+    id: String,
+    record: ReelSplit,
+}
+
+impl SetReelSplit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.lots_fixture.reel_splits.insert(self.id, self.record);
         Ok(())
     }
 }

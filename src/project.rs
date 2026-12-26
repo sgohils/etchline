@@ -260,6 +260,7 @@ const XRAY_VOID_FORMAT: u32 = 238;
 const XRAY_BRIDGE_FORMAT: u32 = 239;
 const XRAY_SAMPLING_FORMAT: u32 = 240;
 const LOTS_SUPPLIER_FORMAT: u32 = 241;
+const LOTS_REEL_SPLIT_FORMAT: u32 = 242;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -556,6 +557,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | XRAY_BRIDGE_FORMAT
             | XRAY_SAMPLING_FORMAT
             | LOTS_SUPPLIER_FORMAT
+            | LOTS_REEL_SPLIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -578,7 +580,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 239] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 240] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -867,6 +869,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 239] {
             LOTS_SUPPLIER_FORMAT,
             "lots_supplier_lot_identities",
             board.lots_fixture.has_supplier_lots(),
+        ),
+        (
+            LOTS_REEL_SPLIT_FORMAT,
+            "lots_reel_splits",
+            board.lots_fixture.has_reel_splits(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7747,6 +7754,7 @@ impl Project {
                 | XRAY_BRIDGE_FORMAT
                 | XRAY_SAMPLING_FORMAT
                 | LOTS_SUPPLIER_FORMAT
+                | LOTS_REEL_SPLIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8038,6 +8046,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LOTS_REEL_SPLIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_reel_splits())
+        {
+            return Err("lots reel splits require Etchline project format 242".into());
         }
         if project.format < LOTS_SUPPLIER_FORMAT
             && project
@@ -24398,6 +24414,61 @@ mod tests {
         assert_eq!(inputs["supplier_lots"]["lot-1"], input["record"]);
         assert_eq!(inputs["supplier_lots"]["lot-1"]["supplier"], "supplier-a");
         assert_eq!(inputs["supplier_lots"]["lot-1"]["lot_code"], "lot-code-x");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn reel_split_input(
+        parent_quantity: u32,
+        first_quantity: u32,
+        second_quantity: u32,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_reel_split","id":"split-1","record":{
+            "parent_reel":"reel-parent","parent_quantity":parent_quantity,
+            "children":[
+                {"reel":"reel-a","quantity":first_quantity},
+                {"reel":"reel-b","quantity":second_quantity},
+            ],
+        }})
+    }
+
+    fn reel_split_project(
+        parent_quantity: u32,
+        first_quantity: u32,
+        second_quantity: u32,
+    ) -> Project {
+        let input = reel_split_input(parent_quantity, first_quantity, second_quantity);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn reel_split_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-reel-split-{}.etch", std::process::id()));
+        let input = reel_split_input(500, 200, 300);
+        let project = reel_split_project(500, 200, 300);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LOTS_REEL_SPLIT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lots_fixture).unwrap();
+        assert_eq!(inputs["reel_splits"]["split-1"], input["record"]);
+        assert_eq!(
+            inputs["reel_splits"]["split-1"]["parent_reel"],
+            "reel-parent"
+        );
+        assert_eq!(
+            inputs["reel_splits"]["split-1"]["children"][0]["reel"],
+            "reel-a"
+        );
+        assert_eq!(
+            inputs["reel_splits"]["split-1"]["children"][1]["quantity"],
+            300
+        );
         fs::remove_file(path).unwrap();
     }
 
