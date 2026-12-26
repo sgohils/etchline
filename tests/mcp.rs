@@ -4376,3 +4376,40 @@ fn tool_discovery_advertises_read_mutation_and_publication_effects() {
     client.close();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn apply_catalog_requires_an_integer_expected_revision_in_both_schema_modes() {
+    let directory = temporary("expected-revision-schema");
+    for flags in [&[][..], &["--full-schema"][..]] {
+        let mut client = mcp::Session::spawn_with_args(
+            BIN,
+            &directory.join("board.etch"),
+            &directory.join("artifacts"),
+            None,
+            flags,
+        );
+        let (list, _) = client.request("tools/list", json!({}));
+        let apply = list["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "apply")
+            .unwrap();
+        let schema = &apply["inputSchema"];
+        assert!(
+            schema["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("revision"))
+        );
+        assert_eq!(schema["properties"]["revision"]["type"], "integer");
+        assert!(
+            schema["properties"]["revision"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("Expected current project revision")
+        );
+        client.close();
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

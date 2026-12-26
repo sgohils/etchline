@@ -2604,11 +2604,15 @@ fn build_full_tools() -> Value {
                 "revision":revision,"name":name,"path":text,"candidate":text,"source":text,"destination":text,"cache":boolean,"other":text,"format":{"type":"integer","minimum":1},"publications":{"type":"array","items":text},"board_id":name,"request_key":name,"match_id":name,"package_id":name,"template_id":name,"migration_id":name,"bus_id":name,"device":name,"pin":name,"map_id":name,"signal":name,"sequence_id":name,"budget_id":name,"duty_profile_id":name,"battery_id":name,"network_id":name,"group_id":name,"study_id":name,"scenario_id":name,"binding_id":name,"component":name,"sweep_id":name,"crossing_id":name,"variation_id":name,"chain_id":name,"region_id":name,"record_id":name,"evidence_id":name,"targets":{"type":"array","minItems":1,"items":name},"availability_id":name,"pose_id":name,"drill_id":name,"witness_id":name,"check_id":name,"limit_id":name,"compatibility_id":name,"estimate_id":name,"ramp_limit_id":name,"reservation_id":name,"split_id":name,"view_angle_id":name,"polarity_id":name,"mapping_id":name,"annotation":annotation,"base":{"anyOf":[annotation,{"type":"null"}]}}),
         &["action"],
     );
+    let expected_revision = object(
+        json!({"revision":{"type":"integer","minimum":0,"description":"Expected current project revision. A stale revision cannot save the edit."}}),
+        &["revision"],
+    )["properties"]["revision"].clone();
     json!({"tools":[
         {"name":"find", "effectCategories":["read"], "description":"Search parts.",
             "inputSchema":find},
         {"name":"apply", "effectCategories":["read","mutate"], "description":"Apply edits, routes, or initial placement; supports dry-run.",
-            "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,"fingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+            "inputSchema":object(json!({"revision":expected_revision,"edits":edits,"dry_run":boolean,"fingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},
                 "auto_place":{"anyOf":[{"type":"integer","minimum":1,"maximum":32},
                     object(json!({"max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
                         "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
@@ -2710,8 +2714,9 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
         for tool in tools {
             match tool["name"].as_str() {
                 Some("apply") => {
+                    let revision = tool["inputSchema"]["properties"]["revision"].clone();
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"edits":{"type":"array","maxItems":crate::engine::MAX_BATCH_EDITS,"items":{"type":"object"}},
+                        json!({"revision":revision,"edits":{"type":"array","maxItems":crate::engine::MAX_BATCH_EDITS,"items":{"type":"object"}},
                             "route":{"type":"string"},"dry_run":{"type":"boolean"},"fingerprint":{"type":"string"},"auto_place":{"type":"object"}}),
                         &["revision"],
                     );
