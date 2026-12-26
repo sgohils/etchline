@@ -30667,6 +30667,63 @@ mod tests {
     }
 
     #[test]
+    fn native_run_reports_match_fresh_evaluations_after_undo_and_restore() {
+        let targets = vec!["linux".to_string(), "windows".to_string()];
+        let mut project = native_run_project("build-44");
+        let updated = |logs: serde_json::Value| {
+            serde_json::json!({
+                "op":"set_native_run","id":"evidence-17","native_runs":{
+                    "source_id":"build-45","logs":logs,
+                }
+            })
+        };
+        project
+            .apply(project.head(), |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(updated(
+                        serde_json::json!({"linux":"new Linux log","windows":"Windows log"}),
+                    ))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "complete-logs".into()).unwrap();
+        let requested = |p: &Project, revision| {
+            p.native_run_report(revision, "evidence-17", &targets)
+                .unwrap()
+        };
+        project.undo(2).unwrap();
+        let mut undone = requested(&project, project.head());
+        undone["revision"] = 1.into();
+        let mut fresh_old = native_run_project("build-44")
+            .native_run_report(1, "evidence-17", &targets)
+            .unwrap();
+        assert_eq!(undone, fresh_old);
+        project.restore(project.head(), "complete-logs").unwrap();
+        let mut restored = requested(&project, project.head());
+        restored["revision"] = 2.into();
+        let mut fresh = native_run_project("build-44");
+        fresh
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(updated(
+                        serde_json::json!({"linux":"new Linux log","windows":"Windows log"}),
+                    ))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        fresh_old["revision"] = 1.into();
+        assert_eq!(
+            restored,
+            fresh.native_run_report(2, "evidence-17", &targets).unwrap()
+        );
+        assert_eq!(fresh_old["complete"], false);
+    }
+
+    #[test]
     fn disclosure_profile_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-supplier-quote-{}.etch",
