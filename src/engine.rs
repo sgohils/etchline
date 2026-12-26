@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    SourcingQuantityPriceBreaks {
+        revision: u64,
+        record_id: String,
+    },
     InventoryStockReservation {
         revision: u64,
         reservation_id: String,
@@ -1893,6 +1897,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::SourcingQuantityPriceBreaks { .. }
                             | Transaction::InventoryStockReservation { .. }
                             | Transaction::LotsReelSplit { .. }
                             | Transaction::XrayViewAngle { .. }
@@ -2016,6 +2021,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::SourcingQuantityPriceBreaks {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.quantity_price_break_report(revision, &record_id);
                             }
                             Transaction::InventoryStockReservation {
                                 revision,

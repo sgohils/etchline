@@ -2218,7 +2218,7 @@ fn build_full_tools() -> Value {
         json!({"action":{"enum":["status","format","compatibility_preview","conversion_preview","history","metadata","descendants","snapshot_identity","bus_sparse_members","configuration_pin","firmware_signal_polarity","rail_settling","power_duty_profile","battery_standby_drain","dc_parallel_group","dc_fixed_current","thermal_ambient","spice_subcircuit","spice_passive_value","experiment_ac_decades","waveform_crossing","correlated_tolerance","clock_divider_chain","channel_package_skew","flex_layer_availability","fold_pose","hdi_laser_drill","coupon_impedance_witness","boundary_scan_chain","flying_probe_lift","calibration_expiry",
 "line_nozzle_compatibility",
 "printing_paste_volume",
-"inventory_stock_reservation",
+"sourcing_quantity_price_breaks","inventory_stock_reservation",
 "lots_reel_split",
 "xray_view_angle",
 "aoi_polarity_region",

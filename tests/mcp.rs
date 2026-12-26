@@ -4033,3 +4033,33 @@ fn mcp_inventory_stock_reservation_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_sourcing_price_breaks_follow_the_requested_revision() {
+    let dir = temporary("sourcing-price-breaks");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let input = |quantity| {
+        json!({"op":"set_quantity_price_breaks","id":"trial-order","record":{
+            "quote_id":"quote-1","quantity":quantity,"tiers":[
+                {"minimum_quantity":1,"unit_price_minor":42},
+                {"minimum_quantity":100,"unit_price_minor":35},
+            ],
+        }})
+    };
+    session.tool("apply", json!({"revision":0,"edits":[input(99)]}));
+    session.tool("apply", json!({"revision":1,"edits":[input(100)]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, quantity, price) in [(1, 99, 42), (2, 100, 35)] {
+        let (report,_) = session.tool("tx",json!({
+            "action":"sourcing_quantity_price_breaks","revision":revision,"record_id":"trial-order",
+        }));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["record_id"], "trial-order");
+        assert_eq!(report["inputs"]["quantity"], quantity);
+        assert_eq!(report["selected_tier"]["unit_price_minor"], price);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
