@@ -141,6 +141,10 @@ impl XrayFixture {
         }))
     }
 
+    pub(crate) fn bridge_ids(&self) -> impl Iterator<Item = &str> {
+        self.bridges.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_bridges(&self) -> bool {
         !self.bridges.is_empty()
     }

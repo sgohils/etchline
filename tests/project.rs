@@ -11631,3 +11631,61 @@ fn cli_joint_inventory_is_isolated_across_projects() {
     assert_eq!(inspect_joint_inventory(&second), b);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_bridge_project(path: &std::path::Path) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_bridge_annotation","id":"bridge-1","record":{
+                "package":"U1","first_ball":"A1","second_ball":"A2",
+                "resistance_m_ohm":150,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn offline_bridge_annotation_finding_identifies_both_balls() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("xray.etch");
+    write_bridge_project(&path);
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["bridge-annotation-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let offline = workspace.join("bridge-review.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(&offline).unwrap()).unwrap();
+    let report = &review["reports"][0];
+    let finding = &review["findings"][0];
+    assert_eq!(finding["record_id"], report["annotation_id"]);
+    assert_eq!(finding["record_id"], "bridge-1");
+    assert_eq!(finding["neighboring_balls"], report["neighboring_balls"]);
+    assert_eq!(finding["neighboring_balls"], json!(["A1", "A2"]));
+    assert_eq!(finding["package"], "U1");
+    assert_eq!(finding["outcome"], "bridge_identified");
+    assert_eq!(report["first_ball"], "A1");
+    assert_eq!(report["second_ball"], "A2");
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("identifies both neighboring balls")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}

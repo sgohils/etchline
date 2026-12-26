@@ -5534,6 +5534,27 @@ impl Project {
             .bridge_report(revision, name)
     }
 
+    /// Collect bridge annotations and explain each affected neighboring pair.
+    pub fn bridge_annotation_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in board.xray_fixture.bridge_ids() {
+            let report = board.xray_fixture.bridge_report(revision, name)?;
+            findings.push(serde_json::json!({
+                "record_id":name,"package":report["package"],
+                "neighboring_balls":report["neighboring_balls"],
+                "outcome":report["outcome"],
+                "message":"A bridge annotation identifies both neighboring balls.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
