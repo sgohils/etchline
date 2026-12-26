@@ -29560,6 +29560,31 @@ mod tests {
     }
 
     #[test]
+    fn missing_redaction_owner_prevents_a_successful_new_result() {
+        let mut project = Project::default();
+        apply_attachment_redaction(&mut project, attachment_redaction_input("case-outline"))
+            .unwrap();
+        let before = project.review_attachment_report(1, "case-model").unwrap();
+        let mut input = attachment_redaction_input("mounting-outline");
+        input["redaction"]
+            .as_object_mut()
+            .unwrap()
+            .remove("owner")
+            .unwrap();
+        let failure = apply_attachment_redaction(&mut project, input).unwrap_err();
+        assert!(
+            failure.to_string().contains("missing field `owner`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.review_attachment_report(2, "case-model").is_err());
+        assert_eq!(
+            project.review_attachment_report(1, "case-model").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn attachment_redaction_records_and_owner_survive_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-review-redaction-{}.etch",
