@@ -6324,6 +6324,19 @@ impl Project {
             .campaign_comparison_report(revision, name)
     }
 
+    /// Compare rail predicates and their resolved component hits between revisions.
+    pub fn compare_connectivity_queries(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "query_id":name,"old":self.connectivity_query_report(old,name)?,
+            "new":self.connectivity_query_report(new,name)?,
+        }))
+    }
+
     /// Find placed components with physical pads on both resolved rail identities.
     pub fn connectivity_query_report(
         &self,
@@ -28870,6 +28883,30 @@ mod tests {
                 {"component":"P1","matching_pads":{"GND":["P1.GND"],"SUPPLY":["P1.POS"]}},
             ])
         );
+    }
+
+    #[test]
+    fn connectivity_predicate_comparison_swaps_rails_and_hits() {
+        let mut project = connectivity_query_project("SUPPLY");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(connectivity_query_input("ALT"))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let forward = project
+            .compare_connectivity_queries(1, 2, "rail-check")
+            .unwrap();
+        let reverse = project
+            .compare_connectivity_queries(2, 1, "rail-check")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["matches"][0]["component"], "P1");
+        assert_eq!(forward["new"]["matches"][0]["component"], "P2");
     }
 
     #[test]
