@@ -280,6 +280,7 @@ const REPAIR_ORIENTATION_FORMAT: u32 = 258;
 const REPAIR_HEAT_FORMAT: u32 = 259;
 const REPAIR_POST_CHECK_FORMAT: u32 = 260;
 const SERVICE_FIELD_REPLACEABLE_FORMAT: u32 = 261;
+const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -596,6 +597,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REPAIR_HEAT_FORMAT
             | REPAIR_POST_CHECK_FORMAT
             | SERVICE_FIELD_REPLACEABLE_FORMAT
+            | SERVICE_SYMPTOM_TREE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -618,7 +620,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 259] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 260] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -977,6 +979,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 259] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            SERVICE_SYMPTOM_TREE_FORMAT,
+            "service_symptom_trees",
+            board.service_fixture.has_symptom_trees(),
         ),
         (
             SERVICE_FIELD_REPLACEABLE_FORMAT,
@@ -8321,6 +8328,7 @@ impl Project {
                 | REPAIR_HEAT_FORMAT
                 | REPAIR_POST_CHECK_FORMAT
                 | SERVICE_FIELD_REPLACEABLE_FORMAT
+                | SERVICE_SYMPTOM_TREE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8620,6 +8628,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SERVICE_SYMPTOM_TREE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_symptom_trees())
+        {
+            return Err("service symptom trees require Etchline project format 262".into());
         }
         if project.format < SERVICE_FIELD_REPLACEABLE_FORMAT
             && project
@@ -26760,6 +26776,42 @@ mod tests {
         assert_eq!(
             inputs["post_repair_checks"]["connector-check"],
             post_repair_check_input()["check"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn service_symptom_tree_input(second_step: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_service_symptom_tree","id":"power-diagnostics","tree":{
+            "steps":{"supply-check":"Check the supply reading","seat-check":"Inspect the connector seating"},
+            "routes":{"no-output":["supply-check"],"unstable-output":[second_step]},
+        }})
+    }
+
+    fn service_symptom_tree_project(second_step: &str) -> Project {
+        let input = service_symptom_tree_input(second_step);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn service_symptom_tree_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-service-symptoms-{}.etch",
+            std::process::id()
+        ));
+        let project = service_symptom_tree_project("supply-check");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERVICE_SYMPTOM_TREE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().service_fixture).unwrap();
+        assert_eq!(
+            inputs["symptom_trees"]["power-diagnostics"],
+            service_symptom_tree_input("supply-check")["tree"]
         );
         fs::remove_file(path).unwrap();
     }

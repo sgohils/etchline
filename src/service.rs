@@ -9,11 +9,13 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ServiceFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     field_replaceable_units: BTreeMap<String, FieldReplaceableUnit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    symptom_trees: BTreeMap<String, SymptomTree>,
 }
 
 impl ServiceFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_field_replaceable_units()
+        !self.has_field_replaceable_units() && !self.has_symptom_trees()
     }
 
     pub(crate) fn field_replaceable_report(
@@ -42,7 +44,15 @@ impl ServiceFixture {
         !self.field_replaceable_units.is_empty()
     }
 
+    pub(crate) fn has_symptom_trees(&self) -> bool {
+        !self.symptom_trees.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (name, tree) in &self.symptom_trees {
+            id(name)?;
+            tree.validate()?;
+        }
         for (name, unit) in &self.field_replaceable_units {
             id(name)?;
             unit.validate(board)?;
@@ -90,6 +100,63 @@ impl SetFieldReplaceableUnit {
             .service_fixture
             .field_replaceable_units
             .insert(self.id, self.unit);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SymptomTree {
+    steps: BTreeMap<String, String>,
+    routes: BTreeMap<String, Vec<String>>,
+}
+
+impl SymptomTree {
+    fn validate(&self) -> Result<()> {
+        if !(1..=128).contains(&self.steps.len()) || !(1..=128).contains(&self.routes.len()) {
+            return Err("symptom trees require 1 to 128 steps and symptom routes".into());
+        }
+        for (step, description) in &self.steps {
+            id(step)?;
+            if !(1..=256).contains(&description.trim().len())
+                || description.chars().any(char::is_control)
+            {
+                return Err(format!("invalid description for diagnostic step {step:?}").into());
+            }
+        }
+        for (symptom, route) in &self.routes {
+            id(symptom)?;
+            if !(1..=128).contains(&route.len()) {
+                return Err(format!("invalid length for symptom route {symptom:?}").into());
+            }
+            for step in route {
+                if !self.steps.contains_key(step) {
+                    return Err(
+                        format!("unknown diagnostic step {step:?} in route {symptom:?}").into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record troubleshooting routes with stable IDs for shared diagnostic steps.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceSymptomTree {
+    id: String,
+    tree: SymptomTree,
+}
+
+impl SetServiceSymptomTree {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.tree.validate()?;
+        board
+            .service_fixture
+            .symptom_trees
+            .insert(self.id, self.tree);
         Ok(())
     }
 }
