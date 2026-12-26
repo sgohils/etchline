@@ -52,6 +52,18 @@ class PortableIndexTests(unittest.TestCase):
         index = json.loads((moved / "index.json").read_text(encoding="utf-8"))
         self.assertFalse(Path(index["receipts"][0]["path"]).is_absolute())
 
+    def test_reports_an_unsupported_index_version(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        exported = root / "exported"
+        roadmap_audit.export_index(repo, roadmap, ledger, base, exported)
+        path = exported / "index.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["schema_version"] = 999
+        path.write_text(json.dumps(record), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unsupported roadmap index schema version 999"):
+            roadmap_audit.verify_index(path)
+
     def test_rejects_removed_receipt_after_relocation(self):
         temp, root, repo, roadmap, ledger, base = self.fixture()
         self.addCleanup(temp.cleanup)

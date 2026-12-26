@@ -304,8 +304,13 @@ def export_index(repo, roadmap, ledger, base, destination, tip=None):
 def verify_index(index_path):
     index_path = Path(index_path).resolve()
     index = json.loads(index_path.read_text(encoding="utf-8"))
-    if index.get("schema_version") != 1 or not isinstance(index.get("receipts"), list):
-        raise ValueError("unsupported or invalid roadmap index")
+    if not isinstance(index, dict) or type(index.get("schema_version")) is not int:
+        raise ValueError("invalid roadmap index schema version")
+    version = index["schema_version"]
+    if version != 1:
+        raise ValueError(f"unsupported roadmap index schema version {version}")
+    if not isinstance(index.get("receipts"), list):
+        raise ValueError("invalid roadmap index receipt list")
     if index.get("receipt_count") != len(index["receipts"]):
         raise ValueError("roadmap index receipt count mismatch")
     seen = set()
