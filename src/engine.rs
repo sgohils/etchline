@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    FailureModeCatalog {
+        revision: u64,
+        record_id: String,
+    },
     ServiceSymptomTree {
         revision: u64,
         record_id: String,
@@ -1905,6 +1909,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::FailureModeCatalog { .. }
                             | Transaction::ServiceSymptomTree { .. }
                             | Transaction::RepairToolAccess { .. }
                             | Transaction::SourcingQuantityPriceBreaks { .. }
@@ -2031,6 +2036,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::FailureModeCatalog {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.failure_mode_catalog_report(revision, &record_id);
                             }
                             Transaction::ServiceSymptomTree {
                                 revision,

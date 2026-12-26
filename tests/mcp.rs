@@ -4131,3 +4131,39 @@ fn mcp_service_symptom_tree_uses_each_revisions_routes() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_failure_mode_catalog_uses_the_requested_revision() {
+    let dir = temporary("failure-modes");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let input = |symptom| {
+        json!({"op":"set_failure_mode_catalog","id":"status-led","catalog":{
+            "modes":{"bad-contact":{"symptoms":["no-status"]},"missing-supply":{"symptoms":[symptom]}},
+        }})
+    };
+    session.tool("apply", json!({"revision":0,"edits":[input("no-status")]}));
+    session.tool("apply", json!({"revision":1,"edits":[input("no-power")]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, count) in [(1, 2), (2, 1)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"failure_mode_catalog","revision":revision,"record_id":"status-led",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["catalog_id"], "status-led");
+        assert_eq!(report["mode_count"], 2);
+        assert_eq!(
+            report["modes_by_symptom"]["no-status"]
+                .as_array()
+                .unwrap()
+                .len(),
+            count
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
