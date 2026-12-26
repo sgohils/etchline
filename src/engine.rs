@@ -417,6 +417,10 @@ enum Transaction {
         revision: u64,
         limit_id: String,
     },
+    AoiPolarityRegion {
+        revision: u64,
+        polarity_id: String,
+    },
     FixtureSpringTravel {
         revision: u64,
         check_id: String,
@@ -1877,6 +1881,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::AoiPolarityRegion { .. }
                             | Transaction::ReflowRampRate { .. }
                             | Transaction::FunctionalStimulusLimit { .. }
                             | Transaction::FixtureSpringTravel { .. }
@@ -1996,6 +2001,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::AoiPolarityRegion {
+                                revision,
+                                polarity_id,
+                            } => {
+                                return p.polarity_region_report(revision, &polarity_id);
                             }
                             Transaction::ReflowRampRate {
                                 revision,

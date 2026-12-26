@@ -3869,3 +3869,39 @@ fn mcp_reflow_ramp_rate_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_aoi_polarity_region_reports_each_requested_revision() {
+    let dir = temporary("aoi-polarity");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let region = |mirrored| {
+        json!({
+            "op":"set_polarity_inspection_region","id":"polarity-1","record":{
+                "region":"region-a","diode":"D1","base_side":"left","mirrored":mirrored,
+            }
+        })
+    };
+    session.tool("apply", json!({"revision":0,"edits":[region(false)]}));
+    session.tool("apply", json!({"revision":1,"edits":[region(true)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, mirrored, mark, outcome) in [
+        (1, false, "cathode_left", "mark_expected"),
+        (2, true, "cathode_right", "mark_flipped"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"aoi_polarity_region","revision":revision,"polarity_id":"polarity-1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["region_id"], "polarity-1");
+        assert_eq!(report["inputs"]["mirrored"], mirrored);
+        assert_eq!(report["expected_mark"], mark);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
