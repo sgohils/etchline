@@ -81,6 +81,32 @@ impl ServiceFixture {
         !self.symptom_trees.is_empty()
     }
 
+    pub(crate) fn measurement_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let callout = self
+            .measurement_callouts
+            .get(name)
+            .ok_or_else(|| format!("unknown service measurement callout {name:?}"))?;
+        let expected = i64::from(callout.expected_mv);
+        let tolerance = i64::from(callout.tolerance_mv);
+        let location = |endpoint: &str| -> Result<crate::model::Point> {
+            let pad = board.pad(endpoint)?;
+            Ok(std::array::from_fn(|axis| {
+                i32::midpoint(pad.a[axis], pad.b[axis])
+            }))
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"callout_id":name,"inputs":callout,
+            "test_position_um":location(&callout.test_pad)?,
+            "reference_position_um":location(&callout.reference_pad)?,
+            "expected_range_mv":[expected - tolerance,expected + tolerance],"outcome":"callout_resolved",
+        }))
+    }
+
     pub(crate) fn has_measurement_callouts(&self) -> bool {
         !self.measurement_callouts.is_empty()
     }

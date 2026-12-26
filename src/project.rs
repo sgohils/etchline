@@ -5991,6 +5991,18 @@ impl Project {
             .field_replaceable_report(revision, name)
     }
 
+    /// Locate the signal and reference pads for a recorded voltage expectation.
+    pub fn service_measurement_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .service_fixture
+            .measurement_report(board, revision, name)
+    }
+
     /// Resolve authored symptom routes and identify shared diagnostic steps.
     pub fn service_symptom_tree_report(
         &self,
@@ -26892,6 +26904,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn test_pad_callout_shows_expected_voltage_and_reference() {
+        let report = service_measurement_project(3300)
+            .service_measurement_report(1, "power-reading")
+            .unwrap();
+        assert_eq!(report["inputs"]["test_pad"], "P1.POS");
+        assert_eq!(report["inputs"]["reference_pad"], "P1.GND");
+        assert_eq!(report["inputs"]["expected_mv"], 3300);
+        assert_eq!(report["test_position_um"], serde_json::json!([4000, 4000]));
+        assert_eq!(
+            report["reference_position_um"],
+            serde_json::json!([4000, 6540])
+        );
+        assert_eq!(report["expected_range_mv"], serde_json::json!([3150, 3450]));
     }
 
     #[test]
