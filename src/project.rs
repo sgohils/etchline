@@ -290,6 +290,7 @@ const FAILURE_ATTACHMENT_FORMAT: u32 = 268;
 const FAILURE_ROOT_CAUSE_FORMAT: u32 = 269;
 const FAILURE_CLOSURE_FORMAT: u32 = 270;
 const RELIABILITY_COHORT_FORMAT: u32 = 271;
+const RELIABILITY_EXPOSURE_FORMAT: u32 = 272;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -616,6 +617,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FAILURE_ROOT_CAUSE_FORMAT
             | FAILURE_CLOSURE_FORMAT
             | RELIABILITY_COHORT_FORMAT
+            | RELIABILITY_EXPOSURE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -638,7 +640,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 269] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 270] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1072,6 +1074,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 269] {
             FAILURE_INCIDENT_FORMAT,
             "failure_incident_intake",
             board.failure_fixture.has_incidents(),
+        ),
+        (
+            RELIABILITY_EXPOSURE_FORMAT,
+            "reliability_cycle_exposures",
+            board.reliability_fixture.has_cycle_exposures(),
         ),
         (
             RELIABILITY_COHORT_FORMAT,
@@ -8613,6 +8620,7 @@ impl Project {
                 | FAILURE_ROOT_CAUSE_FORMAT
                 | FAILURE_CLOSURE_FORMAT
                 | RELIABILITY_COHORT_FORMAT
+                | RELIABILITY_EXPOSURE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8912,6 +8920,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < RELIABILITY_EXPOSURE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_cycle_exposures())
+        {
+            return Err("reliability cycle exposure requires Etchline project format 272".into());
         }
         if project.format < RELIABILITY_COHORT_FORMAT
             && project
@@ -28124,6 +28140,44 @@ mod tests {
         assert_eq!(report["active_units"], serde_json::json!(["unit-a"]));
         assert_eq!(report["active_count"], 1);
         assert_eq!(report["outcome"], "population_resolved");
+    }
+
+    fn reliability_exposure_input(status: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_reliability_cycle_exposure","id":"run-a","exposure":{
+            "cohort_id":"cohort-1","unit_id":"unit-a","cycles":{"cycle-1":"completed","cycle-2":status},
+        }})
+    }
+
+    fn reliability_exposure_project(status: &str) -> Project {
+        let mut project = cohort_project(&[]);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(reliability_exposure_input(status))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn reliability_cycle_exposure_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-cycle-exposure-{}.etch",
+            std::process::id()
+        ));
+        let project = reliability_exposure_project("interrupted");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RELIABILITY_EXPOSURE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().reliability_fixture).unwrap();
+        assert_eq!(
+            inputs["cycle_exposures"]["run-a"],
+            reliability_exposure_input("interrupted")["exposure"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

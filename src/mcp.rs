@@ -906,6 +906,15 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","root_cause"]),
+        edit("set_reliability_cycle_exposure",json!({
+            "id":name,"exposure":{"type":"object","additionalProperties":false,
+                "required":["cohort_id","unit_id","cycles"],"properties":{
+                    "cohort_id":name,"unit_id":name,
+                    "cycles":{"type":"object","minProperties":1,"maxProperties":1024,
+                        "additionalProperties":{"enum":["completed","interrupted"]}}
+                }
+            }
+        }), &["id","exposure"]),
         edit("set_sample_cohort",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["units","withdrawn"],"properties":{

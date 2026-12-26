@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ReliabilityFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cohorts: BTreeMap<String, SampleCohort>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    cycle_exposures: BTreeMap<String, CycleExposure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,7 @@ impl SampleCohort {
 
 impl ReliabilityFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_cohorts()
+        !self.has_cohorts() && !self.has_cycle_exposures()
     }
 
     pub(crate) fn cohort_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -53,7 +55,15 @@ impl ReliabilityFixture {
         !self.cohorts.is_empty()
     }
 
+    pub(crate) fn has_cycle_exposures(&self) -> bool {
+        !self.cycle_exposures.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, exposure) in &self.cycle_exposures {
+            id(name)?;
+            exposure.validate(self)?;
+        }
         for (name, record) in &self.cohorts {
             id(name)?;
             record.validate()?;
@@ -78,6 +88,64 @@ impl SetSampleCohort {
             .reliability_fixture
             .cohorts
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CycleStatus {
+    Completed,
+    Interrupted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CycleExposure {
+    cohort_id: String,
+    unit_id: String,
+    cycles: BTreeMap<String, CycleStatus>,
+}
+
+impl CycleExposure {
+    fn validate(&self, fixture: &ReliabilityFixture) -> Result<()> {
+        let cohort = fixture
+            .cohorts
+            .get(&self.cohort_id)
+            .ok_or_else(|| format!("unknown cycle exposure cohort {:?}", self.cohort_id))?;
+        if !cohort.units.contains(&self.unit_id) {
+            return Err(format!(
+                "cycle exposure unit {:?} is outside the cohort",
+                self.unit_id
+            )
+            .into());
+        }
+        if !(1..=1024).contains(&self.cycles.len()) {
+            return Err("cycle exposure requires 1 to 1024 recorded attempts".into());
+        }
+        for name in self.cycles.keys() {
+            id(name)?;
+        }
+        Ok(())
+    }
+}
+
+/// Record completed and interrupted cycle attempts by cohort, sample and cycle ID.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityCycleExposure {
+    id: String,
+    exposure: CycleExposure,
+}
+
+impl SetReliabilityCycleExposure {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.exposure.validate(&board.reliability_fixture)?;
+        board
+            .reliability_fixture
+            .cycle_exposures
+            .insert(self.id, self.exposure);
         Ok(())
     }
 }
