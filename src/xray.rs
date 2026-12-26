@@ -1,0 +1,76 @@
+//! Board-local X-ray inspection study inputs.
+
+use crate::model::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct XrayFixture {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    joint_inventories: BTreeMap<String, HiddenJointInventory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct HiddenJointInventory {
+    package: String,
+    package_type: String,
+    declared_balls: u32,
+    visible_balls: u32,
+}
+
+impl HiddenJointInventory {
+    fn validate(&self) -> Result<()> {
+        id(&self.package)?;
+        match self.package_type.as_str() {
+            "bga" | "qfn" | "lga" | "pop" => {}
+            _ => return Err("unknown hidden joint package type".into()),
+        }
+        if !(1..=10_000).contains(&self.declared_balls) {
+            return Err("declared joint count must be 1 to 10000".into());
+        }
+        if self.visible_balls > self.declared_balls {
+            return Err("visible joint count must not exceed declared joints".into());
+        }
+        Ok(())
+    }
+}
+
+impl XrayFixture {
+    pub(crate) fn is_empty(&self) -> bool {
+        !self.has_joint_inventories()
+    }
+
+    pub(crate) fn has_joint_inventories(&self) -> bool {
+        !self.joint_inventories.is_empty()
+    }
+
+    pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, record) in &self.joint_inventories {
+            id(name)?;
+            record.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Record a package's declared and visible joints for X-ray inspection.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHiddenJointInventory {
+    id: String,
+    record: HiddenJointInventory,
+}
+
+impl SetHiddenJointInventory {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .xray_fixture
+            .joint_inventories
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

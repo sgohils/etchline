@@ -254,6 +254,7 @@ const AOI_POLARITY_FORMAT: u32 = 232;
 const AOI_OCCLUSION_FORMAT: u32 = 233;
 const AOI_DEFECT_FORMAT: u32 = 234;
 const AOI_FALSE_POSITIVE_FORMAT: u32 = 235;
+const XRAY_JOINT_FORMAT: u32 = 236;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -544,6 +545,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | AOI_OCCLUSION_FORMAT
             | AOI_DEFECT_FORMAT
             | AOI_FALSE_POSITIVE_FORMAT
+            | XRAY_JOINT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -566,7 +568,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 233] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 234] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -825,6 +827,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 233] {
             AOI_FALSE_POSITIVE_FORMAT,
             "aoi_false_positive_dispositions",
             board.aoi_fixture.has_false_positives(),
+        ),
+        (
+            XRAY_JOINT_FORMAT,
+            "xray_hidden_joint_inventories",
+            board.xray_fixture.has_joint_inventories(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7058,6 +7065,7 @@ impl Project {
         board.printing_fixture.validate(&board)?;
         board.reflow_fixture.validate(&board)?;
         board.aoi_fixture.validate(&board)?;
+        board.xray_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7592,6 +7600,7 @@ impl Project {
                 | AOI_OCCLUSION_FORMAT
                 | AOI_DEFECT_FORMAT
                 | AOI_FALSE_POSITIVE_FORMAT
+                | XRAY_JOINT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7883,6 +7892,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < XRAY_JOINT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.xray_fixture.has_joint_inventories())
+        {
+            return Err("xray hidden joint inventories require Etchline project format 236".into());
         }
         if project.format < AOI_FALSE_POSITIVE_FORMAT
             && project
@@ -9689,6 +9706,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.printing_fixture.validate(board)?;
     board.reflow_fixture.validate(board)?;
     board.aoi_fixture.validate(board)?;
+    board.xray_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -23713,6 +23731,45 @@ mod tests {
         assert_eq!(
             inputs["false_positives"]["disposition-1"]["current_footprint_revision"],
             2
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn joint_input(declared_balls: u32, visible_balls: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_hidden_joint_inventory","id":"joints-1","record":{
+            "package":"U1","package_type":"bga","declared_balls":declared_balls,
+            "visible_balls":visible_balls,
+        }})
+    }
+
+    fn joint_project(declared_balls: u32, visible_balls: u32) -> Project {
+        let input = joint_input(declared_balls, visible_balls);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn joint_inventory_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-joint-inventory-{}.etch",
+            std::process::id()
+        ));
+        let input = joint_input(16, 4);
+        let project = joint_project(16, 4);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, XRAY_JOINT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().xray_fixture).unwrap();
+        assert_eq!(inputs["joint_inventories"]["joints-1"], input["record"]);
+        assert_eq!(inputs["joint_inventories"]["joints-1"]["package"], "U1");
+        assert_eq!(
+            inputs["joint_inventories"]["joints-1"]["declared_balls"],
+            16
         );
         fs::remove_file(path).unwrap();
     }

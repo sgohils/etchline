@@ -64,3 +64,4 @@ pub mod viewer;
 mod visual;
 pub mod waveform;
 pub mod workspace;
+pub mod xray;

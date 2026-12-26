@@ -1486,6 +1486,8 @@ pub struct Board {
     pub reflow_fixture: crate::reflow::ReflowFixture,
     #[serde(default, skip_serializing_if = "crate::aoi::AoiFixture::is_empty")]
     pub aoi_fixture: crate::aoi::AoiFixture,
+    #[serde(default, skip_serializing_if = "crate::xray::XrayFixture::is_empty")]
+    pub xray_fixture: crate::xray::XrayFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2252,6 +2254,7 @@ pub enum Edit {
     SetOcclusionMask(crate::aoi::SetOcclusionMask),
     SetInspectionDefectImport(crate::aoi::SetInspectionDefectImport),
     SetFalsePositiveDisposition(crate::aoi::SetFalsePositiveDisposition),
+    SetHiddenJointInventory(crate::xray::SetHiddenJointInventory),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2951,6 +2954,7 @@ pub(crate) fn edit_with_report(
         Edit::SetOcclusionMask(record) => record.put(board)?,
         Edit::SetInspectionDefectImport(record) => record.put(board)?,
         Edit::SetFalsePositiveDisposition(record) => record.put(board)?,
+        Edit::SetHiddenJointInventory(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

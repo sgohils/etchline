@@ -845,6 +845,17 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_hidden_joint_inventory",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["package","package_type","declared_balls","visible_balls"],
+                "properties":{
+                    "package":name,
+                    "package_type":{"enum":["bga","qfn","lga","pop"]},
+                    "declared_balls":{"type":"integer","minimum":1,"maximum":10000},
+                    "visible_balls":{"type":"integer","minimum":0,"maximum":10000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_false_positive_disposition",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["waiver","footprint_revision","current_footprint_revision"],
