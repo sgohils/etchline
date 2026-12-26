@@ -13867,3 +13867,30 @@ fn cli_revision_argument_diagnostics_distinguish_negative_and_overflow() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn machine_readable_native_inspection_names_missing_project_input() {
+    use serde_json::Value;
+    use std::process::Command;
+    let dir = cli_path_workspace();
+    let path = dir.join("missing board.etch");
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args(["--json-errors", "inspect"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["code"], "project_not_found");
+    assert_eq!(error["field"], "project");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("missing board.etch")
+    );
+    assert!(!path.exists());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    std::fs::remove_dir_all(dir).unwrap();
+}

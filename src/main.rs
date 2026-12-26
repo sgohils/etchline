@@ -77,7 +77,7 @@ fn main() {
         [flag, rest @ ..] if flag == "--json-errors" => (rest, true),
         args => (args, false),
     };
-    if let Err(error) = dispatch(arguments, io::stdout().lock()) {
+    if let Err(error) = dispatch(arguments, io::stdout().lock(), json_errors) {
         let mut stderr = io::stderr().lock();
         if error
             .downcast_ref::<io::Error>()
@@ -281,7 +281,7 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
     }
 }
 
-fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
+fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -> Result<()> {
     match arguments {
         [flag, shell] if flag == "--completion" => {
             return cli_completion::write_script(text_argument(1, shell)?, output);
@@ -520,6 +520,22 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         )?;
         writeln!(output, "{report}")?;
         return Ok(());
+    }
+    if json_errors
+        && (matches!(args, ["inspect", _] | ["inspect", _, "--verify"])
+            || matches!(args, ["inspect", _, revision, ..] if revision.parse::<u64>().is_ok()))
+    {
+        let path = std::path::Path::new(&native[1]);
+        if let Err(error) = std::fs::metadata(path)
+            && error.kind() == io::ErrorKind::NotFound
+        {
+            return Err(CallError::new(
+                "project_not_found",
+                format!("Project input {} was not found.", path.display()),
+            )
+            .at("project")
+            .into());
+        }
     }
     if let ["inspect", _, "--verify"] = args {
         let engine = Engine::new(&native[1], artifact_directory.or(descriptor_artifacts))
