@@ -1650,3 +1650,45 @@ with ZipFile("lots-evidence.zip") as evidence:
     assert json.loads(evidence.read("lots-outcome.json")) == report
 PYTHON
 ```
+
+## Export evidence for a projected shortage
+
+A shortage projection compares delivery arrival days with job due days.
+A delivery that arrives after an earlier job's due day leaves that job
+short even when later jobs receive the delivery. Archived evidence keeps
+the input revision and recorded projection.
+
+```sh etchline-verify
+cat > shortage.json <<'JSON'
+[
+  {"op":"set_shortage_dates","id":"shortage-1","record":{
+    "item":"part-a","on_hand":0,
+    "deliveries":[{"delivery":"delivery-1","arrival_day":5,"quantity":10}],
+    "jobs":[
+      {"job":"job-a","due_day":3,"quantity":5},
+      {"job":"job-b","due_day":6,"quantity":5}
+    ]
+  }}
+]
+JSON
+etchline apply shortage.etch 0 shortage.json
+etchline tx shortage.etch shortage-dates 1 shortage-1 inventory-evidence.zip > shortage-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("shortage-report.json").read_text())
+assert report["shortage_id"] == "shortage-1"
+assert report["item"] == "part-a"
+assert report["short_jobs"] == ["job-a"]
+assert report["shortfall_units"] == 5
+assert report["outcome"] == "shortage_projected"
+assert report["schedule"][0]["due_day"] == 3
+assert report["schedule"][0]["fulfilled_units"] == 0
+assert report["schedule"][1]["fulfilled_units"] == 5
+with ZipFile("inventory-evidence.zip") as evidence:
+    assert json.loads(evidence.read("inventory-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("inventory-outcome.json")) == report
+PYTHON
+```
