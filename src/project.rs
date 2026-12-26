@@ -30298,6 +30298,17 @@ mod tests {
     }
 
     #[test]
+    fn pilot_lot_review_bytes_ignore_independent_input_order() {
+        let ids = ["pilot-a", "pilot-b"];
+        let review = |ids: &[&str]| {
+            let report = pilot_lot_project(ids).pilot_lot_review(1).unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(&ids), review(&[ids[1], ids[0]]));
+    }
+
+    #[test]
     fn disclosure_profile_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-supplier-quote-{}.etch",
