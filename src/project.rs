@@ -5605,6 +5605,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve a supplier lot identity and its supplier-scoped key.
+    pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .supplier_lot_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24345,6 +24352,37 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn identical_lot_codes_from_different_suppliers_remain_distinct() {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (id, supplier) in [("lot-1", "supplier-a"), ("lot-2", "supplier-b")] {
+                    let input = serde_json::json!({
+                        "op":"set_supplier_lot_identity","id":id,"record":{
+                            "supplier":supplier,"lot_code":"lot-code-x","received_units":500,
+                        }
+                    });
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let first = project.supplier_lot_report(1, "lot-1").unwrap();
+        let second = project.supplier_lot_report(1, "lot-2").unwrap();
+        assert_eq!(first["lot_id"], "lot-1");
+        assert_eq!(second["lot_id"], "lot-2");
+        assert_eq!(first["lot_code"], "lot-code-x");
+        assert_eq!(second["lot_code"], "lot-code-x");
+        assert_eq!(first["supplier"], "supplier-a");
+        assert_eq!(second["supplier"], "supplier-b");
+        assert_eq!(first["identity_key"], "supplier-a:lot-code-x");
+        assert_eq!(second["identity_key"], "supplier-b:lot-code-x");
+        assert_ne!(first["identity_key"], second["identity_key"]);
+        assert_eq!(first["outcome"], "supplier_lot_identified");
+        assert_eq!(second["outcome"], "supplier_lot_identified");
     }
 
     #[test]

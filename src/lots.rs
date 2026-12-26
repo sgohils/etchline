@@ -28,11 +28,32 @@ impl SupplierLotIdentity {
         }
         Ok(())
     }
+
+    fn identity_key(&self) -> String {
+        format!("{}:{}", self.supplier, self.lot_code)
+    }
 }
 
 impl LotsFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_supplier_lots()
+    }
+
+    pub(crate) fn supplier_lot_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .supplier_lots
+            .get(name)
+            .ok_or_else(|| format!("unknown supplier lot identity {name:?}"))?;
+        Ok(serde_json::json!({
+            "revision":revision,"lot_id":name,"inputs":record,
+            "supplier":record.supplier,"lot_code":record.lot_code,
+            "received_units":record.received_units,
+            "identity_key":record.identity_key(),"outcome":"supplier_lot_identified",
+        }))
     }
 
     pub(crate) fn has_supplier_lots(&self) -> bool {
