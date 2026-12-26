@@ -6427,6 +6427,12 @@ impl Project {
         board.lifecycle.controller_report(board, revision, name)
     }
 
+    /// Estimate regulator loss and battery runtime for a recorded redesign.
+    pub fn power_redesign_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.lifecycle.power_redesign_report(board, revision, name)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -29986,6 +29992,31 @@ mod tests {
             power_redesign_input("original", 800000)["power_redesigns"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    fn update_power_redesign(project: &mut Project) {
+        project
+            .apply(project.head(), |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(power_redesign_input("replacement", 1_000_000))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn replacement_regulator_updates_loss_and_runtime_together() {
+        let mut project = power_redesign_project();
+        update_power_redesign(&mut project);
+        let old = project.power_redesign_report(1, "main-power").unwrap();
+        let new = project.power_redesign_report(2, "main-power").unwrap();
+        assert_eq!(old["loss_uw"], 200_000);
+        assert_eq!(new["loss_uw"], 0);
+        assert_eq!(old["runtime_ms"], 14_400_000);
+        assert_eq!(new["runtime_ms"], 18_000_000);
+        assert_eq!(new["battery_id"], old["battery_id"]);
     }
 
     #[test]

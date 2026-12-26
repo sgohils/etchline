@@ -69,6 +69,34 @@ impl LifecycleRehearsals {
         !self.power_redesigns.is_empty()
     }
 
+    pub(crate) fn power_redesign_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .power_redesigns
+            .get(name)
+            .ok_or_else(|| format!("unknown power redesign rehearsal {name:?}"))?;
+        let capacity = board
+            .battery_estimates
+            .capacity_report(revision, &record.battery_id)?;
+        let energy = capacity["derated"]["available_energy_uwh"]
+            .as_u64()
+            .ok_or("battery capacity report is missing available energy")?;
+        let load_uw = u64::from(record.load_mw) * 1000;
+        let input_uw = (load_uw * 1_000_000).div_ceil(u64::from(record.efficiency_ppm));
+        let runtime_ms = u64::try_from(u128::from(energy) * 3_600_000 / u128::from(input_uw))?;
+        Ok(serde_json::json!({
+            "revision":revision,"rehearsal_id":name,"owner_id":record.owner_id,
+            "regulator_id":record.regulator_id,"battery_id":record.battery_id,
+            "load_uw":load_uw,"efficiency_ppm":record.efficiency_ppm,"available_energy_uwh":energy,
+            "input_uw":input_uw,"loss_uw":input_uw-load_uw,"runtime_ms":runtime_ms,
+            "outcome":"estimated",
+        }))
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.power_redesigns {
             id(name)?;
