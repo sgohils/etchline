@@ -14235,3 +14235,47 @@ fn cli_json_inspection_matches_between_file_and_stdin_requests() {
     assert_eq!(piped["rows"][0]["reference"], "R1");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn export_plan_roles_and_names_are_stable_after_independent_placement_reordering() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+    let dir = cli_path_workspace();
+    let left = dir.join("left.etch");
+    let right = dir.join("right.etch");
+    let first = json!({"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"});
+    let second = json!({"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[14,7],"rotation":90,"side":"top"});
+    let apply = |path: &std::path::Path, edits| {
+        let engine = Engine::new(path, None);
+        let result = engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        assert_eq!(result["revision"], 1);
+    };
+    apply(&left, [first.clone(), second.clone()]);
+    apply(&right, [second, first]);
+    let plan = |path: &std::path::Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("export")
+            .arg(path)
+            .args(["1", "--plan", "svg,schematic"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let a = plan(&left);
+    let b = plan(&right);
+    assert_eq!(a, b);
+    assert_eq!(
+        a["members"],
+        json!([
+            {"role":"svg","filename":"board-r1.svg"},{"role":"schematic","filename":"schematic-r1.svg"}
+        ])
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
