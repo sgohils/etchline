@@ -1527,6 +1527,11 @@ pub struct Board {
     pub project_search: crate::project_search::ProjectSearch,
     #[serde(
         default,
+        skip_serializing_if = "crate::lifecycle::LifecycleRehearsals::is_empty"
+    )]
+    pub lifecycle: crate::lifecycle::LifecycleRehearsals,
+    #[serde(
+        default,
         skip_serializing_if = "crate::review_bundle::ReviewBundle::is_empty"
     )]
     pub review_bundle: crate::review_bundle::ReviewBundle,
@@ -2333,6 +2338,7 @@ pub enum Edit {
     SetResistanceQuery(crate::project_search::SetResistanceQuery),
     SetSearchProvenance(crate::project_search::SetSearchProvenance),
     SetDisclosureProfile(crate::review_bundle::SetDisclosureProfile),
+    SetControllerChangeRehearsal(crate::lifecycle::SetControllerChangeRehearsal),
     SetReviewPseudonyms(crate::review_bundle::SetReviewPseudonyms),
     SetDisclosureAudit(crate::review_bundle::SetDisclosureAudit),
     SetAttachmentRedaction(crate::review_bundle::SetAttachmentRedaction),
@@ -3083,6 +3089,7 @@ pub(crate) fn edit_with_report(
         Edit::SetResistanceQuery(query) => query.put(board)?,
         Edit::SetSearchProvenance(provenance) => provenance.put(board)?,
         Edit::SetDisclosureProfile(record) => record.put(board)?,
+        Edit::SetControllerChangeRehearsal(record) => record.put(board)?,
         Edit::SetReviewPseudonyms(map) => map.put(board)?,
         Edit::SetDisclosureAudit(audit) => audit.put(board)?,
         Edit::SetAttachmentRedaction(redaction) => redaction.put(board)?,

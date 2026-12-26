@@ -303,6 +303,7 @@ const REVIEW_PSEUDONYM_FORMAT: u32 = 282;
 const REVIEW_REDACTION_FORMAT: u32 = 283;
 const REVIEW_RETURN_MAP_FORMAT: u32 = 284;
 const REVIEW_AUDIT_FORMAT: u32 = 285;
+const LIFECYCLE_CONTROLLER_FORMAT: u32 = 286;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -644,6 +645,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REVIEW_REDACTION_FORMAT
             | REVIEW_RETURN_MAP_FORMAT
             | REVIEW_AUDIT_FORMAT
+            | LIFECYCLE_CONTROLLER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -666,7 +668,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 283] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 284] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1150,6 +1152,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 283] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            LIFECYCLE_CONTROLLER_FORMAT,
+            "lifecycle_controller_changes",
+            board.lifecycle.has_controller_changes(),
         ),
         (
             REVIEW_AUDIT_FORMAT,
@@ -8470,6 +8477,7 @@ impl Project {
         board.reliability_fixture.validate_campaign_comparisons()?;
         board.reliability_fixture.validate(&board)?;
         board.project_search.validate(&board)?;
+        board.lifecycle.validate()?;
         board.review_bundle.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
@@ -9055,6 +9063,7 @@ impl Project {
                 | REVIEW_REDACTION_FORMAT
                 | REVIEW_RETURN_MAP_FORMAT
                 | REVIEW_AUDIT_FORMAT
+                | LIFECYCLE_CONTROLLER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9354,6 +9363,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < LIFECYCLE_CONTROLLER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lifecycle.has_controller_changes())
+        {
+            return Err("lifecycle_controller_changes requires Etchline project format 286".into());
         }
         if project.format < REVIEW_AUDIT_FORMAT
             && project
@@ -11576,6 +11593,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.reliability_fixture.validate_campaign_comparisons()?;
     board.reliability_fixture.validate(board)?;
     board.project_search.validate(board)?;
+    board.lifecycle.validate()?;
     board.review_bundle.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
@@ -29830,6 +29848,49 @@ mod tests {
         assert_eq!(
             inputs["disclosure_audits"]["preflight"],
             disclosure_audit_input(&members)["audit"]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn controller_rehearsal_input(pins: [&str; 2]) -> serde_json::Value {
+        serde_json::json!({"op":"set_controller_change_rehearsal","id":"swap","controller_changes":{
+            "owner_id":"controller","firmware_map_id":"gpio","fixture_map_id":"production-probes",
+            "signals":["READY","RESET"],"fixture_pins":pins,
+        }})
+    }
+
+    fn controller_rehearsal_project() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    serde_json::json!({"op":"set_firmware_gpio_map","id":"gpio","map":{
+                        "device":"controller","signals":{"READY":"P1","RESET":"P2"},
+                    }}),
+                    controller_rehearsal_input(["FP1", "FP2"]),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn controller_rehearsal_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-controller-rehearsal-{}.etch",
+            std::process::id()
+        ));
+        let project = controller_rehearsal_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LIFECYCLE_CONTROLLER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lifecycle).unwrap();
+        assert_eq!(
+            inputs["controller_changes"]["swap"],
+            controller_rehearsal_input(["FP1", "FP2"])["controller_changes"]
         );
         fs::remove_file(path).unwrap();
     }

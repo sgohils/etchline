@@ -29,6 +29,7 @@ pub mod inventory;
 mod kicad_export;
 pub mod land;
 pub mod library;
+pub mod lifecycle;
 pub mod line;
 pub mod lots;
 pub mod mcp;

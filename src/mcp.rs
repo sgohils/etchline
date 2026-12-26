@@ -974,6 +974,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","audit"]),
+        edit("set_controller_change_rehearsal",json!({
+            "id":name,"controller_changes":{"type":"object","additionalProperties":false,
+                "required":["owner_id","firmware_map_id","fixture_map_id","signals","fixture_pins"],"properties":{"owner_id":name,"firmware_map_id":name,"fixture_map_id":name,
+        "signals":{"type":"array","minItems":2,"maxItems":2,"items":name},
+        "fixture_pins":{"type":"array","minItems":2,"maxItems":2,"items":name}}
+            }
+        }), &["id","controller_changes"]),
         edit("set_review_pseudonyms",json!({
             "id":name,"map":{"type":"object","additionalProperties":false,
                 "required":["profile_id","aliases"],"properties":{
