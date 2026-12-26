@@ -6317,6 +6317,13 @@ impl Project {
             .campaign_comparison_report(revision, name)
     }
 
+    /// Compare resistance values after exact integer conversion to milliohms.
+    pub fn resistance_query_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .project_search
+            .resistance_report(revision, name)
+    }
+
     /// Find a reference across the explicitly supplied project and board scopes.
     pub fn reference_index_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -28756,6 +28763,17 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn one_kiloohm_matches_a_thousand_ohms() {
+        let project = resistance_query_project(1);
+        let report = project.resistance_query_report(1, "pullup").unwrap();
+        assert_eq!(report["expected_milliohms"], 1000000);
+        assert_eq!(
+            report["hits"],
+            serde_json::json!([{"reference":"R1","property":{"value":1000,"unit":"ohm"}}])
+        );
     }
 
     #[test]

@@ -79,6 +79,32 @@ impl ProjectSearch {
         !self.indexes.is_empty()
     }
 
+    pub(crate) fn resistance_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let query = self
+            .resistance_queries
+            .get(name)
+            .ok_or_else(|| format!("unknown resistance query {name:?}"))?;
+        let milliohms = |reading: Resistance| {
+            u64::from(reading.value)
+                * match reading.unit {
+                    ResistanceUnit::Milliohm => 1,
+                    ResistanceUnit::Ohm => 1000,
+                    ResistanceUnit::Kiloohm => 1000000,
+                }
+        };
+        let expected = milliohms(query.expected);
+        let hits: Vec<_> = query
+            .candidates
+            .iter()
+            .filter(|(_, reading)| milliohms(**reading) == expected)
+            .map(|(id, reading)| serde_json::json!({"reference":id,"property":reading}))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"query_id":name,"inputs":query,"expected_milliohms":expected,
+            "hits":hits,"outcome":"search_resolved",
+        }))
+    }
+
     pub(crate) fn has_resistance_queries(&self) -> bool {
         !self.resistance_queries.is_empty()
     }
