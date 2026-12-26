@@ -105,3 +105,12 @@ class ProgressTests(unittest.TestCase):
         self.receipts([2001, 2002, 2003])
         rows = roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
         roadmap_audit.require_receipt_tip(self.root, rows)
+
+    def test_next_item_skips_an_unrelated_intervening_fix(self):
+        self.receipts([2001])
+        git(self.root, "commit", "--allow-empty", "-qm", "fix(router): preserve unrelated traces")
+        before = self.ledger.read_bytes()
+        result = roadmap_audit.next_item(self.root, self.plan, self.ledger, self.base)
+        self.assertEqual(result["next_item"], 2002)
+        self.assertEqual(result["verified_count"], 1)
+        self.assertEqual(self.ledger.read_bytes(), before)
