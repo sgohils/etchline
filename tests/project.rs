@@ -12342,6 +12342,39 @@ fn inspect_field_replaceable_unit(path: &std::path::Path) -> serde_json::Value {
 }
 
 #[test]
+fn cli_field_replaceable_units_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let single = workspace.join("single.etch");
+    let sealed = workspace.join("sealed.etch");
+    let make = |path: &std::path::Path, components: &[&str], sealed: bool| {
+        with_project(path,true,|project| project.apply(0,|board| {
+            for (index,name) in components.iter().enumerate() {
+                edit(board,serde_json::from_value(serde_json::json!({"op":"place","id":name,
+                    "part":"R-0805","library_revision":1,"at":[4 + index as i64 * 4,4],
+                    "rotation":0,"side":"top"}))?,etchline::parts::get)?;
+            }
+            edit(board,serde_json::from_value(serde_json::json!({"op":"set_field_replaceable_unit",
+                "id":"display-module","unit":{"owner_id":"assembly-main","component_ids":components,"sealed":sealed}}))?,etchline::parts::get)
+        })).unwrap();
+    };
+    make(&single, &["U1"], false);
+    make(&sealed, &["U1", "R1"], true);
+    let first = inspect_field_replaceable_unit(&single);
+    let second = inspect_field_replaceable_unit(&sealed);
+    assert_eq!(first["unit_id"], second["unit_id"]);
+    assert_eq!(first["owner_id"], second["owner_id"]);
+    assert_eq!(first["source_component_ids"], serde_json::json!(["U1"]));
+    assert_eq!(first["outcome"], "components_serviceable_individually");
+    assert_eq!(
+        second["source_component_ids"],
+        serde_json::json!(["R1", "U1"])
+    );
+    assert_eq!(second["outcome"], "sealed_as_one_unit");
+    assert_eq!(inspect_field_replaceable_unit(&single), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn cli_field_replaceable_unit_reports_fixture_sources_and_outcome() {
     let workspace = cli_path_workspace();
     let path = workspace.join("service.etch");
