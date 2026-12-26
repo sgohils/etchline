@@ -1885,3 +1885,54 @@ assert report["exposure_equal"] is False
 assert report["outcome"] == "campaigns_compared"
 PYTHON
 ```
+
+
+## Preserve local search provenance
+
+Saved search provenance records every query field, its source revision, and
+owner IDs. A result is checked against the source revision in the same local
+project. The ZIP carries the input revision and outcome so it can be moved and
+reviewed in a fresh workspace without accessing a catalog or network.
+
+```sh etchline-verify
+cat > search.json <<'JSON'
+[
+  {"op":"set_resistance_query","id":"pullup","query":{
+    "expected":{"value":1,"unit":"kiloohm"},
+    "candidates":{"R1":{"value":1000,"unit":"ohm"},"R2":{"value":2000000,"unit":"milliohm"}}
+  }},
+  {"op":"set_search_provenance","id":"saved-search","provenance":{
+    "source_revision":1,"owner_ids":["owner-a","owner-b"],"query_id":"pullup",
+    "query":{"expected":{"value":1,"unit":"kiloohm"},"candidates":{"R1":{"value":1000,"unit":"ohm"},"R2":{"value":2000000,"unit":"milliohm"}}}
+  }}
+]
+JSON
+etchline apply local.etch 0 search.json
+cat > changed-query.json <<'JSON'
+[
+  {"op":"set_resistance_query","id":"pullup","query":{
+    "expected":{"value":2,"unit":"kiloohm"},
+    "candidates":{"R1":{"value":1000,"unit":"ohm"},"R2":{"value":2000000,"unit":"milliohm"}}
+  }}
+]
+JSON
+etchline apply local.etch 1 changed-query.json
+etchline tx local.etch search-provenance-archive 2 saved-search search.zip > search-result.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+result = json.loads(Path("search-result.json").read_text())
+assert result["source_revision"] == 1
+assert result["outcome"] == "stale_source_revision"
+assert result["stale"] is True
+with ZipFile("search.zip") as archive:
+    inputs = json.loads(archive.read("search-input.json"))
+    outcome = json.loads(archive.read("search-outcome.json"))
+assert inputs["input_revision"] == 2
+assert inputs["owner_ids"] == ["owner-a", "owner-b"]
+assert inputs["query"]["expected"] == {"value": 1, "unit": "kiloohm"}
+assert outcome == result
+PYTHON
+```
