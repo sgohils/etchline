@@ -1525,6 +1525,11 @@ pub struct Board {
         skip_serializing_if = "crate::project_search::ProjectSearch::is_empty"
     )]
     pub project_search: crate::project_search::ProjectSearch,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::review_bundle::ReviewBundle::is_empty"
+    )]
+    pub review_bundle: crate::review_bundle::ReviewBundle,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2327,6 +2332,7 @@ pub enum Edit {
     SetReferenceIndex(crate::project_search::SetReferenceIndex),
     SetResistanceQuery(crate::project_search::SetResistanceQuery),
     SetSearchProvenance(crate::project_search::SetSearchProvenance),
+    SetDisclosureProfile(crate::review_bundle::SetDisclosureProfile),
     SetSearchConnectivity(crate::project_search::SetSearchConnectivity),
     SetSavedReferenceQuery(crate::project_search::SetSavedReferenceQuery),
     SetSampleCohort(crate::reliability::SetSampleCohort),
@@ -3072,6 +3078,7 @@ pub(crate) fn edit_with_report(
         Edit::SetReferenceIndex(record) => record.put(board)?,
         Edit::SetResistanceQuery(query) => query.put(board)?,
         Edit::SetSearchProvenance(provenance) => provenance.put(board)?,
+        Edit::SetDisclosureProfile(record) => record.put(board)?,
         Edit::SetSearchConnectivity(query) => query.put(board)?,
         Edit::SetSavedReferenceQuery(query) => query.put(board)?,
         Edit::SetSampleCohort(record) => record.put(board)?,

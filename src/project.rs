@@ -298,6 +298,7 @@ const SEARCH_REFERENCE_INDEX_FORMAT: u32 = 276;
 const SEARCH_RESISTANCE_FORMAT: u32 = 277;
 const SEARCH_CONNECTIVITY_FORMAT: u32 = 278;
 const SEARCH_PROVENANCE_FORMAT: u32 = 280;
+const REVIEW_DISCLOSURE_FORMAT: u32 = 281;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
@@ -634,6 +635,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SEARCH_CONNECTIVITY_FORMAT
             | SEARCH_PARAMETERS_FORMAT
             | SEARCH_PROVENANCE_FORMAT
+            | REVIEW_DISCLOSURE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -656,7 +658,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 278] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 279] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1140,6 +1142,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 278] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REVIEW_DISCLOSURE_FORMAT,
+            "review_disclosure_profiles",
+            board.review_bundle.has_profiles(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -8328,6 +8335,7 @@ impl Project {
         board.reliability_fixture.validate_campaign_comparisons()?;
         board.reliability_fixture.validate(&board)?;
         board.project_search.validate(&board)?;
+        board.review_bundle.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -8907,6 +8915,7 @@ impl Project {
                 | SEARCH_CONNECTIVITY_FORMAT
                 | SEARCH_PARAMETERS_FORMAT
                 | SEARCH_PROVENANCE_FORMAT
+                | REVIEW_DISCLOSURE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9206,6 +9215,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REVIEW_DISCLOSURE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.review_bundle.has_profiles())
+        {
+            return Err("selective disclosure profiles require Etchline project format 281".into());
         }
         if project.format < SEARCH_PROVENANCE_FORMAT
             && project
@@ -11388,6 +11405,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.reliability_fixture.validate_campaign_comparisons()?;
     board.reliability_fixture.validate(board)?;
     board.project_search.validate(board)?;
+    board.review_bundle.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -29240,6 +29258,39 @@ mod tests {
         assert_eq!(reopened.format, SEARCH_REFERENCE_INDEX_FORMAT);
         let inputs = serde_json::to_value(&reopened.board(1).unwrap().project_search).unwrap();
         assert_eq!(inputs["indexes"]["index-1"], input["record"]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn disclosure_profile_input(layer: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_disclosure_profile","id":"supplier-profile","record":{
+            "recipient":"supplier-a","approved_layers":[layer],
+        }})
+    }
+
+    fn disclosure_profile_project(layer: &str) -> Project {
+        let input = disclosure_profile_input(layer);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn disclosure_profile_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-supplier-quote-{}.etch",
+            std::process::id()
+        ));
+        let input = disclosure_profile_input("top");
+        let project = disclosure_profile_project("top");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REVIEW_DISCLOSURE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().review_bundle).unwrap();
+        assert_eq!(inputs["profiles"]["supplier-profile"], input["record"]);
         fs::remove_file(path).unwrap();
     }
 

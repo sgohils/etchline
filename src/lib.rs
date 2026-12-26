@@ -52,6 +52,7 @@ mod ratsnest;
 pub mod reflow;
 pub mod reliability;
 pub mod repair;
+pub mod review_bundle;
 pub mod route_edit;
 pub mod router;
 pub mod rules;
