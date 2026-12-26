@@ -429,6 +429,10 @@ enum Transaction {
         revision: u64,
         split_id: String,
     },
+    SearchResistanceQuery {
+        revision: u64,
+        record_id: String,
+    },
     ReliabilityCycleExposure {
         revision: u64,
         record_id: String,
@@ -1913,6 +1917,7 @@ impl Engine {
                             | Transaction::CalibrationExpiry { .. }
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
+                            | Transaction::SearchResistanceQuery { .. }
                             | Transaction::ReliabilityCycleExposure { .. }
                             | Transaction::FailureModeCatalog { .. }
                             | Transaction::ServiceSymptomTree { .. }
@@ -2041,6 +2046,12 @@ impl Engine {
                                 estimate_id,
                             } => {
                                 return p.paste_volume_report(revision, &estimate_id);
+                            }
+                            Transaction::SearchResistanceQuery {
+                                revision,
+                                record_id,
+                            } => {
+                                return p.resistance_query_report(revision, &record_id);
                             }
                             Transaction::ReliabilityCycleExposure {
                                 revision,

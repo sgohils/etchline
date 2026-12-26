@@ -4202,3 +4202,34 @@ fn mcp_cycle_exposure_reports_the_requested_revisions() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_numeric_query_returns_matches_from_the_requested_revision() {
+    let dir = temporary("resistance-query");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let input = |value| {
+        json!({"op":"set_resistance_query","id":"pullup","query":{
+            "expected":{"value":value,"unit":"kiloohm"},
+            "candidates":{"R1":{"value":1000,"unit":"ohm"},"R2":{"value":2000000,"unit":"milliohm"}},
+        }})
+    };
+    session.tool("apply", json!({"revision":0,"edits":[input(1)]}));
+    session.tool("apply", json!({"revision":1,"edits":[input(2)]}));
+    let original = std::fs::read(&path).unwrap();
+    for (revision, reference) in [(1, "R1"), (2, "R2")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"search_resistance_query","revision":revision,"record_id":"pullup",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["query_id"], "pullup");
+        assert_eq!(report["inputs"]["expected"]["value"], revision);
+        assert_eq!(report["hits"][0]["reference"], reference);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
