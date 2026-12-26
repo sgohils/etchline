@@ -165,6 +165,23 @@ pub(crate) fn compare_pending_revisions(project: &Path, left: &str, right: &str)
 }
 
 pub(crate) fn recover_pending(project: &Path, candidate: &str, destination: &Path) -> Result<u64> {
+    match fs::symlink_metadata(destination) {
+        Ok(_) => {
+            return Err(format!(
+                "recovery destination {} already exists",
+                destination.display()
+            )
+            .into());
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "cannot inspect recovery destination {}: {error}",
+                destination.display()
+            )
+            .into());
+        }
+    }
     let restored = Project::read(&pending_candidate(project, candidate)?)?;
     let _lock = super::lock_project(destination)?;
     super::publish_fresh(destination, |out| {
@@ -175,6 +192,32 @@ pub(crate) fn recover_pending(project: &Path, candidate: &str, destination: &Pat
 }
 
 #[cfg(test)]
+#[test]
+fn invalid_recovery_destination_is_reported_before_candidate_parse_failure() {
+    let directory = std::env::temp_dir().join(format!(
+        "etchline-recovery-destination-{}",
+        std::process::id()
+    ));
+    fs::create_dir(&directory).unwrap();
+    let path = directory.join("board.etch");
+    let original = serde_json::to_vec(&Project::default()).unwrap();
+    fs::write(&path, &original).unwrap();
+    let candidate = sibling(&path, ".pending");
+    fs::write(&candidate, b"intentionally truncated").unwrap();
+    let output = directory.join("existing output folder");
+    fs::create_dir(&output).unwrap();
+    let error = recover_pending(&path, "board.etch.pending", &output).unwrap_err();
+    assert!(
+        error.to_string().contains("existing output folder"),
+        "{error}"
+    );
+    assert!(error.to_string().contains("already exists"), "{error}");
+    assert_eq!(fs::read(&path).unwrap(), original);
+    assert_eq!(fs::read(candidate).unwrap(), b"intentionally truncated");
+    assert_eq!(fs::read_dir(output).unwrap().count(), 0);
+    fs::remove_dir_all(directory).unwrap();
+}
+
 #[test]
 fn recovers_the_selected_save_as_a_fresh_project() {
     let dir = std::env::temp_dir().join(format!("etchline-recover-pending-{}", std::process::id()));
