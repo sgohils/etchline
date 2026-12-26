@@ -25796,6 +25796,30 @@ mod tests {
     }
 
     #[test]
+    fn a_currency_snapshot_without_a_denominator_produces_no_result() {
+        let mut project = Project::default();
+        apply_currency_snapshot(&mut project, currency_snapshot_input("initial", 3)).unwrap();
+        let original = project.currency_snapshot_report(1, "initial").unwrap();
+        let mut incomplete = currency_snapshot_input("revised", 5);
+        incomplete["snapshot"]
+            .as_object_mut()
+            .unwrap()
+            .remove("denominator")
+            .unwrap();
+        let failure = apply_currency_snapshot(&mut project, incomplete).unwrap_err();
+        assert!(
+            failure.to_string().contains("missing field `denominator`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.currency_snapshot_report(1, "revised").is_err());
+        assert_eq!(
+            project.currency_snapshot_report(1, "initial").unwrap(),
+            original
+        );
+    }
+
+    #[test]
     fn currency_snapshot_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-currency-snapshot-{}.etch",
