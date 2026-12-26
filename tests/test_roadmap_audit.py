@@ -27,7 +27,7 @@ class ReceiptValidationTests(unittest.TestCase):
         base = git(repo, "rev-parse", "HEAD")
         (repo / "tracked").write_text("one\n", encoding="utf-8")
         git(repo, "add", "tracked")
-        git(repo, "commit", "-qm", "feat(test): fixture")
+        git(repo, "commit", "-qm", "feat(qualification): import per-item verification receipts")
         revision = git(repo, "rev-parse", "HEAD")
         roadmap = root / "roadmap.md"
         roadmap.write_text("| 1997 | `feat(qualification): import per-item verification receipts` | Reject duplicate IDs, missing check results and unknown revisions in a sample ledger. |\n", encoding="utf-8")
@@ -44,6 +44,15 @@ class ReceiptValidationTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.write_ledger(ledger, revision, [(1997, revision, "verified", "unit test passed")])
         self.assertEqual(len(roadmap_audit.audit(repo, roadmap, ledger, base)), 1)
+
+    def test_rejects_a_commit_with_a_different_subject(self):
+        temp, repo, roadmap, ledger, base, _ = self.fixture()
+        self.addCleanup(temp.cleanup)
+        git(repo, "commit", "--allow-empty", "-qm", "chore(test): unrelated")
+        revision = git(repo, "rev-parse", "HEAD")
+        self.write_ledger(ledger, revision, [(1997, revision, "verified", "unit test passed")])
+        with self.assertRaisesRegex(ValueError, "Git subject mismatch for item 1997"):
+            roadmap_audit.audit(repo, roadmap, ledger, base)
 
     def test_rejects_duplicate_ids(self):
         temp, repo, roadmap, ledger, base, revision = self.fixture()

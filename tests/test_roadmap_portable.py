@@ -32,7 +32,7 @@ class PortableIndexTests(unittest.TestCase):
             git(repo, "commit", "-qm", value)
             return git(repo, "rev-parse", "HEAD")
         base = commit("base")
-        revision = commit("receipt")
+        revision = commit(SUBJECT)
         roadmap = root / "roadmap.md"
         roadmap.write_text(f"| 1999 | `{SUBJECT}` | Move the index and receipts to a fresh directory. Verify all links and detect a removed receipt. |\n", encoding="utf-8")
         ledger = root / "ledger.tsv"

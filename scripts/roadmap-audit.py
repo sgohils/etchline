@@ -81,6 +81,11 @@ def audit(repo, roadmap, ledger, base):
         result = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", previous, revision], capture_output=True)
         if previous == revision or result.returncode != 0:
             raise ValueError(f"revision for item {item} is not after the previous receipt")
+        actual = git(repo, "show", "-s", "--format=%s", revision)
+        if actual != row["subject"]:
+            raise ValueError(
+                f"Git subject mismatch for item {item}: expected {row['subject']!r}, found {actual!r}"
+            )
         previous = revision
     return rows
 

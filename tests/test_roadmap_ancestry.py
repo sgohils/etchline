@@ -33,9 +33,9 @@ class AncestryTests(unittest.TestCase):
             git(repo, "commit", "-qm", name)
             return git(repo, "rev-parse", "HEAD")
         base = commit("base")
-        first = commit("one")
+        first = commit(SUBJECT)
         fix = commit("unrelated fix")
-        second = commit("two")
+        second = commit(NEXT_SUBJECT)
         roadmap = root / "roadmap.md"
         roadmap.write_text(
             f"| 1998 | `{SUBJECT}` | Detect a swapped pair of commits and allow unrelated fixes between consecutive items. |\n"
@@ -59,6 +59,10 @@ class AncestryTests(unittest.TestCase):
         temp, repo, roadmap, ledger, base, first, fix, second = self.setup_case()
         self.addCleanup(temp.cleanup)
         self.ledger(ledger, [second, first])
+        for path in (roadmap, ledger):
+            data = path.read_text(encoding="utf-8")
+            swapped = data.replace(SUBJECT, "<first>").replace(NEXT_SUBJECT, SUBJECT).replace("<first>", NEXT_SUBJECT)
+            path.write_text(swapped, encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "not after the previous receipt"):
             roadmap_audit.audit(repo, roadmap, ledger, base)
 
