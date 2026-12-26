@@ -879,6 +879,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_replacement_orientation",json!({
+            "id":name,"orientation":{"type":"object","additionalProperties":false,
+                "required":["target","rotation_mdeg","pin_one_pad"],"properties":{
+                    "target":name,"rotation_mdeg":{"type":"integer","minimum":0,"maximum":359999},
+                    "pin_one_pad":{"type":"string","minLength":1}
+                }
+            }
+        }), &["id","orientation"]),
         edit("set_repair_tool_access",json!({
             "id":name,"region":{"type":"object","additionalProperties":false,
                 "required":["target","face","bounds_um"],"properties":{

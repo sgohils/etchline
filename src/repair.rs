@@ -11,6 +11,8 @@ pub struct RepairFixture {
     sequences: BTreeMap<String, RemovalSequence>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     access_regions: BTreeMap<String, ToolAccessRegion>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    orientations: BTreeMap<String, ReplacementOrientation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -40,7 +42,7 @@ impl RemovalSequence {
 
 impl RepairFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_sequences() && !self.has_access_regions()
+        !self.has_sequences() && !self.has_access_regions() && !self.has_orientations()
     }
 
     pub(crate) fn removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -119,8 +121,16 @@ impl RepairFixture {
         !self.access_regions.is_empty()
     }
 
+    pub(crate) fn has_orientations(&self) -> bool {
+        !self.orientations.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, region) in &self.access_regions {
+            id(name)?;
+            region.validate(board)?;
+        }
+        for (name, region) in &self.orientations {
             id(name)?;
             region.validate(board)?;
         }
@@ -191,6 +201,44 @@ impl SetRepairToolAccess {
             .repair_fixture
             .access_regions
             .insert(self.id, self.region);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReplacementOrientation {
+    target: String,
+    rotation_mdeg: i32,
+    pin_one_pad: String,
+}
+
+impl ReplacementOrientation {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !(0..360_000).contains(&self.rotation_mdeg) {
+            return Err("replacement rotation_mdeg must be in 0 through 359999".into());
+        }
+        board.pad(&format!("{}.{}", self.target, self.pin_one_pad))?;
+        Ok(())
+    }
+}
+
+/// Save the replacement rotation and explicitly nominated pin-one pad.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReplacementOrientation {
+    id: String,
+    orientation: ReplacementOrientation,
+}
+
+impl SetReplacementOrientation {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.orientation.validate(board)?;
+        board
+            .repair_fixture
+            .orientations
+            .insert(self.id, self.orientation);
         Ok(())
     }
 }
