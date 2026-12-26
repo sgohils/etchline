@@ -65,6 +65,29 @@ impl SourcingFixture {
         !self.quotes.is_empty()
     }
 
+    pub(crate) fn price_break_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let order = self
+            .price_breaks
+            .get(name)
+            .ok_or_else(|| format!("unknown price break record {name:?}"))?;
+        let selected = order
+            .tiers
+            .iter()
+            .rev()
+            .find(|tier| tier.minimum_quantity <= order.quantity);
+        let total =
+            selected.map(|tier| u64::from(order.quantity) * u64::from(tier.unit_price_minor));
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":order,
+            "selected_tier":selected,"total_minor":total,
+            "outcome":if selected.is_some() { "tier_selected" } else { "below_minimum" },
+        }))
+    }
+
     pub(crate) fn has_price_breaks(&self) -> bool {
         !self.price_breaks.is_empty()
     }

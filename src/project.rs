@@ -5776,6 +5776,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Select the highest eligible quantity tier from the saved scenario.
+    pub fn quantity_price_break_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .sourcing_fixture
+            .price_break_report(revision, name)
+    }
+
     /// Check the supplier quote against its recorded procurement day.
     pub fn dated_supplier_quote_report(
         &self,
@@ -25661,6 +25672,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn the_hundredth_unit_selects_the_next_price_tier() {
+        for (quantity, minimum, cost) in [(99, 1, 4158), (100, 100, 3500)] {
+            let project = price_break_project(quantity);
+            let report = project
+                .quantity_price_break_report(1, "trial-order")
+                .unwrap();
+            assert_eq!(report["inputs"]["quote_id"], "quote-1");
+            assert_eq!(report["selected_tier"]["minimum_quantity"], minimum);
+            assert_eq!(report["total_minor"], cost);
+            assert_eq!(report["outcome"], "tier_selected");
+        }
     }
 
     #[test]
