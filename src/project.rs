@@ -12182,6 +12182,12 @@ fn finish_atomic_with(
         write(&mut writer)?;
         before(SaveStep::Flush)?;
         writer.flush()?;
+        #[cfg(unix)]
+        match fs::metadata(path) {
+            Ok(metadata) => writer.get_ref().set_permissions(metadata.permissions())?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         before(SaveStep::Sync)?;
         writer.get_ref().sync_all()?;
         drop(writer);
@@ -12695,6 +12701,34 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_preserves_native_project_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory =
+            std::env::temp_dir().join(format!("etchline-save-mode-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("restricted.etch");
+        fs::write(&path, serde_json::to_vec(&Project::default()).unwrap()).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        with_project(&path, true, |project| {
+            project.apply(0, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+            0o640
+        );
+        assert_eq!(
+            Project::read(&path).unwrap().board(1).unwrap().thickness_um,
+            Some(1800)
+        );
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
