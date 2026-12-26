@@ -11759,3 +11759,50 @@ fn inspection_sampling_rule_archive_reopens_with_the_sample_count() {
     assert_eq!(report["outcome"], "partial_lot_sample");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_supplier_lot_project(path: &std::path::Path, supplier: &str) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_supplier_lot_identity","id":"lot-1","record":{
+                "supplier":supplier,"lot_code":"lot-code-x","received_units":500,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_supplier_lot(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["supplier-lot", "1", "lot-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_supplier_lot_reports_the_supplier_identity() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("lots.etch");
+    write_supplier_lot_project(&path, "supplier-a");
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_supplier_lot(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["lot_id"], "lot-1");
+    assert_eq!(report["supplier"], "supplier-a");
+    assert_eq!(report["lot_code"], "lot-code-x");
+    assert_eq!(report["received_units"], 500);
+    assert_eq!(report["identity_key"], "supplier-a:lot-code-x");
+    assert_eq!(report["outcome"], "supplier_lot_identified");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
