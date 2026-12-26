@@ -11558,3 +11558,54 @@ fn false_positive_disposition_archive_reopens_with_the_expired_exception() {
     assert_eq!(report["active"], false);
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_joint_project(path: &std::path::Path, declared_balls: u32, visible_balls: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_hidden_joint_inventory","id":"joints-1","record":{
+                "package":"U1","package_type":"bga","declared_balls":declared_balls,
+                "visible_balls":visible_balls,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_joint_inventory(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["joint-inventory", "1", "joints-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_joint_inventory_reports_every_ball() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("xray.etch");
+    write_joint_project(&path, 4, 2);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_joint_inventory(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["inventory_id"], "joints-1");
+    assert_eq!(report["package"], "U1");
+    assert_eq!(report["declared_balls"], 4);
+    assert_eq!(report["visible_balls"], 2);
+    assert_eq!(report["hidden_balls"], json!(2));
+    assert_eq!(report["balls"].as_array().unwrap().len(), 4);
+    assert_eq!(report["balls"][0], "U1-1");
+    assert_eq!(report["outcome"], "hidden_joints_inventoried");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
