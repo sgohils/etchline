@@ -54,6 +54,7 @@ def read_ledger(path):
         seen.add(item)
         if not (row["status"] or "").strip() or not (row["checks"] or "").strip():
             raise ValueError(f"missing result for item {item}")
+        row["checks"] = row["checks"].replace("\r\n", "\n").replace("\r", "\n")
         if row["status"] != "verified":
             raise ValueError(f"item {item} has unverified result status {row['status']!r}")
         if not (row["revision"] or "").strip():

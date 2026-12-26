@@ -1,4 +1,5 @@
 import importlib.util
+import csv
 import json
 import sys
 import subprocess
@@ -170,3 +171,18 @@ class ProgressTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "receipt item 2004 is out of range"):
             roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
         self.assertEqual(self.plan.read_bytes(), original_plan)
+
+    def test_mixed_newline_conventions_preserve_receipt_order_and_text(self):
+        self.receipts([2001, 2002])
+        original = roadmap_audit.read_ledger(self.ledger)
+        original[0]["checks"] = "fmt passed\ntests passed"
+        alternatives = []
+        for ending in ("\n", "\r\n"):
+            with self.ledger.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=list(original[0]), delimiter="\t",
+                                        lineterminator=ending)
+                writer.writeheader()
+                writer.writerows({**row, "checks": row["checks"].replace("\n", ending)}
+                                 for row in original)
+            alternatives.append(roadmap_audit.audit(self.root, self.plan, self.ledger, self.base))
+        self.assertEqual(alternatives, [original, original])
