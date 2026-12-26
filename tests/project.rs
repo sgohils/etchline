@@ -12577,3 +12577,56 @@ fn cli_incident_intake_is_isolated_across_projects() {
     assert_eq!(inspect_incident(&first), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn corrective_closure_archive_reopens_with_revision_and_open_outcome() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("case.etch");
+    write_incident_project(&path, "Intermittent status LED");
+    with_project(&path,true,|project| project.apply(1,|board| {
+        let input = json!({"op":"set_corrective_closure","id":"status-led-fix","closure":{
+            "incident_id":"incident-1","verifications":{"inspection":"passed","bench-replay":"pending"},
+        }});
+        edit(board,serde_json::from_value(input)?,etchline::parts::get)
+    })).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let archive = workspace.join("case.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["corrective-closure", "2", "status-led-fix"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let copy = offline.join("moved.zip");
+    std::fs::copy(archive, &copy).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read = |name| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let source = read("closure-source.json");
+    let outcome = read("closure-outcome.json");
+    assert_eq!(source["revision"], 2);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(outcome["revision"], source["revision"]);
+    assert_eq!(
+        outcome,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(outcome["inputs"]["incident_id"], "incident-1");
+    assert_eq!(outcome["unresolved_verifications"], json!(["bench-replay"]));
+    assert_eq!(outcome["outcome"], "open");
+    std::fs::remove_dir_all(offline).unwrap();
+}

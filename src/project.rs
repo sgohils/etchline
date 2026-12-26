@@ -6150,6 +6150,31 @@ impl Project {
             .root_cause_report(revision, name)
     }
 
+    /// Publish the closure report and its source revision as a portable ZIP.
+    pub fn export_corrective_closure(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.corrective_closure_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "closure-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "closure-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Report whether each required verification allows an incident to close.
     pub fn corrective_closure_report(
         &self,
