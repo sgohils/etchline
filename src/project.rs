@@ -6370,6 +6370,12 @@ impl Project {
             .saved_query_report(revision, name)
     }
 
+    /// Inspect the public aliases carried by the approved drawing layers.
+    pub fn review_pseudonym_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.review_bundle.pseudonym_report(board, revision, name)
+    }
+
     /// Prepare only the Gerber drawings approved for this review recipient.
     pub fn review_drawing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -29363,6 +29369,32 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn an_approved_net_retains_its_pseudonym_across_drawings() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-drawing-pseudonyms-{}.zip",
+            std::process::id()
+        ));
+        let project = review_pseudonym_project("net-07");
+        let report = project
+            .export_review_drawings(1, "supplier-profile", &path)
+            .unwrap();
+        assert_eq!(report["drawings"].as_array().unwrap().len(), 2);
+        let mut archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        for (index, file) in ["drawing-L1.gbr", "drawing-L2.gbr"].into_iter().enumerate() {
+            let mut drawing = String::new();
+            std::io::Read::read_to_string(&mut archive.by_name(file).unwrap(), &mut drawing)
+                .unwrap();
+            assert!(drawing.contains("G04 NET-ALIAS net-07*"));
+            assert!(!drawing.contains("PRIVATE_PWR"));
+            assert_eq!(
+                report["drawings"][index]["aliases"],
+                serde_json::json!(["net-07"])
+            );
+        }
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

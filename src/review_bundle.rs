@@ -45,6 +45,23 @@ impl ReviewBundle {
         !self.has_profiles() && !self.has_pseudonym_maps()
     }
 
+    pub(crate) fn pseudonym_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let map = self
+            .pseudonym_maps
+            .get(name)
+            .ok_or_else(|| format!("unknown review pseudonym map {name:?}"))?;
+        let (drawings, _) = self.drawing_bundle(board, revision, &map.profile_id)?;
+        Ok(serde_json::json!({
+            "revision":revision,"map_id":name,"profile_id":map.profile_id,
+            "drawings":drawings["drawings"],"outcome":"drawing_aliases_resolved",
+        }))
+    }
+
     pub(crate) fn drawing_bundle(
         &self,
         board: &Board,
@@ -59,6 +76,11 @@ impl ReviewBundle {
         let fills = crate::pour::FillSnapshot::evaluate(board, &items);
         let frame = crate::fab::Frame::new(board.outline);
         let count = board.copper_layer_names().count();
+        let map = self
+            .pseudonym_maps
+            .values()
+            .find(|map| map.profile_id == name);
+        let net_names = board.resolved_net_names();
         let mut drawings = Vec::new();
         let mut files = BTreeMap::new();
         for (index, layer_name) in board.copper_layer_names().enumerate() {
@@ -68,18 +90,44 @@ impl ReviewBundle {
             let ordinal = index + 1;
             let layer = crate::geometry::CopperLayer::at(index, count);
             let file = format!("drawing-L{ordinal}.gbr");
-            files.insert(
-                file.clone(),
-                crate::fab::gerber::copper_layer(
-                    board,
-                    &items,
-                    frame,
-                    layer,
-                    ordinal,
-                    fills.on_copper_layer(layer),
-                )?,
-            );
-            drawings.push(serde_json::json!({"layer":layer_name,"file":file}));
+            let mut drawing = crate::fab::gerber::copper_layer(
+                board,
+                &items,
+                frame,
+                layer,
+                ordinal,
+                fills.on_copper_layer(layer),
+            )?;
+            let mut entry = serde_json::json!({"layer":layer_name,"file":file});
+            if let Some(map) = map {
+                let aliases: BTreeSet<_> = map
+                    .aliases
+                    .iter()
+                    .filter_map(|(net, alias)| {
+                        let identity = net_names.get(net).unwrap_or(net);
+                        items
+                            .iter()
+                            .any(|item| {
+                                item.net_identity.as_ref() == Some(identity)
+                                    && item.copper_on_layer(layer).is_some()
+                            })
+                            .then_some(alias)
+                    })
+                    .collect();
+                let mut comments = String::new();
+                for alias in &aliases {
+                    use std::fmt::Write as _;
+                    writeln!(comments, "G04 NET-ALIAS {alias}*")?;
+                }
+                let end = drawing
+                    .strip_suffix("M02*\n")
+                    .ok_or("drawing is missing Gerber end marker")?
+                    .len();
+                drawing.insert_str(end, &comments);
+                entry["aliases"] = serde_json::json!(aliases);
+            }
+            files.insert(file, drawing);
+            drawings.push(entry);
         }
         let report = serde_json::json!({
             "revision":revision,"profile_id":name,"recipient":profile.recipient,
