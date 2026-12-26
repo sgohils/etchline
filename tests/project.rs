@@ -12207,3 +12207,23 @@ fn cli_supplier_quote_reports_the_source_and_expiration() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_supplier_quotes_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let early = workspace.join("eligible.etch");
+    let late = workspace.join("expired.etch");
+    write_supplier_quote_project(&early, 9);
+    write_supplier_quote_project(&late, 11);
+    let eligible = inspect_supplier_quote(&early);
+    let expired = inspect_supplier_quote(&late);
+    assert_eq!(eligible["quote_id"], expired["quote_id"]);
+    assert_eq!(
+        eligible["inputs"]["supplier"],
+        expired["inputs"]["supplier"]
+    );
+    assert_eq!(eligible["outcome"], "eligible");
+    assert_eq!(expired["outcome"], "expired");
+    assert_eq!(inspect_supplier_quote(&early), eligible);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
