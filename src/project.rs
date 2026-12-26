@@ -5920,6 +5920,31 @@ impl Project {
         }))
     }
 
+    /// Export the saved check, source revision, and resolved outcome as fresh evidence.
+    pub fn export_post_repair_check_evidence(
+        &self,
+        revision: u64,
+        name: &str,
+        current_installation: &str,
+        path: impl AsRef<std::path::Path>,
+    ) -> Result<()> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.repair_post_check_report(revision, name, current_installation)?;
+        crate::fab::publish_fresh_archive(
+            path.as_ref(),
+            &BTreeMap::from([
+                (
+                    "post-repair-check-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "post-repair-check-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )
+    }
+
     /// Resolve a saved continuity result against the named current installation.
     pub fn repair_post_check_report(
         &self,
@@ -26581,6 +26606,29 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn post_repair_evidence_reopens_with_source_revision_and_outcome() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-post-check-{}.zip", std::process::id()));
+        post_repair_check_project()
+            .export_post_repair_check_evidence(1, "connector-check", "J1-replacement", &path)
+            .unwrap();
+        let mut archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        let read = |archive: &mut zip::ZipArchive<fs::File>, name| {
+            let mut file = archive.by_name(name).unwrap();
+            let mut bytes = Vec::new();
+            std::io::Read::read_to_end(&mut file, &mut bytes).unwrap();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        };
+        let source = read(&mut archive, "post-repair-check-source.json");
+        let outcome = read(&mut archive, "post-repair-check-outcome.json");
+        assert_eq!(source["revision"], 1);
+        assert_eq!(outcome["revision"], source["revision"]);
+        assert_eq!(outcome["continuity_pending"], true);
+        assert_eq!(outcome["outcome"], "replacement_requires_recheck");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
