@@ -13229,3 +13229,40 @@ fn dry_run_format_matches_the_committed_native_edit() {
     assert_eq!(preview["candidate_format"], current["format"]);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn checkpoint_restore_report_links_both_diverged_revisions() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("checkpoint-origin.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.thickness_um = Some(1700);
+            Ok(())
+        })?;
+        project.checkpoint(1, "approved".into())?;
+        project.undo(1)?;
+        project.apply(2, |board| {
+            board.thickness_um = Some(2000);
+            Ok(())
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let engine = Engine::new(&path, None);
+    let report = engine
+        .call(
+            "tx",
+            json!({"action":"restore","revision":3,"name":"approved"}),
+        )
+        .unwrap();
+    assert_eq!(report["parent_revision"], 3);
+    assert_eq!(report["checkpoint_revision"], 1);
+    assert_eq!(report["revision"], 4);
+    with_project(&path, false, |project| {
+        assert_eq!(project.board(4)?.thickness_um(), 1700);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+}

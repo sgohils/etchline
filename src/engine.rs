@@ -2373,7 +2373,12 @@ impl Engine {
                                 p.checkpoint(revision, name)?
                             }
                             Transaction::Restore { revision, name } => {
-                                p.restore(revision, &name)?
+                                let checkpoint_revision = p.restore_with_origin(revision, &name)?;
+                                return Ok(json!({
+                                    "revision":p.head(),"checkpoints":p.checkpoints(),
+                                    "parent_revision":revision,"checkpoint_revision":checkpoint_revision,
+                                    "checkpoint":name,
+                                }));
                             }
                             Transaction::Undo { revision } => p.undo(revision)?,
                         }

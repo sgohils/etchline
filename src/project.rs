@@ -8812,12 +8812,16 @@ impl Project {
     }
 
     pub fn restore(&mut self, expected: u64, name: &str) -> Result<()> {
+        self.restore_with_origin(expected, name).map(|_| ())
+    }
+
+    pub(crate) fn restore_with_origin(&mut self, expected: u64, name: &str) -> Result<u64> {
         self.check_head(expected)?;
         let revision = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
         let snapshot =
             self.snapshot_with_serial_retirements(self.entry(revision)?.board.clone())?;
         self.append_snapshot(snapshot, Some(self.head));
-        Ok(())
+        Ok(revision)
     }
 
     pub fn undo(&mut self, expected: u64) -> Result<()> {
