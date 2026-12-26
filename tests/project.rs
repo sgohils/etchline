@@ -13346,3 +13346,46 @@ fn compatibility_preview_reports_feature_origins_from_the_saved_history() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn rejected_edit_at_revision_three_leaves_revision_four_available() {
+    use serde_json::json;
+    let temp = cli_path_workspace();
+    let path = temp.join("stable-index.etch");
+    let engine = Engine::new(&path, None);
+    with_project(&path, true, |project| {
+        for revision in 0..3 {
+            project.apply(revision, |_| Ok(()))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let rejected = engine
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[
+                {"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.2}},
+                {"op":"dfm_rules","rules":{"minimum_paste_web_mm":-1.0}}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        rejected.to_string().contains("dimension must be positive"),
+        "{rejected}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let response = engine
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[
+                {"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.2}}
+            ]}),
+        )
+        .unwrap();
+    assert_eq!(response["revision"], 4);
+    let history = engine.call("tx", json!({"action":"history"})).unwrap();
+    assert_eq!(history["revisions"].as_array().unwrap().len(), 5);
+    assert_eq!(history["revisions"][4]["parent"], 3);
+    std::fs::remove_dir_all(temp).unwrap();
+}
