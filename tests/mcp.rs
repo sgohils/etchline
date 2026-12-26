@@ -4356,3 +4356,23 @@ fn mcp_native_run_coverage_selects_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn tool_discovery_advertises_read_mutation_and_publication_effects() {
+    let directory = temporary("tool-effect-categories");
+    let mut client = mcp::Session::spawn(
+        BIN,
+        &directory.join("board.etch"),
+        &directory.join("artifacts"),
+        None,
+    );
+    let (list, _) = client.request("tools/list", json!({}));
+    let tools = list["tools"].as_array().unwrap();
+    let effects =
+        |name| &tools.iter().find(|tool| tool["name"] == name).unwrap()["effectCategories"];
+    assert_eq!(effects("inspect"), &json!(["read"]));
+    assert_eq!(effects("apply"), &json!(["read", "mutate"]));
+    assert_eq!(effects("export"), &json!(["publish"]));
+    client.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -2605,9 +2605,9 @@ fn build_full_tools() -> Value {
         &["action"],
     );
     json!({"tools":[
-        {"name":"find", "description":"Search parts.",
+        {"name":"find", "effectCategories":["read"], "description":"Search parts.",
             "inputSchema":find},
-        {"name":"apply", "description":"Apply edits, routes, or initial placement; supports dry-run.",
+        {"name":"apply", "effectCategories":["read","mutate"], "description":"Apply edits, routes, or initial placement; supports dry-run.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,"fingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},
                 "auto_place":{"anyOf":[{"type":"integer","minimum":1,"maximum":32},
                     object(json!({"max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
@@ -2615,7 +2615,7 @@ fn build_full_tools() -> Value {
                         "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true}}), &[])]},
                 "route":{"type":"string",
                 "description":"route [NET [through X,Y]] | route pair ID [--coupled] | reroute NET [NET ...] | reroute --all."}}), &["revision"])},
-        {"name":"import", "description":"Import assets.",
+        {"name":"import", "effectCategories":["read","mutate"], "description":"Import assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
@@ -2632,16 +2632,16 @@ fn build_full_tools() -> Value {
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
-        {"name":"inspect", "description":"Reports and help.",
+        {"name":"inspect", "effectCategories":["read"], "description":"Reports and help.",
             "inputSchema":selected},
-        {"name":"viewer", "description":"Local loopback board viewer.",
+        {"name":"viewer", "effectCategories":["read"], "description":"Local loopback board viewer.",
             "inputSchema":object(json!({"action":{"enum":["start","stop"]},
                 "port":{"type":"integer","minimum":0,"maximum":65535},"revision":revision}), &["action"])},
-        {"name":"tx", "description":"Inspect or audit project history, manage checkpoints, or undo.",
+        {"name":"tx", "effectCategories":["read","mutate","publish"], "description":"Inspect or audit project history, manage checkpoints, or undo.",
             "inputSchema":tx_input},
-        {"name":"export", "description":"Export artifacts and return paths.",
+        {"name":"export", "effectCategories":["publish"], "description":"Export artifacts and return paths.",
             "inputSchema":export_input},
-        {"name":"library", "description":"Manage parts and local packs. See inspect topic library.",
+        {"name":"library", "effectCategories":["read","mutate","publish"], "description":"Manage parts and local packs. See inspect topic library.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
                     "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
