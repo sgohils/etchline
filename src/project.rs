@@ -6125,6 +6125,13 @@ impl Project {
         }))
     }
 
+    /// Collect root cause findings with their incident IDs and recorded evidence.
+    pub fn failure_root_cause_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .failure_fixture
+            .root_cause_review(revision)
+    }
+
     /// Inspect a root cause and every incident record it explains.
     pub fn failure_root_cause_report(
         &self,
@@ -27770,6 +27777,48 @@ mod tests {
             "incident_ids":["incident-1"],"cause":cause,
             "evidence":"Continuity test found an open connector pin","owner_id":"engineer-7",
         }})
+    }
+
+    fn review_root_causes_fixture(reverse: bool) -> Project {
+        let mut project = incident_project("Intermittent status LED");
+        let mut first = root_cause_input("Loose connector");
+        first["id"] = serde_json::json!("cause-a");
+        let mut second = root_cause_input("Unsupported harness");
+        second["id"] = serde_json::json!("cause-b");
+        let mut inputs = [first, second];
+        if reverse {
+            inputs.reverse();
+        }
+        project
+            .apply(1, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn offline_finding_links_back_to_and_explains_its_incident() {
+        let project = review_root_causes_fixture(false);
+        let report = project.failure_root_cause_review(2).unwrap();
+        let reopened: serde_json::Value =
+            serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+        let finding = &reopened["findings"][0];
+        assert_eq!(
+            finding["root_cause_id"],
+            reopened["reports"][0]["root_cause_id"]
+        );
+        assert_eq!(
+            finding["incident_id"],
+            reopened["reports"][0]["incident_ids"][0]
+        );
+        assert_eq!(finding["incident_id"], "incident-1");
+        assert_eq!(finding["summary"], "Intermittent status LED");
+        assert_eq!(finding["explanation"], reopened["reports"][0]["evidence"]);
+        assert!(!finding["explanation"].as_str().unwrap().is_empty());
     }
 
     #[test]

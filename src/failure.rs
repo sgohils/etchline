@@ -145,6 +145,22 @@ impl FailureFixture {
         }))
     }
 
+    pub(crate) fn root_cause_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for (name, cause) in &self.root_causes {
+            reports.push(self.root_cause_report(revision, name)?);
+            for incident in &cause.incident_ids {
+                findings.push(serde_json::json!({
+                    "root_cause_id":name,"incident_id":incident,
+                    "summary":self.incidents[incident].summary,
+                    "cause":cause.cause,"explanation":cause.evidence,
+                }));
+            }
+        }
+        Ok(serde_json::json!({"revision":revision,"reports":reports,"findings":findings}))
+    }
+
     pub(crate) fn has_root_causes(&self) -> bool {
         !self.root_causes.is_empty()
     }
