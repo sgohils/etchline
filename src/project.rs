@@ -5874,6 +5874,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Order removals from the declared prerequisites and report blocked targets.
+    pub fn repair_removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .repair_fixture
+            .removal_report(revision, name)
+    }
+
     /// Convert integer minor units using the captured ratio and round half up.
     pub fn currency_snapshot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -26129,6 +26136,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn removal_order_puts_the_shield_before_the_covered_device() {
+        let project = removal_project("shield");
+        let report = project.repair_removal_report(1, "removal-1").unwrap();
+        assert_eq!(
+            report["inputs"]["requires_removed"]["device"],
+            serde_json::json!(["shield"])
+        );
+        assert_eq!(
+            report["removal_order"],
+            serde_json::json!(["clip", "shield", "device"])
+        );
+        assert_eq!(report["outcome"], "ordered");
     }
 
     #[test]

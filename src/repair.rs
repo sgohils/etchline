@@ -41,6 +41,28 @@ impl RepairFixture {
         !self.has_sequences()
     }
 
+    pub(crate) fn removal_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let plan = self
+            .sequences
+            .get(name)
+            .ok_or_else(|| format!("unknown repair sequence {name:?}"))?;
+        let mut pending: BTreeSet<_> = plan.requires_removed.keys().cloned().collect();
+        let mut order = Vec::with_capacity(pending.len());
+        while let Some(next) = pending
+            .iter()
+            .find(|target| plan.requires_removed[*target].is_disjoint(&pending))
+            .cloned()
+        {
+            pending.remove(&next);
+            order.push(next);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"sequence_id":name,"inputs":plan,"removal_order":order,
+            "blocked_targets":pending,
+            "outcome":if pending.is_empty() { "ordered" } else { "blocked_by_cycle" },
+        }))
+    }
+
     pub(crate) fn has_sequences(&self) -> bool {
         !self.sequences.is_empty()
     }
