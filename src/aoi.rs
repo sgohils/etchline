@@ -15,6 +15,8 @@ pub struct AoiFixture {
     occlusion_masks: BTreeMap<String, OcclusionMask>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     defect_imports: BTreeMap<String, InspectionDefectImport>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    false_positives: BTreeMap<String, FalsePositiveDisposition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl AoiFixture {
             && !self.has_polarity_regions()
             && !self.has_occlusion_masks()
             && !self.has_defect_imports()
+            && !self.has_false_positives()
     }
 
     pub(crate) fn camera_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -155,6 +158,10 @@ impl AoiFixture {
         !self.defect_imports.is_empty()
     }
 
+    pub(crate) fn has_false_positives(&self) -> bool {
+        !self.false_positives.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.camera_coverages {
             id(name)?;
@@ -169,6 +176,10 @@ impl AoiFixture {
             record.validate()?;
         }
         for (name, record) in &self.defect_imports {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.false_positives {
             id(name)?;
             record.validate()?;
         }
@@ -328,6 +339,44 @@ impl SetInspectionDefectImport {
         board
             .aoi_fixture
             .defect_imports
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FalsePositiveDisposition {
+    waiver: String,
+    footprint_revision: u32,
+    current_footprint_revision: u32,
+}
+
+impl FalsePositiveDisposition {
+    fn validate(&self) -> Result<()> {
+        id(&self.waiver)?;
+        if self.footprint_revision == 0 || self.current_footprint_revision == 0 {
+            return Err("footprint revisions must be at least 1".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a false positive waiver and the footprint revision that justified it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFalsePositiveDisposition {
+    id: String,
+    record: FalsePositiveDisposition,
+}
+
+impl SetFalsePositiveDisposition {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .aoi_fixture
+            .false_positives
             .insert(self.id, self.record);
         Ok(())
     }

@@ -253,6 +253,7 @@ const AOI_CAMERA_FORMAT: u32 = 231;
 const AOI_POLARITY_FORMAT: u32 = 232;
 const AOI_OCCLUSION_FORMAT: u32 = 233;
 const AOI_DEFECT_FORMAT: u32 = 234;
+const AOI_FALSE_POSITIVE_FORMAT: u32 = 235;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -542,6 +543,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | AOI_POLARITY_FORMAT
             | AOI_OCCLUSION_FORMAT
             | AOI_DEFECT_FORMAT
+            | AOI_FALSE_POSITIVE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -564,7 +566,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 232] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 233] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -818,6 +820,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 232] {
             AOI_DEFECT_FORMAT,
             "aoi_inspection_defect_imports",
             board.aoi_fixture.has_defect_imports(),
+        ),
+        (
+            AOI_FALSE_POSITIVE_FORMAT,
+            "aoi_false_positive_dispositions",
+            board.aoi_fixture.has_false_positives(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7552,6 +7559,7 @@ impl Project {
                 | AOI_POLARITY_FORMAT
                 | AOI_OCCLUSION_FORMAT
                 | AOI_DEFECT_FORMAT
+                | AOI_FALSE_POSITIVE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7843,6 +7851,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < AOI_FALSE_POSITIVE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.aoi_fixture.has_false_positives())
+        {
+            return Err(
+                "aoi false positive dispositions require Etchline project format 235".into(),
+            );
         }
         if project.format < AOI_DEFECT_FORMAT
             && project
@@ -23600,6 +23618,51 @@ mod tests {
         assert_eq!(inputs["defect_imports"]["defect-1"], input["record"]);
         assert_eq!(inputs["defect_imports"]["defect-1"]["machine_x_mm"], 25);
         assert_eq!(inputs["defect_imports"]["defect-1"]["cell_size_mm"], 10);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn disposition_input(
+        footprint_revision: u32,
+        current_footprint_revision: u32,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_false_positive_disposition","id":"disposition-1","record":{
+            "waiver":"waiver-1","footprint_revision":footprint_revision,
+            "current_footprint_revision":current_footprint_revision,
+        }})
+    }
+
+    fn disposition_project(footprint_revision: u32, current_footprint_revision: u32) -> Project {
+        let input = disposition_input(footprint_revision, current_footprint_revision);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn disposition_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-false-positive-{}.etch",
+            std::process::id()
+        ));
+        let input = disposition_input(1, 2);
+        let project = disposition_project(1, 2);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, AOI_FALSE_POSITIVE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().aoi_fixture).unwrap();
+        assert_eq!(inputs["false_positives"]["disposition-1"], input["record"]);
+        assert_eq!(
+            inputs["false_positives"]["disposition-1"]["waiver"],
+            "waiver-1"
+        );
+        assert_eq!(
+            inputs["false_positives"]["disposition-1"]["current_footprint_revision"],
+            2
+        );
         fs::remove_file(path).unwrap();
     }
 

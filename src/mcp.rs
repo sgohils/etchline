@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_false_positive_disposition",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["waiver","footprint_revision","current_footprint_revision"],
+                "properties":{
+                    "waiver":name,
+                    "footprint_revision":{"type":"integer","minimum":1,"maximum":1000000},
+                    "current_footprint_revision":{"type":"integer","minimum":1,"maximum":1000000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_inspection_defect_import",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["inspector","machine_x_mm","machine_y_mm","origin_x_mm",
