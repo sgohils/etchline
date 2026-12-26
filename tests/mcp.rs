@@ -4307,3 +4307,52 @@ fn mcp_power_redesign_returns_values_from_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_native_run_coverage_selects_the_requested_revision() {
+    let dir = temporary("native-run-coverage");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let native = |logs| {
+        json!({"op":"set_native_run","id":"native-evidence","native_runs":{
+            "source_id":"build-44","logs":logs,
+        }})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[native(json!({"linux":"linux log at first revision"}))]}),
+    );
+    session.tool("apply",json!({"revision":1,"edits":[native(json!({"linux":"linux log at second revision","windows":"windows log"}))]}));
+    for (revision, log, complete) in [
+        (1, "linux log at first revision", false),
+        (2, "linux log at second revision", true),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"native_run_coverage","revision":revision,"evidence_id":"native-evidence",
+                "targets":["linux","windows"],
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["source_id"], "build-44");
+        assert_eq!(report["targets"][0]["log"], log);
+        assert_eq!(report["complete"], complete);
+        let missing = if complete {
+            json!([])
+        } else {
+            json!(["windows"])
+        };
+        assert_eq!(report["missing_targets"], missing);
+        assert_eq!(
+            report["targets"][1]["log"],
+            if complete {
+                json!("windows log")
+            } else {
+                serde_json::Value::Null
+            }
+        );
+    }
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

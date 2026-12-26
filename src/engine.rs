@@ -433,6 +433,11 @@ enum Transaction {
         revision: u64,
         record_id: String,
     },
+    NativeRunCoverage {
+        revision: u64,
+        evidence_id: String,
+        targets: Vec<String>,
+    },
     ReviewPseudonyms {
         revision: u64,
         record_id: String,
@@ -1926,6 +1931,7 @@ impl Engine {
                             | Transaction::LineNozzleCompatibility { .. }
                             | Transaction::PrintingPasteVolume { .. }
                             | Transaction::PowerRedesignRehearsal { .. }
+                            | Transaction::NativeRunCoverage { .. }
                             | Transaction::ReviewPseudonyms { .. }
                             | Transaction::SearchResistanceQuery { .. }
                             | Transaction::ReliabilityCycleExposure { .. }
@@ -2062,6 +2068,13 @@ impl Engine {
                                 record_id,
                             } => {
                                 return p.power_redesign_report(revision, &record_id);
+                            }
+                            Transaction::NativeRunCoverage {
+                                revision,
+                                evidence_id,
+                                targets,
+                            } => {
+                                return p.native_run_report(revision, &evidence_id, &targets);
                             }
                             Transaction::ReviewPseudonyms {
                                 revision,
