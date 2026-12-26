@@ -27715,6 +27715,30 @@ mod tests {
     }
 
     #[test]
+    fn an_attachment_without_a_digest_creates_no_new_result() {
+        let mut project = incident_project("Intermittent status LED");
+        apply_attachment(&mut project, attachment_input("photo.jpg")).unwrap();
+        let original = project.compare_failure_attachments(2, 2, "photo").unwrap();
+        let mut input = attachment_input("moved.jpg");
+        input["attachment"]
+            .as_object_mut()
+            .unwrap()
+            .remove("sha256")
+            .unwrap();
+        let failure = apply_attachment(&mut project, input).unwrap_err();
+        assert!(
+            failure.to_string().contains("missing field `sha256`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(project.compare_failure_attachments(2, 3, "photo").is_err());
+        assert_eq!(
+            project.compare_failure_attachments(2, 2, "photo").unwrap(),
+            original
+        );
+    }
+
+    #[test]
     fn failure_attachment_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-failure-attachment-{}.etch",
