@@ -297,6 +297,7 @@ const RELIABILITY_CAMPAIGN_FORMAT: u32 = 275;
 const SEARCH_REFERENCE_INDEX_FORMAT: u32 = 276;
 const SEARCH_RESISTANCE_FORMAT: u32 = 277;
 const SEARCH_CONNECTIVITY_FORMAT: u32 = 278;
+const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -630,6 +631,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SEARCH_REFERENCE_INDEX_FORMAT
             | SEARCH_RESISTANCE_FORMAT
             | SEARCH_CONNECTIVITY_FORMAT
+            | SEARCH_PARAMETERS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -652,7 +654,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 276] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 277] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1111,6 +1113,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 276] {
             RELIABILITY_COHORT_FORMAT,
             "reliability_sample_cohorts",
             board.reliability_fixture.has_cohorts(),
+        ),
+        (
+            SEARCH_PARAMETERS_FORMAT,
+            "search_saved_query_parameters",
+            board.project_search.has_saved_queries(),
         ),
         (
             SEARCH_CONNECTIVITY_FORMAT,
@@ -8803,6 +8810,7 @@ impl Project {
                 | SEARCH_REFERENCE_INDEX_FORMAT
                 | SEARCH_RESISTANCE_FORMAT
                 | SEARCH_CONNECTIVITY_FORMAT
+                | SEARCH_PARAMETERS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -9102,6 +9110,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SEARCH_PARAMETERS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.project_search.has_saved_queries())
+        {
+            return Err("saved query parameters require Etchline project format 279".into());
         }
         if project.format < SEARCH_CONNECTIVITY_FORMAT
             && project
@@ -28934,6 +28950,41 @@ mod tests {
             project.connectivity_query_report(1, "rail-check").unwrap(),
             before
         );
+    }
+
+    fn saved_reference_input(id: &str, board_id: Option<&str>) -> serde_json::Value {
+        serde_json::json!({"op":"set_saved_reference_query","id":id,"query":{
+            "index_id":"index-1","project_id":"alpha","board_id":board_id,
+        }})
+    }
+
+    fn saved_reference_project(inputs: Vec<serde_json::Value>) -> Project {
+        let mut project = reference_index_project("R1");
+        project
+            .apply(1, |board| {
+                for input in inputs {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn saved_reference_parameters_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-saved-reference-query-{}.etch",
+            std::process::id()
+        ));
+        let input = saved_reference_input("bound", Some("main"));
+        let project = saved_reference_project(vec![input.clone()]);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SEARCH_PARAMETERS_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().project_search).unwrap();
+        assert_eq!(inputs["saved_queries"]["bound"], input["query"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

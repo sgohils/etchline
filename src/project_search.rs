@@ -13,6 +13,8 @@ pub struct ProjectSearch {
     resistance_queries: BTreeMap<String, ResistanceQuery>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     connectivity_queries: BTreeMap<String, ConnectivityQuery>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    saved_queries: BTreeMap<String, SavedQuery>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -51,7 +53,10 @@ impl ReferenceIndex {
 
 impl ProjectSearch {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_indexes() && !self.has_resistance_queries() && !self.has_connectivity_queries()
+        !self.has_indexes()
+            && !self.has_resistance_queries()
+            && !self.has_connectivity_queries()
+            && !self.has_saved_queries()
     }
 
     pub(crate) fn reference_index_report(
@@ -164,6 +169,10 @@ impl ProjectSearch {
         !self.connectivity_queries.is_empty()
     }
 
+    pub(crate) fn has_saved_queries(&self) -> bool {
+        !self.saved_queries.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, query) in &self.resistance_queries {
             id(name)?;
@@ -172,6 +181,10 @@ impl ProjectSearch {
         for (name, query) in &self.connectivity_queries {
             id(name)?;
             query.validate(board)?;
+        }
+        for (name, query) in &self.saved_queries {
+            id(name)?;
+            query.validate(self)?;
         }
         for (name, record) in &self.indexes {
             id(name)?;
@@ -285,6 +298,47 @@ impl SetSearchConnectivity {
         board
             .project_search
             .connectivity_queries
+            .insert(self.id, self.query);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SavedQuery {
+    index_id: String,
+    project_id: String,
+    board_id: Option<String>,
+}
+
+impl SavedQuery {
+    fn validate(&self, search: &ProjectSearch) -> Result<()> {
+        if !search.indexes.contains_key(&self.index_id) {
+            return Err(format!("unknown saved query index {:?}", self.index_id).into());
+        }
+        id(&self.project_id)?;
+        if let Some(board) = &self.board_id {
+            id(board)?;
+        }
+        Ok(())
+    }
+}
+
+/// Persist a project scope and an optional board parameter for a saved reference query.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSavedReferenceQuery {
+    id: String,
+    query: SavedQuery,
+}
+
+impl SetSavedReferenceQuery {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.query.validate(&board.project_search)?;
+        board
+            .project_search
+            .saved_queries
             .insert(self.id, self.query);
         Ok(())
     }
