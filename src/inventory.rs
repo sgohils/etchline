@@ -56,6 +56,59 @@ impl InventoryFixture {
         !self.conversions.is_empty()
     }
 
+    pub(crate) fn reservation_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .reservations
+            .get(name)
+            .ok_or_else(|| format!("unknown stock reservation {name:?}"))?;
+        let mut available = record.on_hand;
+        let mut allocations = Vec::new();
+        let mut granted_jobs = Vec::new();
+        let mut short_jobs = Vec::new();
+        let mut shortfall_units: u64 = 0;
+        for job in &record.jobs {
+            let granted = job.quantity.min(available);
+            available -= granted;
+            let shortfall = job.quantity - granted;
+            shortfall_units += u64::from(shortfall);
+            let outcome = if granted == job.quantity {
+                "granted"
+            } else if granted == 0 {
+                "short"
+            } else {
+                "partial"
+            };
+            if granted == job.quantity {
+                granted_jobs.push(job.job.as_str());
+            } else {
+                short_jobs.push(job.job.as_str());
+            }
+            allocations.push(serde_json::json!({
+                "job":job.job,"requested_units":job.quantity,
+                "granted_units":granted,"shortfall_units":shortfall,
+                "outcome":outcome,
+            }));
+        }
+        let reserved_units = record.on_hand - available;
+        let outcome = if shortfall_units == 0 {
+            "all_reserved"
+        } else {
+            "reservation_limited"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"reservation_id":name,"inputs":record,
+            "part":record.part,"on_hand":record.on_hand,
+            "reserved_units":reserved_units,"available_after":available,
+            "granted_jobs":granted_jobs,"short_jobs":short_jobs,
+            "shortfall_units":shortfall_units,"allocations":allocations,
+            "outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_reservations(&self) -> bool {
         !self.reservations.is_empty()
     }

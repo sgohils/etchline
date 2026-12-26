@@ -5748,6 +5748,13 @@ impl Project {
             .conversion_report(revision, name)
     }
 
+    /// Resolve competing stock reservations against available on-hand parts.
+    pub fn stock_reservation_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .reservation_report(revision, name)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -25044,6 +25051,33 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_jobs_cannot_reserve_the_same_last_part() {
+        let project = reservation_project(1, 1, 1);
+        let report = project
+            .stock_reservation_report(1, "reservation-1")
+            .unwrap();
+        assert_eq!(report["part"], "part-a");
+        assert_eq!(report["on_hand"], 1);
+        assert_eq!(report["reserved_units"], 1);
+        assert_eq!(report["available_after"], 0);
+        assert_eq!(report["granted_jobs"], serde_json::json!(["job-1"]));
+        assert_eq!(report["short_jobs"], serde_json::json!(["job-2"]));
+        assert_eq!(report["shortfall_units"], 1);
+        assert_eq!(report["allocations"].as_array().unwrap().len(), 2);
+        assert_eq!(report["allocations"][0]["granted_units"], 1);
+        assert_eq!(report["allocations"][0]["outcome"], "granted");
+        assert_eq!(report["allocations"][1]["granted_units"], 0);
+        assert_eq!(report["allocations"][1]["outcome"], "short");
+        assert_eq!(report["outcome"], "reservation_limited");
+        let ample = reservation_project(2, 1, 1);
+        let accepted = ample.stock_reservation_report(1, "reservation-1").unwrap();
+        assert_eq!(accepted["reserved_units"], 2);
+        assert_eq!(accepted["available_after"], 0);
+        assert_eq!(accepted["shortfall_units"], 0);
+        assert_eq!(accepted["outcome"], "all_reserved");
     }
 
     #[test]
