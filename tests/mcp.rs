@@ -4270,3 +4270,40 @@ fn mcp_review_pseudonyms_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_power_redesign_returns_values_from_the_requested_revision() {
+    let dir = temporary("power-redesign");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let input = |regulator, efficiency| {
+        json!({"op":"set_power_redesign_rehearsal","id":"main-power","power_redesigns":{
+            "owner_id":"power-module","battery_id":"pack","regulator_id":regulator,"load_mw":800,"efficiency_ppm":efficiency,
+        }})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_battery_capacity","id":"pack","capacity":{
+                "nominal_capacity_uah":1000000,"nominal_voltage_mv":4000,"derating_ppm":1000000,
+            }},
+            input("original",800000)
+        ]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[input("replacement",1000000)]}),
+    );
+    for (revision, regulator, loss, runtime) in [
+        (1, "original", 200000, 14400000),
+        (2, "replacement", 0, 18000000),
+    ] {
+        let (report,_) = session.tool("tx",json!({"action":"power_redesign_rehearsal","revision":revision,"record_id":"main-power"}));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["regulator_id"], regulator);
+        assert_eq!(report["loss_uw"], loss);
+        assert_eq!(report["runtime_ms"], runtime);
+    }
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
