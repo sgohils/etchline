@@ -11960,3 +11960,50 @@ fn recall_scope_archive_reopens_with_only_affected_units() {
     assert_eq!(report["outcome"], "recall_limited");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_conversion_project(path: &std::path::Path, trays: u32, per_tray: u32) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = json!({"op":"set_unit_conversion","id":"conversion-1","record":{
+                "item":"part-a","trays":trays,"per_tray":per_tray,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_unit_conversion(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["unit-conversion", "1", "conversion-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_unit_conversion_reports_the_device_total() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("inventory.etch");
+    write_conversion_project(&path, 2, 10);
+    let saved = std::fs::read(&path).unwrap();
+    let report = inspect_unit_conversion(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["conversion_id"], "conversion-1");
+    assert_eq!(report["item"], "part-a");
+    assert_eq!(report["trays"], 2);
+    assert_eq!(report["per_tray"], 10);
+    assert_eq!(report["device_total"], 20);
+    assert_eq!(report["outcome"], "converted_to_devices");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
