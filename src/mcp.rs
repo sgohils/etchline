@@ -3262,8 +3262,23 @@ fn dispatch(
                 "2025-03-26" | "2025-06-18" | PROTOCOL => requested,
                 _ => PROTOCOL,
             };
-            json!({"protocolVersion":version,"capabilities":{"tools":{}},
-                "serverInfo":{"name":"etchline","version":env!("CARGO_PKG_VERSION")}})
+            let mut reply = json!({"protocolVersion":version,"capabilities":{"tools":{}},
+                "serverInfo":{"name":"etchline","version":env!("CARGO_PKG_VERSION")}});
+            if let Some(requested) = params["capabilities"]["experimental"].as_object() {
+                let supported = [("etchline.batchInspection", 1)];
+                let findings: Vec<_> = requested.iter().filter_map(|(key, request)| {
+                    let requested_version = request["version"].as_u64();
+                    let alternative = supported.iter().find(|(name,_)| *name == key.as_str()).map(|(_,version)| *version);
+                    (alternative.is_none() || alternative != requested_version).then(|| json!({
+                        "key":key,"requested_version":requested_version,"supported_version":alternative,
+                        "supported_protocol_version":version,
+                    }))
+                }).collect();
+                reply["negotiation_findings"] = json!(findings);
+                reply["capabilities"]["experimental"] =
+                    json!({"etchline.batchInspection":{"version":1}});
+            }
+            reply
         }
         "ping" => json!({}),
         "tools/list" => discovery.clone(),

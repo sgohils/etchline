@@ -4842,3 +4842,35 @@ fn rejected_replacement_keeps_a_successful_dry_run_reproducible() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn initialize_reports_unsupported_client_capability_version_without_project_access() {
+    let dir = temporary("mcp-capability-negotiation");
+    let path = dir.join("unreadable.etch");
+    std::fs::write(&path, b"intentionally invalid project").unwrap();
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let (reply, _) = client.request(
+        "initialize",
+        json!({
+            "protocolVersion":"2025-11-25","capabilities":{"experimental":{
+                "etchline.batchInspection":{"version":99},"client.unsupported":{"version":2}
+            }},"clientInfo":{"name":"negotiation-fixture","version":"1"}
+        }),
+    );
+    let findings = reply["negotiation_findings"].as_array().unwrap();
+    let batch = findings
+        .iter()
+        .find(|row| row["key"] == "etchline.batchInspection")
+        .unwrap();
+    assert_eq!(batch["requested_version"], 99);
+    assert_eq!(batch["supported_version"], 1);
+    let unknown = findings
+        .iter()
+        .find(|row| row["key"] == "client.unsupported")
+        .unwrap();
+    assert_eq!(unknown["supported_protocol_version"], "2025-11-25");
+    assert!(unknown["supported_version"].is_null());
+    assert!(!dir.join("unreadable.etch.lock").exists());
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
