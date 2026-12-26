@@ -186,3 +186,8 @@ class ProgressTests(unittest.TestCase):
                                  for row in original)
             alternatives.append(roadmap_audit.audit(self.root, self.plan, self.ledger, self.base))
         self.assertEqual(alternatives, [original, original])
+
+    def test_duplicate_status_column_is_rejected_before_reading_rows(self):
+        self.ledger.write_text("item\trevision\tstatus\tchecks\tsubject\tstatus\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate receipt TSV columns: status"):
+            roadmap_audit.read_ledger(self.ledger)

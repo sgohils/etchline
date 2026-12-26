@@ -42,6 +42,10 @@ def read_ledger(path):
         reader = csv.DictReader(stream, delimiter="\t")
         if not REQUIRED_COLUMNS.issubset(reader.fieldnames or []):
             raise ValueError("receipt TSV is missing required columns")
+        column_names = reader.fieldnames
+        if len(set(column_names)) != len(column_names):
+            duplicates = sorted({name for name in column_names if column_names.count(name) > 1})
+            raise ValueError(f"duplicate receipt TSV columns: {', '.join(duplicates)}")
         rows = list(reader)
     seen = set()
     for row in rows:
