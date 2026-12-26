@@ -12162,3 +12162,48 @@ fn shortage_dates_archive_reopens_with_the_projected_shortage() {
     assert_eq!(report["schedule"][1]["fulfilled_units"], 5);
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_supplier_quote_project(path: &std::path::Path, evaluation_day: u32) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::json!({"op":"set_dated_supplier_quote","id":"quote-1","record":{
+                "item":"part-a","supplier":"supplier-a","issued_day":2,"expires_day":10,
+                "evaluation_day":evaluation_day,"unit_price_minor":42,
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_supplier_quote(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["supplier-quote", "1", "quote-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_supplier_quote_reports_the_source_and_expiration() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("quote.etch");
+    write_supplier_quote_project(&path, 11);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_supplier_quote(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["quote_id"], "quote-1");
+    assert_eq!(report["inputs"]["item"], "part-a");
+    assert_eq!(report["inputs"]["supplier"], "supplier-a");
+    assert_eq!(report["inputs"]["evaluation_day"], 11);
+    assert_eq!(report["outcome"], "expired");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
