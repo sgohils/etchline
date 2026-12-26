@@ -12734,3 +12734,51 @@ fn cli_reliability_review_derives_a_finding_from_the_denominator_record() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+#[test]
+fn campaign_comparison_archive_reopens_with_source_revision_and_outcome() {
+    use serde_json::Value;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("campaign.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        edit(board,serde_json::from_value(serde_json::json!({"op":"set_campaign_comparison","id":"campaign-review",
+            "comparison":{"baseline_campaign_id":"baseline-run","candidate_campaign_id":"candidate-run",
+                "baseline":{"failures":4,"exposure_unit_hours":200},"candidate":{"failures":3,"exposure_unit_hours":75}}}))?,etchline::parts::get)
+    })).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let archive = workspace.join("campaign.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["reliability-campaign", "1", "campaign-review"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let copy = offline.join("moved.zip");
+    std::fs::copy(archive, &copy).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read = |name| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let source = read("campaign-source.json");
+    let outcome = read("campaign-outcome.json");
+    assert_eq!(source["revision"], 1);
+    assert_eq!(outcome["revision"], source["revision"]);
+    assert_eq!(outcome["candidate"]["exposure_unit_hours"], 75);
+    assert_eq!(outcome["outcome"], "campaigns_compared");
+    assert_eq!(
+        outcome,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}

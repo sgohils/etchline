@@ -6267,6 +6267,31 @@ impl Project {
             .exposure_report(revision, name)
     }
 
+    /// Export campaign comparison evidence with its immutable source identity.
+    pub fn export_reliability_campaign_comparison(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let outcome = self.reliability_campaign_comparison_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "campaign-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "campaign-outcome.json".into(),
+                    serde_json::to_string_pretty(&outcome)?,
+                ),
+            ]),
+        )?;
+        Ok(outcome)
+    }
+
     /// Compare campaign failure counts while preserving each exposure denominator.
     pub fn reliability_campaign_comparison_report(
         &self,
