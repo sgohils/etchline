@@ -4789,3 +4789,31 @@ fn inspection_batch_keeps_older_revision_while_another_client_advances_head() {
     assert_eq!(batch["results"][1]["members"], json!(["J1.DP", "U1.15"]));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn placement_dry_run_reports_predicted_revision_changed_component_and_diagnostics() {
+    let dir = temporary("placement-dry-run-contract");
+    let path = dir.join("board.etch");
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let (initial, _) = client.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(initial["revision"], 1);
+    let before = std::fs::read(&path).unwrap();
+    let (preview, _) = client.tool(
+        "apply",
+        json!({"revision":1,"dry_run":true,"edits":[
+            {"op":"move_component","id":"C3","at":[9,7],"rotation":90,"side":"top"}
+        ]}),
+    );
+    assert_eq!(preview["revision"], 1);
+    assert_eq!(preview["candidate_revision"], 2);
+    assert_eq!(
+        preview["affected_components"]["modified"],
+        json!(["component/C3"])
+    );
+    assert!(preview["drc"].is_object());
+    assert!(preview["placement"].is_object());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

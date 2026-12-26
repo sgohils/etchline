@@ -44,6 +44,7 @@ pub(super) fn shapes(name: &str) -> Value {
         "apply" => json!({
             "commit":object(json!({"revision":revision})),
             "dry_run":object(json!({
+                "candidate_revision":revision,"affected_components":{"type":"object"},
                 "revision":revision,"dry_run":{"const":true},"changed":{"type":"boolean"},
                 "fingerprint":{"type":"string","pattern":"^[a-f0-9]{64}$"},
                 "erc":{"type":"object"},"drc":{"type":"object"},"copper":{"type":"object"},
