@@ -48,9 +48,16 @@ fn recognized_suffix(suffix: &[u8]) -> bool {
         && fields.next().is_none()
 }
 
+#[derive(Default)]
+struct PendingGroup {
+    head: u64,
+    checkpoints: std::collections::BTreeMap<String, u64>,
+    source_names: Vec<String>,
+}
+
 pub(crate) fn pending_report(project: &Path) -> Result<Value> {
     use sha2::{Digest, Sha256};
-    let mut identical = std::collections::BTreeMap::<[u8; 32], (u64, Vec<String>)>::new();
+    let mut identical = std::collections::BTreeMap::<[u8; 32], PendingGroup>::new();
     let mut candidates = Vec::new();
     for path in pending_paths(project)? {
         let candidate = path
@@ -70,11 +77,14 @@ pub(crate) fn pending_report(project: &Path) -> Result<Value> {
         match Project::from_reader(bytes.as_slice()) {
             Ok(project) => {
                 let digest: [u8; 32] = Sha256::digest(&bytes).into();
-                let head = project.head();
                 identical
                     .entry(digest)
-                    .or_insert_with(|| (head, Vec::new()))
-                    .1
+                    .or_insert_with(|| PendingGroup {
+                        head: project.head(),
+                        checkpoints: project.checkpoints().clone(),
+                        source_names: Vec::new(),
+                    })
+                    .source_names
                     .push(candidate);
             }
             Err(error) => {
@@ -88,9 +98,17 @@ pub(crate) fn pending_report(project: &Path) -> Result<Value> {
             }
         }
     }
-    for (_, (head, mut source_names)) in identical {
+    for PendingGroup {
+        head,
+        checkpoints,
+        mut source_names,
+    } in identical.into_values()
+    {
         source_names.sort();
         let mut result = json!({"candidate":source_names[0],"status":"readable","head":head});
+        if !checkpoints.is_empty() {
+            result["checkpoints"] = json!(checkpoints);
+        }
         if source_names.len() > 1 {
             result["source_names"] = json!(source_names);
         }
@@ -335,6 +353,36 @@ fn copied_recovery_candidate_survives_removal_of_its_sibling() {
         2
     );
     assert_eq!(pending_report(&source).unwrap(), before);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn recovery_inventory_separates_saved_checkpoint_names_from_unnamed_candidates() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-recovery-names-{}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let path = directory.join("board.etch");
+    let mut project = Project::default();
+    project.checkpoint(0, "alpha".into()).unwrap();
+    project.apply(0, |_| Ok(())).unwrap();
+    project.checkpoint(1, "beta".into()).unwrap();
+    project.apply(1, |_| Ok(())).unwrap();
+    let named = sibling(&path, ".pending-7-1");
+    let unnamed = sibling(&path, ".pending-7-2");
+    fs::write(named, serde_json::to_vec(&project).unwrap()).unwrap();
+    fs::write(unnamed, serde_json::to_vec(&Project::default()).unwrap()).unwrap();
+    let report = pending_report(&path).unwrap();
+    assert_eq!(report["candidates"][0]["head"], 2);
+    assert_eq!(
+        report["candidates"][0]["checkpoints"],
+        json!({"alpha":0,"beta":1})
+    );
+    assert_eq!(report["candidates"][1]["head"], 0);
+    assert_eq!(
+        report["candidates"][1]["candidate"],
+        "board.etch.pending-7-2"
+    );
+    assert!(report["candidates"][1].get("checkpoints").is_none());
     fs::remove_dir_all(directory).unwrap();
 }
 
