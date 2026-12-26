@@ -4,6 +4,7 @@ use std::fmt;
 #[derive(Debug)]
 pub(crate) struct InputError {
     source: serde_json::Error,
+    edit_index: usize,
     pub(crate) paths: Vec<String>,
 }
 
@@ -17,13 +18,21 @@ impl InputError {
         if let Some(schema) = value["op"].as_str().and_then(super::edit_schema) {
             mismatches(value, schema, &format!("/edits/{index}"), 0, &mut paths);
         }
-        Self { source, paths }
+        Self {
+            source,
+            edit_index: index,
+            paths,
+        }
     }
 }
 
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.source.fmt(f)
+        write!(f, "edits[{}]", self.edit_index)?;
+        if let Some(path) = self.paths.first() {
+            write!(f, " at {path}")?;
+        }
+        write!(f, ": {}", self.source)
     }
 }
 

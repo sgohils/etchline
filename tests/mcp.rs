@@ -4467,3 +4467,36 @@ fn via_edit_help_advertises_both_layers_when_a_span_is_supplied() {
     client.close();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn missing_nested_layer_reports_the_second_of_three_edits() {
+    let dir = temporary("nested-layer-diagnostic");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (result, _) = client.request(
+        "tools/call",
+        json!({
+            "name":"apply","arguments":{"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[15,10]},
+                {"op":"net_class","name":"data","revision":1,"trace_width":0.2,
+                 "clearance":0.2,"via_land":0.6,"via_drill":0.3,
+                 "trace_profile":{"revision":1,"trace_width_mm":0.2}},
+                {"op":"outline","min":[0,0],"max":[16,10]}
+            ]}
+        }),
+    );
+    assert_eq!(result["isError"], true);
+    let failure: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(failure["edit_index"], 1);
+    assert_eq!(failure["path"], "/edits/1/trace_profile/layer");
+    let message = failure["message"].as_str().unwrap();
+    assert!(
+        message.contains("edits[1]") && message.contains("layer"),
+        "{message}"
+    );
+    let (status, _) = client.tool("tx", json!({"action":"status"}));
+    assert_eq!(status["revision"], 0);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
