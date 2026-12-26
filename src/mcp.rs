@@ -3173,7 +3173,16 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 None
             };
             let schema = selected.ok_or("unknown help topic; use quickstart")?;
-            json!({"schema":schema})
+            if topic == "edit:via" {
+                let required = &schema["properties"]["span"]["required"];
+                json!({"schema":schema,"conditional_requirements":[{
+                    "when_present":"span",
+                    "required":required,
+                    "description":"Supply the starting and ending copper layers for a via span.",
+                }]})
+            } else {
+                json!({"schema":schema})
+            }
         }
     };
     Ok(json!({"topic":topic,"help":details}))

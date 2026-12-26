@@ -4439,3 +4439,31 @@ fn capability_discovery_reports_unavailable_native_action_on_legacy_project() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn via_edit_help_advertises_both_layers_when_a_span_is_supplied() {
+    let directory = temporary("via-span-help");
+    let mut client = mcp::Session::spawn(
+        BIN,
+        &directory.join("board.etch"),
+        &directory.join("artifacts"),
+        None,
+    );
+    let (answer, _) = client.tool("inspect", json!({"topic":"edit:via"}));
+    let help = &answer["help"];
+    let condition = &help["conditional_requirements"][0];
+    assert_eq!(condition["when_present"], "span");
+    assert_eq!(condition["required"], json!(["from", "to"]));
+    assert_eq!(
+        help["schema"]["properties"]["span"]["required"],
+        condition["required"]
+    );
+    assert!(
+        !help["schema"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("span"))
+    );
+    client.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}
