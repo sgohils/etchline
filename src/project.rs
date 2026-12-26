@@ -8906,6 +8906,35 @@ impl Project {
         Ok(())
     }
 
+    /// Compare all stored board identities to those reachable from the selected revisions.
+    pub fn snapshot_reachability_report(&self, roots: &[u64]) -> Result<serde_json::Value> {
+        if roots.is_empty() {
+            return Err("snapshot reachability requires at least one revision root".into());
+        }
+        let roots: BTreeSet<_> = roots.iter().copied().collect();
+        let mut reachable = BTreeSet::new();
+        for &root in &roots {
+            self.include_ancestry(root, &mut reachable)?;
+        }
+        let mut live_snapshots = BTreeSet::new();
+        let mut all_snapshots = BTreeSet::new();
+        let mut unreachable_revisions = Vec::new();
+        for (revision, entry) in self.revisions.iter().enumerate() {
+            let identity = snapshot_digest(&entry.board)?;
+            if reachable.contains(&(revision as u64)) {
+                live_snapshots.insert(identity.clone());
+            } else {
+                unreachable_revisions.push(revision);
+            }
+            all_snapshots.insert(identity);
+        }
+        let unreachable_snapshots: Vec<_> = all_snapshots.difference(&live_snapshots).collect();
+        Ok(serde_json::json!({
+            "roots":roots,"reachable_revisions":reachable,"unreachable_revisions":unreachable_revisions,
+            "reachable_snapshots":live_snapshots,"unreachable_snapshots":unreachable_snapshots,
+        }))
+    }
+
     fn retained_copy(
         &self,
         head: u64,
@@ -12459,6 +12488,37 @@ mod tests {
         let error = Project::read(&path).unwrap_err();
         assert_eq!(error.to_string(), "revision 4 has missing parent 9");
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn snapshot_reachability_respects_the_selected_root_and_shared_boards() {
+        let mut project = Project::default();
+        let change = |board: &mut Board, value| {
+            board.thickness_um = Some(value);
+            Ok(())
+        };
+        project.apply(0, |board| change(board, 1600)).unwrap();
+        project.apply(1, |board| change(board, 1800)).unwrap();
+        project.undo(2).unwrap();
+        project.apply(3, |board| change(board, 2000)).unwrap();
+        let left = project.snapshot_reachability_report(&[2]).unwrap();
+        let right = project.snapshot_reachability_report(&[4]).unwrap();
+        let left_only = snapshot_digest(project.board(2).unwrap()).unwrap();
+        let right_only = snapshot_digest(project.board(4).unwrap()).unwrap();
+        assert_eq!(left["reachable_revisions"], serde_json::json!([0, 1, 2]));
+        assert_eq!(right["reachable_revisions"], serde_json::json!([0, 3, 4]));
+        assert_eq!(
+            left["unreachable_snapshots"],
+            serde_json::json!([right_only])
+        );
+        assert_eq!(
+            right["unreachable_snapshots"],
+            serde_json::json!([left_only])
+        );
+        let both = project.snapshot_reachability_report(&[4, 2, 2]).unwrap();
+        assert_eq!(both["roots"], serde_json::json!([2, 4]));
+        assert_eq!(both["unreachable_snapshots"], serde_json::json!([]));
+        assert!(project.snapshot_reachability_report(&[9]).is_err());
     }
 
     #[test]
