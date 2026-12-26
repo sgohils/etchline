@@ -2599,7 +2599,21 @@ impl Project {
                 break;
             }
         }
-        Ok(serde_json::json!({"common_base":base,"first_difference":different}))
+        let mut ancestry = BTreeSet::new();
+        self.include_ancestry(base, &mut ancestry)?;
+        let checkpoint = self
+            .checkpoints
+            .iter()
+            .filter(|(_, revision)| ancestry.contains(revision))
+            .max_by(|(left_name, left_revision), (right_name, right_revision)| {
+                left_revision
+                    .cmp(right_revision)
+                    .then_with(|| right_name.cmp(left_name))
+            })
+            .map(|(name, revision)| serde_json::json!({"name":name,"revision":revision}));
+        Ok(serde_json::json!({
+            "common_base":base,"first_difference":different,"latest_shared_checkpoint":checkpoint,
+        }))
     }
 
     /// Resolve branch-origin records for one revision, with their provenance status.

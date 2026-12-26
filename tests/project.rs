@@ -13415,7 +13415,8 @@ fn first_branch_difference_follows_equal_initial_snapshots_on_both_sides() {
     let result = etchline::project::compare_branch_snapshots(&path, 2, 4).unwrap();
     assert_eq!(
         result,
-        json!({"common_base":0,"first_difference":{"left_revision":2,"right_revision":4}})
+        json!({"common_base":0,"first_difference":{"left_revision":2,"right_revision":4},
+            "latest_shared_checkpoint":null})
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -13590,5 +13591,32 @@ fn restored_snapshot_recovers_its_warnings_and_diagnostic_identity() {
     assert_eq!(restored["revision"], 4);
     assert_eq!(restored["rows"], warning["rows"]);
     assert_eq!(restored["snapshot_id"], warning["snapshot_id"]);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn branch_inspection_selects_latest_checkpoint_on_shared_ancestry() {
+    use serde_json::json;
+    let directory = cli_path_workspace();
+    let path = directory.join("checkpoint-branches.etch");
+    with_project(&path, true, |project| {
+        project.checkpoint(0, "origin".into())?;
+        project.apply(0, |_| Ok(()))?;
+        project.checkpoint(1, "common".into())?;
+        project.apply(1, |_| Ok(()))?;
+        project.apply(2, |_| Ok(()))?;
+        project.checkpoint(3, "left-only".into())?;
+        project.undo(3)?;
+        project.apply(4, |_| Ok(()))?;
+        project.checkpoint(5, "right-only".into())?;
+        Ok(())
+    })
+    .unwrap();
+    let report = etchline::project::compare_branch_snapshots(&path, 3, 5).unwrap();
+    assert_eq!(report["common_base"], 1);
+    assert_eq!(
+        report["latest_shared_checkpoint"],
+        json!({"name":"common","revision":1})
+    );
     std::fs::remove_dir_all(directory).unwrap();
 }
