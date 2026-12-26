@@ -12844,3 +12844,48 @@ fn cli_reference_indexes_are_isolated_across_projects() {
     assert_eq!(inspect_reference_index(&first), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_saved_query_finding_links_to_the_blocked_record() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("queries.etch");
+    write_reference_index(&path, "R1");
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::json!({"op":"set_saved_reference_query","id":"unbound","query":{
+                "index_id":"index-1","project_id":"alpha",
+            }});
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["saved-reference-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let offline = workspace.join("review.json");
+    std::fs::write(&offline, output.stdout).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let review: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    assert_eq!(finding["query_id"], review["reports"][0]["query_id"]);
+    assert_eq!(finding["index_id"], "index-1");
+    assert_eq!(finding["outcome"], "missing_board_binding");
+    assert!(
+        finding["explanation"]
+            .as_str()
+            .unwrap()
+            .contains("Bind a board")
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

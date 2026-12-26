@@ -200,6 +200,31 @@ impl ProjectSearch {
         }))
     }
 
+    pub(crate) fn saved_query_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for name in self.saved_queries.keys() {
+            let report = self.saved_query_report(revision, name)?;
+            let explanation = match report["outcome"].as_str() {
+                Some("missing_board_binding") => {
+                    Some("Bind a board before this saved query can run.")
+                }
+                Some("unknown_board_binding") => {
+                    Some("The saved board scope is absent from the selected reference index.")
+                }
+                _ => None,
+            };
+            if let Some(explanation) = explanation {
+                findings.push(serde_json::json!({
+                    "query_id":name,"index_id":report["inputs"]["index_id"],
+                    "outcome":report["outcome"],"explanation":explanation,
+                }));
+            }
+            reports.push(report);
+        }
+        Ok(serde_json::json!({"revision":revision,"reports":reports,"findings":findings}))
+    }
+
     pub(crate) fn has_saved_queries(&self) -> bool {
         !self.saved_queries.is_empty()
     }

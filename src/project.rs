@@ -6331,6 +6331,13 @@ impl Project {
             .campaign_comparison_report(revision, name)
     }
 
+    /// Collect the saved query outcomes and explain each blocked board binding.
+    pub fn saved_reference_query_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .project_search
+            .saved_query_review(revision)
+    }
+
     /// Evaluate a saved query only when its reference index contains the bound board.
     pub fn saved_reference_query_report(
         &self,
