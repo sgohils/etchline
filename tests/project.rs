@@ -11609,3 +11609,25 @@ fn cli_joint_inventory_reports_every_ball() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_joint_inventory_is_isolated_across_projects() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let first = workspace.join("xray-a.etch");
+    let second = workspace.join("xray-b.etch");
+    write_joint_project(&first, 4, 2);
+    write_joint_project(&second, 9, 1);
+    let a = inspect_joint_inventory(&first);
+    let b = inspect_joint_inventory(&second);
+    assert_eq!(a["inventory_id"], b["inventory_id"]);
+    assert_eq!(a["declared_balls"], json!(4));
+    assert_eq!(b["declared_balls"], json!(9));
+    assert_eq!(a["balls"].as_array().unwrap().len(), 4);
+    assert_eq!(b["balls"].as_array().unwrap().len(), 9);
+    assert_eq!(a["hidden_balls"], json!(2));
+    assert_eq!(b["hidden_balls"], json!(8));
+    assert_eq!(inspect_joint_inventory(&first), a);
+    assert_eq!(inspect_joint_inventory(&second), b);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
