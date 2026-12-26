@@ -255,6 +255,7 @@ const AOI_OCCLUSION_FORMAT: u32 = 233;
 const AOI_DEFECT_FORMAT: u32 = 234;
 const AOI_FALSE_POSITIVE_FORMAT: u32 = 235;
 const XRAY_JOINT_FORMAT: u32 = 236;
+const XRAY_ANGLE_FORMAT: u32 = 237;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -546,6 +547,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | AOI_DEFECT_FORMAT
             | AOI_FALSE_POSITIVE_FORMAT
             | XRAY_JOINT_FORMAT
+            | XRAY_ANGLE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -568,7 +570,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 234] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 235] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -832,6 +834,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 234] {
             XRAY_JOINT_FORMAT,
             "xray_hidden_joint_inventories",
             board.xray_fixture.has_joint_inventories(),
+        ),
+        (
+            XRAY_ANGLE_FORMAT,
+            "xray_view_angle_assignments",
+            board.xray_fixture.has_view_angles(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7608,6 +7615,7 @@ impl Project {
                 | AOI_DEFECT_FORMAT
                 | AOI_FALSE_POSITIVE_FORMAT
                 | XRAY_JOINT_FORMAT
+                | XRAY_ANGLE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -7899,6 +7907,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < XRAY_ANGLE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.xray_fixture.has_view_angles())
+        {
+            return Err("xray view angle assignments require Etchline project format 237".into());
         }
         if project.format < XRAY_JOINT_FORMAT
             && project
@@ -23798,6 +23814,39 @@ mod tests {
             inputs["joint_inventories"]["joints-1"]["declared_balls"],
             16
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn view_angle_input(oblique_deg: u32, azimuth_deg: u32) -> serde_json::Value {
+        serde_json::json!({"op":"set_view_angle_assignment","id":"angle-1","record":{
+            "projection":"projection-a","oblique_deg":oblique_deg,"azimuth_deg":azimuth_deg,
+        }})
+    }
+
+    fn view_angle_project(oblique_deg: u32, azimuth_deg: u32) -> Project {
+        let input = view_angle_input(oblique_deg, azimuth_deg);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn view_angle_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-view-angle-{}.etch", std::process::id()));
+        let input = view_angle_input(35, 120);
+        let project = view_angle_project(35, 120);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, XRAY_ANGLE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().xray_fixture).unwrap();
+        assert_eq!(inputs["view_angles"]["angle-1"], input["record"]);
+        assert_eq!(inputs["view_angles"]["angle-1"]["oblique_deg"], 35);
+        assert_eq!(inputs["view_angles"]["angle-1"]["azimuth_deg"], 120);
         fs::remove_file(path).unwrap();
     }
 

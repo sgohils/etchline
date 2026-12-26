@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct XrayFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     joint_inventories: BTreeMap<String, HiddenJointInventory>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    view_angles: BTreeMap<String, ViewAngleAssignment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -39,7 +41,7 @@ impl HiddenJointInventory {
 
 impl XrayFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_joint_inventories()
+        !self.has_joint_inventories() && !self.has_view_angles()
     }
 
     pub(crate) fn joint_inventory_report(
@@ -68,8 +70,16 @@ impl XrayFixture {
         !self.joint_inventories.is_empty()
     }
 
+    pub(crate) fn has_view_angles(&self) -> bool {
+        !self.view_angles.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.joint_inventories {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.view_angles {
             id(name)?;
             record.validate()?;
         }
@@ -93,6 +103,44 @@ impl SetHiddenJointInventory {
             .xray_fixture
             .joint_inventories
             .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ViewAngleAssignment {
+    projection: String,
+    oblique_deg: u32,
+    azimuth_deg: u32,
+}
+
+impl ViewAngleAssignment {
+    fn validate(&self) -> Result<()> {
+        id(&self.projection)?;
+        if self.oblique_deg > 90 {
+            return Err("x-ray oblique angle must be at most 90 degrees".into());
+        }
+        if self.azimuth_deg > 359 {
+            return Err("x-ray azimuth must be at most 359 degrees".into());
+        }
+        Ok(())
+    }
+}
+
+/// Record an X-ray projection's view angle assignment.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetViewAngleAssignment {
+    id: String,
+    record: ViewAngleAssignment,
+}
+
+impl SetViewAngleAssignment {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board.xray_fixture.view_angles.insert(self.id, self.record);
         Ok(())
     }
 }

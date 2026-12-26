@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_view_angle_assignment",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["projection","oblique_deg","azimuth_deg"],
+                "properties":{
+                    "projection":name,
+                    "oblique_deg":{"type":"integer","minimum":0,"maximum":90},
+                    "azimuth_deg":{"type":"integer","minimum":0,"maximum":359}
+                }
+            }
+        }), &["id","record"]),
         edit("set_hidden_joint_inventory",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["package","package_type","declared_balls","visible_balls"],
