@@ -13462,3 +13462,32 @@ fn repeated_history_inspection_keeps_source_bytes_and_revision_count() {
     assert_eq!(count(), original_count);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn stale_native_write_reports_both_expected_and_actual_revisions() {
+    use serde_json::json;
+    let directory = cli_path_workspace();
+    let path = directory.join("revision-conflict.etch");
+    let stale_client = Engine::new(&path, None);
+    with_project(&path, true, |project| {
+        for revision in 0..4 {
+            project.apply(revision, |_| Ok(()))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let edits = json!([{"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.2}}]);
+    let current = Engine::new(&path, None)
+        .call("apply", json!({"revision":4,"edits":edits}))
+        .unwrap();
+    assert_eq!(current["revision"], 5);
+    let failure = stale_client
+        .call("apply", json!({"revision":4,"edits":edits}))
+        .unwrap_err();
+    let diagnostic: serde_json::Value = serde_json::from_str(&failure.to_string()).unwrap();
+    assert_eq!(diagnostic["code"], "stale_revision");
+    assert_eq!(diagnostic["expected_revision"], 4);
+    assert_eq!(diagnostic["current_revision"], 5);
+    assert_eq!(diagnostic["message"], "Retry with the current revision.");
+    std::fs::remove_dir_all(directory).unwrap();
+}

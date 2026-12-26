@@ -105,6 +105,17 @@ impl CallError {
         self
     }
 
+    pub(crate) fn stale_revision(expected: u64, current: u64) -> Self {
+        let mut error = Self::new(
+            tool_codes::STALE_REVISION,
+            "Retry with the current revision.",
+        )
+        .at("revision")
+        .at_revision(current);
+        error.expected_revision = Some(expected);
+        error
+    }
+
     pub(crate) fn at_revision(mut self, revision: u64) -> Self {
         self.current_revision = Some(revision);
         self
