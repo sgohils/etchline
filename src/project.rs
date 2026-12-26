@@ -5991,6 +5991,19 @@ impl Project {
             .field_replaceable_report(revision, name)
     }
 
+    /// Compare expected voltage callouts from two saved project revisions.
+    pub fn compare_service_measurements(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "callout_id":name,"old":self.service_measurement_report(old,name)?,
+            "new":self.service_measurement_report(new,name)?,
+        }))
+    }
+
     /// Locate the signal and reference pads for a recorded voltage expectation.
     pub fn service_measurement_report(
         &self,
@@ -26920,6 +26933,34 @@ mod tests {
             serde_json::json!([4000, 6540])
         );
         assert_eq!(report["expected_range_mv"], serde_json::json!([3150, 3450]));
+    }
+
+    #[test]
+    fn service_measurement_comparison_swaps_saved_voltage_expectations() {
+        let mut project = service_measurement_project(3300);
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(service_measurement_input(5000))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let forward = project
+            .compare_service_measurements(1, 2, "power-reading")
+            .unwrap();
+        let reverse = project
+            .compare_service_measurements(2, 1, "power-reading")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["inputs"]["expected_mv"], 3300);
+        assert_eq!(forward["new"]["inputs"]["expected_mv"], 5000);
+        assert_eq!(
+            forward["old"]["inputs"]["reference_pad"],
+            forward["new"]["inputs"]["reference_pad"]
+        );
     }
 
     #[test]
