@@ -6363,6 +6363,25 @@ impl Project {
             .saved_query_report(revision, name)
     }
 
+    /// Prepare only the Gerber drawings approved for this review recipient.
+    pub fn review_drawing_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        Ok(board.review_bundle.drawing_bundle(board, revision, name)?.0)
+    }
+
+    /// Publish an archive that contains exactly the approved review drawings.
+    pub fn export_review_drawings(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let (report, files) = board.review_bundle.drawing_bundle(board, revision, name)?;
+        crate::fab::publish_fresh_archive(destination, &files)?;
+        Ok(report)
+    }
+
     /// Compare rail predicates and their resolved component hits between revisions.
     pub fn compare_connectivity_queries(
         &self,
@@ -29276,6 +29295,33 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn supplier_drawing_archive_contains_only_approved_layers() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-approved-drawings-{}.zip",
+            std::process::id()
+        ));
+        let project = disclosure_profile_project("top");
+        let report = project
+            .export_review_drawings(1, "supplier-profile", &path)
+            .unwrap();
+        assert_eq!(report["recipient"], "supplier-a");
+        assert_eq!(
+            report["drawings"],
+            serde_json::json!([{"layer":"top","file":"drawing-L1.gbr"}])
+        );
+        let mut archive = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(archive.len(), 1);
+        let mut drawing = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("drawing-L1.gbr").unwrap(),
+            &mut drawing,
+        )
+        .unwrap();
+        assert!(drawing.contains("Copper,L1,Top"));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -43,6 +43,49 @@ impl ReviewBundle {
         !self.has_profiles()
     }
 
+    pub(crate) fn drawing_bundle(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<(serde_json::Value, BTreeMap<String, String>)> {
+        let profile = self
+            .profiles
+            .get(name)
+            .ok_or_else(|| format!("unknown selective disclosure profile {name:?}"))?;
+        let items = crate::geometry::items(board);
+        let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+        let frame = crate::fab::Frame::new(board.outline);
+        let count = board.copper_layer_names().count();
+        let mut drawings = Vec::new();
+        let mut files = BTreeMap::new();
+        for (index, layer_name) in board.copper_layer_names().enumerate() {
+            if !profile.approved_layers.contains(layer_name) {
+                continue;
+            }
+            let ordinal = index + 1;
+            let layer = crate::geometry::CopperLayer::at(index, count);
+            let file = format!("drawing-L{ordinal}.gbr");
+            files.insert(
+                file.clone(),
+                crate::fab::gerber::copper_layer(
+                    board,
+                    &items,
+                    frame,
+                    layer,
+                    ordinal,
+                    fills.on_copper_layer(layer),
+                )?,
+            );
+            drawings.push(serde_json::json!({"layer":layer_name,"file":file}));
+        }
+        let report = serde_json::json!({
+            "revision":revision,"profile_id":name,"recipient":profile.recipient,
+            "drawings":drawings,"outcome":"approved_drawings_resolved",
+        });
+        Ok((report, files))
+    }
+
     pub(crate) fn has_profiles(&self) -> bool {
         !self.profiles.is_empty()
     }
