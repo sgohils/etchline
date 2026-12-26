@@ -120,6 +120,24 @@ class PortableIndexTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "verification log is missing for item 1999"):
             roadmap_audit.verify_index(path)
 
+    def test_identical_histories_export_the_same_bytes_across_checkout_roots(self):
+        temp, root, repo, roadmap, ledger, base = self.fixture()
+        self.addCleanup(temp.cleanup)
+        moved_repo = root / "second checkout"
+        shutil.copytree(repo, moved_repo)
+        destinations = [root / "first result", root / "second result"]
+        for checkout, destination in zip((repo, moved_repo), destinations, strict=True):
+            roadmap_audit.export_index(checkout, roadmap, ledger, base, destination)
+            self.assertTrue(roadmap_audit.verify_index(destination / "index.json")["verified"])
+
+        def contents(directory):
+            return {path.relative_to(directory): path.read_bytes()
+                    for path in directory.rglob("*") if path.is_file()}
+
+        first, second = (contents(directory) for directory in destinations)
+        self.assertEqual(first, second)
+        self.assertTrue(all(str(root).encode("utf-8") not in payload for payload in first.values()))
+
     def test_rejects_removed_receipt_after_relocation(self):
         temp, root, repo, roadmap, ledger, base = self.fixture()
         self.addCleanup(temp.cleanup)
