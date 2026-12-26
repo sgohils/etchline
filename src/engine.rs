@@ -1070,6 +1070,12 @@ impl Engine {
                     }
                     return Ok(result);
                 }
+                if input["view"] == "batch" {
+                    return self.inspect_batch(args(input)?);
+                }
+                if input["view"] == "net_membership" {
+                    return self.inspect_net_membership(args(input)?);
+                }
                 if input["view"] == "capability_diff" {
                     return crate::mcp::capability_diff::inspect(input);
                 }
@@ -1514,42 +1520,23 @@ impl Engine {
                             return Ok(reply);
                         }
                         Some(InspectView::Stackup) => {
-                            let mut stackup = json!({"revision":revision,"thickness_um":board.thickness_um(),
-                                "copper_layers":board.copper_layer_names().collect::<Vec<_>>()});
-                            if !board.via_spans.is_empty() {
-                                stackup["routing_via_spans"] = json!(board.via_spans);
-                            }
-                            if let Some(physical) = &board.physical_stackup {
-                                stackup["physical_stackup"] = json!({
-                                    "fabrication_profile":physical.fabrication_profile,
-                                    "fabrication_profile_version":physical.fabrication_profile_version,
-                                    "fabrication_profile_layers":physical.fabrication_profile_layers,
-                                    "via_capability_um":physical.via_capability_um,
-                                    "copper_um":physical.copper_um,
-                                    "thickness_tolerance_um":physical.total_tolerance_um,
-                                    "foil_um":physical.foil_um,
-                                    "materials":physical.materials,
-                                    "dielectrics":physical.dielectrics,
-                                    "conductors":physical.conductors(board),
-                                    "reference_planes":physical.reference_planes,
-                                });
-                                stackup["physical_stackup"]["missing_material_facts"] =
-                                    json!(crate::stackup::missing_material_facts(physical));
-                                if let Some(name) = alternative_profile.as_deref() {
-                                    if name != "prototype" {
-                                        return Err(
-                                            format!("unknown fabrication profile {name}").into()
-                                        );
-                                    }
-                                    stackup["alternative_profile_preview"] = json!({
-                                        "profile": name,
-                                        "profile_version": 1,
-                                        "thickness_tolerance_um": 5,
-                                        "via_capability_um": {"drill_min_um":200,"drill_max_um":500,"pad_min_um":400,"pad_max_um":1200},
-                                        "saved_materials_unchanged": physical.materials,
-                                        "saved_dielectrics_unchanged": physical.dielectrics,
-                                    });
+                            let mut stackup = inspection::stackup_inventory(board, revision);
+                            if let Some(physical) = &board.physical_stackup
+                                && let Some(name) = alternative_profile.as_deref()
+                            {
+                                if name != "prototype" {
+                                    return Err(
+                                        format!("unknown fabrication profile {name}").into()
+                                    );
                                 }
+                                stackup["alternative_profile_preview"] = json!({
+                                    "profile": name,
+                                    "profile_version": 1,
+                                    "thickness_tolerance_um": 5,
+                                    "via_capability_um": {"drill_min_um":200,"drill_max_um":500,"pad_min_um":400,"pad_max_um":1200},
+                                    "saved_materials_unchanged": physical.materials,
+                                    "saved_dielectrics_unchanged": physical.dielectrics,
+                                });
                             }
                             if let Some(before_revision) = stackup_against {
                                 let before = project.board(before_revision)?;

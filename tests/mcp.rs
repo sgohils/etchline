@@ -4605,3 +4605,31 @@ fn mcp_file_report_reference_preserves_its_relative_filename_after_relocation() 
     assert_eq!(std::fs::read(moved.join(relative)).unwrap(), earlier);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn read_only_mcp_batch_matches_separate_stackup_and_net_membership_requests() {
+    let dir = temporary("inspect-batch");
+    let path = dir.join("board.etch");
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let (saved, _) = client.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(saved["revision"], 1);
+    let original = std::fs::read(&path).unwrap();
+    let (stackup, _) = client.tool("inspect", json!({"view":"stackup","revision":1}));
+    let (net, _) = client.tool(
+        "inspect",
+        json!({"view":"net_membership","revision":1,"net":"USB_DP"}),
+    );
+    let (batch, _) = client.tool(
+        "inspect",
+        json!({"view":"batch","revision":1,"requests":[
+            {"view":"stackup"},{"view":"net_membership","net":"USB_DP"}
+        ]}),
+    );
+    assert_eq!(batch["revision"], 1);
+    assert_eq!(batch["results"], json!([stackup, net]));
+    assert_eq!(net["members"], json!(["J1.DP", "U1.15"]));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

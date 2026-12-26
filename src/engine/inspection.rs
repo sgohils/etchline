@@ -206,6 +206,89 @@ impl Request {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BatchRequest {
+    #[serde(rename = "view")]
+    _view: String,
+    revision: u64,
+    requests: Vec<BatchInspection>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(tag = "view", rename_all = "snake_case", deny_unknown_fields)]
+enum BatchInspection {
+    Stackup,
+    NetMembership { net: String },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NetMembershipRequest {
+    #[serde(rename = "view")]
+    _view: String,
+    revision: u64,
+    net: String,
+}
+
+pub(super) fn stackup_inventory(board: &crate::model::Board, revision: u64) -> Value {
+    let mut stackup = json!({"revision":revision,"thickness_um":board.thickness_um(),
+        "copper_layers":board.copper_layer_names().collect::<Vec<_>>()});
+    if !board.via_spans.is_empty() {
+        stackup["routing_via_spans"] = json!(board.via_spans);
+    }
+    if let Some(physical) = &board.physical_stackup {
+        stackup["physical_stackup"] = json!({
+            "fabrication_profile":physical.fabrication_profile,
+            "fabrication_profile_version":physical.fabrication_profile_version,
+            "fabrication_profile_layers":physical.fabrication_profile_layers,
+            "via_capability_um":physical.via_capability_um,
+            "copper_um":physical.copper_um,
+            "thickness_tolerance_um":physical.total_tolerance_um,
+            "foil_um":physical.foil_um,
+            "materials":physical.materials,
+            "dielectrics":physical.dielectrics,
+            "conductors":physical.conductors(board),
+            "reference_planes":physical.reference_planes,
+        });
+        stackup["physical_stackup"]["missing_material_facts"] =
+            json!(crate::stackup::missing_material_facts(physical));
+    }
+    stackup
+}
+
+fn net_membership(board: &crate::model::Board, revision: u64, net: &str) -> Result<Value> {
+    board.require_net(net)?;
+    Ok(json!({"revision":revision,"net":net,"members":board.resolved_net_endpoints(net)}))
+}
+
+impl Engine {
+    pub(super) fn inspect_net_membership(&self, request: NetMembershipRequest) -> Result<Value> {
+        let project = super::read_snapshot(&self.project)?;
+        net_membership(
+            project.board(request.revision)?,
+            request.revision,
+            &request.net,
+        )
+    }
+
+    pub(super) fn inspect_batch(&self, request: BatchRequest) -> Result<Value> {
+        let project = super::read_snapshot(&self.project)?;
+        let board = project.board(request.revision)?;
+        let results = request
+            .requests
+            .into_iter()
+            .map(|query| match query {
+                BatchInspection::Stackup => Ok(stackup_inventory(board, request.revision)),
+                BatchInspection::NetMembership { net } => {
+                    net_membership(board, request.revision, &net)
+                }
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(json!({"revision": request.revision, "results":results}))
+    }
+}
+
 impl Engine {
     pub(super) fn inspect_page(&self, request: Request) -> Result<Value> {
         with_project(&self.project, false, |project| {
