@@ -13419,3 +13419,46 @@ fn first_branch_difference_follows_equal_initial_snapshots_on_both_sides() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn repeated_history_inspection_keeps_source_bytes_and_revision_count() {
+    use serde_json::json;
+    let dir = cli_path_workspace();
+    let path = dir.join("inspection.etch");
+    let engine = Engine::new(&path, None);
+    with_project(&path, true, |project| {
+        project.apply(0, |_| Ok(()))?;
+        project.checkpoint(1, "accepted".into())?;
+        project.apply(1, |board| {
+            board.thickness_um = Some(1800);
+            Ok(())
+        })?;
+        Ok(())
+    })
+    .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::write(dir.join("inspection.etch.pending-10-1"), &bytes).unwrap();
+    let count = || {
+        engine.call("tx", json!({"action":"history"})).unwrap()["revisions"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let original_count = count();
+    for _ in 0..3 {
+        let preview = engine
+            .call("tx", json!({"action":"compatibility_preview"}))
+            .unwrap();
+        let audit = engine.call("tx", json!({"action":"audit"})).unwrap();
+        let pending = engine.call("tx", json!({"action":"pending"})).unwrap();
+        assert_eq!(preview["compatible"], true);
+        assert_eq!(
+            audit["revision_count"].as_u64(),
+            Some(original_count as u64)
+        );
+        assert_eq!(pending["candidates"][0]["head"], 2);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(count(), original_count);
+    std::fs::remove_dir_all(dir).unwrap();
+}
