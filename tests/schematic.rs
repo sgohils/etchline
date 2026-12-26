@@ -2739,8 +2739,19 @@ fn template_preview_apply_report_and_undo_match_on_cli_and_mcp() {
     );
     assert!(!cli.exists());
     assert!(!managed.exists());
+    let mut applied = call_cli("apply", &["0", path]);
+    let expected_operations: Vec<_> = edits
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|edit| &edit["op"])
+        .collect();
     assert_eq!(
-        call_cli("apply", &["0", path]),
+        applied.as_object_mut().unwrap().remove("operations"),
+        Some(json!(expected_operations))
+    );
+    assert_eq!(
+        applied,
         session
             .tool(
                 "apply",

@@ -3388,7 +3388,17 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
         artifact_directory.or(artifacts).or(descriptor_artifacts),
     )
     .with_catalogs(catalogs)?;
-    let result = if let Some(destination) = publication {
+    let applied_operations = if args.first() == Some(&"apply") && input["dry_run"] != true {
+        input["edits"].as_array().map(|edits| {
+            edits
+                .iter()
+                .filter_map(|edit| edit["op"].as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
+    } else {
+        None
+    };
+    let mut result = if let Some(destination) = publication {
         if replace_publication {
             input["replace_publication"] = json!(true);
         }
@@ -3399,6 +3409,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
     } else {
         engine.call(tool, input)?
     };
+    if let Some(operations) = applied_operations {
+        result["operations"] = json!(operations);
+    }
     writeln!(output, "{result}")?;
     Ok(())
 }

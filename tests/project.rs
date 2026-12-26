@@ -14147,3 +14147,38 @@ fn cli_reads_edit_request_with_unicode_and_spaces_then_reopens_the_project() {
     assert_eq!(history["revisions"][1]["parent"], 0);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_apply_lists_the_two_operations_that_committed_in_input_order() {
+    use serde_json::{Value, json};
+    let dir = cli_path_workspace();
+    let path = dir.join("board.etch");
+    let batch = dir.join("two-edits.json");
+    let edits = json!([
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}
+    ]);
+    std::fs::write(&batch, serde_json::to_vec(&edits).unwrap()).unwrap();
+    let response = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("apply")
+        .arg(&path)
+        .arg("0")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        response.status.success(),
+        "{}",
+        String::from_utf8_lossy(&response.stderr)
+    );
+    let result: Value = serde_json::from_slice(&response.stdout).unwrap();
+    assert_eq!(result["revision"], 1);
+    assert_eq!(result["operations"], json!(["outline", "place"]));
+    with_project(&path, false, |project| {
+        assert_eq!(project.head(), 1);
+        assert!(project.board(1)?.components.contains_key("R1"));
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
