@@ -2796,6 +2796,26 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     discovery
 }
 
+/// Return the compact local tool catalog and optionally restrict it to one effect.
+pub fn local_tool_catalog(effect: Option<&str>, has_catalogs: bool) -> Result<Value> {
+    let mut catalog = tools(false, has_catalogs);
+    if let Some(effect) = effect {
+        if !matches!(effect, "read" | "mutate" | "publish") {
+            return Err(crate::error::CallError::new(
+                crate::error::tool_codes::INVALID_ARGUMENTS,
+                format!("Unknown tool effect {effect:?}."),
+            )
+            .at("effect")
+            .into());
+        }
+        catalog["tools"]
+            .as_array_mut()
+            .expect("compact tool catalog")
+            .retain(|tool| tool["effectCategories"] == json!([effect]));
+    }
+    Ok(catalog)
+}
+
 fn export_feature_gates() -> Value {
     json!({
         "step":{"request":{"format":"step","experimental":true}},

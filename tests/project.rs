@@ -14038,3 +14038,28 @@ fn native_apply_help_explains_expected_revision_and_edit_file_prerequisites() {
     assert!(help.contains("BATCH.json is a file containing the ordered edit array"));
     assert!(help.contains("--dry-run to preview the batch"));
 }
+
+#[test]
+fn cli_read_catalog_excludes_edit_and_publication_tools() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args(["--tool-catalog", "--effect", "read"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let catalog: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let rows = catalog["tools"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["name"] == "inspect"));
+    assert!(
+        rows.iter()
+            .all(|row| row["effectCategories"] == serde_json::json!(["read"]))
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|row| matches!(row["name"].as_str(), Some("apply" | "export")))
+    );
+}

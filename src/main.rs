@@ -32,7 +32,7 @@ fn takes_project(command: &str) -> bool {
     COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
 }
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] [--expect-member NAME]... [--replace-publication] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] [--expect-member NAME]... [--replace-publication] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --tool-catalog [--effect read|mutate|publish] | etchline --completion bash|zsh\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -431,6 +431,25 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
     if native.is_empty() || matches!(native.as_ref(), [flag] if flag == "--help" || flag == "-h") {
         writeln!(output, "{USAGE}")?;
         return Ok(());
+    }
+    match args {
+        ["--tool-catalog"] => {
+            writeln!(
+                output,
+                "{}",
+                etchline::mcp::local_tool_catalog(None, !catalogs.is_empty())?
+            )?;
+            return Ok(());
+        }
+        ["--tool-catalog", "--effect", effect] => {
+            writeln!(
+                output,
+                "{}",
+                etchline::mcp::local_tool_catalog(Some(effect), !catalogs.is_empty())?
+            )?;
+            return Ok(());
+        }
+        _ => {}
     }
     if args == ["--commands"] {
         let commands = COMMANDS
