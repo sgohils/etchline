@@ -6410,6 +6410,16 @@ impl Project {
         }))
     }
 
+    /// Rehearse a pin swap against the project GPIO map and recorded fixture mapping.
+    pub fn controller_rehearsal_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board.lifecycle.controller_report(board, revision, name)
+    }
+
     /// Build an internal report linking returned comments to original board nets.
     pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -29893,6 +29903,32 @@ mod tests {
             controller_rehearsal_input(["FP1", "FP2"])["controller_changes"]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn controller_pin_swap_reaches_firmware_and_fixture_maps() {
+        let project = controller_rehearsal_project();
+        let report = project.controller_rehearsal_report(1, "swap").unwrap();
+        assert_eq!(
+            report["firmware_before"],
+            serde_json::json!({"READY":"P1","RESET":"P2"})
+        );
+        assert_eq!(
+            report["fixture_before"],
+            serde_json::json!({"READY":"FP1","RESET":"FP2"})
+        );
+        assert_eq!(
+            report["firmware_after"],
+            serde_json::json!({"READY":"P2","RESET":"P1"})
+        );
+        assert_eq!(
+            report["fixture_after"],
+            serde_json::json!({"READY":"FP2","RESET":"FP1"})
+        );
+        assert_eq!(
+            project.firmware_gpio_map_report(1, "gpio").unwrap()["bindings"][0]["pin"],
+            "P1"
+        );
     }
 
     #[test]

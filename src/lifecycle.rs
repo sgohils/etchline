@@ -20,6 +20,49 @@ impl LifecycleRehearsals {
         !self.controller_changes.is_empty()
     }
 
+    pub(crate) fn controller_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let record = self
+            .controller_changes
+            .get(name)
+            .ok_or_else(|| format!("unknown controller rehearsal {name:?}"))?;
+        let gpio = board
+            .firmware_interface
+            .gpio_map_report(revision, &record.firmware_map_id)?;
+        if gpio["outcome"] != "resolved" {
+            return Err("controller rehearsal requires an unambiguous GPIO map".into());
+        }
+        let pin = |signal: &str| -> Result<&str> {
+            gpio["bindings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|entry| entry["signal"] == signal)
+                .and_then(|entry| entry["pin"].as_str())
+                .ok_or_else(|| format!("signal {signal:?} is missing from the firmware map").into())
+        };
+        let firmware_pins = [pin(&record.signals[0])?, pin(&record.signals[1])?];
+        if firmware_pins[0] == firmware_pins[1] {
+            return Err("firmware assignments for the swap must use distinct pins".into());
+        }
+        let [first, second] = &record.signals;
+        let [fixture_first, fixture_second] = &record.fixture_pins;
+        Ok(json!({
+            "revision":revision,"rehearsal_id":name,"owner_id":record.owner_id,
+            "firmware_map_id":record.firmware_map_id,"fixture_map_id":record.fixture_map_id,
+            "firmware_before":{first:firmware_pins[0],second:firmware_pins[1]},
+            "firmware_after":{first:firmware_pins[1],second:firmware_pins[0]},
+            "fixture_before":{first:fixture_first,second:fixture_second},
+            "fixture_after":{first:fixture_second,second:fixture_first},
+            "outcome":"swap_rehearsed",
+        }))
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, record) in &self.controller_changes {
             id(name)?;
