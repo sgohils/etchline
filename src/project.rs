@@ -6396,6 +6396,13 @@ impl Project {
         }))
     }
 
+    /// Build an internal report linking returned comments to original board nets.
+    pub fn review_returned_comments(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .review_bundle
+            .returned_comment_report(revision)
+    }
+
     /// Resolve a stored review comment to the original net in the requested revision.
     pub fn review_returned_alias(&self, revision: u64, name: &str) -> Result<&str> {
         self.board(revision)?.review_bundle.returned_alias(name)
@@ -29662,6 +29669,23 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("NET-X")
+        );
+    }
+
+    #[test]
+    fn offline_finding_explains_the_associated_original_record() {
+        let project = returned_comment_project(&[("comment-1", "NET-A")]);
+        let report = project.review_returned_comments(2).unwrap();
+        let finding = &report["findings"][0];
+        assert_eq!(finding["record_id"], "comment-1");
+        assert_eq!(finding["owner_id"], "supplier-reviewer");
+        assert_eq!(
+            finding["affected_net"],
+            project.review_returned_alias(2, "comment-1").unwrap()
+        );
+        assert_eq!(
+            finding["explanation"],
+            "Alias \"NET-A\" from map \"supplier-aliases\" refers to board net \"PRIVATE_PWR\"."
         );
     }
 

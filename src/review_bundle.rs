@@ -170,6 +170,18 @@ impl ReviewBundle {
         !self.attachment_redactions.is_empty()
     }
 
+    pub(crate) fn returned_comment_report(&self, revision: u64) -> Result<serde_json::Value> {
+        let findings = self.returned_comments.iter().map(|(name,record)| {
+            let net = self.returned_alias(name)?;
+            Ok(serde_json::json!({
+                "record_id":name,"owner_id":record.owner_id,"map_id":record.map_id,
+                "alias":record.alias,"comment":record.comment,"affected_net":net,
+                "explanation":format!("Alias {:?} from map {:?} refers to board net {net:?}.",record.alias,record.map_id),
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"scope":"internal_review","findings":findings}))
+    }
+
     pub(crate) fn returned_alias(&self, name: &str) -> Result<&str> {
         let comment = self
             .returned_comments
