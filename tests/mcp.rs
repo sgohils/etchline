@@ -4413,3 +4413,29 @@ fn apply_catalog_requires_an_integer_expected_revision_in_both_schema_modes() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn capability_discovery_reports_unavailable_native_action_on_legacy_project() {
+    use etchline::project::with_project;
+    let directory = temporary("format-action-availability");
+    let path = directory.join("old.etch");
+    with_project(&path, true, |project| project.apply(0, |_| Ok(()))).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let mut client = mcp::Session::spawn(BIN, &path, &directory.join("artifacts"), None);
+    let (response, _) = client.tool("inspect", json!({"topic":"capabilities"}));
+    let help = &response["help"];
+    assert_eq!(help["project_format"]["current_feature_format"], 1);
+    let action = help["native_action_support"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["action"] == "service_symptom_tree")
+        .unwrap();
+    assert_eq!(
+        action,
+        &json!({"tool":"tx","action":"service_symptom_tree","minimum_format":262,"available":false})
+    );
+    client.close();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(directory).unwrap();
+}

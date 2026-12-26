@@ -280,7 +280,7 @@ const REPAIR_ORIENTATION_FORMAT: u32 = 258;
 const REPAIR_HEAT_FORMAT: u32 = 259;
 const REPAIR_POST_CHECK_FORMAT: u32 = 260;
 const SERVICE_FIELD_REPLACEABLE_FORMAT: u32 = 261;
-const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
+pub(crate) const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
 const SERVICE_MEASUREMENT_FORMAT: u32 = 263;
 const SERVICE_KIT_FORMAT: u32 = 264;
 const SERVICE_APPLICABILITY_FORMAT: u32 = 265;
@@ -9112,6 +9112,18 @@ impl Project {
             }
         }
         required
+    }
+
+    pub(crate) fn feature_format(&self) -> u32 {
+        let required = self
+            .format_requirements()
+            .last_key_value()
+            .map_or(TWO_LAYER_FORMAT, |(format, _)| *format);
+        if self.format == DEDUPLICATED_SNAPSHOT_FORMAT {
+            required
+        } else {
+            self.format
+        }
     }
 
     pub(crate) fn format_report(&self) -> serde_json::Value {

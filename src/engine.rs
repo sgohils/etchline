@@ -765,6 +765,10 @@ impl Engine {
         &self.project
     }
 
+    pub(crate) fn project_feature_format(&self) -> Result<u32> {
+        Ok(read_snapshot(&self.project)?.feature_format())
+    }
+
     pub(crate) fn has_catalogs(&self) -> bool {
         !self.catalogs.is_empty()
     }

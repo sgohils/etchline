@@ -2831,8 +2831,15 @@ pub(crate) fn capabilities(engine: &Engine) -> Value {
             .find(|tool| tool["name"] == name)
             .expect("tool name")["inputSchema"]
     };
+    let current = engine.project_feature_format().ok();
+    let minimum_symptom_format = crate::project::SERVICE_SYMPTOM_TREE_FORMAT;
     json!({"topic":"capabilities","help":{
-        "project_format":{"minimum":minimum,"maximum":maximum},
+        "project_format":{"minimum":minimum,"maximum":maximum,"current_feature_format":current},
+        "native_action_support":[{
+            "tool":"tx","action":"service_symptom_tree",
+            "minimum_format":minimum_symptom_format,
+            "available":current.map(|format| format >= minimum_symptom_format),
+        }],
         "feature_gates":{"export":export_feature_gates()},
         "tool_response_version":TOOL_RESPONSE_VERSION,
         "protocol":PROTOCOL,
