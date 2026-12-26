@@ -25689,6 +25689,33 @@ mod tests {
     }
 
     #[test]
+    fn price_break_follows_undo_and_redo() {
+        let mut project = price_break_project(99);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(price_break_input(100))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "checked-tier".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "checked-tier").unwrap();
+        let redone = project.head();
+        for (revision, quantity) in [(undone, 99), (redone, 100)] {
+            let fresh = price_break_project(quantity);
+            let mut expected = fresh.quantity_price_break_report(1, "trial-order").unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .quantity_price_break_report(revision, "trial-order")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn price_break_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-quantity-price-breaks-{}.etch",
