@@ -273,6 +273,26 @@ impl Engine {
     }
 
     pub(super) fn inspect_batch(&self, request: BatchRequest) -> Result<Value> {
+        let mut keys = std::collections::BTreeSet::new();
+        for (index, request) in request.requests.iter().enumerate() {
+            let key = match request {
+                BatchInspection::Stackup { key } | BatchInspection::NetMembership { key, .. } => {
+                    key
+                }
+            };
+            if let Some(key) = key
+                && !keys.insert(key)
+            {
+                let mut error = CallError::new(
+                    tool_codes::INVALID_ARGUMENTS,
+                    format!("Duplicate inspection key {key:?}"),
+                )
+                .at("requests");
+                error.path = Some(format!("/requests/{index}/key"));
+                error.details = Some(json!({"key":key}));
+                return Err(error.into());
+            }
+        }
         let project = super::read_snapshot(&self.project)?;
         let board = project.board(request.revision)?;
         let results = request

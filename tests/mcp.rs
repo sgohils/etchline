@@ -4653,3 +4653,24 @@ fn repeated_inspection_results_preserve_each_caller_key() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn duplicate_batch_keys_fail_before_reading_the_project() {
+    let dir = temporary("duplicate-inspect-keys");
+    let path = dir.join("malformed.etch");
+    let mut client = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    std::fs::write(&path, b"this is not a project").unwrap();
+    let (result, _) = client.request("tools/call",json!({"name":"inspect","arguments":{
+        "view":"batch","revision":0,"requests":[
+            {"view":"stackup","key":"first"},{"view":"net_membership","net":"invalid","key":"first"}
+        ]
+    }}));
+    assert_eq!(result["isError"], true);
+    let diagnostic: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(diagnostic["code"], "invalid_arguments");
+    assert_eq!(diagnostic["path"], "/requests/1/key");
+    assert_eq!(diagnostic["details"]["key"], "first");
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
