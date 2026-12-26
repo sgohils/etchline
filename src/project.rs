@@ -29398,6 +29398,36 @@ mod tests {
     }
 
     #[test]
+    fn review_pseudonyms_follow_undo_and_checkpoint_restore() {
+        let mut project = review_pseudonym_project("net-07");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(review_pseudonym_input("net-08"))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "updated-alias".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "updated-alias").unwrap();
+        for (revision, alias) in [(undone, "net-07"), (project.head(), "net-08")] {
+            let mut expected = review_pseudonym_project(alias)
+                .review_pseudonym_report(1, "supplier-aliases")
+                .unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .review_pseudonym_report(revision, "supplier-aliases")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn review_pseudonym_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-review-pseudonyms-{}.etch",
