@@ -12951,3 +12951,46 @@ fn cli_search_provenance_archive_reopens_after_relocation_with_input_revision_an
     );
     std::fs::remove_dir_all(relocated).unwrap();
 }
+
+fn write_review_drawing_profile(path: &std::path::Path, layer: &str) {
+    with_project(path,true,|project| project.apply(0,|board| {
+        let input = serde_json::json!({"op":"set_disclosure_profile","id":"supplier-profile","record":{
+            "recipient":"supplier-a","approved_layers":[layer],
+        }});
+        edit(board,serde_json::from_value(input)?,etchline::parts::get)
+    })).unwrap();
+}
+
+fn inspect_review_drawings(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["review-drawings", "1", "supplier-profile"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_review_drawings_identifies_the_profile_recipient_and_approved_layer() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("review.etch");
+    write_review_drawing_profile(&path, "top");
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_review_drawings(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["profile_id"], "supplier-profile");
+    assert_eq!(report["recipient"], "supplier-a");
+    assert_eq!(
+        report["drawings"],
+        serde_json::json!([{"layer":"top","file":"drawing-L1.gbr"}])
+    );
+    assert_eq!(report["outcome"], "approved_drawings_resolved");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
