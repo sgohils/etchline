@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct InventoryFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     conversions: BTreeMap<String, UnitConversion>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reservations: BTreeMap<String, StockReservation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,7 @@ impl UnitConversion {
 
 impl InventoryFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_conversions()
+        !self.has_conversions() && !self.has_reservations()
     }
 
     pub(crate) fn conversion_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -54,8 +56,16 @@ impl InventoryFixture {
         !self.conversions.is_empty()
     }
 
+    pub(crate) fn has_reservations(&self) -> bool {
+        !self.reservations.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.conversions {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.reservations {
             id(name)?;
             record.validate()?;
         }
@@ -78,6 +88,60 @@ impl SetUnitConversion {
         board
             .inventory_fixture
             .conversions
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReservationJob {
+    job: String,
+    quantity: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StockReservation {
+    part: String,
+    on_hand: u32,
+    jobs: Vec<ReservationJob>,
+}
+
+impl StockReservation {
+    fn validate(&self) -> Result<()> {
+        id(&self.part)?;
+        if self.on_hand > 1_000_000 {
+            return Err("stock on-hand quantity must be at most 1000000 units".into());
+        }
+        if self.jobs.is_empty() {
+            return Err("stock reservation requires at least one job".into());
+        }
+        for job in &self.jobs {
+            id(&job.job)?;
+            if !(1..=1_000_000).contains(&job.quantity) {
+                return Err("reservation job quantity must be 1 to 1000000 units".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record a stock reservation request competing for on-hand parts.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetStockReservation {
+    id: String,
+    record: StockReservation,
+}
+
+impl SetStockReservation {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .reservations
             .insert(self.id, self.record);
         Ok(())
     }

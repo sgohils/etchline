@@ -265,6 +265,7 @@ const LOTS_GENEALOGY_FORMAT: u32 = 243;
 const LOTS_QUARANTINE_FORMAT: u32 = 244;
 const LOTS_RECALL_FORMAT: u32 = 245;
 const INVENTORY_CONVERSION_FORMAT: u32 = 246;
+const INVENTORY_RESERVATION_FORMAT: u32 = 247;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -566,6 +567,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LOTS_QUARANTINE_FORMAT
             | LOTS_RECALL_FORMAT
             | INVENTORY_CONVERSION_FORMAT
+            | INVENTORY_RESERVATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -588,7 +590,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 244] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 245] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -902,6 +904,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 244] {
             INVENTORY_CONVERSION_FORMAT,
             "inventory_unit_conversions",
             board.inventory_fixture.has_conversions(),
+        ),
+        (
+            INVENTORY_RESERVATION_FORMAT,
+            "inventory_stock_reservations",
+            board.inventory_fixture.has_reservations(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7882,6 +7889,7 @@ impl Project {
                 | LOTS_QUARANTINE_FORMAT
                 | LOTS_RECALL_FORMAT
                 | INVENTORY_CONVERSION_FORMAT
+                | INVENTORY_RESERVATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8173,6 +8181,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < INVENTORY_RESERVATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.inventory_fixture.has_reservations())
+        {
+            return Err("inventory stock reservations require Etchline project format 247".into());
         }
         if project.format < INVENTORY_CONVERSION_FORMAT
             && project
@@ -25002,6 +25018,53 @@ mod tests {
         assert_eq!(inputs["conversions"]["conversion-1"]["item"], "part-a");
         assert_eq!(inputs["conversions"]["conversion-1"]["trays"], 2);
         assert_eq!(inputs["conversions"]["conversion-1"]["per_tray"], 10);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn reservation_input(
+        on_hand: u32,
+        first_quantity: u32,
+        second_quantity: u32,
+    ) -> serde_json::Value {
+        serde_json::json!({"op":"set_stock_reservation","id":"reservation-1","record":{
+            "part":"part-a","on_hand":on_hand,
+            "jobs":[
+                {"job":"job-1","quantity":first_quantity},
+                {"job":"job-2","quantity":second_quantity},
+            ],
+        }})
+    }
+
+    fn reservation_project(on_hand: u32, first_quantity: u32, second_quantity: u32) -> Project {
+        let input = reservation_input(on_hand, first_quantity, second_quantity);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn stock_reservation_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-stock-reservation-{}.etch",
+            std::process::id()
+        ));
+        let input = reservation_input(1, 1, 1);
+        let project = reservation_project(1, 1, 1);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, INVENTORY_RESERVATION_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().inventory_fixture).unwrap();
+        assert_eq!(inputs["reservations"]["reservation-1"], input["record"]);
+        assert_eq!(inputs["reservations"]["reservation-1"]["part"], "part-a");
+        assert_eq!(inputs["reservations"]["reservation-1"]["on_hand"], 1);
+        assert_eq!(
+            inputs["reservations"]["reservation-1"]["jobs"][1]["job"],
+            "job-2"
+        );
         fs::remove_file(path).unwrap();
     }
 
