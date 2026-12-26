@@ -12326,6 +12326,45 @@ fn inspect_repair_removals(path: &std::path::Path) -> serde_json::Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn inspect_field_replaceable_unit(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["field-replaceable-unit", "1", "display-module"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_field_replaceable_unit_reports_fixture_sources_and_outcome() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("service.etch");
+    with_project(&path,true,|project| project.apply(0,|board| {
+        for (name,at) in [("U1",[4,4]),("R1",[8,4])] {
+            edit(board,serde_json::from_value(serde_json::json!({"op":"place","id":name,
+                "part":"R-0805","library_revision":1,"at":at,"rotation":0,"side":"top"}))?,etchline::parts::get)?;
+        }
+        edit(board,serde_json::from_value(serde_json::json!({"op":"set_field_replaceable_unit",
+            "id":"display-module","unit":{"owner_id":"assembly-main","component_ids":["U1","R1"],"sealed":true}}))?,etchline::parts::get)
+    })).unwrap();
+    let report = inspect_field_replaceable_unit(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["unit_id"], "display-module");
+    assert_eq!(report["owner_id"], "assembly-main");
+    assert_eq!(
+        report["source_component_ids"],
+        serde_json::json!(["R1", "U1"])
+    );
+    assert_eq!(report["outcome"], "sealed_as_one_unit");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[test]
 fn cli_repair_removal_reports_source_targets_and_order() {
     let workspace = cli_path_workspace();
