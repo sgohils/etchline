@@ -5702,6 +5702,31 @@ impl Project {
             .recall_scope_report(revision, name)
     }
 
+    /// Publish a recall scope with the source snapshot identity.
+    pub fn export_recall_scope(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.recall_scope_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "lots-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "lots-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
