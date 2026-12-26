@@ -13016,3 +13016,55 @@ fn cli_review_drawing_profiles_are_isolated_across_projects() {
     assert_eq!(inspect_review_drawings(&first), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn disclosure_audit_archive_reopens_with_revision_and_blocked_outcome() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("audit.etch");
+    write_review_drawing_profile(&path, "top");
+    with_project(&path,true,|project| project.apply(1,|board| {
+        let input = json!({"op":"set_disclosure_audit","id":"preflight","audit":{
+            "profile_id":"supplier-profile","observed_members":["drawing-L1.gbr","private-model.step"],
+        }});
+        edit(board,serde_json::from_value(input)?,etchline::parts::get)
+    })).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let archive = workspace.join("audit.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["disclosure-audit", "2", "preflight"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let copy = offline.join("moved.zip");
+    std::fs::copy(archive, &copy).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read = |name| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let source = read("disclosure-source.json");
+    let outcome = read("disclosure-outcome.json");
+    assert_eq!(source["revision"], 2);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(outcome["revision"], source["revision"]);
+    assert_eq!(
+        outcome,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(outcome["unexpected_members"], json!(["private-model.step"]));
+    assert_eq!(outcome["outcome"], "distribution_blocked");
+    std::fs::remove_dir_all(offline).unwrap();
+}

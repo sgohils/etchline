@@ -6440,6 +6440,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Archive local approval-audit evidence with its source snapshot identity.
+    pub fn export_disclosure_audit(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.disclosure_audit_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "disclosure-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "disclosure-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Compare an observed archive inventory with the approved drawing bundle.
     pub fn disclosure_audit_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
