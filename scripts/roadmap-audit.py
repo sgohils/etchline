@@ -376,6 +376,18 @@ def verify_index(index_path):
     return {"verified": True, "receipts": len(seen)}
 
 
+def preview_test(item, selector, paths, integration_test=None):
+    if item < 1 or not selector.strip() or selector.startswith("-") or "\0" in selector:
+        raise ValueError("supply a positive item ID and a test name")
+    for name in paths:
+        path = PurePosixPath(name)
+        if not path.parts or path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"scope path must be relative to the repository: {name!r}")
+    target = ["--lib"] if integration_test is None else ["--test", integration_test]
+    return {"item": item, "scope": list(dict.fromkeys(paths)),
+            "argv": ["cargo", "test", "--locked", "--offline", *target, selector]}
+
+
 def order_evidence_events(records):
     if not isinstance(records, list):
         raise ValueError("evidence events must be a JSON array")
@@ -492,6 +504,13 @@ def main():
     checks_parser.add_argument("--summary", action="store_true", help="show skipped and executed counts")
     checks_parser.add_argument("--check", action="append", required=True,
                                help="JSON object with name and argv")
+    preview_parser = sub.add_parser("preview-test", help="print the item scope and Cargo argv without running it")
+    preview_parser.add_argument("--item", type=int, required=True)
+    preview_parser.add_argument("--selector", required=True)
+    preview_parser.add_argument("--path", action="append", required=True)
+    target = preview_parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--lib", action="store_true")
+    target.add_argument("--test")
     events_parser = sub.add_parser("events", help="normalize evidence timestamps and event order")
     events_parser.add_argument("input", type=Path)
     scope_parser = sub.add_parser("scope", help="check the caller’s declared item paths")
@@ -516,7 +535,9 @@ def main():
             if not subjects:
                 raise ValueError("roadmap has no items")
             args.base = preceding_phase_base(args.previous_ledger, min(subjects))
-        if args.command == "events":
+        if args.command == "preview-test":
+            result = preview_test(args.item, args.selector, args.path, args.test)
+        elif args.command == "events":
             result = order_evidence_events(json.loads(args.input.read_text(encoding="utf-8")))
         elif args.command == "check":
             result = run_checks(args.repo, args.item, args.evidence, [json.loads(raw) for raw in args.check],

@@ -4,6 +4,7 @@ import json
 import sys
 import subprocess
 import tempfile
+import unittest.mock
 import unittest
 from pathlib import Path
 
@@ -227,3 +228,12 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(normalized, roadmap_audit.order_evidence_events(list(reversed(events))))
         self.assertEqual([row["evidence"] for row in normalized], ["c", "a", "b"])
         self.assertEqual({row["timestamp"] for row in normalized}, {"2029-01-01T00:00:00Z"})
+
+    def test_scoped_preview_returns_literal_cargo_argv_without_starting_a_process(self):
+        with unittest.mock.patch.object(roadmap_audit.subprocess, "run") as command:
+            preview = roadmap_audit.preview_test(2032, "formats::record", ["src/lib.rs", "src/project.rs"])
+        command.assert_not_called()
+        self.assertEqual(preview, {
+            "item": 2032, "scope": ["src/lib.rs", "src/project.rs"],
+            "argv": ["cargo", "test", "--locked", "--offline", "--lib", "formats::record"],
+        })
