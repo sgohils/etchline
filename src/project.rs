@@ -286,6 +286,7 @@ const SERVICE_KIT_FORMAT: u32 = 264;
 const SERVICE_APPLICABILITY_FORMAT: u32 = 265;
 const FAILURE_INCIDENT_FORMAT: u32 = 266;
 const FAILURE_MODE_FORMAT: u32 = 267;
+const FAILURE_ATTACHMENT_FORMAT: u32 = 268;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -608,6 +609,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_APPLICABILITY_FORMAT
             | FAILURE_INCIDENT_FORMAT
             | FAILURE_MODE_FORMAT
+            | FAILURE_ATTACHMENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -630,7 +632,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 265] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 266] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1039,6 +1041,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 265] {
             REPAIR_REMOVAL_FORMAT,
             "repair_removal_sequences",
             board.repair_fixture.has_sequences(),
+        ),
+        (
+            FAILURE_ATTACHMENT_FORMAT,
+            "failure_evidence_attachments",
+            board.failure_fixture.has_attachments(),
         ),
         (
             FAILURE_MODE_FORMAT,
@@ -8490,6 +8497,7 @@ impl Project {
                 | SERVICE_APPLICABILITY_FORMAT
                 | FAILURE_INCIDENT_FORMAT
                 | FAILURE_MODE_FORMAT
+                | FAILURE_ATTACHMENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8789,6 +8797,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < FAILURE_ATTACHMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.failure_fixture.has_attachments())
+        {
+            return Err("failure attachments require Etchline project format 268".into());
         }
         if project.format < FAILURE_MODE_FORMAT
             && project
@@ -27605,6 +27621,39 @@ mod tests {
                 expected
             );
         }
+    }
+
+    const SYNTHETIC_PHOTO: &[u8] = b"Synthetic bench photo data";
+
+    fn attachment_input(relative_path: &str) -> serde_json::Value {
+        use sha2::{Digest, Sha256};
+        let digest = format!("{:x}", Sha256::digest(SYNTHETIC_PHOTO));
+        serde_json::json!({"op":"set_failure_attachment","id":"photo","attachment":{
+            "incident_id":"incident-1","relative_path":relative_path,"sha256":digest,
+        }})
+    }
+
+    fn apply_attachment(project: &mut Project, input: serde_json::Value) -> Result<()> {
+        project.apply(project.head(), |board| {
+            crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+        })
+    }
+
+    #[test]
+    fn failure_attachment_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-failure-attachment-{}.etch",
+            std::process::id()
+        ));
+        let mut project = incident_project("Intermittent status LED");
+        let input = attachment_input("photo.jpg");
+        apply_attachment(&mut project, input.clone()).unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FAILURE_ATTACHMENT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().failure_fixture).unwrap();
+        assert_eq!(inputs["attachments"]["photo"], input["attachment"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -896,6 +896,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), & ["id","kit"]),
+        edit("set_failure_attachment",json!({
+            "id":name,"attachment":{"type":"object","additionalProperties":false,
+                "required":["incident_id","relative_path","sha256"],"properties":{
+                    "incident_id":name,"relative_path":{"type":"string","minLength":1,"maxLength":512},
+                    "sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+                }
+            }
+        }), &["id","attachment"]),
         edit("set_failure_mode_catalog",json!({
             "id":name,"catalog":{"type":"object","additionalProperties":false,
                 "required":["modes"],"properties":{

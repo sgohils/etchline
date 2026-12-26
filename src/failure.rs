@@ -11,6 +11,8 @@ pub struct FailureFixture {
     incidents: BTreeMap<String, IncidentIntake>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     mode_catalogs: BTreeMap<String, ModeCatalog>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    attachments: BTreeMap<String, EvidenceAttachment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,7 @@ impl IncidentIntake {
 
 impl FailureFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_incidents() && !self.has_mode_catalogs()
+        !self.has_incidents() && !self.has_mode_catalogs() && !self.has_attachments()
     }
 
     pub(crate) fn incident_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -77,10 +79,18 @@ impl FailureFixture {
         !self.mode_catalogs.is_empty()
     }
 
+    pub(crate) fn has_attachments(&self) -> bool {
+        !self.attachments.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, catalog) in &self.mode_catalogs {
             id(name)?;
             catalog.validate()?;
+        }
+        for (name, attachment) in &self.attachments {
+            id(name)?;
+            attachment.validate(self)?;
         }
         for (name, record) in &self.incidents {
             id(name)?;
@@ -153,6 +163,65 @@ impl SetFailureModeCatalog {
             .failure_fixture
             .mode_catalogs
             .insert(self.id, self.catalog);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct EvidenceAttachment {
+    incident_id: String,
+    relative_path: String,
+    sha256: String,
+}
+
+impl EvidenceAttachment {
+    fn validate(&self, fixture: &FailureFixture) -> Result<()> {
+        if !fixture.incidents.contains_key(&self.incident_id) {
+            return Err(format!("unknown attachment incident {:?}", self.incident_id).into());
+        }
+        if !(1..=512).contains(&self.relative_path.len())
+            || self.relative_path.contains(['\\', ':'])
+            || self.relative_path.chars().any(char::is_control)
+            || self
+                .relative_path
+                .split('/')
+                .any(|part| matches!(part, "" | "." | ".."))
+        {
+            return Err(
+                "attachment relative_path must name a member inside the evidence workspace".into(),
+            );
+        }
+        if self.sha256.len() != 64
+            || !self
+                .sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(
+                "attachment sha256 must contain exactly 64 lowercase hexadecimal characters".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Record an incident attachment and its content identity.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFailureAttachment {
+    id: String,
+    attachment: EvidenceAttachment,
+}
+
+impl SetFailureAttachment {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.attachment.validate(&board.failure_fixture)?;
+        board
+            .failure_fixture
+            .attachments
+            .insert(self.id, self.attachment);
         Ok(())
     }
 }
