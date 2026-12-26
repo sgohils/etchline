@@ -12782,3 +12782,48 @@ fn campaign_comparison_archive_reopens_with_source_revision_and_outcome() {
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_reference_index(path: &std::path::Path, second_reference: &str) {
+    with_project(path,true,|project| project.apply(0,|board| {
+        let input = serde_json::json!({"op":"set_reference_index","id":"index-1","record":{
+            "reference":"R1","projects":{"alpha":{"main":["R1","U1"]},"beta":{"main":[second_reference]}},
+        }});
+        edit(board,serde_json::from_value(input)?,etchline::parts::get)
+    })).unwrap();
+}
+
+fn inspect_reference_index(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["reference-index", "1", "index-1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_reference_index_identifies_each_matching_project_and_board() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("index.etch");
+    write_reference_index(&path, "R1");
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_reference_index(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["index_id"], "index-1");
+    assert_eq!(
+        report["hits"],
+        serde_json::json!([
+            {"project_id":"alpha","board_id":"main","reference":"R1"},
+            {"project_id":"beta","board_id":"main","reference":"R1"},
+        ])
+    );
+    assert_eq!(report["outcome"], "search_resolved");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
