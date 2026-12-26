@@ -5835,6 +5835,13 @@ impl Project {
             .split_order_report(revision, name)
     }
 
+    /// Resolve the fastest available lead-time option while preserving its premium.
+    pub fn lead_time_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .sourcing_fixture
+            .lead_time_report(revision, name)
+    }
+
     /// Convert integer minor units using the captured ratio and round half up.
     pub fn currency_snapshot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -25980,6 +25987,18 @@ mod tests {
         project.apply(project.head(), |board| {
             crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
         })
+    }
+
+    #[test]
+    fn faster_lead_time_option_keeps_its_additional_cost() {
+        let mut project = Project::default();
+        apply_lead_time(&mut project, lead_time_input()).unwrap();
+        let report = project.lead_time_report(1, "lead-time-1").unwrap();
+        assert_eq!(report["selected_option"], "expedite");
+        assert_eq!(report["lead_time_days"], 3);
+        assert_eq!(report["additional_cost_minor"], 250);
+        assert_eq!(report["total_cost_minor"], 1250);
+        assert_eq!(report["outcome"], "alternative_selected");
     }
 
     #[test]

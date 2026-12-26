@@ -156,6 +156,34 @@ impl SourcingFixture {
         !self.split_orders.is_empty()
     }
 
+    pub(crate) fn lead_time_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let record = self
+            .lead_time_changes
+            .get(name)
+            .ok_or_else(|| format!("unknown lead time alternatives {name:?}"))?;
+        let selected = record
+            .alternatives
+            .iter()
+            .min_by_key(|option| {
+                (
+                    option.lead_time_days,
+                    option.additional_cost_minor,
+                    option.id.as_str(),
+                )
+            })
+            .ok_or("lead time alternatives require at least one option")?;
+        let total_cost_minor =
+            u64::from(record.baseline_cost_minor) + u64::from(selected.additional_cost_minor);
+        Ok(serde_json::json!({
+            "revision":revision,"alternatives_id":name,"inputs":record,
+            "item":record.item,"baseline_lead_time_days":record.baseline_lead_time_days,
+            "baseline_cost_minor":record.baseline_cost_minor,
+            "selected_option":selected.id,"lead_time_days":selected.lead_time_days,
+            "additional_cost_minor":selected.additional_cost_minor,
+            "total_cost_minor":total_cost_minor,"outcome":"alternative_selected",
+        }))
+    }
+
     pub(crate) fn has_lead_time_changes(&self) -> bool {
         !self.lead_time_changes.is_empty()
     }
