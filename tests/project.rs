@@ -13138,3 +13138,49 @@ fn cli_controller_rehearsals_are_isolated_across_projects() {
     assert_eq!(inspect_controller_rehearsal(&first), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn write_historical_replay(path: &std::path::Path, source_id: &str) {
+    let mut project = etchline::project::Project::default();
+    project.apply(0,|board| edit(board,serde_json::from_value(serde_json::json!({
+        "op":"set_historical_replay","id":"replay","historical_replays":{
+            "owner_id":"release","source_id":source_id,"expected_format":1,"expected_revision":0,
+        },
+    }))?,etchline::parts::get)).unwrap();
+    std::fs::write(path, serde_json::to_vec(&project).unwrap()).unwrap();
+}
+
+fn inspect_historical_replay(
+    path: &std::path::Path,
+    source: &std::path::Path,
+) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["historical-replay", "1", "replay"])
+        .arg(source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_historical_replay_reports_source_and_outcome() {
+    let workspace = cli_path_workspace();
+    let source = workspace.join("source.etch");
+    let path = workspace.join("qualification.etch");
+    let bytes = serde_json::to_vec(&etchline::project::Project::default()).unwrap();
+    std::fs::write(&source, &bytes).unwrap();
+    write_historical_replay(&path, "legacy-board");
+    let result = inspect_historical_replay(&path, &source);
+    assert_eq!(result["replay_id"], "replay");
+    assert_eq!(result["owner_id"], "release");
+    assert_eq!(result["source_id"], "legacy-board");
+    assert_eq!(result["outcome"], "historical_project_replayed");
+    assert_eq!(std::fs::read(source).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
