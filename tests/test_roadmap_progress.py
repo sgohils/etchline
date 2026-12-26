@@ -161,3 +161,12 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual([row["argv"] for row in result["checks"]], [check["argv"] for check in checks])
         self.assertEqual([row["exit_code"] for row in result["checks"]], [0, 3])
         self.assertFalse(result["passed"])
+
+    def test_names_out_of_range_receipt_without_misclassifying_a_gap(self):
+        original_plan = self.plan.read_bytes()
+        self.subjects[2004] = "test(roadmap): verify another phase"
+        self.revisions[2004] = self.commit(self.subjects[2004])
+        self.receipts([2001, 2002, 2003, 2004])
+        with self.assertRaisesRegex(ValueError, "receipt item 2004 is out of range"):
+            roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+        self.assertEqual(self.plan.read_bytes(), original_plan)
