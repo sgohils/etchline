@@ -151,14 +151,20 @@ def scoped_changes(repo, paths):
         if not path.parts or path.is_absolute() or ".." in path.parts:
             raise ValueError(f"scope path must be relative to the repository: {value!r}")
     if not declared:
-        return {"paths": [], "blocking": []}
+        return {"paths": [], "blocking": [], "changes": []}
     output = subprocess.check_output(
         ["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(repo), "status",
          "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", *declared],
         stderr=subprocess.PIPE,
     )
     records = output.decode("utf-8", "surrogateescape").split("\0")
-    return {"paths": declared, "blocking": sorted({entry[3:] for entry in records if entry})}
+    details = []
+    for entry in sorted(filter(None, records), key=lambda row: row[3:]):
+        index, worktree = entry[:2]
+        untracked = (index, worktree) == ("?", "?")
+        details.append({"path": entry[3:], "index_dirty": not untracked and index != " ",
+                        "worktree_dirty": worktree != " "})
+    return {"paths": declared, "blocking": [entry["path"] for entry in details], "changes": details}
 
 
 def next_item(repo, roadmap, ledger, base, tip=None):

@@ -128,3 +128,21 @@ class ProgressTests(unittest.TestCase):
         result = roadmap_audit.scoped_changes(self.root, [target.name])
         self.assertEqual(result["blocking"], [target.name])
         self.assertEqual((target.read_bytes(), other.read_bytes()), before)
+
+    def test_scope_distinguishes_a_staged_path_from_an_unstaged_path(self):
+        staged = self.root / "staged file.txt"
+        unstaged = self.root / "worktree file.txt"
+        for path in (staged, unstaged):
+            path.write_text("base", encoding="utf-8")
+        git(self.root, "add", staged.name, unstaged.name)
+        self.commit("chore(test): add neighboring files")
+        staged.write_text("index change", encoding="utf-8")
+        git(self.root, "add", staged.name)
+        unstaged.write_text("worktree change", encoding="utf-8")
+        before = git(self.root, "diff", "--cached", "--binary")
+        result = roadmap_audit.scoped_changes(self.root, [staged.name, unstaged.name])
+        self.assertEqual(result["changes"], [
+            {"path": staged.name, "index_dirty": True, "worktree_dirty": False},
+            {"path": unstaged.name, "index_dirty": False, "worktree_dirty": True},
+        ])
+        self.assertEqual(git(self.root, "diff", "--cached", "--binary"), before)
