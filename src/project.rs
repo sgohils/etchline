@@ -5640,6 +5640,19 @@ impl Project {
             .genealogy_report(revision, name)
     }
 
+    /// Compare placement genealogy across two revisions.
+    pub fn compare_placement_genealogy(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "genealogy_id":name,"old":self.genealogy_report(old,name)?,
+            "new":self.genealogy_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -24589,6 +24602,35 @@ mod tests {
         assert_eq!(report["placements"].as_array(), None);
         assert_eq!(report["placement_count"], 2);
         assert_eq!(report["outcome"], "traced_to_reels");
+    }
+
+    #[test]
+    fn placement_genealogy_comparison_exchanges_old_and_new_values() {
+        let mut project = genealogy_project(&["reel-a", "reel-b"]);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(genealogy_input(&["reel-a", "reel-c"]))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_placement_genealogy(1, 2, "genealogy-1")
+            .unwrap();
+        let reverse = project
+            .compare_placement_genealogy(2, 1, "genealogy-1")
+            .unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(
+            forward["old"]["reels"],
+            serde_json::json!(["reel-a", "reel-b"])
+        );
+        assert_eq!(
+            forward["new"]["reels"],
+            serde_json::json!(["reel-a", "reel-c"])
+        );
+        assert_eq!(forward["old"]["outcome"], "traced_to_reels");
+        assert_eq!(forward["new"]["outcome"], "traced_to_reels");
     }
 
     #[test]
