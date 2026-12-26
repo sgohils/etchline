@@ -3942,3 +3942,51 @@ fn mcp_xray_view_angle_reports_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_lots_reel_split_reports_each_requested_revision() {
+    let dir = temporary("lots-reel-split");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let split = |parent_quantity, first_quantity, second_quantity| {
+        json!({
+            "op":"set_reel_split","id":"split-1","record":{
+                "parent_reel":"reel-parent","parent_quantity":parent_quantity,
+                "children":[
+                    {"reel":"reel-a","quantity":first_quantity},
+                    {"reel":"reel-b","quantity":second_quantity},
+                ],
+            }
+        })
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[split(500, 200, 300)]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[split(700, 200, 500)]}),
+    );
+    let before = std::fs::read(&path).unwrap();
+    for (revision, parent, total, first, second) in
+        [(1, 500, 500, 200, 300), (2, 700, 700, 200, 500)]
+    {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"lots_reel_split","revision":revision,"split_id":"split-1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["split_id"], "split-1");
+        assert_eq!(report["parent_quantity"], parent);
+        assert_eq!(report["child_total"], total);
+        assert_eq!(report["child_quantities"], json!([first, second]));
+        assert_eq!(report["child_reels"], json!(["reel-a", "reel-b"]));
+        assert_eq!(report["balanced"], true);
+        assert_eq!(report["outcome"], "balanced_split");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
