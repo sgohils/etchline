@@ -1546,3 +1546,36 @@ with ZipFile("reflow-evidence.zip") as evidence:
     assert json.loads(evidence.read("reflow-outcome.json")) == report
 PYTHON
 ```
+
+## Expire an inspection exception when the footprint changes
+
+A false positive waiver records the footprint revision that justified it.
+When the current footprint revision advances beyond that baseline, the old
+exception expires and the archived evidence preserves the revision and
+outcome.
+
+```sh etchline-verify
+cat > false-positive.json <<'JSON'
+[
+  {"op":"set_false_positive_disposition","id":"disposition-1","record":{
+    "waiver":"waiver-1","footprint_revision":1,"current_footprint_revision":2
+  }}
+]
+JSON
+etchline apply false-positive.etch 0 false-positive.json
+etchline tx false-positive.etch false-positive-disposition 1 disposition-1 false-positive.zip > false-positive-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("false-positive-report.json").read_text())
+assert report["record_id"] == "disposition-1"
+assert report["waiver"] == "waiver-1"
+assert report["outcome"] == "exception_expired"
+assert report["active"] is False
+with ZipFile("false-positive.zip") as evidence:
+    assert json.loads(evidence.read("aoi-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("aoi-outcome.json")) == report
+PYTHON
+```
