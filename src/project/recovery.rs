@@ -286,6 +286,59 @@ fn recovery_preview_separates_missing_snapshots_from_readable_revisions() {
 }
 
 #[test]
+fn copied_recovery_candidate_survives_removal_of_its_sibling() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "etchline-copy-recovery-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let original = directory.join("original");
+    let copied = directory.join("copied");
+    fs::create_dir_all(&original).unwrap();
+    fs::create_dir(&copied).unwrap();
+    let source = original.join("board.etch");
+    let destination = copied.join("board.etch");
+    let mut project = Project::default();
+    fs::write(&source, serde_json::to_vec(&project).unwrap()).unwrap();
+    project.apply(0, |_| Ok(())).unwrap();
+    let first = sibling(&source, ".pending-1-1");
+    fs::write(&first, serde_json::to_vec(&project).unwrap()).unwrap();
+    project
+        .apply(1, |board| {
+            board.thickness_um = Some(1800);
+            Ok(())
+        })
+        .unwrap();
+    let second = sibling(&source, ".pending-1-2");
+    fs::write(&second, serde_json::to_vec(&project).unwrap()).unwrap();
+    for file in [&source, &first, &second] {
+        fs::copy(file, copied.join(file.file_name().unwrap())).unwrap();
+    }
+
+    let before = pending_report(&destination).unwrap();
+    assert_eq!(before, pending_report(&source).unwrap());
+    assert_eq!(before["candidates"].as_array().unwrap().len(), 2);
+    fs::remove_file(copied.join(first.file_name().unwrap())).unwrap();
+    let remaining = pending_report(&destination).unwrap();
+    assert_eq!(remaining["candidates"], json!([before["candidates"][1]]));
+    assert_eq!(remaining["candidates"][0]["status"], "readable");
+    assert_eq!(remaining["candidates"][0]["head"], 2);
+    assert_eq!(
+        recover_pending(
+            &destination,
+            second.file_name().unwrap().to_str().unwrap(),
+            &copied.join("recovered.etch")
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(pending_report(&source).unwrap(), before);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn pending_report_groups_identical_snapshots_and_keeps_distinct_revisions() {
     let dir = std::env::temp_dir().join(format!("etchline-pending-groups-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
