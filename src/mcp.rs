@@ -896,6 +896,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), & ["id","kit"]),
+        edit("set_failure_root_cause",json!({
+            "id":name,"root_cause":{"type":"object","additionalProperties":false,
+                "required":["incident_ids","cause","evidence","owner_id"],"properties":{
+                    "incident_ids":{"type":"array","minItems":1,"uniqueItems":true,"items":name},
+                    "cause":{"type":"string","minLength":1,"maxLength":512},
+                    "evidence":{"type":"string","minLength":1,"maxLength":1024},
+                    "owner_id":name
+                }
+            }
+        }), &["id","root_cause"]),
         edit("set_failure_attachment",json!({
             "id":name,"attachment":{"type":"object","additionalProperties":false,
                 "required":["incident_id","relative_path","sha256"],"properties":{

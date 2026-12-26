@@ -13,6 +13,8 @@ pub struct FailureFixture {
     mode_catalogs: BTreeMap<String, ModeCatalog>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attachments: BTreeMap<String, EvidenceAttachment>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    root_causes: BTreeMap<String, FailureRootCause>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,7 +38,10 @@ impl IncidentIntake {
 
 impl FailureFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_incidents() && !self.has_mode_catalogs() && !self.has_attachments()
+        !self.has_incidents()
+            && !self.has_mode_catalogs()
+            && !self.has_attachments()
+            && !self.has_root_causes()
     }
 
     pub(crate) fn incident_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -128,6 +133,10 @@ impl FailureFixture {
         !self.attachments.is_empty()
     }
 
+    pub(crate) fn has_root_causes(&self) -> bool {
+        !self.root_causes.is_empty()
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, catalog) in &self.mode_catalogs {
             id(name)?;
@@ -136,6 +145,10 @@ impl FailureFixture {
         for (name, attachment) in &self.attachments {
             id(name)?;
             attachment.validate(self)?;
+        }
+        for (name, cause) in &self.root_causes {
+            id(name)?;
+            cause.validate(self)?;
         }
         for (name, record) in &self.incidents {
             id(name)?;
@@ -208,6 +221,60 @@ impl SetFailureModeCatalog {
             .failure_fixture
             .mode_catalogs
             .insert(self.id, self.catalog);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FailureRootCause {
+    incident_ids: BTreeSet<String>,
+    cause: String,
+    evidence: String,
+    owner_id: String,
+}
+
+impl FailureRootCause {
+    fn validate(&self, fixture: &FailureFixture) -> Result<()> {
+        if self.incident_ids.is_empty() {
+            return Err("a root cause must link at least one incident".into());
+        }
+        for incident_id in &self.incident_ids {
+            if !fixture.incidents.contains_key(incident_id) {
+                return Err(format!("unknown root cause incident {incident_id:?}").into());
+            }
+        }
+        for (field, value, max) in [
+            ("cause", &self.cause, 512),
+            ("evidence", &self.evidence, 1024),
+        ] {
+            if !(1..=max).contains(&value.trim().len()) || value.chars().any(char::is_control) {
+                return Err(
+                    format!("root cause {field} must contain 1 to {max} printable bytes").into(),
+                );
+            }
+        }
+        id(&self.owner_id)?;
+        Ok(())
+    }
+}
+
+/// Save an authored root cause linked to one or more incident records.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFailureRootCause {
+    id: String,
+    root_cause: FailureRootCause,
+}
+
+impl SetFailureRootCause {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.root_cause.validate(&board.failure_fixture)?;
+        board
+            .failure_fixture
+            .root_causes
+            .insert(self.id, self.root_cause);
         Ok(())
     }
 }

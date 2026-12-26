@@ -287,6 +287,7 @@ const SERVICE_APPLICABILITY_FORMAT: u32 = 265;
 const FAILURE_INCIDENT_FORMAT: u32 = 266;
 const FAILURE_MODE_FORMAT: u32 = 267;
 const FAILURE_ATTACHMENT_FORMAT: u32 = 268;
+const FAILURE_ROOT_CAUSE_FORMAT: u32 = 269;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -610,6 +611,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FAILURE_INCIDENT_FORMAT
             | FAILURE_MODE_FORMAT
             | FAILURE_ATTACHMENT_FORMAT
+            | FAILURE_ROOT_CAUSE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -632,7 +634,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 266] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 267] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1041,6 +1043,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 266] {
             REPAIR_REMOVAL_FORMAT,
             "repair_removal_sequences",
             board.repair_fixture.has_sequences(),
+        ),
+        (
+            FAILURE_ROOT_CAUSE_FORMAT,
+            "failure_root_causes",
+            board.failure_fixture.has_root_causes(),
         ),
         (
             FAILURE_ATTACHMENT_FORMAT,
@@ -8523,6 +8530,7 @@ impl Project {
                 | FAILURE_INCIDENT_FORMAT
                 | FAILURE_MODE_FORMAT
                 | FAILURE_ATTACHMENT_FORMAT
+                | FAILURE_ROOT_CAUSE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8822,6 +8830,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < FAILURE_ROOT_CAUSE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.failure_fixture.has_root_causes())
+        {
+            return Err("failure root causes require Etchline project format 269".into());
         }
         if project.format < FAILURE_ATTACHMENT_FORMAT
             && project
@@ -27736,6 +27752,51 @@ mod tests {
             project.compare_failure_attachments(2, 2, "photo").unwrap(),
             original
         );
+    }
+
+    fn root_cause_input(cause: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_failure_root_cause","id":"cause-1","root_cause":{
+            "incident_ids":["incident-1"],"cause":cause,
+            "evidence":"Continuity test found an open connector pin","owner_id":"engineer-7",
+        }})
+    }
+
+    #[test]
+    fn failure_root_cause_authored_fields_and_owner_survive_reopen() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-failure-root-cause-{}.etch",
+            std::process::id()
+        ));
+        let mut project = incident_project("Intermittent status LED");
+        let input = root_cause_input("Cracked solder joint at J3");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(input.clone())?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FAILURE_ROOT_CAUSE_FORMAT);
+        let saved = serde_json::to_value(&reopened.board(2).unwrap().failure_fixture).unwrap();
+        assert_eq!(saved["root_causes"]["cause-1"], input["root_cause"]);
+        assert_eq!(
+            saved["root_causes"]["cause-1"]["incident_ids"],
+            input["root_cause"]["incident_ids"]
+        );
+        assert_eq!(
+            saved["root_causes"]["cause-1"]["cause"],
+            input["root_cause"]["cause"]
+        );
+        assert_eq!(
+            saved["root_causes"]["cause-1"]["evidence"],
+            input["root_cause"]["evidence"]
+        );
+        assert_eq!(saved["root_causes"]["cause-1"]["owner_id"], "engineer-7");
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
