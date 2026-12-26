@@ -27146,6 +27146,19 @@ mod tests {
     }
 
     #[test]
+    fn independent_procedure_input_order_has_identical_normalized_bytes() {
+        let evaluate = |reverse| {
+            let project = service_kit_review_project(reverse);
+            let report = project
+                .service_kit_review(2, "field-kit", "replace-fuse", "inspect-connector")
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(evaluate(false), evaluate(true));
+    }
+
+    #[test]
     fn service_kit_contents_and_owner_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-service-kit-{}.etch", std::process::id()));
