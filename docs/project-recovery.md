@@ -1579,3 +1579,36 @@ with ZipFile("false-positive.zip") as evidence:
     assert json.loads(evidence.read("aoi-outcome.json")) == report
 PYTHON
 ```
+
+## Round an inspection lot up to at least one sample
+
+An inspection sampling rule converts a lot size and sampling percentage to
+a sample count. Small lots still yield at least one sample, and archived
+evidence preserves the source revision and outcome.
+
+```sh etchline-verify
+cat > xray-sampling.json <<'JSON'
+[
+  {"op":"set_inspection_sampling_rule","id":"sampling-1","record":{
+    "lot":"lot-2026-01","lot_size":3,"sampling_percent":10,"defect_limit":1
+  }}
+]
+JSON
+etchline apply xray-sampling.etch 0 xray-sampling.json
+etchline tx xray-sampling.etch inspection-sampling-rule 1 sampling-1 xray-evidence.zip > xray-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("xray-report.json").read_text())
+assert report["rule_id"] == "sampling-1"
+assert report["lot"] == "lot-2026-01"
+assert report["lot_size"] == 3
+assert report["sample_count"] == 1
+assert report["outcome"] == "partial_lot_sample"
+with ZipFile("xray-evidence.zip") as evidence:
+    assert json.loads(evidence.read("xray-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("xray-outcome.json")) == report
+PYTHON
+```
