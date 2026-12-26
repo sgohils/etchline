@@ -293,6 +293,7 @@ const RELIABILITY_COHORT_FORMAT: u32 = 271;
 const RELIABILITY_EXPOSURE_FORMAT: u32 = 272;
 const RELIABILITY_CENSOR_FORMAT: u32 = 273;
 const RELIABILITY_RATE_FORMAT: u32 = 274;
+const RELIABILITY_CAMPAIGN_FORMAT: u32 = 275;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -622,6 +623,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_EXPOSURE_FORMAT
             | RELIABILITY_CENSOR_FORMAT
             | RELIABILITY_RATE_FORMAT
+            | RELIABILITY_CAMPAIGN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -644,7 +646,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 272] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 273] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1078,6 +1080,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 272] {
             FAILURE_INCIDENT_FORMAT,
             "failure_incident_intake",
             board.failure_fixture.has_incidents(),
+        ),
+        (
+            RELIABILITY_CAMPAIGN_FORMAT,
+            "reliability_campaign_comparisons",
+            board.reliability_fixture.has_campaign_comparisons(),
         ),
         (
             RELIABILITY_RATE_FORMAT,
@@ -8120,6 +8127,7 @@ impl Project {
         board.repair_fixture.validate(&board)?;
         board.service_fixture.validate(&board)?;
         board.failure_fixture.validate(&board)?;
+        board.reliability_fixture.validate_campaign_comparisons()?;
         board.reliability_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
@@ -8694,6 +8702,7 @@ impl Project {
                 | RELIABILITY_EXPOSURE_FORMAT
                 | RELIABILITY_CENSOR_FORMAT
                 | RELIABILITY_RATE_FORMAT
+                | RELIABILITY_CAMPAIGN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8993,6 +9002,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < RELIABILITY_CAMPAIGN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_campaign_comparisons())
+        {
+            return Err(
+                "reliability campaign comparisons require Etchline project format 275".into(),
+            );
         }
         if project.format < RELIABILITY_RATE_FORMAT
             && project
@@ -11120,6 +11139,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.repair_fixture.validate(board)?;
     board.service_fixture.validate(board)?;
     board.failure_fixture.validate(board)?;
+    board.reliability_fixture.validate_campaign_comparisons()?;
     board.reliability_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
@@ -28413,6 +28433,51 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    fn campaign_comparison_input() -> serde_json::Value {
+        serde_json::json!({"op":"set_campaign_comparison","id":"campaign-review",
+            "comparison":{"baseline_campaign_id":"baseline-run","candidate_campaign_id":"candidate-run",
+                "baseline":{"failures":4,"exposure_unit_hours":200},
+                "candidate":{"failures":3,"exposure_unit_hours":75}}})
+    }
+
+    fn campaign_comparison_project() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(campaign_comparison_input())?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn campaign_comparison_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-campaign-{}.etch", std::process::id()));
+        let project = campaign_comparison_project();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RELIABILITY_CAMPAIGN_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().reliability_fixture).unwrap();
+        assert_eq!(
+            inputs["campaign_comparisons"]["campaign-review"],
+            campaign_comparison_input()["comparison"]
+        );
+        assert_eq!(
+            inputs["campaign_comparisons"]["campaign-review"]["baseline_campaign_id"],
+            "baseline-run"
+        );
+        assert_eq!(
+            inputs["campaign_comparisons"]["campaign-review"]["candidate"]["exposure_unit_hours"],
+            75
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

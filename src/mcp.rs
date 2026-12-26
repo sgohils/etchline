@@ -936,6 +936,19 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","exposure"]),
+        edit("set_campaign_comparison",json!({
+            "id":name,"comparison":{"type":"object","additionalProperties":false,
+                "required":["baseline_campaign_id","candidate_campaign_id","baseline","candidate"],
+                "properties":{"baseline_campaign_id":name,"candidate_campaign_id":name,
+                    "baseline":{"type":"object","additionalProperties":false,
+                        "required":["failures","exposure_unit_hours"],"properties":{
+                            "failures":{"type":"integer","minimum":0},
+                            "exposure_unit_hours":{"type":"integer","minimum":1}}},
+                    "candidate":{"type":"object","additionalProperties":false,
+                        "required":["failures","exposure_unit_hours"],"properties":{
+                            "failures":{"type":"integer","minimum":0},
+                            "exposure_unit_hours":{"type":"integer","minimum":1}}}}}
+        }), &["id","comparison"]),
         edit("set_sample_cohort",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["units","withdrawn"],"properties":{

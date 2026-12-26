@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[serde(default, deny_unknown_fields)]
 pub struct ReliabilityFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    campaign_comparisons: BTreeMap<String, CampaignComparison>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cohorts: BTreeMap<String, SampleCohort>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cycle_exposures: BTreeMap<String, CycleExposure>,
@@ -39,11 +41,16 @@ impl SampleCohort {
 }
 
 impl ReliabilityFixture {
+    pub(crate) fn has_campaign_comparisons(&self) -> bool {
+        !self.campaign_comparisons.is_empty()
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_cohorts()
             && !self.has_cycle_exposures()
             && !self.has_observations()
             && !self.has_rate_denominators()
+            && !self.has_campaign_comparisons()
     }
 
     pub(crate) fn cohort_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -164,6 +171,14 @@ impl ReliabilityFixture {
         !self.rate_denominators.is_empty()
     }
 
+    pub(crate) fn validate_campaign_comparisons(&self) -> Result<()> {
+        for (name, comparison) in &self.campaign_comparisons {
+            id(name)?;
+            comparison.validate()?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, denominator) in &self.rate_denominators {
             id(name)?;
@@ -181,6 +196,64 @@ impl ReliabilityFixture {
             id(name)?;
             record.validate()?;
         }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CampaignRateInput {
+    failures: u64,
+    exposure_unit_hours: u64,
+}
+
+impl CampaignRateInput {
+    fn validate(&self) -> Result<()> {
+        if self.exposure_unit_hours == 0 {
+            return Err("campaign exposure must be greater than zero unit-hours".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct CampaignComparison {
+    baseline_campaign_id: String,
+    candidate_campaign_id: String,
+    baseline: CampaignRateInput,
+    candidate: CampaignRateInput,
+}
+
+impl CampaignComparison {
+    fn validate(&self) -> Result<()> {
+        id(&self.baseline_campaign_id)?;
+        id(&self.candidate_campaign_id)?;
+        if self.baseline_campaign_id == self.candidate_campaign_id {
+            return Err("campaign comparison requires two distinct campaign IDs".into());
+        }
+        self.baseline.validate()?;
+        self.candidate.validate()?;
+        Ok(())
+    }
+}
+
+/// Store the raw failures and exposure for two reliability campaigns.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCampaignComparison {
+    id: String,
+    comparison: CampaignComparison,
+}
+
+impl SetCampaignComparison {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.comparison.validate()?;
+        board
+            .reliability_fixture
+            .campaign_comparisons
+            .insert(self.id, self.comparison);
         Ok(())
     }
 }
