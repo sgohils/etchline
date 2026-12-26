@@ -24,11 +24,14 @@ fn inspection_page() -> Value {
         "revision":{"type":"integer","minimum":0},
         "view":{"type":"string"},
         "total":{"type":"integer","minimum":0},
+        "schema_version":{"const":super::TOOL_RESPONSE_VERSION},
         "next_cursor":{"type":["string","null"]}
     });
     let mut inline = properties.clone();
+    inline["transport"] = json!({"const":"inline"});
     inline["rows"] = json!({"type":"array"});
     let mut artifact_page = properties;
+    artifact_page["transport"] = json!({"const":"file"});
     artifact_page["report"] = artifact();
     artifact_page["serialized_bytes"] = json!({"type":"integer","minimum":0});
     json!({"anyOf":[object(inline),object(artifact_page)]})

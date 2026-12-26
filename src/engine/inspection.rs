@@ -118,7 +118,8 @@ impl Window {
                 self.end
             )
         });
-        json!({"revision":self.revision,"view":view,"total":self.total,"rows":rows,"next_cursor":next})
+        json!({"revision":self.revision,"view":view,"total":self.total,"rows":rows,"next_cursor":next,
+            "schema_version":crate::mcp::TOOL_RESPONSE_VERSION,"transport":"inline"})
     }
 }
 
@@ -145,7 +146,8 @@ impl Request {
                     )?;
                     return Ok(
                         json!({"revision":window.revision,"view":self.view,"total":window.total,
-                        "serialized_bytes":bytes,"report":crate::native_path::encode(&report),"next_cursor":result["next_cursor"]}),
+                        "serialized_bytes":bytes,"report":crate::native_path::encode(&report),"next_cursor":result["next_cursor"],
+                        "schema_version":crate::mcp::TOOL_RESPONSE_VERSION,"transport":"file"}),
                     );
                 }
             }

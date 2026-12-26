@@ -4535,3 +4535,28 @@ fn stale_mcp_apply_after_another_session_lists_both_revisions_and_recovery() {
     second.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn inline_and_file_inspections_share_revision_and_schema_version() {
+    let dir = temporary("inspection-transport-schema");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let (written, _) = client.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(written["revision"], 1);
+    let (inline, _) = client.tool("inspect", json!({"view":"components","revision":1}));
+    let (file, _) = client.tool(
+        "inspect",
+        json!({"view":"components","revision":1,"inline_bytes":256}),
+    );
+    assert_eq!(inline["transport"], "inline");
+    assert_eq!(file["transport"], "file");
+    assert!(inline["schema_version"].is_u64());
+    assert_eq!(file["schema_version"], inline["schema_version"]);
+    assert_eq!(file["revision"], inline["revision"]);
+    let payload: Value =
+        serde_json::from_slice(&std::fs::read(file["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(payload, inline);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
