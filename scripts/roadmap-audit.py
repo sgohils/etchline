@@ -109,6 +109,11 @@ def audit(repo, roadmap, ledger, base, tip=None):
     return rows
 
 
+def audit_counts(roadmap, rows):
+    planned = len(read_roadmap(roadmap))
+    return {"planned": planned, "verified_count": len(rows), "pending": planned - len(rows)}
+
+
 def next_item(repo, roadmap, ledger, base, tip=None):
     subjects = read_roadmap(roadmap)
     rows = audit(repo, roadmap, ledger, base, tip)
@@ -183,6 +188,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     audit_parser = sub.add_parser("audit", help="validate TSV results against roadmap and Git")
+    audit_parser.add_argument("--summary", action="store_true", help="include planned, verified and pending counts")
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
     verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
@@ -206,6 +212,8 @@ def main():
         if args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
             result = {"verified": True, "receipts": len(rows)}
+            if args.summary:
+                result.update(audit_counts(args.roadmap, rows))
         elif args.command == "next":
             result = next_item(args.repo, args.roadmap, args.ledger, args.base, args.tip)
         elif args.command == "export":

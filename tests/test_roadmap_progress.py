@@ -71,3 +71,10 @@ class ProgressTests(unittest.TestCase):
         self.receipts([2001, 2002])
         with self.assertRaisesRegex(ValueError, "items 2001 and 2002 share commit"):
             roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+
+    def test_counts_include_pending_items(self):
+        self.receipts([2001, 2002])
+        rows = roadmap_audit.audit(self.root, self.plan, self.ledger, self.base)
+        self.assertEqual(roadmap_audit.audit_counts(self.plan, rows), {
+            "planned": 3, "verified_count": 2, "pending": 1,
+        })
