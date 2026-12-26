@@ -299,20 +299,23 @@ impl Engine {
             .requests
             .into_iter()
             .map(|query| {
-                let (key, mut reply) = match query {
+                let (key, result) = match query {
                     BatchInspection::Stackup { key } => {
-                        (key, stackup_inventory(board, request.revision))
+                        (key, Ok(stackup_inventory(board, request.revision)))
                     }
                     BatchInspection::NetMembership { net, key } => {
-                        (key, net_membership(board, request.revision, &net)?)
+                        (key, net_membership(board, request.revision, &net))
                     }
                 };
+                let mut reply = result.unwrap_or_else(|error| {
+                    json!({"error":CallError::new(tool_codes::INVALID_ARGUMENTS,error).at("net")})
+                });
                 if let Some(key) = key {
                     reply["key"] = json!(key);
                 }
-                Ok(reply)
+                reply
             })
-            .collect::<Result<Vec<_>>>()?;
+            .collect::<Vec<_>>();
         Ok(json!({"revision": request.revision, "results":results}))
     }
 }

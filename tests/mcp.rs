@@ -4674,3 +4674,34 @@ fn duplicate_batch_keys_fail_before_reading_the_project() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn failed_net_membership_is_bound_only_to_its_batch_key() {
+    let dir = temporary("inspect-batch-partial-failure");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let (saved, _) = client.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(saved["revision"], 1);
+    let (report, _) = client.tool(
+        "inspect",
+        json!({"view":"batch","revision":1,"requests":[
+            {"view":"net_membership","net":"USB_DP","key":"present"},
+            {"view":"net_membership","net":"missing","key":"absent"}
+        ]}),
+    );
+    let results = report["results"].as_array().unwrap();
+    assert_eq!(results[0]["key"], "present");
+    assert_eq!(results[0]["members"], json!(["J1.DP", "U1.15"]));
+    assert!(results[0].get("error").is_none());
+    assert_eq!(results[1]["key"], "absent");
+    assert_eq!(results[1]["error"]["field"], "net");
+    assert!(
+        results[1]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unknown net missing")
+    );
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
