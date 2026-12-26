@@ -27578,6 +27578,36 @@ mod tests {
     }
 
     #[test]
+    fn failure_mode_catalog_follows_undo_and_checkpoint_restore() {
+        let mut project = failure_mode_project("no-status");
+        project
+            .apply(1, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(failure_mode_input("no-power"))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(2, "updated-catalog".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project.head();
+        project.restore(undone, "updated-catalog").unwrap();
+        for (revision, symptom) in [(undone, "no-status"), (project.head(), "no-power")] {
+            let mut expected = failure_mode_project(symptom)
+                .failure_mode_catalog_report(1, "status-led")
+                .unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .failure_mode_catalog_report(revision, "status-led")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn failure_mode_catalog_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-failure-modes-{}.etch",
