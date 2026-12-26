@@ -5380,6 +5380,18 @@ impl Project {
             .occlusion_report(revision, name)
     }
 
+    /// Compare occlusion mask visibility across two revisions.
+    pub fn compare_occlusion_masks(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "mask_id":name,"old":self.occlusion_mask_report(old,name)?,"new":self.occlusion_mask_report(new,name)?,
+        }))
+    }
+
     /// Resolve the meter claimed by each simultaneous functional step.
     pub fn functional_resource_report(
         &self,
@@ -23392,6 +23404,25 @@ mod tests {
         let clear = far.occlusion_mask_report(1, "mask-1").unwrap();
         assert_eq!(clear["visible"], true);
         assert_eq!(clear["outcome"], "lead_visible");
+    }
+
+    #[test]
+    fn occlusion_mask_comparison_exchanges_old_and_new_values() {
+        let mut project = occlusion_project(8, 3);
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(occlusion_input(1, 3))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_occlusion_masks(1, 2, "mask-1").unwrap();
+        let reverse = project.compare_occlusion_masks(2, 1, "mask-1").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["outcome"], "lead_occluded");
+        assert_eq!(forward["new"]["outcome"], "lead_visible");
+        assert_eq!(forward["old"]["visible"], false);
+        assert_eq!(forward["new"]["visible"], true);
     }
 
     #[test]
