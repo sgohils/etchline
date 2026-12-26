@@ -12827,3 +12827,20 @@ fn cli_reference_index_identifies_each_matching_project_and_board() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_reference_indexes_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_reference_index(&first, "R1");
+    write_reference_index(&second, "R2");
+    let original = inspect_reference_index(&first);
+    let switched = inspect_reference_index(&second);
+    assert_eq!(original["index_id"], switched["index_id"]);
+    assert_eq!(original["hit_count"], 2);
+    assert_eq!(switched["hit_count"], 1);
+    assert_eq!(switched["hits"][0]["project_id"], "alpha");
+    assert_eq!(inspect_reference_index(&first), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
