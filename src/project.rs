@@ -12760,6 +12760,51 @@ mod tests {
     }
 
     #[test]
+    fn second_reader_still_sees_previous_snapshot_before_the_final_rename() {
+        let directory =
+            std::env::temp_dir().join(format!("etchline-snapshot-observer-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("project.etch");
+        let mut project = Project::default();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        project
+            .apply(0, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+            .unwrap();
+        let error = write_atomic_checked(
+            &path,
+            |out| {
+                serde_json::to_writer(out, &project)?;
+                Ok(())
+            },
+            |pending| {
+                let preview = Project::read(pending).unwrap();
+                assert_eq!(preview.head(), 1);
+                assert_eq!(preview.board(1).unwrap().thickness_um, Some(1800));
+                let visible = std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| Project::read(&path).unwrap())
+                        .join()
+                        .unwrap()
+                });
+                assert_eq!(visible.head(), 0);
+                assert!(visible.board(1).is_err());
+                Err("interrupted before replacing the project".into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "interrupted before replacing the project"
+        );
+        assert_eq!(Project::read(&path).unwrap().head(), 0);
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn interrupted_replacements_keep_the_previous_project() {
         let dir =
             std::env::temp_dir().join(format!("etchline-interrupted-save-{}", std::process::id()));
