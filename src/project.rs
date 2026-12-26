@@ -30966,6 +30966,29 @@ mod tests {
     }
 
     #[test]
+    fn factory_handoff_review_bytes_ignore_input_record_order() {
+        let root =
+            std::env::temp_dir().join(format!("etchline-factory-order-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let inputs = [
+            factory_handoff_input("a", serde_json::json!({"a.csv":1})),
+            factory_handoff_input("b", serde_json::json!({"b.csv":2})),
+        ];
+        let report = |items| {
+            let report = factory_handoff_project(items)
+                .factory_handoff_review(1, &root)
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(
+            report(inputs.to_vec()),
+            report(vec![inputs[1].clone(), inputs[0].clone()])
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn disclosure_profile_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-supplier-quote-{}.etch",
