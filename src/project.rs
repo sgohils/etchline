@@ -28184,6 +28184,36 @@ mod tests {
     }
 
     #[test]
+    fn reliability_cycle_exposure_follows_undo_and_checkpoint_restore() {
+        let mut project = reliability_exposure_project("interrupted");
+        project
+            .apply(2, |board| {
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(reliability_exposure_input("completed"))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        project.checkpoint(3, "completed-cycle".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project.head();
+        project.restore(undone, "completed-cycle").unwrap();
+        for (revision, status) in [(undone, "interrupted"), (project.head(), "completed")] {
+            let mut expected = reliability_exposure_project(status)
+                .reliability_exposure_report(2, "run-a")
+                .unwrap();
+            expected["revision"] = serde_json::json!(revision);
+            assert_eq!(
+                project
+                    .reliability_exposure_report(revision, "run-a")
+                    .unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn reliability_cycle_exposure_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-cycle-exposure-{}.etch",
