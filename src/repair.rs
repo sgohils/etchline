@@ -184,6 +184,10 @@ impl RepairFixture {
         }))
     }
 
+    pub(crate) fn heat_ids(&self) -> impl Iterator<Item = &str> {
+        self.heat_exposures.keys().map(String::as_str)
+    }
+
     pub(crate) fn has_heat_exposures(&self) -> bool {
         !self.heat_exposures.is_empty()
     }

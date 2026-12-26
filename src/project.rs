@@ -5895,6 +5895,24 @@ impl Project {
         Ok(report)
     }
 
+    /// Prepare an offline review of recorded heat cycles and their sources.
+    pub fn repair_heat_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut reports = Vec::new();
+        let mut findings = Vec::new();
+        for id in board.repair_fixture.heat_ids() {
+            let report = board.repair_fixture.heat_report(revision, id)?;
+            findings.push(serde_json::json!({
+                "exposure_id":id,"target":report["inputs"]["target"],"total_cycles":report["total_cycles"],
+                "message":"The count adds one cycle for each recorded repair to the prior local cycles.",
+            }));
+            reports.push(report);
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(board)?,"reports":reports,"findings":findings,
+        }))
+    }
+
     /// Count recorded local repair events and the prior heat cycles.
     pub fn repair_heat_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -26457,6 +26475,28 @@ mod tests {
         assert_eq!(
             second["inputs"]["completed_repairs"],
             serde_json::json!(["first", "second"])
+        );
+    }
+
+    #[test]
+    fn offline_repair_heat_finding_explains_the_affected_record() {
+        let project = repair_heat_exposure_project(&["first", "second"]);
+        let report = project.repair_heat_review(1).unwrap();
+        let reopened: serde_json::Value =
+            serde_json::from_slice(&serde_json::to_vec(&report).unwrap()).unwrap();
+        let finding = &reopened["findings"][0];
+        assert_eq!(
+            finding["exposure_id"],
+            reopened["reports"][0]["exposure_id"]
+        );
+        assert_eq!(finding["exposure_id"], "board-rework");
+        assert_eq!(finding["target"], "U1");
+        assert_eq!(finding["total_cycles"], 3);
+        assert!(
+            finding["message"]
+                .as_str()
+                .unwrap()
+                .contains("prior local cycles")
         );
     }
 
