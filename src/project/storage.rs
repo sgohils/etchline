@@ -16,6 +16,8 @@ struct StoredProject {
     annotations: BTreeMap<u64, super::annotations::Annotation>,
 }
 
+pub(super) const DUPLICATE_SNAPSHOT_MESSAGE: &str = "duplicate board snapshot key";
+
 struct SnapshotMap(BTreeMap<String, DecodedSnapshot>);
 
 impl<'de> Deserialize<'de> for SnapshotMap {
@@ -42,7 +44,7 @@ impl<'de> Deserialize<'de> for SnapshotMap {
                         }
                         Entry::Occupied(entry) => {
                             return Err(de::Error::custom(format!(
-                                "duplicate board snapshot key {:?}",
+                                "{DUPLICATE_SNAPSHOT_MESSAGE} {:?}",
                                 entry.key()
                             )));
                         }
@@ -385,9 +387,13 @@ mod tests {
         let error = Project::from_reader(raw.as_bytes())
             .unwrap_err()
             .to_string();
+        let diagnostic: serde_json::Value = serde_json::from_str(&error).unwrap();
+        assert_eq!(diagnostic["code"], "native_history_duplicate_snapshot");
         assert!(
-            error.contains(&format!("duplicate board snapshot key {snapshot_id:?}")),
-            "{error}"
+            diagnostic["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("duplicate board snapshot key {snapshot_id:?}"))
         );
     }
 

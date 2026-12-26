@@ -9139,7 +9139,13 @@ impl Project {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        Self::from_reader(File::open(path)?).map_err(|error| {
+        Self::from_reader(File::open(path)?).map_err(|mut error| {
+            if let Some(history) = error.downcast_mut::<CallError>()
+                && history.code().starts_with("native_history_")
+            {
+                let details = history.details.get_or_insert_with(|| serde_json::json!({}));
+                details["file"] = crate::native_path::encode(path);
+            }
             if error.is::<serde_json::Error>() {
                 format!("could not parse native project {}: {error}", path.display()).into()
             } else {
@@ -9150,7 +9156,18 @@ impl Project {
 
     fn from_reader(reader: impl std::io::Read) -> Result<Self> {
         let reader = std::io::BufReader::new(storage::BoundedNativeJson::new(reader));
-        let mut project: Self = serde_json::from_reader(reader)?;
+        let mut project: Self =
+            serde_json::from_reader(reader).map_err(|error| -> Box<dyn std::error::Error> {
+                if error
+                    .to_string()
+                    .starts_with(storage::DUPLICATE_SNAPSHOT_MESSAGE)
+                {
+                    return CallError::new("native_history_duplicate_snapshot", error)
+                        .at("snapshots")
+                        .into();
+                }
+                error.into()
+            })?;
         if project.format != DEDUPLICATED_SNAPSHOT_FORMAT {
             for entry in &mut project.revisions {
                 normalize_legacy_pour(Arc::make_mut(&mut entry.board))?;
@@ -9453,7 +9470,13 @@ impl Project {
                 | QUALIFICATION_SOLVER_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
-            return Err("invalid or unsupported Etchline project".into());
+            let mut error = CallError::new(
+                "native_history_unsupported_format",
+                format!("unsupported Etchline project format {}", project.format),
+            )
+            .at("format");
+            error.details = Some(serde_json::json!({"format":project.format}));
+            return Err(error.into());
         }
         if !valid_topology(
             project.head,
@@ -9472,12 +9495,16 @@ impl Project {
                             .map(|parent| (revision, parent))
                     })
             {
-                let problem = if parent >= project.revisions.len() as u64 {
-                    "missing parent"
-                } else {
-                    "non-earlier parent"
-                };
-                return Err(format!("revision {revision} has {problem} {parent}").into());
+                if parent >= project.revisions.len() as u64 {
+                    let mut error = CallError::new(
+                        "native_history_missing_parent",
+                        format!("revision {revision} has missing parent {parent}"),
+                    )
+                    .at("revisions");
+                    error.details = Some(serde_json::json!({"revision":revision,"parent":parent}));
+                    return Err(error.into());
+                }
+                return Err(format!("revision {revision} has non-earlier parent {parent}").into());
             }
             return Err("invalid or unsupported Etchline project".into());
         }
@@ -12625,6 +12652,61 @@ mod tests {
     }
 
     #[test]
+    fn native_history_read_reports_distinct_error_codes_and_file_names() {
+        use serde_json::json;
+        let directory =
+            std::env::temp_dir().join(format!("etchline-history-errors-{}", std::process::id()));
+        fs::create_dir(&directory).unwrap();
+        let mut history = Project::default();
+        history.apply(0, |_| Ok(())).unwrap();
+        let mut missing = serde_json::to_value(&history).unwrap();
+        missing["revisions"][1]["parent"] = json!(9);
+        let mut unsupported = serde_json::to_value(&history).unwrap();
+        unsupported["format"] = json!(u32::MAX);
+        history.format = DEDUPLICATED_SNAPSHOT_FORMAT;
+        let mut duplicate = serde_json::to_string(&history).unwrap();
+        let entries = duplicate.split_once(r#""snapshots":{"#).unwrap().1;
+        let key = entries.split_once(':').unwrap().0;
+        let id: String = serde_json::from_str(key).unwrap();
+        let board = serde_json::from_str::<serde_json::Value>(&duplicate).unwrap()["snapshots"]
+            [&id]
+            .clone();
+        duplicate = duplicate.replacen(
+            r#""snapshots":{"#,
+            &format!(r#""snapshots":{{{key}:{board},"#),
+            1,
+        );
+        for (filename, bytes, code) in [
+            (
+                "missing parent.etch",
+                serde_json::to_vec(&missing).unwrap(),
+                "native_history_missing_parent",
+            ),
+            (
+                "unsupported format.etch",
+                serde_json::to_vec(&unsupported).unwrap(),
+                "native_history_unsupported_format",
+            ),
+            (
+                "duplicate snapshot.etch",
+                duplicate.into_bytes(),
+                "native_history_duplicate_snapshot",
+            ),
+        ] {
+            let path = directory.join(filename);
+            fs::write(&path, bytes).unwrap();
+            let error = Project::read(&path).unwrap_err();
+            let diagnostic: serde_json::Value = serde_json::from_str(&error.to_string()).unwrap();
+            assert_eq!(diagnostic["code"], code);
+            assert_eq!(
+                diagnostic["details"]["file"],
+                crate::native_path::encode(&path)
+            );
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn native_history_error_identifies_the_revision_and_its_missing_parent() {
         let mut project = Project::default();
         for expected in 0..4 {
@@ -12637,7 +12719,15 @@ mod tests {
         ));
         fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
         let error = Project::read(&path).unwrap_err();
-        assert_eq!(error.to_string(), "revision 4 has missing parent 9");
+        let diagnostic: serde_json::Value = serde_json::from_str(&error.to_string()).unwrap();
+        assert_eq!(diagnostic["code"], "native_history_missing_parent");
+        assert_eq!(diagnostic["message"], "revision 4 has missing parent 9");
+        assert_eq!(
+            diagnostic["details"]["file"],
+            crate::native_path::encode(&path)
+        );
+        assert_eq!(diagnostic["details"]["revision"], 4);
+        assert_eq!(diagnostic["details"]["parent"], 9);
         fs::remove_file(path).unwrap();
     }
 
