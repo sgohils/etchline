@@ -3606,7 +3606,9 @@ fn cli_command_inventory_matches_documented_dispatch() {
             .unwrap();
         assert!(help.status.success(), "{name}: {:?}", help.stderr);
         let help = String::from_utf8(help.stdout).unwrap();
-        let lines: Vec<_> = help
+        let (usage, notes) = help.split_once("\n\n").unwrap_or((&help, ""));
+        assert_eq!(!notes.is_empty(), name == "apply");
+        let lines: Vec<_> = usage
             .lines()
             .map(|line| line.strip_prefix("etchline ").unwrap())
             .collect();
@@ -14021,4 +14023,18 @@ fn historical_svg_export_identifies_the_revision_that_supplied_copper() {
     let bytes = |report: &Value| std::fs::read(report["svg"].as_str().unwrap()).unwrap();
     assert_ne!(bytes(&latest), bytes(&saved));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn native_apply_help_explains_expected_revision_and_edit_file_prerequisites() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args(["apply", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(help.contains("apply PROJECT REVISION BATCH.json"));
+    assert!(help.contains("REVISION is the expected current revision"));
+    assert!(help.contains("BATCH.json is a file containing the ordered edit array"));
+    assert!(help.contains("--dry-run to preview the batch"));
 }

@@ -126,6 +126,20 @@ fn write_command_help(command: &str, mut output: impl Write) -> Result<()> {
     for line in usage {
         writeln!(output, "etchline {line}")?;
     }
+    if command == "apply" {
+        writeln!(
+            output,
+            "\nPROJECT names the native project. REVISION is the expected current revision."
+        )?;
+        writeln!(
+            output,
+            "BATCH.json is a file containing the ordered edit array."
+        )?;
+        writeln!(
+            output,
+            "Use --dry-run to preview the batch without saving it."
+        )?;
+    }
     Ok(())
 }
 
