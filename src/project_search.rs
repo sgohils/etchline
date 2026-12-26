@@ -115,6 +115,22 @@ impl ProjectSearch {
         }))
     }
 
+    pub(crate) fn archive_provenance(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let provenance = self
+            .provenance
+            .get(name)
+            .ok_or_else(|| format!("unknown search provenance {name:?}"))?;
+        Ok(
+            serde_json::json!({"provenance_id":name,"input_revision":revision,
+            "source_revision":provenance.source_revision,"owner_ids":provenance.owner_ids,
+            "query_id":provenance.query_id,"query":provenance.query}),
+        )
+    }
+
     pub(crate) fn has_provenance(&self) -> bool {
         !self.provenance.is_empty()
     }

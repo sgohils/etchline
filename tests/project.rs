@@ -12889,3 +12889,65 @@ fn offline_saved_query_finding_links_to_the_blocked_record() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_search_provenance_archive_reopens_after_relocation_with_input_revision_and_outcome() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let relocated = cli_path_workspace();
+    let path = workspace.join("search.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let query = serde_json::json!({"op":"set_resistance_query","id":"pullup","query":{
+                "expected":{"value":1,"unit":"kiloohm"},
+                "candidates":{"R1":{"value":1000,"unit":"ohm"}}
+            }});
+            edit(board, serde_json::from_value(query)?, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    with_project(&path,true,|project| project.apply(1,|board| {
+        let input = json!({"op":"set_search_provenance","id":"saved-search","provenance":{
+            "source_revision":1,"owner_ids":["owner-a","owner-b"],"query_id":"pullup",
+            "query":{"expected":{"value":1,"unit":"kiloohm"},"candidates":{"R1":{"value":1000,"unit":"ohm"}}}
+        }});
+        edit(board,serde_json::from_value(input)?,etchline::parts::get)
+    })).unwrap();
+    let source = std::fs::read(&path).unwrap();
+    let archive = workspace.join("search.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["search-provenance-archive", "2", "saved-search"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), source);
+    let copy = relocated.join("moved.zip");
+    std::fs::copy(archive, &copy).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&relocated)
+        .unwrap();
+    let read = |name| {
+        serde_json::from_slice::<Value>(&std::fs::read(relocated.join(name)).unwrap()).unwrap()
+    };
+    let input = read("search-input.json");
+    let outcome = read("search-outcome.json");
+    assert_eq!(input["input_revision"], 2);
+    assert_eq!(input["source_revision"], 1);
+    assert_eq!(input["owner_ids"], json!(["owner-a", "owner-b"]));
+    assert_eq!(outcome["source_revision"], input["source_revision"]);
+    assert_eq!(outcome["outcome"], "current");
+    assert_eq!(
+        outcome,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    std::fs::remove_dir_all(relocated).unwrap();
+}

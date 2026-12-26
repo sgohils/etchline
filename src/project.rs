@@ -6381,6 +6381,36 @@ impl Project {
             .connectivity_report(board, revision, name)
     }
 
+    /// Archive saved search inputs and their result with both local revisions recorded.
+    pub fn export_search_provenance(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut input = board.project_search.archive_provenance(revision, name)?;
+        let source_revision = input["source_revision"]
+            .as_u64()
+            .ok_or("missing source revision")?;
+        input["source"] = self.snapshot_identity(source_revision)?;
+        let outcome = self.search_provenance_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "search-input.json".into(),
+                    serde_json::to_string_pretty(&input)?,
+                ),
+                (
+                    "search-outcome.json".into(),
+                    serde_json::to_string_pretty(&outcome)?,
+                ),
+            ]),
+        )?;
+        Ok(outcome)
+    }
+
     /// Resolve saved search provenance only against revisions in this project.
     pub fn search_provenance_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
