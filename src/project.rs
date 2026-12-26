@@ -281,6 +281,7 @@ const REPAIR_HEAT_FORMAT: u32 = 259;
 const REPAIR_POST_CHECK_FORMAT: u32 = 260;
 const SERVICE_FIELD_REPLACEABLE_FORMAT: u32 = 261;
 const SERVICE_SYMPTOM_TREE_FORMAT: u32 = 262;
+const SERVICE_MEASUREMENT_FORMAT: u32 = 263;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -598,6 +599,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REPAIR_POST_CHECK_FORMAT
             | SERVICE_FIELD_REPLACEABLE_FORMAT
             | SERVICE_SYMPTOM_TREE_FORMAT
+            | SERVICE_MEASUREMENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -620,7 +622,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 260] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 261] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -979,6 +981,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 260] {
             SOURCING_QUOTE_FORMAT,
             "sourcing_dated_supplier_quotes",
             board.sourcing_fixture.has_quotes(),
+        ),
+        (
+            SERVICE_MEASUREMENT_FORMAT,
+            "service_measurement_callouts",
+            board.service_fixture.has_measurement_callouts(),
         ),
         (
             SERVICE_SYMPTOM_TREE_FORMAT,
@@ -8340,6 +8347,7 @@ impl Project {
                 | REPAIR_POST_CHECK_FORMAT
                 | SERVICE_FIELD_REPLACEABLE_FORMAT
                 | SERVICE_SYMPTOM_TREE_FORMAT
+                | SERVICE_MEASUREMENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8639,6 +8647,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < SERVICE_MEASUREMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_measurement_callouts())
+        {
+            return Err("service measurement callouts require Etchline project format 263".into());
         }
         if project.format < SERVICE_SYMPTOM_TREE_FORMAT
             && project
@@ -26852,6 +26868,48 @@ mod tests {
                 expected
             );
         }
+    }
+
+    fn service_measurement_input(expected_mv: i32) -> serde_json::Value {
+        serde_json::json!({"op":"set_service_measurement_callout","id":"power-reading","callout":{
+            "test_pad":"P1.POS","reference_pad":"P1.GND","expected_mv":expected_mv,"tolerance_mv":150,
+        }})
+    }
+
+    fn service_measurement_project(expected_mv: i32) -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,
+                    "at":[4,4],"rotation":0,"side":"top"}),
+                    service_measurement_input(expected_mv),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn service_measurement_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-service-measurement-{}.etch",
+            std::process::id()
+        ));
+        let project = service_measurement_project(3300);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SERVICE_MEASUREMENT_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().service_fixture).unwrap();
+        assert_eq!(
+            inputs["measurement_callouts"]["power-reading"],
+            service_measurement_input(3300)["callout"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

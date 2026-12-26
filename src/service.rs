@@ -11,11 +11,15 @@ pub struct ServiceFixture {
     field_replaceable_units: BTreeMap<String, FieldReplaceableUnit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     symptom_trees: BTreeMap<String, SymptomTree>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    measurement_callouts: BTreeMap<String, MeasurementCallout>,
 }
 
 impl ServiceFixture {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_field_replaceable_units() && !self.has_symptom_trees()
+        !self.has_field_replaceable_units()
+            && !self.has_symptom_trees()
+            && !self.has_measurement_callouts()
     }
 
     pub(crate) fn field_replaceable_report(
@@ -77,10 +81,18 @@ impl ServiceFixture {
         !self.symptom_trees.is_empty()
     }
 
+    pub(crate) fn has_measurement_callouts(&self) -> bool {
+        !self.measurement_callouts.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, tree) in &self.symptom_trees {
             id(name)?;
             tree.validate()?;
+        }
+        for (name, callout) in &self.measurement_callouts {
+            id(name)?;
+            callout.validate(board)?;
         }
         for (name, unit) in &self.field_replaceable_units {
             id(name)?;
@@ -186,6 +198,46 @@ impl SetServiceSymptomTree {
             .service_fixture
             .symptom_trees
             .insert(self.id, self.tree);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MeasurementCallout {
+    test_pad: String,
+    reference_pad: String,
+    expected_mv: i32,
+    tolerance_mv: u32,
+}
+
+impl MeasurementCallout {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if self.test_pad == self.reference_pad {
+            return Err("a measurement requires distinct test and reference pads".into());
+        }
+        board.pad(&self.test_pad)?;
+        board.pad(&self.reference_pad)?;
+        Ok(())
+    }
+}
+
+/// Record a DC voltage expectation and its two physical endpoints.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceMeasurementCallout {
+    id: String,
+    callout: MeasurementCallout,
+}
+
+impl SetServiceMeasurementCallout {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.callout.validate(board)?;
+        board
+            .service_fixture
+            .measurement_callouts
+            .insert(self.id, self.callout);
         Ok(())
     }
 }

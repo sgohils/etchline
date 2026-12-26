@@ -879,6 +879,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","costing"]),
+        edit("set_service_measurement_callout",json!({
+            "id":name,"callout":{"type":"object","additionalProperties":false,
+                "required":["test_pad","reference_pad","expected_mv","tolerance_mv"],"properties":{
+                    "test_pad":{"type":"string","minLength":1},
+                    "reference_pad":{"type":"string","minLength":1},
+                    "expected_mv":{"type":"integer","minimum":-2147483648_i64,"maximum":2147483647},
+                    "tolerance_mv":{"type":"integer","minimum":0,"maximum":4294967295_u64}
+                }
+            }
+        }), &["id","callout"]),
         edit("set_service_symptom_tree",json!({
             "id":name,"tree":{"type":"object","additionalProperties":false,
                 "required":["steps","routes"],"properties":{
