@@ -144,6 +144,23 @@ def audit_counts(roadmap, rows):
     return {"planned": planned, "verified_count": len(rows), "pending": planned - len(rows)}
 
 
+def scoped_changes(repo, paths):
+    declared = list(dict.fromkeys(paths))
+    for value in declared:
+        path = PurePosixPath(value)
+        if not path.parts or path.is_absolute() or ".." in path.parts:
+            raise ValueError(f"scope path must be relative to the repository: {value!r}")
+    if not declared:
+        return {"paths": [], "blocking": []}
+    output = subprocess.check_output(
+        ["git", "--no-optional-locks", "--literal-pathspecs", "-C", str(repo), "status",
+         "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", *declared],
+        stderr=subprocess.PIPE,
+    )
+    records = output.decode("utf-8", "surrogateescape").split("\0")
+    return {"paths": declared, "blocking": sorted({entry[3:] for entry in records if entry})}
+
+
 def next_item(repo, roadmap, ledger, base, tip=None):
     subjects = read_roadmap(roadmap)
     rows = audit(repo, roadmap, ledger, base, tip)
@@ -318,6 +335,9 @@ def main():
     append_parser.add_argument("--expected-tip", required=True)
     next_parser = sub.add_parser("next", help="print the first pending item without changing the ledger")
     export_parser = sub.add_parser("export", help="write a portable index and receipt copies")
+    scope_parser = sub.add_parser("scope", help="check the caller’s declared item paths")
+    scope_parser.add_argument("--repo", type=Path, default=Path("."))
+    scope_parser.add_argument("--path", action="append", required=True)
     verify_parser = sub.add_parser("verify", help="recheck an exported index after relocation")
     for command_parser in (audit_parser, next_parser, recovery_parser, append_parser, export_parser):
         command_parser.add_argument("--repo", type=Path, default=Path("."))
@@ -336,7 +356,9 @@ def main():
             if not subjects:
                 raise ValueError("roadmap has no items")
             args.base = preceding_phase_base(args.previous_ledger, min(subjects))
-        if args.command == "audit":
+        if args.command == "scope":
+            result = scoped_changes(args.repo, args.path)
+        elif args.command == "audit":
             rows = audit(args.repo, args.roadmap, args.ledger, args.base, args.tip)
             result = {"verified": True, "receipts": len(rows)}
             if args.require_head:

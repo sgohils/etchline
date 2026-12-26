@@ -114,3 +114,17 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(result["next_item"], 2002)
         self.assertEqual(result["verified_count"], 1)
         self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_scope_reports_only_the_declared_dirty_path_without_mutation(self):
+        target = self.root / "item target.txt"
+        other = self.root / "unrelated.txt"
+        target.write_text("tracked", encoding="utf-8")
+        other.write_text("tracked", encoding="utf-8")
+        git(self.root, "add", target.name, other.name)
+        self.commit("chore(test): add scoped files")
+        target.write_text("changed", encoding="utf-8")
+        other.write_text("also changed", encoding="utf-8")
+        before = (target.read_bytes(), other.read_bytes())
+        result = roadmap_audit.scoped_changes(self.root, [target.name])
+        self.assertEqual(result["blocking"], [target.name])
+        self.assertEqual((target.read_bytes(), other.read_bytes()), before)
