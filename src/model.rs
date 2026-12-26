@@ -1488,6 +1488,8 @@ pub struct Board {
     pub aoi_fixture: crate::aoi::AoiFixture,
     #[serde(default, skip_serializing_if = "crate::xray::XrayFixture::is_empty")]
     pub xray_fixture: crate::xray::XrayFixture,
+    #[serde(default, skip_serializing_if = "crate::lots::LotsFixture::is_empty")]
+    pub lots_fixture: crate::lots::LotsFixture,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2259,6 +2261,7 @@ pub enum Edit {
     SetVoidFractionMeasurement(crate::xray::SetVoidFractionMeasurement),
     SetBridgeAnnotation(crate::xray::SetBridgeAnnotation),
     SetInspectionSamplingRule(crate::xray::SetInspectionSamplingRule),
+    SetSupplierLotIdentity(crate::lots::SetSupplierLotIdentity),
     SetBoundaryScanOutputStates(crate::boundary_scan::SetBoundaryScanOutputStates),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
@@ -2963,6 +2966,7 @@ pub(crate) fn edit_with_report(
         Edit::SetVoidFractionMeasurement(record) => record.put(board)?,
         Edit::SetBridgeAnnotation(record) => record.put(board)?,
         Edit::SetInspectionSamplingRule(record) => record.put(board)?,
+        Edit::SetSupplierLotIdentity(record) => record.put(board)?,
         Edit::SetBoundaryScanOutputStates(states) => states.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,

@@ -259,6 +259,7 @@ const XRAY_ANGLE_FORMAT: u32 = 237;
 const XRAY_VOID_FORMAT: u32 = 238;
 const XRAY_BRIDGE_FORMAT: u32 = 239;
 const XRAY_SAMPLING_FORMAT: u32 = 240;
+const LOTS_SUPPLIER_FORMAT: u32 = 241;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -554,6 +555,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | XRAY_VOID_FORMAT
             | XRAY_BRIDGE_FORMAT
             | XRAY_SAMPLING_FORMAT
+            | LOTS_SUPPLIER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -576,7 +578,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 238] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 239] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -860,6 +862,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 238] {
             XRAY_SAMPLING_FORMAT,
             "xray_inspection_sampling_rules",
             board.xray_fixture.has_sampling_rules(),
+        ),
+        (
+            LOTS_SUPPLIER_FORMAT,
+            "lots_supplier_lot_identities",
+            board.lots_fixture.has_supplier_lots(),
         ),
         (
             LINE_CHANGEOVER_FORMAT,
@@ -7192,6 +7199,7 @@ impl Project {
         board.reflow_fixture.validate(&board)?;
         board.aoi_fixture.validate(&board)?;
         board.xray_fixture.validate(&board)?;
+        board.lots_fixture.validate(&board)?;
         board.flying_probe.validate(&board)?;
         board.boundary_scan.validate(&board)?;
         self.append(board, Some(self.head));
@@ -7731,6 +7739,7 @@ impl Project {
                 | XRAY_VOID_FORMAT
                 | XRAY_BRIDGE_FORMAT
                 | XRAY_SAMPLING_FORMAT
+                | LOTS_SUPPLIER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -8022,6 +8031,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < LOTS_SUPPLIER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_supplier_lots())
+        {
+            return Err("lots supplier lot identities require Etchline project format 241".into());
         }
         if project.format < XRAY_SAMPLING_FORMAT
             && project
@@ -9873,6 +9890,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.reflow_fixture.validate(board)?;
     board.aoi_fixture.validate(board)?;
     board.xray_fixture.validate(board)?;
+    board.lots_fixture.validate(board)?;
     board.flying_probe.validate(board)?;
     board.boundary_scan.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
@@ -24309,6 +24327,39 @@ mod tests {
             inputs["sampling_rules"]["sampling-1"]["sampling_percent"],
             10
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn supplier_lot_input(supplier: &str, lot_code: &str) -> serde_json::Value {
+        serde_json::json!({"op":"set_supplier_lot_identity","id":"lot-1","record":{
+            "supplier":supplier,"lot_code":lot_code,"received_units":500,
+        }})
+    }
+
+    fn supplier_lot_project(supplier: &str, lot_code: &str) -> Project {
+        let input = supplier_lot_input(supplier, lot_code);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn supplier_lot_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-supplier-lot-{}.etch", std::process::id()));
+        let input = supplier_lot_input("supplier-a", "lot-code-x");
+        let project = supplier_lot_project("supplier-a", "lot-code-x");
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, LOTS_SUPPLIER_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().lots_fixture).unwrap();
+        assert_eq!(inputs["supplier_lots"]["lot-1"], input["record"]);
+        assert_eq!(inputs["supplier_lots"]["lot-1"]["supplier"], "supplier-a");
+        assert_eq!(inputs["supplier_lots"]["lot-1"]["lot_code"], "lot-code-x");
         fs::remove_file(path).unwrap();
     }
 

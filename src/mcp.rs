@@ -845,6 +845,16 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_supplier_lot_identity",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["supplier","lot_code","received_units"],
+                "properties":{
+                    "supplier":name,
+                    "lot_code":name,
+                    "received_units":{"type":"integer","minimum":1,"maximum":1000000}
+                }
+            }
+        }), &["id","record"]),
         edit("set_inspection_sampling_rule",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["lot","lot_size","sampling_percent","defect_limit"],
