@@ -26364,6 +26364,33 @@ mod tests {
     }
 
     #[test]
+    fn missing_repair_pin_one_yields_no_new_orientation() {
+        let mut project = repair_orientation_project(0);
+        let original = project.repair_orientation_report(1, "replacement").unwrap();
+        let mut input = repair_orientation_input(90000);
+        input["orientation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pin_one_pad")
+            .unwrap();
+        let failure = project
+            .apply(1, |board| {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            failure.to_string().contains("missing field `pin_one_pad`"),
+            "{failure}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.repair_orientation_report(2, "replacement").is_err());
+        assert_eq!(
+            project.repair_orientation_report(1, "replacement").unwrap(),
+            original
+        );
+    }
+
+    #[test]
     fn repair_orientation_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-repair-orientation-{}.etch",
