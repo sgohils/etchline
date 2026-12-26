@@ -4500,3 +4500,38 @@ fn missing_nested_layer_reports_the_second_of_three_edits() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn stale_mcp_apply_after_another_session_lists_both_revisions_and_recovery() {
+    let dir = temporary("session-stale-recovery");
+    let path = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut first = mcp::Session::spawn(BIN, &path, &artifacts, None);
+    let mut second = mcp::Session::spawn(BIN, &path, &artifacts, None);
+    let edits = json!([{"op":"outline","min":[0,0],"max":[20,15]}]);
+    let (status, _) = first.tool("tx", json!({"action":"status"}));
+    assert_eq!(status["revision"], 0);
+    let (written, _) = second.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(written["revision"], 1);
+    let (result, _) = first.request(
+        "tools/call",
+        json!({
+            "name":"apply","arguments":{"revision":0,"edits":edits}
+        }),
+    );
+    assert_eq!(result["isError"], true);
+    let failure: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(failure["code"], "stale_revision");
+    assert_eq!(failure["current_revision"], 1);
+    assert_eq!(failure["expected_revision"], 0);
+    assert_eq!(
+        result["_meta"]["com.github.sgohils.etchline/recoveryAction"],
+        "refresh_revision"
+    );
+    let (status, _) = first.tool("tx", json!({"action":"status"}));
+    assert_eq!(status["revision"], 1);
+    first.close();
+    second.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
