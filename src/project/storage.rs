@@ -327,6 +327,51 @@ mod tests {
     }
 
     #[test]
+    fn placed_part_revisions_survive_shared_native_snapshots() {
+        use crate::model::{Edit, edit};
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (revision, diameter) in [(1, 0.8), (2, 1.2)] {
+                    let define: Edit = serde_json::from_value(json!({
+                        "op":"footprint","id":"local-resistor","revision":revision,
+                        "description":format!("revision {revision}"),"source":"fixture",
+                        "pads":{"1":{"at":[0,0],"diameter":diameter}},
+                    }))?;
+                    edit(board, define, |_, _| None)?;
+                    let place: Edit = serde_json::from_value(json!({
+                        "op":"place","id":format!("R{revision}"),"part":"local-resistor",
+                        "library_revision":revision,"at":[5*revision,5],"rotation":0,"side":"top",
+                    }))?;
+                    edit(board, place, |_, _| None)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project.apply(1, |_| Ok(())).unwrap();
+        project.format = DEDUPLICATED_SNAPSHOT_FORMAT;
+        let packed = serde_json::to_vec(&project).unwrap();
+        let saved = Project::from_reader(packed.as_slice()).unwrap();
+        assert!(Arc::ptr_eq(
+            &saved.entry(1).unwrap().board,
+            &saved.entry(2).unwrap().board
+        ));
+        for revision in [1, 2] {
+            let board = saved.board(revision).unwrap();
+            for (part_revision, diameter) in [(1, 800), (2, 1200)] {
+                let name = format!("R{part_revision}");
+                let component = &board.components[&name];
+                let footprint = board
+                    .local_footprint(&component.part, component.library_revision)
+                    .unwrap();
+                assert_eq!(component.library_revision, part_revision);
+                assert_eq!(footprint.pads["1"].diameter, diameter);
+            }
+        }
+    }
+
+    #[test]
     fn different_native_boards_cannot_share_one_stored_snapshot_key() {
         let initial = Board::default();
         let mut revised = initial.clone();
