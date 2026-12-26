@@ -9356,11 +9356,33 @@ impl Project {
                 | QUALIFICATION_NATIVE_FORMAT
                 | QUALIFICATION_SOLVER_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
-        ) || !valid_topology(
+        ) {
+            return Err("invalid or unsupported Etchline project".into());
+        }
+        if !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
             &project.checkpoints,
         ) {
+            if let Some((revision, parent)) =
+                project
+                    .revisions
+                    .iter()
+                    .enumerate()
+                    .find_map(|(revision, entry)| {
+                        entry
+                            .parent
+                            .filter(|parent| *parent >= revision as u64)
+                            .map(|parent| (revision, parent))
+                    })
+            {
+                let problem = if parent >= project.revisions.len() as u64 {
+                    "missing parent"
+                } else {
+                    "non-earlier parent"
+                };
+                return Err(format!("revision {revision} has {problem} {parent}").into());
+            }
             return Err("invalid or unsupported Etchline project".into());
         }
         if project.format < INNER_COPPER_POUR_FORMAT
@@ -12420,6 +12442,23 @@ mod tests {
         assert_eq!(reopened.board(0).unwrap(), project.board(1).unwrap());
         assert_eq!(fs::read(&source).unwrap(), original);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn native_history_error_identifies_the_revision_and_its_missing_parent() {
+        let mut project = Project::default();
+        for expected in 0..4 {
+            project.apply(expected, |_| Ok(())).unwrap();
+        }
+        project.revisions[4].parent = Some(9);
+        let path = std::env::temp_dir().join(format!(
+            "etchline-missing-parent-{}.etch",
+            std::process::id()
+        ));
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let error = Project::read(&path).unwrap_err();
+        assert_eq!(error.to_string(), "revision 4 has missing parent 9");
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
