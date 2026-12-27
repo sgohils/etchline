@@ -1,0 +1,77 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        30,
+        20
+      ]
+    },
+    {
+      "op": "place",
+      "id": "A",
+      "part": "R-0805",
+      "library_revision": 1,
+      "at": [
+        4,
+        5
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "B",
+      "part": "R-0805",
+      "library_revision": 1,
+      "at": [
+        12,
+        5
+      ],
+      "rotation": 0,
+      "side": "top"
+    }
+  ],
+  "edits": [
+    {
+      "op": "move_component",
+      "id": "A",
+      "at": {
+        "value": [
+          6,
+          7
+        ],
+        "unit": "mm"
+      },
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "move_component",
+      "id": "B",
+      "at": {
+        "value": [
+          14,
+          7
+        ],
+        "unit": "mm"
+      },
+      "rotation": 0,
+      "side": "top"
+    }
+  ],
+  "expected_um": {
+    "A": [
+      6000,
+      7000
+    ],
+    "B": [
+      14000,
+      7000
+    ]
+  }
+}

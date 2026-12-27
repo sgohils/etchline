@@ -3366,3 +3366,48 @@ fn measured_placement_preview_exports_requested_and_applied_dimensions() {
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_apply_preview_commits_every_move_once_and_undo_restores_board() {
+    let demo = Demo::new("apply-revision", None);
+    let project = demo.project();
+    let engine = etchline::engine::Engine::new(&project, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/apply_revision.json")).unwrap();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before: etchline::project::Project = demo.read();
+    let before_board = before.board(1).unwrap().clone();
+    let edits = fixture["edits"].clone();
+    let preview = engine
+        .call("apply", json!({"revision":1,"edits":edits,"dry_run":true}))
+        .unwrap();
+    assert_eq!(preview["candidate_revision"], 2);
+    assert_eq!(
+        preview["affected_components"]["modified"],
+        json!(["component/A", "component/B"])
+    );
+    assert_eq!(demo.read().head(), 1);
+    let applied = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":edits,"fingerprint":preview["fingerprint"]}),
+        )
+        .unwrap();
+    assert_eq!(applied["revision"], 2);
+    let after: etchline::project::Project = demo.read();
+    let board = after.board(2).unwrap();
+    for (id, expected) in fixture["expected_um"].as_object().unwrap() {
+        assert_eq!(json!(board.components[id].at), *expected, "{id}");
+    }
+    engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    let undone: etchline::project::Project = demo.read();
+    assert_eq!(undone.head(), 3);
+    assert_eq!(undone.board(3).unwrap(), &before_board);
+}
