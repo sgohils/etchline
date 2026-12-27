@@ -21,8 +21,17 @@ struct ComponentSpacing {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct LengthGroup {
+    id: String,
+    members: Vec<String>,
+    maximum_spread: measured::Length,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct PlacementLimits {
     edge_clearance: Option<measured::Length>,
+    length_group: Option<LengthGroup>,
     differential_pair: Option<String>,
     spacing: Option<ComponentSpacing>,
     region: Option<AllowedRegion>,
@@ -104,9 +113,14 @@ impl PlacementLimits {
             checks.insert("edge_clearance",json!({"component":component,"edge":edge,"minimum_um":minimum,
                 "gap_um":gap,"inside":inside,"passed":inside && gap >= profile.with_tessellation_margin(f64::from(minimum))}));
         }
-        if let Some(id) = &self.differential_pair {
+        if self.differential_pair.is_some() || self.length_group.is_some() {
             let routed = super::routed_move::routed_preview(before, board, component)?;
-            checks.insert("differential_pair", pair_preview(before, &routed, id)?);
+            if let Some(id) = &self.differential_pair {
+                checks.insert("differential_pair", pair_preview(before, &routed, id)?);
+            }
+            if let Some(group) = &self.length_group {
+                checks.insert("length_group", group.review(&routed)?);
+            }
         }
         Ok(json!(checks))
     }
@@ -220,4 +234,56 @@ fn pair_preview(
         json!({"id":id,"nets":pair.nets,"before":baseline,"after":candidate,"minimum_gap_um":pair.spacing_um,
         "maximum_skew_um":pair.max_skew_um,"passed":candidate["passed"]}),
     )
+}
+
+impl LengthGroup {
+    fn review(&self, board: &crate::model::Board) -> Result<Value> {
+        id(&self.id)?;
+        if !(2..=128).contains(&self.members.len()) {
+            return Err("length group requires two to 128 routed nets".into());
+        }
+        let limit = self.maximum_spread.size()?;
+        let resolve = board.resolved_net_names();
+        let ratsnest = crate::ratsnest::Ratsnest::new(board);
+        let lengths = crate::route_edit::centerline_lengths(board);
+        let mut members = BTreeMap::new();
+        for requested in &self.members {
+            let canonical = resolve
+                .get(requested)
+                .ok_or_else(|| format!("unknown length group net {requested}"))?;
+            if members.contains_key(canonical) {
+                return Err(format!("length group already contains net {canonical}").into());
+            }
+            let connection = ratsnest.net(canonical);
+            let mut segments = lengths
+                .iter()
+                .filter_map(|(net, length)| {
+                    (resolve.get(*net) == Some(canonical)).then_some(*length)
+                })
+                .peekable();
+            let length = if connection.groups.len() == 1
+                && connection.missing_pads.is_empty()
+                && segments.peek().is_some()
+            {
+                Some(segments.sum::<f64>().round() as i64)
+            } else {
+                None
+            };
+            members.insert(canonical.clone(), length);
+        }
+        let spread = if members.values().all(Option::is_some) {
+            let mut lengths = members.values().copied().flatten();
+            let first = lengths.next().expect("checked group size");
+            let (low, high) = lengths.fold((first, first), |(low, high), next| {
+                (low.min(next), high.max(next))
+            });
+            Some(high - low)
+        } else {
+            None
+        };
+        Ok(
+            json!({"id":self.id,"members_um":members,"maximum_spread_um":limit,
+            "spread_um":spread,"passed":spread.is_some_and(|value| value <= i64::from(limit))}),
+        )
+    }
 }

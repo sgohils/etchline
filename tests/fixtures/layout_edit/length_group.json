@@ -1,0 +1,224 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        35,
+        25
+      ]
+    },
+    {
+      "op": "footprint",
+      "id": "land",
+      "revision": 1,
+      "description": "Synthetic pad",
+      "source": "Etchline placement fixture",
+      "courtyard": {
+        "min": [
+          -1,
+          -1
+        ],
+        "max": [
+          1,
+          1
+        ]
+      },
+      "pads": {
+        "1": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 0.8
+        }
+      }
+    },
+    {
+      "op": "place",
+      "id": "A",
+      "part": "land",
+      "library_revision": 1,
+      "at": [
+        10,
+        10
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "B",
+      "part": "land",
+      "library_revision": 1,
+      "at": [
+        20,
+        10
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "connect",
+      "net": "sig",
+      "pads": [
+        "A.1",
+        "B.1"
+      ]
+    },
+    {
+      "op": "track",
+      "id": "link",
+      "net": "sig",
+      "side": "top",
+      "from": [
+        10,
+        10
+      ],
+      "to": [
+        20,
+        10
+      ],
+      "width": 0.2
+    },
+    {
+      "op": "place",
+      "id": "C",
+      "part": "land",
+      "library_revision": 1,
+      "at": [
+        10,
+        14
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "D",
+      "part": "land",
+      "library_revision": 1,
+      "at": [
+        20.1,
+        14
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "connect",
+      "net": "clk1",
+      "pads": [
+        "C.1",
+        "D.1"
+      ]
+    },
+    {
+      "op": "track",
+      "id": "clk1",
+      "net": "clk1",
+      "side": "top",
+      "from": [
+        10,
+        14
+      ],
+      "to": [
+        20.1,
+        14
+      ],
+      "width": 0.2
+    },
+    {
+      "op": "place",
+      "id": "E",
+      "part": "land",
+      "library_revision": 1,
+      "at": [
+        10,
+        18
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "F",
+      "part": "land",
+      "library_revision": 1,
+      "at": [
+        20.2,
+        18
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "connect",
+      "net": "clk2",
+      "pads": [
+        "E.1",
+        "F.1"
+      ]
+    },
+    {
+      "op": "track",
+      "id": "clk2",
+      "net": "clk2",
+      "side": "top",
+      "from": [
+        10,
+        18
+      ],
+      "to": [
+        20.2,
+        18
+      ],
+      "width": 0.2
+    }
+  ],
+  "limits": {
+    "length_group": {
+      "id": "clock",
+      "members": [
+        "clk2",
+        "sig",
+        "clk1"
+      ],
+      "maximum_spread": {
+        "unit": "mm",
+        "value": 0.25
+      }
+    }
+  },
+  "cases": [
+    {
+      "offset": [
+        0,
+        0
+      ],
+      "members_um": {
+        "sig": 10000,
+        "clk1": 10100,
+        "clk2": 10200
+      },
+      "spread_um": 200,
+      "passed": true
+    },
+    {
+      "offset": [
+        -0.1,
+        0
+      ],
+      "members_um": {
+        "sig": 10000,
+        "clk1": 10100,
+        "clk2": 10300
+      },
+      "spread_um": 300,
+      "passed": false
+    }
+  ]
+}

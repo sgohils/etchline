@@ -2615,6 +2615,9 @@ fn build_full_tools() -> Value {
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","displacement"]),
             "placement_limits":object(json!({
+                "length_group":object(json!({"id":name,"members":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,"items":name},
+                    "maximum_spread":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])
+                }), &["id","members","maximum_spread"]),
                 "differential_pair":name,
                 "edge_clearance":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"]),
                 "spacing":object(json!({"other":name,"minimum":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])}), &["other","minimum"]),

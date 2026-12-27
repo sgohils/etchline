@@ -3212,3 +3212,29 @@ fn measured_pair_preview_reports_gap_and_skew_and_blocks_an_out_of_limit_move() 
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_length_group_reports_every_member_and_rejects_excess_spread() {
+    let demo = Demo::new("measured-length-group", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/length_group.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    for case in fixture["cases"].as_array().unwrap() {
+        let view = report::read(session.tool("inspect",json!({"view":"placement","revision":1,
+            "movement":{"id":"E","at":{"unit":"mm","offset":case["offset"]},"rotation":0,"side":"top"},
+            "placement_limits":fixture["limits"]})).0);
+        let group = &view["placement_limits"]["length_group"];
+        assert_eq!(group["id"], "clock");
+        assert_eq!(group["maximum_spread_um"], 250);
+        for field in ["members_um", "spread_um", "passed"] {
+            assert_eq!(group[field], case[field]);
+        }
+    }
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}
