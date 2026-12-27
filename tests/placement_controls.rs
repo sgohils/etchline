@@ -3983,3 +3983,43 @@ fn measured_review_archive_replays_dimensions_and_findings_after_relocation() {
     replay.close();
     session.close();
 }
+
+#[test]
+fn documented_measured_review_corrects_clearance_and_signs_off_the_applied_revision() {
+    let demo = Demo::new("documented-measured-review", None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/documented_review.json")).unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(cli_apply(&demo, 0, &fixture["initial"])["revision"], 1);
+    let bytes = demo.bytes();
+    let request = |revision, kind: &str, evidence| {
+        json!({"view":"placement","revision":revision,
+        "movement":fixture[kind],"placement_limits":fixture["limits"],"layout_review_evidence":evidence})
+    };
+    let failed = cli_inspect_report(&demo, &request(1, "rejected", false));
+    let failed = &failed["placement_limits"]["edge_clearance"];
+    assert_eq!(failed["passed"], false);
+    assert_eq!(failed["gap_um"], expected["failed_gap_um"]);
+    let corrected = cli_inspect_report(&demo, &request(1, "correction", false));
+    let corrected = &corrected["placement_limits"]["edge_clearance"];
+    assert_eq!(corrected["passed"], true);
+    assert_eq!(corrected["gap_um"], expected["corrected_gap_um"]);
+    assert_eq!(demo.bytes(), bytes);
+    let mut edit = fixture["correction"].clone();
+    edit["op"] = json!("move_component");
+    assert_eq!(
+        cli_apply(&demo, 1, &json!([edit]))["revision"],
+        expected["applied_revision"]
+    );
+    let engine = etchline::engine::Engine::new(demo.project(), Some(demo.root.join("signoff")));
+    let review = engine
+        .call("inspect", request(2, "correction", true))
+        .unwrap();
+    let archive = Path::new(review["layout_evidence"].as_str().unwrap());
+    let manifest: Value =
+        serde_json::from_slice(&measured_archive_member(archive, "manifest.json")).unwrap();
+    let report: Value =
+        serde_json::from_slice(&measured_archive_member(archive, "review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], expected["applied_revision"]);
+    assert_eq!(report["placement_limits"]["edge_clearance"], *corrected);
+}

@@ -234,3 +234,58 @@ Open the placement JSON and check `edge_distances` for the closest profile segme
 ```
 
 The selected pad distance becomes 3.7 mm. The preview reports a 200 µm excess against `short-feed`, and the saved board stays at revision 1.
+
+
+## Review a measured move and save its sign-off evidence
+
+Use the placement preview to check the candidate courtyard against the board
+edge. Review the measured gap and minimum in the report before applying the
+correction. Inspect the saved revision with the same measured request and
+`layout_review_evidence` enabled to retain its source revision, inputs, and
+results together. This local example uses a synthetic board and a 1 mm
+clearance requirement.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/layout_edit/documented_review.json" <<'PY'
+import json
+from pathlib import Path
+import subprocess
+import sys
+from zipfile import ZipFile
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+expected = fixture["expected"]
+
+def run(*arguments):
+    return json.loads(subprocess.check_output(["etchline", *arguments], text=True))
+
+def dump(path, value):
+    Path(path).write_text(json.dumps(value))
+
+def inspect(revision, movement, evidence=False):
+    dump("request.json", {
+        "view": "placement", "revision": revision, "movement": movement,
+        "placement_limits": fixture["limits"], "layout_review_evidence": evidence,
+    })
+    reply = run("inspect", "board.etch", "--request", "request.json", "review")
+    checked = json.loads(Path(reply["report"]).read_text())
+    return reply, checked["placement_limits"]["edge_clearance"]
+
+dump("initial.json", fixture["initial"])
+assert run("apply", "board.etch", "0", "initial.json")["revision"] == 1
+before = Path("board.etch").read_bytes()
+_, failed = inspect(1, fixture["rejected"])
+assert not failed["passed"] and failed["gap_um"] == expected["failed_gap_um"]
+_, corrected = inspect(1, fixture["correction"])
+assert corrected["passed"] and corrected["gap_um"] == expected["corrected_gap_um"]
+assert Path("board.etch").read_bytes() == before
+dump("correction.json", [{"op": "move_component", **fixture["correction"]}])
+applied = run("apply", "board.etch", "1", "correction.json")["revision"]
+assert applied == expected["applied_revision"]
+reply, outcome = inspect(applied, fixture["correction"], evidence=True)
+assert outcome["passed"]
+with ZipFile(reply["layout_evidence"]) as review:
+    assert json.loads(review.read("manifest.json"))["source"]["revision"] == applied
+    assert json.loads(review.read("review.json"))["placement_limits"]["edge_clearance"] == outcome
+PY
+```
