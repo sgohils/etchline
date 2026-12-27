@@ -1,0 +1,17 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,16]},
+    {"op":"footprint","id":"checkpoint-pad","revision":1,"description":"Synthetic checkpoint land","source":"Router fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"A1","part":"checkpoint-pad","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+    {"op":"place","id":"A2","part":"checkpoint-pad","library_revision":1,"at":[13,3],"rotation":0,"side":"top"},
+    {"op":"connect","net":"A_GOOD","pads":["A1.1","A2.1"]},
+    {"op":"place","id":"B1","part":"checkpoint-pad","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+    {"op":"place","id":"B2","part":"checkpoint-pad","library_revision":1,"at":[13,10],"rotation":0,"side":"top"},
+    {"op":"connect","net":"B_BLOCKED","pads":["B1.1","B2.1"]},
+    {"op":"keepout","id":"endpoint-wall","min":[12,9],"max":[14,11]}],
+  "route":"route --checkpoint --no-retry --search-nodes 120",
+  "corrected":[{"op":"move_component","id":"B2","at":[13,7],"rotation":0,"side":"top"}],
+  "expected":{"failed_net":"B_BLOCKED","rolled_back_net":"A_GOOD","blocker":"keepout/endpoint-wall",
+    "before_pad_um":[13000,10000],"after_pad_um":[13000,7000]}
+}

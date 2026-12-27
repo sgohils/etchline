@@ -17421,3 +17421,34 @@ fn router_completion_evidence_replays_ranking_and_track_identity_after_relocatio
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_checkpoint_fixture_preserves_both_nets_and_the_blocked_endpoint_geometry() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-batch-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    assert_eq!(json!(board.pad("A2.1").unwrap().a), json!([13000, 3000]));
+    assert_eq!(
+        json!(board.pad("B2.1").unwrap().a),
+        fixture["expected"]["before_pad_um"]
+    );
+    assert_eq!(
+        board.nets.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["A_GOOD", "B_BLOCKED"]
+    );
+    assert!(board.keepouts.contains_key("endpoint-wall"));
+    assert!(board.tracks.is_empty());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
