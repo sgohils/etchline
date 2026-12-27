@@ -5072,3 +5072,31 @@ fn named_contract_interface_resolves_parent_net_and_identifies_unmapped_port() {
         }])
     );
 }
+
+#[test]
+fn nested_contract_inherits_along_bound_branch_and_leaves_parallel_sibling_isolated() {
+    let run = Run::new("nested-contract-inheritance", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    apply(
+        &engine,
+        0,
+        serde_json::from_str(include_str!("fixtures/intent/nested_contracts.json")).unwrap(),
+    );
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    assert_eq!(
+        report["contracts"][0]["inherited_ports"],
+        json!([
+            {"port_path":"root/unit/wired/in","origin_port":"root/unit/intent","role":"destination"},
+            {"port_path":"root/unit/wired/leaf/terminal","origin_port":"root/unit/intent","role":"destination"}
+        ])
+    );
+    let expanded = with_project(&path, false, |project| {
+        project.board(1)?.schematic.resolved_template_nets()
+    })
+    .unwrap();
+    assert!(expanded.contains_key("root/unit/independent/leaf/local"));
+}

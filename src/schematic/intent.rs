@@ -108,6 +108,76 @@ fn parent_template_binding<'a>(
         .get(child)
 }
 
+struct ChildPort<'a> {
+    path: &'a str,
+    port: &'a str,
+    local_net: &'a str,
+}
+
+type InterfaceEdges<'a> = BTreeMap<(String, String), Vec<ChildPort<'a>>>;
+
+fn interface_edges<'a>(
+    schematic: &'a Schematic,
+    instances: &'a Instances<'_>,
+) -> InterfaceEdges<'a> {
+    let mut edges = InterfaceEdges::new();
+    for (path, template) in instances {
+        let Some((parent, _)) = path.rsplit_once('/') else {
+            continue;
+        };
+        let Some(bindings) = parent_template_binding(schematic, instances, path) else {
+            continue;
+        };
+        for (port, parent_net) in bindings {
+            let child_net = &schematic.templates[*template].ports[port].net;
+            edges
+                .entry((parent.to_owned(), parent_net.clone()))
+                .or_default()
+                .push(ChildPort {
+                    path,
+                    port,
+                    local_net: child_net,
+                });
+        }
+    }
+    edges
+}
+
+fn inherit_contract_ports(
+    schematic: &Schematic,
+    contract: &Contract,
+    instance_paths: &[String],
+    edges: &InterfaceEdges<'_>,
+) -> Vec<Value> {
+    let template = &schematic.templates[&contract.template];
+    let mut inherited = Vec::new();
+    for instance in instance_paths {
+        for (port, role) in &contract.required_ports {
+            let origin = format!("{instance}/{port}");
+            let mut pending = std::collections::VecDeque::from([(
+                instance.clone(),
+                template.ports[port].net.clone(),
+            )]);
+            let mut expanded = std::collections::BTreeSet::new();
+            while let Some(source) = pending.pop_front() {
+                if !expanded.insert(source.clone()) {
+                    continue;
+                }
+                if let Some(children) = edges.get(&source) {
+                    for child in children {
+                        inherited.push(json!({
+                            "port_path":format!("{}/{}",child.path,child.port),
+                            "origin_port":origin,"role":role,
+                        }));
+                        pending.push_back((child.path.to_owned(), child.local_net.to_owned()));
+                    }
+                }
+            }
+        }
+    }
+    inherited
+}
+
 impl Schematic {
     pub(crate) fn has_electrical_contracts(&self) -> bool {
         !self.electrical_contracts.is_empty()
@@ -149,6 +219,7 @@ impl Schematic {
         } else {
             BTreeMap::new()
         };
+        let edges = interface_edges(self, &instances);
         let contracts = self
             .electrical_contracts
             .iter()
@@ -181,6 +252,10 @@ impl Schematic {
                         }
                     }
                     result["interface_bindings"] = json!(bindings);
+                    let inherited = inherit_contract_ports(self,contract,instance_paths,&edges);
+                    if !inherited.is_empty() {
+                        result["inherited_ports"] = json!(inherited);
+                    }
                     result["findings"] = json!(findings);
                 }
                 result
