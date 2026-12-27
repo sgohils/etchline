@@ -2334,6 +2334,9 @@ fn build_full_tools() -> Value {
         edit("set_electrical_contract_aliases",json!({
             "id":name,"aliases":{"type":"array","items":object(json!({"from":name,"to":name}),&["from","to"])}
         }), &["id","aliases"]),
+        edit("set_electrical_contract_optional_ports",json!({
+            "id":name,"instance":text,"ports":{"type":"array","items":name,"uniqueItems":true}
+        }), &["id","instance","ports"]),
         edit("define_electrical_contract",json!({"id":name,"template":name}), &["id","template"]),
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({

@@ -5316,3 +5316,28 @@ fn conflicting_inherited_contract_roles_report_both_source_locations_once() {
         }])
     );
 }
+
+#[test]
+fn optional_port_policy_allows_only_the_named_instance_to_be_unbound() {
+    let run = Run::new("optional-contract-ports", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let edits = serde_json::from_str(include_str!("fixtures/intent/optional_ports.json")).unwrap();
+    apply(&engine, 0, edits);
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    let contract = &report["contracts"][0];
+    assert_eq!(
+        contract["optional_ports"],
+        json!({"root/unit/optional":["data"]})
+    );
+    assert_eq!(contract["interface_bindings"], json!([]));
+    assert_eq!(
+        contract["findings"],
+        json!([{
+            "kind":"unmapped_boundary_port","port_path":"root/unit/required/data"
+        }])
+    );
+}

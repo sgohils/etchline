@@ -15,6 +15,8 @@ pub(super) struct Contract {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     membership: BTreeMap<String, Membership>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    optional_ports: BTreeMap<String, std::collections::BTreeSet<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     required_ports: BTreeMap<String, Option<InterfaceRole>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     instance_ports: BTreeMap<String, BTreeMap<String, Option<InterfaceRole>>>,
@@ -48,6 +50,7 @@ impl DefineElectricalContract {
                     expected_sources: BTreeMap::new(),
                     aliases: std::collections::BTreeSet::new(),
                     membership: BTreeMap::new(),
+                    optional_ports: BTreeMap::new(),
                     required_ports: BTreeMap::new(),
                     template: self.template,
                 });
@@ -331,6 +334,58 @@ fn validate_alias(template: &super::templates::SheetTemplate, from: &str, to: &s
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractOptionalPorts {
+    id: String,
+    instance: String,
+    ports: std::collections::BTreeSet<String>,
+}
+
+impl SetElectricalContractOptionalPorts {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let schematic = &mut board.schematic;
+        let contract = schematic
+            .electrical_contracts
+            .get(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        let instances: Instances<'_> = schematic
+            .expand_template_instances()?
+            .into_iter()
+            .map(|(path, template)| (String::from(path), template))
+            .collect();
+        validate_optional_ports(contract, &instances, &self.instance, &self.ports)?;
+        let contract = schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .expect("known contract");
+        if self.ports.is_empty() {
+            contract.optional_ports.remove(&self.instance);
+        } else {
+            contract.optional_ports.insert(self.instance, self.ports);
+        }
+        Ok(())
+    }
+}
+
+fn validate_optional_ports(
+    contract: &Contract,
+    instances: &Instances<'_>,
+    instance: &str,
+    ports: &std::collections::BTreeSet<String>,
+) -> Result<()> {
+    if instances.get(instance).copied() != Some(contract.template.as_str()) {
+        return Err(format!("unknown optional-port contract instance {instance}").into());
+    }
+    if let Some(port) = ports
+        .iter()
+        .find(|port| !contract.required_ports.contains_key(*port))
+    {
+        return Err(format!("unknown optional contract port {instance}/{port}").into());
+    }
+    Ok(())
+}
+
 type Instances<'a> = BTreeMap<String, &'a str>;
 
 fn parent_template_binding<'a>(
@@ -577,6 +632,9 @@ impl Schematic {
                 .into_iter()
                 .map(|(path, template)| (String::from(path), template))
                 .collect();
+            for (instance, ports) in &contract.optional_ports {
+                validate_optional_ports(contract, &instances, instance, ports)?;
+            }
             for (instance, ports) in &contract.instance_ports {
                 if instances.get(instance).copied() != Some(contract.template.as_str()) {
                     return Err(format!("unknown contract instance {instance} for {name}").into());
@@ -688,10 +746,13 @@ impl Schematic {
                                         "child_direction":child_direction,
                                     }));
                                 }
-                            } else {
+                            } else if !contract.optional_ports.get(instance).is_some_and(|ports| ports.contains(port)) {
                                 findings.push(json!({"kind":"unmapped_boundary_port","port_path":port_path}));
                             }
                         }
+                    }
+                    if !contract.optional_ports.is_empty() {
+                        result["optional_ports"] = json!(contract.optional_ports);
                     }
                     result["interface_bindings"] = json!(bindings);
                     let inherited = inherit_contract_ports(self,contract,instance_paths,&edges);
