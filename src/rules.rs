@@ -1077,6 +1077,9 @@ impl Board {
                 .get(self.class_name(net))
                 .copied()
                 .unwrap_or(DEFAULT_CLASS);
+            if let Some(clearance) = self.net_clearance_overrides.get(net) {
+                rules.clearance = *clearance;
+            }
             if let Some(width) = self.paired_width(net) {
                 rules.trace_width = rules.trace_width.max(width);
             }
@@ -1098,6 +1101,9 @@ impl Board {
             .get(self.class_name(net))
             .copied()
             .unwrap_or(DEFAULT_CLASS);
+        if let Some(clearance) = self.net_clearance_overrides.get(net) {
+            rules.clearance = *clearance;
+        }
         if let Some(width) = self.paired_width_resolved(net, resolved) {
             rules.trace_width = rules.trace_width.max(width);
         }

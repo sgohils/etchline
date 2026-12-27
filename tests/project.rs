@@ -14332,3 +14332,60 @@ fn drc_class_clearance_fixture_retains_authored_inputs_and_object_ids() {
     assert_eq!(cleared.board(2).unwrap().class_name(net), class);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn drc_rule_report(engine: &Engine, revision: u64) -> serde_json::Value {
+    let response = engine
+        .call(
+            "inspect",
+            serde_json::json!({"view":"rules","revision":revision}),
+        )
+        .unwrap();
+    serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn drc_explicit_net_clearance_wins_and_clearing_restores_inheritance() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("class-clearance-check.etch");
+    let engine = Engine::new(path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let source = &fixture["source"];
+    let net = source["net"].as_str().unwrap();
+    let report = drc_rule_report(&engine, 1);
+    assert_eq!(
+        report["nets"][net]["minimums_um"]["clearance"],
+        source["clearance_um"]
+    );
+    let violations = report["issues"].as_array().unwrap();
+    assert!(
+        violations
+            .iter()
+            .any(|issue| issue["code"] == "clearance" && issue["items"] == source["tracks"])
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["clear"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let inherited = drc_rule_report(&engine, 2);
+    assert_eq!(
+        inherited["nets"][net]["minimums_um"]["clearance"],
+        source["class_clearance_um"]
+    );
+    assert!(
+        !inherited["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "clearance" && issue["items"] == source["tracks"])
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
