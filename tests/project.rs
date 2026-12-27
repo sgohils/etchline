@@ -19758,3 +19758,41 @@ fn pour_gerber_reader_reconstructs_the_native_one_millimeter_fill_extent() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_gerber_parity_inspection_names_the_region_and_shared_metric_frame() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-gerber-reader-report.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"gerber_replay":{"pour":"parity-plane"}}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    let parity = &report["filled_copper_parity"];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(parity["pour"], fixture["expected"]["pour"]);
+    assert_eq!(
+        parity["frame_origin_um"],
+        fixture["expected"]["frame_origin_um"]
+    );
+    assert_eq!(parity["net"], "GND");
+    assert_eq!(parity["region_ids"], json!([fixture["expected"]["region"]]));
+    assert_eq!(
+        parity["reader"],
+        json!({"coordinate_format":"4.6 absolute","units":"mm",
+        "region_interpolation":"linear","coordinate_grid_um":1,"native_regions":1,"reconstructed_regions":1})
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

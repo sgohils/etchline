@@ -31,7 +31,17 @@ pub(super) fn report(board: &Board, config: &Pour, fill: &Fill, request: Request
     let extent = |rect: Rect| {
         std::array::from_fn::<_, 2, _>(|axis| i64::from(rect.max[axis]) - i64::from(rect.min[axis]))
     };
+    let region_ids = fill
+        .regions
+        .iter()
+        .map(|region| &region.id)
+        .collect::<Vec<_>>();
     Ok(json!({"pour":request.pour,"frame_origin_um":frame.origin,
+        "net":config.net,"region_ids":region_ids,"reader":{
+            "coordinate_format":"4.6 absolute","units":"mm","region_interpolation":"linear",
+            "coordinate_grid_um":1,"native_regions":normalized_native.len(),
+            "reconstructed_regions":normalized_reconstructed.len()
+        },
         "native_bounds_um":native_bounds,"reader_bounds_um":reader_bounds,
         "native_extent_um":extent(native_bounds),"reader_extent_um":extent(reader_bounds),
         "matches":normalized_native==normalized_reconstructed,"gerber":artwork}))
