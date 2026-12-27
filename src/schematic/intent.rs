@@ -288,7 +288,7 @@ fn validate_membership(
     }
     let template = &schematic.templates[&contract.template];
     for pin in membership.allow.iter().chain(&membership.forbid) {
-        template.pin_pad(board, pin)?;
+        template.contract_pin_footprint(board, pin)?;
     }
     Ok(())
 }
@@ -300,11 +300,12 @@ struct MembershipEvidence {
 
 fn membership_evidence(
     schematic: &Schematic,
+    board: &Board,
     contract: &Contract,
     instances: &[String],
     canonical_nets: &BTreeMap<String, String>,
     pins: &[super::ExpandedTemplatePin],
-) -> MembershipEvidence {
+) -> Result<MembershipEvidence> {
     let template = &schematic.templates[&contract.template];
     let mut evidence = MembershipEvidence {
         reports: Vec::new(),
@@ -326,9 +327,20 @@ fn membership_evidence(
                 if actual.contains(pin.as_str()) {
                     allowed.push(object_path);
                 } else {
-                    evidence.findings.push(json!({
-                        "kind":"missing_allowed_member","port_path":port_path,"object_path":object_path
-                    }));
+                    let (part, revision, mapped) = template.contract_pin_footprint(board, pin)?;
+                    if mapped {
+                        evidence.findings.push(json!({
+                            "kind":"missing_allowed_member","port_path":port_path,"object_path":object_path
+                        }));
+                    } else {
+                        let (symbol, pin_number) =
+                            pin.split_once('.').expect("validated logical pin");
+                        evidence.findings.push(json!({
+                            "kind":"unbound_physical_pin","port_path":port_path,"object_path":object_path,
+                            "sheet":instance,"symbol":symbol,"pin":pin_number,
+                            "footprint":part,"library_revision":revision
+                        }));
+                    }
                 }
             }
             for pin in &rule.forbid {
@@ -361,7 +373,7 @@ fn membership_evidence(
             evidence.reports.push(report);
         }
     }
-    evidence
+    Ok(evidence)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1057,7 +1069,7 @@ impl Schematic {
                     if !inherited.is_empty() {
                         result["inherited_ports"] = json!(inherited);
                     }
-                    let membership = membership_evidence(self,contract,instance_paths,&canonical_nets,&pins);
+                    let membership = membership_evidence(self,board,contract,instance_paths,&canonical_nets,&pins)?;
                     if !membership.reports.is_empty() {
                         result["membership"] = json!(membership.reports);
                         findings.extend(membership.findings);
@@ -1115,9 +1127,9 @@ impl Schematic {
                     result["resolved_requirements"] = json!(resolved);
                     result["findings"] = json!(findings);
                 }
-                result
+                Ok(result)
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
         let conflicts = inherited_conflicts(&contracts);
         Ok(json!({"revision":revision,"contracts":contracts,"conflicts":conflicts}))
     }

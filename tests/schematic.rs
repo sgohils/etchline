@@ -5503,3 +5503,32 @@ fn board_contract_check_links_wrong_physical_net_to_schematic_pin() {
     );
     assert_eq!(report(1), before);
 }
+
+#[test]
+fn required_logical_contract_pin_reports_unbound_footprint_identity() {
+    let run = Run::new("unbound-contract-pad", false);
+    let path = run.root.join("board.etch");
+    let catalog = run.root.join("catalog.json");
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/unbound_pads.json")).unwrap();
+    fs::write(&catalog, serde_json::to_vec(&fixture["catalog"]).unwrap()).unwrap();
+    let engine = Engine::new(&path, None)
+        .with_catalogs(vec![catalog])
+        .unwrap();
+    apply(&engine, 0, fixture["edits"].clone());
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    assert_eq!(
+        report["contracts"][0]["membership"][0]["allowed_members"],
+        json!(["root/dut/J1.1"])
+    );
+    assert_eq!(
+        report["contracts"][0]["findings"],
+        json!([{
+            "kind":"unbound_physical_pin","port_path":"root/dut/signal","object_path":"root/dut/J1.NC",
+            "sheet":"root/dut","symbol":"J1","pin":"NC","footprint":"review:OPEN-CONTACT","library_revision":1
+        }])
+    );
+}

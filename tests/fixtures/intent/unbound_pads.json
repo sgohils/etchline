@@ -1,0 +1,142 @@
+{
+  "catalog": {
+    "version": 1,
+    "catalog": {
+      "parts": [
+        {
+          "key": {
+            "namespace": "review",
+            "part": "OPEN-CONTACT",
+            "revision": 1
+          },
+          "footprint_units": "um",
+          "footprint": {
+            "id": "OPEN-CONTACT",
+            "revision": 1,
+            "description": "Synthetic pin fixture",
+            "source": "Internal fixture",
+            "pads": {
+              "CONTACT": {
+                "a": [
+                  0,
+                  0
+                ],
+                "b": [
+                  0,
+                  0
+                ],
+                "diameter": 1000,
+                "drill": null
+              }
+            }
+          },
+          "symbol": {
+            "name": "Open contact",
+            "pins": [
+              {
+                "number": "1",
+                "label": "Signal",
+                "pad": "CONTACT",
+                "at": [
+                  -100,
+                  0
+                ],
+                "kind": "passive",
+                "required": true
+              },
+              {
+                "number": "NC",
+                "label": "Unbonded",
+                "pad": null,
+                "at": [
+                  -100,
+                  200
+                ],
+                "kind": "no_connect"
+              }
+            ]
+          },
+          "metadata": {
+            "package": "OPEN-CONTACT",
+            "verification": "unverified",
+            "sources": []
+          },
+          "model": null
+        }
+      ],
+      "models": {}
+    }
+  },
+  "edits": [
+    {
+      "op": "use_part",
+      "part": "review:OPEN-CONTACT",
+      "library_revision": 1,
+      "catalog": 0
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "contact",
+      "name": "Contact",
+      "ports": [
+        {
+          "name": "signal",
+          "net": "sig",
+          "direction": "input"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_symbols",
+      "id": "contact",
+      "symbols": [
+        {
+          "local_ref": "J1",
+          "part": "review:OPEN-CONTACT",
+          "library_revision": 1
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_pins",
+      "id": "contact",
+      "connections": [
+        {
+          "pin": "J1.1",
+          "net": "sig"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "contact-check",
+      "template": "contact"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "contact-check",
+      "ports": [
+        {
+          "port": "signal",
+          "role": "destination"
+        }
+      ]
+    },
+    {
+      "op": "set_electrical_contract_membership",
+      "id": "contact-check",
+      "port": "signal",
+      "membership": {
+        "allow": [
+          "J1.1",
+          "J1.NC"
+        ]
+      }
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/dut",
+      "template": "contact"
+    }
+  ]
+}

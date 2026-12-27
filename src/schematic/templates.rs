@@ -2167,6 +2167,26 @@ impl SetSheetTemplatePins {
 }
 
 impl SheetTemplate {
+    pub(super) fn contract_pin_footprint<'a>(
+        &'a self,
+        board: &Board,
+        pin: &str,
+    ) -> Result<(&'a str, u32, bool)> {
+        let (reference, number) = pin
+            .split_once('.')
+            .ok_or("template pin requires REFERENCE.PIN")?;
+        let symbol = self
+            .symbols
+            .get(reference)
+            .ok_or_else(|| format!("unknown template symbol {reference}"))?;
+        let (_, _, pad) =
+            super::symbols::template_pin_choices(board, &symbol.part, symbol.library_revision)?
+                .into_iter()
+                .find(|(logical, _, _)| logical == number)
+                .ok_or_else(|| format!("unknown template pin {pin}"))?;
+        Ok((&symbol.part, symbol.library_revision, pad.is_some()))
+    }
+
     pub(super) fn pin_pad(&self, board: &Board, pin: &str) -> Result<(String, String)> {
         let (local_ref, number) = pin
             .split_once('.')
