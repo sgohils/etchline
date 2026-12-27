@@ -19405,3 +19405,52 @@ fn pour_cutout_connectivity_evidence_replays_both_native_revisions_after_relocat
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_incremental_refill_fixture_round_trips_the_named_overlap_and_isolated_control() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("incremental-pour-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let a = &board.pours["P1"];
+    let b = &board.pours["P2"];
+    let c = &board.pours["P3"];
+    assert_eq!(
+        [a.net.as_str(), b.net.as_str(), c.net.as_str()],
+        ["GND", "VCC", "AUX"]
+    );
+    assert_eq!(a.priority, 1);
+    assert_eq!(b.priority, 0);
+    assert_eq!(
+        json!(a.bounds.max[0] - b.bounds.min[0]),
+        fixture["expected"]["overlap_um"]
+    );
+    assert!(c.bounds.min[0] > b.bounds.max[0]);
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert!(
+        report["fills"]["P2"]["discarded_area_um2"]["other_clipping"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+    assert_eq!(
+        report["fills"]["P3"]["discarded_area_um2"]["other_clipping"],
+        0.0
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

@@ -1,0 +1,19 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[24,15]},
+    {"op":"footprint","id":"refill-land","revision":1,"description":"Synthetic refill witness land","source":"Pour fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"G1","part":"refill-land","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"V1","part":"refill-land","library_revision":1,"at":[13,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"A1","part":"refill-land","library_revision":1,"at":[20,9],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["G1.1"]},
+    {"op":"connect","net":"VCC","pads":["V1.1"]},
+    {"op":"connect","net":"AUX","pads":["A1.1"]},
+    {"op":"copper_pour","id":"P1","net":"GND","layer":"top","min":[2,2],"max":[10,7],"priority":1,"connection":"solid"},
+    {"op":"copper_pour","id":"P2","net":"VCC","layer":"top","min":[8,2],"max":[16,7],"connection":"solid"},
+    {"op":"copper_pour","id":"P3","net":"AUX","layer":"top","min":[18,8],"max":[22,12],"connection":"solid"}],
+  "expand_p1":{"op":"copper_pour","id":"P1","net":"GND","layer":"top","min":[2,2],"max":[11,7],"priority":1,"connection":"solid"},
+  "p3_obstacle":{"op":"keepout","id":"aux-cut","min":[18.5,10],"max":[19.5,11]},
+  "expected":{"overlap_um":2000,"clearance_um":150,"expanded_x_um":11000,
+    "p1":"P1","dependent":"P2","isolated":"P3"}
+}
