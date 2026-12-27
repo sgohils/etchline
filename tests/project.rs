@@ -14944,3 +14944,30 @@ fn drc_regional_via_span_evidence_retains_revision_and_rule_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn drc_regional_clearance_quantization_fixture_persists_authored_and_native_values() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-clearance-quantization.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let serialized = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let expected = &fixture["expected"];
+    let region = &serialized["rule_regions"][expected["rule"].as_str().unwrap()];
+    assert_eq!(region["clearance_authored_mm"], expected["authored_mm"]);
+    assert_eq!(region["clearance_um"], expected["resolved_um"]);
+    assert_eq!(
+        region["polygon"],
+        json!([[2000, 2000], [15000, 2000], [15000, 12000], [2000, 12000]])
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

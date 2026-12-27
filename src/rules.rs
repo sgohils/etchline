@@ -30,6 +30,8 @@ pub struct RuleRegion {
     #[serde(default)]
     pub precedence: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance_authored_mm: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clearance_um: Option<i32>,
 }
 
@@ -63,6 +65,16 @@ impl RuleRegion {
         {
             return Err("regional trace width minimum is below the supported track width".into());
         }
+        if let Some(authored) = &self.clearance_authored_mm {
+            let mm = authored
+                .parse::<f64>()
+                .map_err(|_| "invalid authored regional clearance")?;
+            if self.clearance_um != Some(quantized_regional_clearance(mm)?) {
+                return Err(
+                    "authored regional clearance does not match the stored integer value".into(),
+                );
+            }
+        }
         if let Some(net) = &self.net {
             id(net)?;
         }
@@ -91,6 +103,18 @@ pub struct RegionEdit {
     clearance_mm: Option<f64>,
 }
 
+fn quantized_regional_clearance(mm: f64) -> Result<i32> {
+    let scaled = mm * 1000.0;
+    if !scaled.is_finite() || scaled.abs() > f64::from(crate::model::LIMIT) {
+        return Err("regional clearance is outside the native geometry range".into());
+    }
+    let rounded = scaled.round();
+    if rounded < 1.0 {
+        return Err("regional clearance must be positive after quantization".into());
+    }
+    Ok(rounded as i32)
+}
+
 impl RegionEdit {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
@@ -99,6 +123,15 @@ impl RegionEdit {
             .into_iter()
             .map(crate::model::point)
             .collect::<Result<Vec<_>>>()?;
+        let clearance_um = self
+            .clearance_mm
+            .map(quantized_regional_clearance)
+            .transpose()?;
+        let clearance_authored_mm = self
+            .clearance_mm
+            .zip(clearance_um)
+            .filter(|(mm, um)| (*mm * 1000.0 - f64::from(*um)).abs() > 1e-9)
+            .map(|(mm, _)| mm.to_string());
         let region = RuleRegion {
             polygon,
             layers: self.layers,
@@ -110,7 +143,8 @@ impl RegionEdit {
             adjacent_vias_only: self.adjacent_vias_only,
             forbid_via_capture: self.forbid_via_capture,
             precedence: self.precedence,
-            clearance_um: self.clearance_mm.map(size).transpose()?,
+            clearance_um,
+            clearance_authored_mm,
         };
         region.validate()?;
         if region.minimum_via_drill_um.is_some_and(|drill| {
@@ -1565,6 +1599,7 @@ mod regional_tests {
                 adjacent_vias_only: false,
                 precedence: 10,
                 clearance_um: Some(400),
+                clearance_authored_mm: None,
             },
         );
         board.rule_regions.insert(
@@ -1581,6 +1616,7 @@ mod regional_tests {
                 adjacent_vias_only: false,
                 precedence: 20,
                 clearance_um: Some(750),
+                clearance_authored_mm: None,
             },
         );
         assert_eq!(
@@ -1634,6 +1670,7 @@ mod regional_tests {
                 adjacent_vias_only: false,
                 precedence: 0,
                 clearance_um: Some(800),
+                clearance_authored_mm: None,
             },
         );
         assert!(

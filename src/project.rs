@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const REGIONAL_CLEARANCE_QUANTIZATION_FORMAT: u32 = 299;
 const REGIONAL_VIA_SPAN_FORMAT: u32 = 298;
 const NET_CLEARANCE_OVERRIDE_FORMAT: u32 = 297;
 const MEASURED_CLEARANCE_DISPOSITION_FORMAT: u32 = 296;
@@ -670,6 +671,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | MEASURED_CLEARANCE_DISPOSITION_FORMAT
             | NET_CLEARANCE_OVERRIDE_FORMAT
             | REGIONAL_VIA_SPAN_FORMAT
+            | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
@@ -701,7 +703,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 296] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 297] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1185,6 +1187,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 296] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REGIONAL_CLEARANCE_QUANTIZATION_FORMAT,
+            "regional_clearance_quantization",
+            board
+                .rule_regions
+                .values()
+                .any(|region| region.clearance_authored_mm.is_some()),
         ),
         (
             REGIONAL_VIA_SPAN_FORMAT,
@@ -9641,6 +9651,7 @@ impl Project {
                 | MEASURED_CLEARANCE_DISPOSITION_FORMAT
                 | NET_CLEARANCE_OVERRIDE_FORMAT
                 | REGIONAL_VIA_SPAN_FORMAT
+                | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
             let mut error = CallError::new(
@@ -9973,6 +9984,20 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .rule_regions
+                    .values()
+                    .any(|region| region.clearance_authored_mm.is_some())
+            })
+        {
+            return Err(
+                "authored fractional regional clearance requires Etchline project format 299"
+                    .into(),
+            );
         }
         if project.format < REGIONAL_VIA_SPAN_FORMAT
             && project.revisions.iter().any(|entry| {

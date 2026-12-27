@@ -1,0 +1,9 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"rule_region","id":"precision","polygon":[[2,2],[15,2],[15,12],[2,12]],"precedence":10,"clearance_mm":0.1254}],
+  "negative":{"op":"rule_region","id":"precision","polygon":[[2,2],[15,2],[15,12],[2,12]],"precedence":10,"clearance_mm":-0.1254},
+  "query":{"view":"rules","revision":1,"rule_point":[5,5]},
+  "expected":{"rule":"precision","authored_mm":"0.1254","resolved_um":125,"difference_um":-0.4,
+    "direction":"down","decision_floor_um":150.0}
+}

@@ -566,6 +566,7 @@ mod tests {
                 adjacent_vias_only: false,
                 precedence: 0,
                 clearance_um: Some(400),
+                clearance_authored_mm: None,
             },
         );
         for value in [
