@@ -4996,3 +4996,48 @@ fn electrical_contract_identity_survives_reopen_and_instance_path_change() {
         295
     );
 }
+
+#[test]
+fn required_contract_boundary_ports_report_a_role_or_the_exact_missing_path() {
+    let run = Run::new("required-contract-roles", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/boundary_roles.json")).unwrap();
+    apply(&engine, 0, fixture);
+    let inspect = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let incomplete = inspect(1);
+    let interface = &incomplete["contracts"][0];
+    assert_eq!(
+        interface["boundary_ports"],
+        json!({"drive":"source","sense":null})
+    );
+    assert!(interface["findings"].as_array().unwrap().contains(&json!({
+        "kind":"missing_boundary_role","port_path":"root/unit/sense"
+    })));
+    apply(
+        &engine,
+        1,
+        json!([{"op":"set_electrical_contract_ports","id":"interface","ports":[
+            {"port":"drive","role":"source"},{"port":"sense","role":"destination"}
+        ]}]),
+    );
+    let complete = inspect(2);
+    let interface = &complete["contracts"][0];
+    assert_eq!(
+        interface["boundary_ports"],
+        json!({"drive":"source","sense":"destination"})
+    );
+    assert!(
+        !interface["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["kind"] == "missing_boundary_role")
+    );
+}

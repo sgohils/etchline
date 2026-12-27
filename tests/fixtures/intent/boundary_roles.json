@@ -1,0 +1,12 @@
+[
+  {"op":"define_sheet_template","id":"logic","name":"Logic","ports":[
+    {"name":"sense","net":"sense","direction":"input"},
+    {"name":"drive","net":"drive","direction":"output"}
+  ]},
+  {"op":"define_electrical_contract","id":"interface","template":"logic"},
+  {"op":"instantiate_sheet_template","path":"root/unit","template":"logic"},
+  {"op":"set_electrical_contract_ports","id":"interface","ports":[
+    {"port":"sense"},
+    {"port":"drive","role":"source"}
+  ]}
+]

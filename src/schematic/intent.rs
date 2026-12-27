@@ -1,4 +1,4 @@
-use super::Schematic;
+use super::{InterfaceRole, Schematic};
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub(super) struct Contract {
     template: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    required_ports: BTreeMap<String, Option<InterfaceRole>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,11 +36,61 @@ impl DefineElectricalContract {
             }
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(Contract {
+                    required_ports: BTreeMap::new(),
                     template: self.template,
                 });
                 Ok(())
             }
         }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractPorts {
+    id: String,
+    ports: Vec<RequiredPort>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequiredPort {
+    port: String,
+    role: Option<InterfaceRole>,
+}
+
+impl SetElectricalContractPorts {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let schematic = &mut board.schematic;
+        let contract = schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        let mut required_ports = BTreeMap::new();
+        for entry in self.ports {
+            if !schematic.templates[&contract.template]
+                .ports
+                .contains_key(&entry.port)
+            {
+                return Err(format!(
+                    "unknown port {} on template {} for contract {}",
+                    entry.port, contract.template, self.id
+                )
+                .into());
+            }
+            if required_ports
+                .insert(entry.port.clone(), entry.role)
+                .is_some()
+            {
+                return Err(format!(
+                    "duplicate required port {} on contract {}",
+                    entry.port, self.id
+                )
+                .into());
+            }
+        }
+        contract.required_ports = required_ports;
+        Ok(())
     }
 }
 
@@ -57,6 +109,13 @@ impl Schematic {
                 )
                 .into());
             }
+            for port in contract.required_ports.keys() {
+                if !self.templates[&contract.template].ports.contains_key(port) {
+                    return Err(
+                        format!("unknown port {port} for electrical contract {name}").into(),
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -73,7 +132,17 @@ impl Schematic {
                 let instance_paths = paths
                     .get(contract.template.as_str())
                     .map_or(&[][..], Vec::as_slice);
-                json!({"id":name,"template":contract.template,"instance_paths":instance_paths})
+                let mut result = json!({"id":name,"template":contract.template,"instance_paths":instance_paths});
+                if !contract.required_ports.is_empty() {
+                    result["boundary_ports"] = json!(contract.required_ports);
+                    let findings: Vec<_> = instance_paths.iter().flat_map(|instance| {
+                        contract.required_ports.iter().filter(|(_, role)| role.is_none()).map(move |(port,_)| {
+                            json!({"kind":"missing_boundary_role","port_path":format!("{instance}/{port}")})
+                        })
+                    }).collect();
+                    result["findings"] = json!(findings);
+                }
+                result
             })
             .collect::<Vec<_>>();
         Ok(json!({"revision":revision,"contracts":contracts}))

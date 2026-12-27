@@ -2312,6 +2312,11 @@ fn build_full_tools() -> Value {
             "first":{"type":"integer","minimum":0,"maximum":65535},
             "last":{"type":"integer","minimum":0,"maximum":65535}
         }), &["id","prefix","first","last"]),
+        edit("set_electrical_contract_ports", json!({
+            "id":name,"ports":{"type":"array","items":object(json!({
+                "port":name,"role":{"enum":["source","destination","bidirectional"]}
+            }),&["port"])}
+        }), &["id","ports"]),
         edit("define_electrical_contract",json!({"id":name,"template":name}), &["id","template"]),
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({
