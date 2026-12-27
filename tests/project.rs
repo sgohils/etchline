@@ -15800,3 +15800,57 @@ fn drc_dependency_evidence_replays_real_cache_decisions_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn drc_batch_gate_fixture_keeps_the_three_native_findings_and_dimensions() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-batch-gate-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = saved.board(1).unwrap();
+    let expected = &fixture["expected"];
+    for endpoint in expected["object_ids"].as_array().unwrap() {
+        assert_eq!(
+            json!(board.pad(endpoint.as_str().unwrap()).unwrap().diameter),
+            expected["pad_diameter_um"]
+        );
+    }
+    let (a, b) = (board.pad("A.1").unwrap(), board.pad("B.1").unwrap());
+    assert_eq!(
+        json!(b.a[0] - a.a[0] - (a.diameter + b.diameter) / 2),
+        expected["gap_um"]
+    );
+    assert_eq!(
+        board.copper_clearance(Some("left"), Some("right")),
+        expected["minimum_um"].as_f64().unwrap()
+    );
+    assert_eq!(
+        etchline::model::EDGE,
+        expected["edge_minimum_um"].as_f64().unwrap()
+    );
+    let issues = etchline::geometry::check(board);
+    assert_eq!(
+        issues
+            .iter()
+            .filter(|issue| issue.code == "clearance")
+            .count(),
+        1
+    );
+    assert_eq!(
+        issues
+            .iter()
+            .filter(|issue| issue.code == "board_edge")
+            .count(),
+        2
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

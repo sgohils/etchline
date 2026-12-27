@@ -1,0 +1,16 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[30,20]},
+    {"op":"footprint","id":"gate-pad","revision":1,"description":"Synthetic batch review contact","source":"DRC fixture","pads":{"1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"A","part":"gate-pad","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+    {"op":"place","id":"B","part":"gate-pad","library_revision":1,"at":[5.7,5],"rotation":0,"side":"top"},
+    {"op":"place","id":"E1","part":"gate-pad","library_revision":1,"at":[0.5,16],"rotation":0,"side":"top"},
+    {"op":"place","id":"E2","part":"gate-pad","library_revision":1,"at":[29.5,16],"rotation":0,"side":"top"},
+    {"op":"connect","net":"left","pads":["A.1"]},
+    {"op":"connect","net":"right","pads":["B.1"]},
+    {"op":"connect","net":"edge1","pads":["E1.1"]},
+    {"op":"connect","net":"edge2","pads":["E2.1"]}],
+  "profile":{"advisory_codes":["board_edge"]},
+  "expected":{"blocking":"clearance","advisory":"board_edge","object_ids":["A.1","B.1","E1.1","E2.1"],
+    "pad_diameter_um":600,"gap_um":100,"minimum_um":150.0,"edge_minimum_um":250.0}
+}
