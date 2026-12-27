@@ -14886,3 +14886,61 @@ fn drc_zero_length_span_is_rejected_before_rules_and_without_mutation() {
     assert_eq!(drc_rule_report(&engine, 1), existing);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_regional_via_span_evidence_retains_revision_and_rule_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("via-span-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let expected = &fixture["expected"];
+    let capture = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,"rules_evidence":true,
+        "rule_via":expected["restricted"]}),
+        )
+        .unwrap();
+    let moved = offline.join("portable-via-span.zip");
+    std::fs::copy(capture["rules_evidence"].as_str().unwrap(), &moved).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let review: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(review["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let original = &review["regional_via_constraint"];
+    assert_eq!(original["via_id"], expected["restricted"]);
+    assert_eq!(original["span_layers"], expected["span_layers"]);
+    assert_eq!(
+        original["span_policy"]["region_ids"],
+        json!([expected["region"]])
+    );
+    assert_eq!(original["span_policy"]["passed"], false);
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let replay: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(&replay["regional_via_constraint"], original);
+    assert_eq!(replay["issues"], review["issues"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
