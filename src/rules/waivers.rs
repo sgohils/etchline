@@ -66,6 +66,36 @@ impl Waivers {
         })
     }
 
+    pub(crate) fn review(
+        &self,
+        board: &Board,
+        issues: &[crate::geometry::Issue],
+    ) -> Option<serde_json::Value> {
+        use serde_json::json;
+        if self.clearance.is_empty() {
+            return None;
+        }
+        let rows = self
+            .clearance
+            .iter()
+            .map(|(id, waiver)| {
+                let current = identity(board, &waiver.pad).ok();
+                let finding = issues.iter().find(|issue| waiver.matches(issue));
+                let status = if current.as_ref() != Some(&waiver.source_pad) {
+                    "stale_replaced_pad"
+                } else if finding.is_some() {
+                    "applied"
+                } else {
+                    "finding_absent"
+                };
+                json!({"id":id,"waiver":waiver,"current_pad":current,
+                "status":status,"finding":finding,"rule":"clearance",
+                "measurement":clearance_measurement(board,&waiver.pad,&waiver.other)})
+            })
+            .collect::<Vec<_>>();
+        Some(json!(rows))
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (key, waiver) in &self.clearance {
             id(key)?;
@@ -103,6 +133,32 @@ impl ClearanceWaiver {
             && issue.items.contains(&self.pad)
             && issue.items.contains(&self.other)
     }
+}
+
+fn clearance_measurement(board: &Board, pad: &str, other: &str) -> Option<serde_json::Value> {
+    let items = crate::geometry::items(board);
+    let count = board.inner_copper_layers.len() + 2;
+    let mut minimum = None::<f64>;
+    let mut required = None::<f64>;
+    for first in items.iter().filter(|item| item.id == pad) {
+        for second in items.iter().filter(|item| item.id == other) {
+            let limit = board.copper_clearance(first.net, second.net);
+            for index in 0..count {
+                let layer = crate::geometry::CopperLayer::at(index, count);
+                if let Some((a, b)) = first
+                    .copper_on_layer(layer)
+                    .zip(second.copper_on_layer(layer))
+                {
+                    let gap = a.gap(b);
+                    if minimum.is_none_or(|previous| gap < previous) {
+                        minimum = Some(gap);
+                        required = Some(limit);
+                    }
+                }
+            }
+        }
+    }
+    Some(serde_json::json!({"actual_um":minimum?,"minimum_um":required?}))
 }
 
 fn identity(board: &Board, pad: &str) -> Result<PadIdentity> {

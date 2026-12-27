@@ -1457,7 +1457,9 @@ pub(crate) fn report(
             )
         })
         .collect();
-    let (waived, active): (Vec<_>, Vec<_>) = crate::geometry::check(board)
+    let findings = crate::geometry::check(board);
+    let clearance_waiver_review = board.drc_waivers.review(board, &findings);
+    let (waived, active): (Vec<_>, Vec<_>) = findings
         .into_iter()
         .partition(|issue| board.drc_waivers.applies(board, issue));
     let issues: Vec<Value> = active
@@ -1495,6 +1497,9 @@ pub(crate) fn report(
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
         "regional_clearance_violations":regional_clearance_violations(board),
         "trace_profile_measurements":trace_profile_measurements(board)});
+    if let Some(review) = clearance_waiver_review {
+        value["clearance_waiver_review"] = review;
+    }
     if !waived.is_empty() {
         value["waived_clearance"] = json!(waived);
     }

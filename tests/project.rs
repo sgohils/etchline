@@ -15223,3 +15223,59 @@ fn drc_clearance_waiver_does_not_follow_a_replaced_pad_with_the_same_label() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_waiver_review_names_the_source_revision_and_replacement_identity() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("pad-waiver-review.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "tx",
+                json!({"action":"approve_clearance_waiver","revision":1,
+        "waiver":fixture["approval"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let original = drc_rule_report(&engine, 2);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[fixture["replacement"]]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    let outcome = drc_rule_report(&engine, 3);
+    let provenance = &outcome["clearance_waiver_review"][0];
+    assert_eq!(provenance["id"], fixture["approval"]["id"]);
+    assert_eq!(provenance["status"], "stale_replaced_pad");
+    assert_eq!(provenance["rule"], "clearance");
+    let saved = &provenance["waiver"];
+    assert_eq!(
+        saved["source_revision"],
+        fixture["approval"]["source_revision"]
+    );
+    assert_eq!(saved["reviewer_note"], fixture["approval"]["reviewer_note"]);
+    assert_eq!(saved["source_pad"]["generation"], 0);
+    assert_eq!(provenance["current_pad"]["generation"], 1);
+    assert_eq!(
+        provenance["finding"]["items"],
+        json!([saved["other"], saved["pad"]])
+    );
+    assert_eq!(provenance["measurement"]["minimum_um"], 150.0);
+    assert!((provenance["measurement"]["actual_um"].as_f64().unwrap() - 90.0).abs() < 1e-7);
+    assert_eq!(original["clearance_waiver_review"][0]["status"], "applied");
+    assert_eq!(original["clearance_waiver_review"][0]["waiver"], *saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
