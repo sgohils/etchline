@@ -75,6 +75,7 @@ impl Waivers {
         if self.clearance.is_empty() {
             return None;
         }
+        let items = crate::geometry::items(board);
         let rows = self
             .clearance
             .iter()
@@ -90,7 +91,7 @@ impl Waivers {
                 };
                 json!({"id":id,"waiver":waiver,"current_pad":current,
                 "status":status,"finding":finding,"rule":"clearance",
-                "measurement":clearance_measurement(board,&waiver.pad,&waiver.other)})
+                "measurement":clearance_measurement(board,&items,&waiver.pad,&waiver.other)})
             })
             .collect::<Vec<_>>();
         Some(json!(rows))
@@ -135,8 +136,12 @@ impl ClearanceWaiver {
     }
 }
 
-fn clearance_measurement(board: &Board, pad: &str, other: &str) -> Option<serde_json::Value> {
-    let items = crate::geometry::items(board);
+pub(super) fn clearance_measurement(
+    board: &Board,
+    items: &[crate::geometry::Item<'_>],
+    pad: &str,
+    other: &str,
+) -> Option<serde_json::Value> {
     let count = board.inner_copper_layers.len() + 2;
     let mut minimum = None::<f64>;
     let mut required = None::<f64>;

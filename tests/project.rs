@@ -15906,3 +15906,50 @@ fn drc_batch_gate_uses_blocking_exit_status_and_three_ordered_finding_ids() {
     assert_eq!(error["code"], "verification_rule_failure");
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_gate_inspection_names_the_source_objects_measurements_and_policy() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-gate-provenance.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = drc_rules_requested(
+        &engine,
+        json!({"view":"rules","revision":1,"drc_gate":fixture["profile"]}),
+    );
+    let rows = report["drc_gate"]["findings"].as_array().unwrap();
+    let blocker = rows
+        .iter()
+        .find(|row| row["severity"] == "blocking")
+        .unwrap();
+    assert_eq!(blocker["code"], fixture["expected"]["blocking"]);
+    assert_eq!(blocker["items"], json!(["B.1", "A.1"]));
+    assert_eq!(blocker["decision"], "blocking_default");
+    let amount = &blocker["measurement"];
+    assert_eq!(amount["units"], "um");
+    assert_eq!(
+        amount["actual_um"].as_f64().unwrap(),
+        fixture["expected"]["gap_um"].as_f64().unwrap()
+    );
+    assert_eq!(amount["minimum_um"], fixture["expected"]["minimum_um"]);
+    let advisory = rows
+        .iter()
+        .filter(|row| row["severity"] == "advisory")
+        .collect::<Vec<_>>();
+    assert_eq!(advisory.len(), 2);
+    for row in advisory {
+        assert_eq!(row["code"], fixture["expected"]["advisory"]);
+        assert_eq!(row["decision"], "profile_advisory");
+        assert_eq!(
+            row["measurement"]["minimum_um"],
+            fixture["expected"]["edge_minimum_um"]
+        );
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

@@ -1562,7 +1562,7 @@ pub(crate) fn report(
         .partition(|issue| board.drc_waivers.applies(board, issue));
     let gate = probe
         .gate
-        .map(|profile| profile.evaluate(&active))
+        .map(|profile| profile.evaluate(board, &active))
         .transpose()?;
     let issues: Vec<Value> = active
         .into_iter()
