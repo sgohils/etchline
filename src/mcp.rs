@@ -2593,6 +2593,10 @@ fn build_full_tools() -> Value {
             "group_transform":object(json!({
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","displacement"]),
+            "placement_limits":object(json!({"region":object(json!({"id":name,
+                "min":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]},
+                "max":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
+            }), &["id","min","max"])}), &[]),
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,
             "preview_symbol_role":object(json!({"reference":name,"pin":name,"role":{"enum":["unknown","passive","input","output","bidirectional","open_drain","tri_state","tri_state_disabled","level_shift_input","level_shift_output","pull_up","pull_down","enable_input","power_in","power_out","no_connect"]}}), &["reference","pin","role"]),

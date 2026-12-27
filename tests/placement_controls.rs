@@ -2631,3 +2631,37 @@ fn mixed_measurement_declarations_identify_both_fields_without_changing_revision
     assert_eq!(demo.read().head(), 1);
     session.close();
 }
+
+#[test]
+fn measured_placement_preview_identifies_the_violated_region_and_footprint() {
+    let demo = Demo::new("measured-region", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/placement_region.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    let before = demo.bytes();
+    for (position, passed) in [("inside", true), ("outside", false)] {
+        let report = report::read(
+            session
+                .tool(
+                    "inspect",
+                    json!({"view":"placement","revision":1,
+            "movement":fixture[position],"placement_limits":fixture["limits"]}),
+                )
+                .0,
+        );
+        let region = &report["placement_limits"]["region"];
+        assert_eq!(region["passed"], passed);
+        assert_eq!(region["id"], "inner-region");
+        assert_eq!(region["component"], "A");
+        assert_eq!(
+            region["bounds_um"],
+            json!({"min":[0,0],"max":[10000,10000]})
+        );
+    }
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}

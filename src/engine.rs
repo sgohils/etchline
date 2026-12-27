@@ -139,6 +139,7 @@ struct Selected {
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
     group_transform: Option<placement::MeasuredGroupTransform>,
+    placement_limits: Option<placement::layout_limits::PlacementLimits>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -1164,6 +1165,7 @@ impl Engine {
                     track_point,
                     pair_tuning,
                     group_transform,
+                    placement_limits,
                     movement,
                     against,
                     copper_diff,
@@ -1284,6 +1286,8 @@ impl Engine {
                     || (pair_tuning.is_some() && !matches!(view, Some(InspectView::PairTuning)))
                     || (group_transform.is_some()
                         && !matches!(view, Some(InspectView::GroupTransform)))
+                    || (placement_limits.is_some()
+                        && (movement.is_none() || !matches!(view, Some(InspectView::Placement))))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
@@ -1521,7 +1525,13 @@ impl Engine {
                             return transform.preview(board, revision);
                         }
                         Some(InspectView::Placement) => {
-                            return self.placement(board, revision, movement.as_ref(), trial);
+                            return self.placement(
+                                board,
+                                revision,
+                                movement.as_ref(),
+                                trial,
+                                placement_limits.as_ref(),
+                            );
                         }
                         Some(InspectView::AutoPlace) => {
                             return crate::placement::initial_preview(
@@ -2924,6 +2934,7 @@ impl Engine {
         revision: u64,
         movement: Option<&Move>,
         trial: Option<router::Options>,
+        limits: Option<&placement::layout_limits::PlacementLimits>,
     ) -> Result<Value> {
         let Some(movement) = movement else {
             let courtyards = placement::courtyards(board);
@@ -2993,6 +3004,9 @@ impl Engine {
                 "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
+        if let Some(limits) = limits {
+            detail["placement_limits"] = limits.check(&courtyards, &movement.id)?;
+        }
         if let Some(anchor_pad) = movement.anchor_pad() {
             let component = &after.components[&movement.id];
             let pads: std::collections::BTreeMap<_, _> = component
