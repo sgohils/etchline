@@ -138,7 +138,9 @@ fn build_full_tools() -> Value {
     pad["oneOf"] =
         json!([{"required":["diameter"]},{"required":["shape"],"not":{"required":["end"]}}]);
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
-    let movement = json!({"id":name,"at":point,"rotation":component_rotation,"side":side});
+    let unit = json!({"enum":["mm","mil"]});
+    let measured_point = object(json!({"unit":unit,"value":point}), &["unit", "value"]);
+    let movement = json!({"id":name,"at":{"oneOf":[point,measured_point]},"rotation":component_rotation,"side":side});
     let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
     let assembly_metadata = object(
         json!({"manufacturer":text,"manufacturer_part_number":text,
@@ -413,8 +415,13 @@ fn build_full_tools() -> Value {
             &["id","supply_pad","capacitor_pad","target_mm"]),
         edit("set_placement_corridor",json!({"id":name,"net":name,"min":point,"max":point,
             "allow":{"type":"array","uniqueItems":true,"items":name}}), &["id","net","min","max","allow"]),
-        edit("set_placement_pad_distance",json!({"id":name,"pads":{"type":"array","minItems":2,"maxItems":2,"items":text},
-            "maximum_mm":dimension}), &["id","pads","maximum_mm"]),
+        {
+            let mut schema = edit("set_placement_pad_distance",json!({"id":name,"pads":{"type":"array","minItems":2,"maxItems":2,"items":text},
+                "maximum_mm":dimension,"maximum":object(json!({"unit":unit,"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])
+            }), &["id","pads"]);
+            schema["oneOf"] = json!([{"required":["maximum_mm"]},{"required":["maximum"]}]);
+            schema
+        },
         edit("set_connector_placement",json!({"component":name,"segment":{"type":"integer","minimum":0},
             "facing":{"enum":["top","bottom","left","right"]},"maximum_setback_mm":{"type":"number","minimum":0},
             "maximum_overhang_mm":{"type":"number","minimum":0}}),

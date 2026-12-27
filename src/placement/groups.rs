@@ -874,7 +874,7 @@ pub(super) fn native_move(
 ) -> super::Move {
     super::Move {
         id: id.into(),
-        at: at.map(|value| f64::from(value) / 1000.0),
+        at: super::measured::PointInput::Millimeters(at.map(|value| f64::from(value) / 1000.0)),
         rotation: f64::from(component.pose_rotation_mdeg()) / 1000.0,
         side: component.side,
     }
@@ -1178,7 +1178,7 @@ pub(crate) fn seed_template(
                 &mut draft,
                 crate::model::Edit::PlaceComponent {
                     id: movement.id,
-                    at: movement.at,
+                    at: movement.at.millimeters(),
                     rotation: movement.rotation,
                     side: movement.side,
                 },

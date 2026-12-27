@@ -2393,3 +2393,31 @@ fn pair_length_reports_unequal_physical_transition_depths() {
     assert_eq!(pair["DM"]["estimated_via_barrel_depth_um"], 205);
     session.close();
 }
+
+#[test]
+fn measured_placement_requests_normalize_mil_and_millimeter_inputs() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let board = |units: &str| {
+        let demo = Demo::new(units, None);
+        let mut session = demo.connect();
+        assert_eq!(
+            apply(&mut session, 0, fixture["initial"].clone())["revision"],
+            1
+        );
+        assert_eq!(
+            apply(&mut session, 1, fixture[units].clone())["revision"],
+            2
+        );
+        session.close();
+        serde_json::to_value(demo.read().board(2).unwrap()).unwrap()
+    };
+    let expected = board("mm");
+    assert_eq!(expected["components"]["A"]["at"], json!([5080, 5080]));
+    assert_eq!(
+        expected["placement_constraints"]["distances"]["limit"]["maximum_um"],
+        10160
+    );
+    assert_eq!(board("mil"), expected);
+    assert_eq!(board("legacy"), expected);
+}

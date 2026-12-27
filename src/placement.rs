@@ -2,7 +2,7 @@ use crate::copper_lock::DetachedPad;
 use crate::geometry::Issue;
 use crate::model::{
     Board, Component, ComponentLocalGeometry, ComponentTransform, MechanicalHole, Point, Rect,
-    Result, Side, SilkLine, point,
+    Result, Side, SilkLine,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +23,7 @@ pub use groups::{
     repeated_translation_offsets, resolve_datum as resolve_placement_datum, transform_group_track,
     validate_group_locks, validate_keepout_exception,
 };
+mod measured;
 mod metrics;
 pub(crate) mod trials;
 pub(crate) use metrics::{cost_by_net, edge_distances};
@@ -31,7 +32,7 @@ pub(crate) use metrics::{cost_by_net, edge_distances};
 #[serde(deny_unknown_fields)]
 pub struct Move {
     pub(crate) id: String,
-    at: [f64; 2],
+    at: measured::PointInput,
     rotation: f64,
     side: Side,
 }
@@ -217,7 +218,7 @@ pub(crate) fn candidate(
         .components
         .get(&movement.id)
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
-    let at = point(movement.at)?;
+    let at = movement.at.canonical()?;
     let rotation_mdeg = crate::pad_geometry::orientation(movement.rotation)?;
     let side = movement.side;
     if board.locked_components.contains(&movement.id)

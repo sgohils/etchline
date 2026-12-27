@@ -320,15 +320,21 @@ impl PadDistance {
 pub struct DistanceInput {
     id: String,
     pads: [String; 2],
-    maximum_mm: f64,
+    maximum_mm: Option<f64>,
+    maximum: Option<super::measured::Length>,
 }
 
 impl DistanceInput {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         crate::model::id(&self.id)?;
+        let maximum_um = match (self.maximum_mm, self.maximum) {
+            (Some(mm), None) => crate::model::size(mm)?,
+            (None, Some(length)) => length.size()?,
+            _ => return Err("supply exactly one of maximum_mm or maximum".into()),
+        };
         let distance = PadDistance {
             pads: self.pads,
-            maximum_um: crate::model::size(self.maximum_mm)?,
+            maximum_um,
         };
         distance.validate(board)?;
         board
