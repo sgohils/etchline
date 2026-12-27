@@ -6,6 +6,7 @@ use crate::model::{
     Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, ViaSpan,
     point,
 };
+pub(crate) mod completion;
 mod coupled;
 mod diagnostics;
 mod plan;

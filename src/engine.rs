@@ -143,6 +143,7 @@ struct Selected {
     #[serde(default)]
     route_evidence: bool,
     route_via_candidates: Option<router::via_review::Request>,
+    route_completion: Option<router::completion::Request>,
     route_waypoint: Option<String>,
     route_rip_up: Option<String>,
     route_escape: Option<crate::route_edit::escape::ConnectorEscape>,
@@ -252,6 +253,8 @@ enum InspectView {
     Pour,
     #[serde(rename = "route_via_candidates")]
     RouteViaCandidates,
+    #[serde(rename = "route_completion")]
+    RouteCompletion,
     #[serde(rename = "route_waypoint")]
     RouteWaypoint,
     #[serde(rename = "route_rip_up")]
@@ -1208,6 +1211,7 @@ impl Engine {
                     priority_swap,
                     route_evidence,
                     route_via_candidates,
+                    route_completion,
                     route_waypoint,
                     route_rip_up,
                     route_escape,
@@ -1355,6 +1359,8 @@ impl Engine {
                         ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
+                    || (route_completion.is_some()
+                        && !matches!(view, Some(InspectView::RouteCompletion)))
                     || (route_waypoint.is_some()
                         && !matches!(view, Some(InspectView::RouteWaypoint)))
                     || (route_rip_up.is_some() && !matches!(view, Some(InspectView::RouteRipUp)))
@@ -1609,6 +1615,13 @@ impl Engine {
                             return Ok(report);
                         }
 
+                        Some(InspectView::RouteCompletion) => {
+                            let request =
+                                route_completion.ok_or("route_completion requires candidates")?;
+                            return Ok(
+                                json!({"revision":revision,"completion_review":request.preview(board)?}),
+                            );
+                        }
                         Some(InspectView::RouteWaypoint) => {
                             let command = route_waypoint
                                 .as_deref()
