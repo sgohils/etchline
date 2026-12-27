@@ -15953,3 +15953,40 @@ fn drc_gate_inspection_names_the_source_objects_measurements_and_policy() {
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_batch_gate_profile_excludes_the_blocker_without_changing_saved_bytes() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-gate-exclusion.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let (blocked, before) = drc_cli_gate(&path, &fixture["profile"]);
+    assert_eq!(blocked.status.code(), Some(2));
+    let original = before["drc_gate"]["findings"].as_array().unwrap();
+    let mut profile = fixture["profile"].clone();
+    profile["excluded_codes"] = json!([fixture["expected"]["blocking"]]);
+    let (output, after) = drc_cli_gate(&path, &profile);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let gate = &after["drc_gate"];
+    assert_eq!(gate["ok"], true);
+    assert_eq!(gate["blocking_count"], 0);
+    assert_eq!(gate["advisory_count"], 2);
+    let expected = original
+        .iter()
+        .filter(|row| row["severity"] == "advisory")
+        .collect::<Vec<_>>();
+    assert_eq!(gate["findings"], json!(expected));
+    assert_eq!(gate["excluded"].as_array().unwrap().len(), 1);
+    assert_eq!(gate["excluded"][0]["decision"], "profile_exclusion");
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
