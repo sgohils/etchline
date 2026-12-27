@@ -14430,3 +14430,38 @@ fn drc_rules_inspection_explains_clearance_and_tracks_the_original_source() {
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_missing_class_reports_the_name_and_preserves_a_saved_override() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("class-clearance-atomic.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = drc_rule_report(&engine, 1);
+    let bytes = std::fs::read(&path).unwrap();
+    for dry_run in [true, false] {
+        let error = engine
+            .call(
+                "apply",
+                json!({"revision":1,"dry_run":dry_run,
+            "edits":[fixture["clear"],fixture["unknown_class"]]}),
+            )
+            .unwrap_err();
+        let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+        assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+        assert!(
+            error.to_string().contains("unknown net class unknown-usb"),
+            "{error}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(drc_rule_report(&engine, 1), before);
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
