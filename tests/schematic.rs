@@ -5041,3 +5041,34 @@ fn required_contract_boundary_ports_report_a_role_or_the_exact_missing_path() {
             .any(|finding| finding["kind"] == "missing_boundary_role")
     );
 }
+
+#[test]
+fn named_contract_interface_resolves_parent_net_and_identifies_unmapped_port() {
+    let run = Run::new("contract-interface-binding", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    apply(
+        &engine,
+        0,
+        serde_json::from_str(include_str!("fixtures/intent/interface_binding.json")).unwrap(),
+    );
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    let interface = &report["contracts"][0];
+    let binding = &interface["interface_bindings"][0];
+    assert_eq!(binding["port_path"], "root/rack/load/vin");
+    assert_eq!(binding["parent_net"], "root/rack/supply");
+    let canonical = with_project(&path, false, |project| {
+        Ok(project.board(1)?.schematic.resolved_template_nets()?["root/rack/load/vin"].clone())
+    })
+    .unwrap();
+    assert_eq!(binding["canonical_net"], canonical);
+    assert_eq!(
+        interface["findings"],
+        json!([{
+            "kind":"unmapped_boundary_port","port_path":"root/rack/load/sense"
+        }])
+    );
+}

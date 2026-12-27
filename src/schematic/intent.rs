@@ -94,6 +94,20 @@ impl SetElectricalContractPorts {
     }
 }
 
+type Instances<'a> = BTreeMap<String, &'a str>;
+
+fn parent_template_binding<'a>(
+    schematic: &'a Schematic,
+    instances: &Instances<'_>,
+    child_path: &str,
+) -> Option<&'a BTreeMap<String, String>> {
+    let (parent, child) = child_path.rsplit_once('/')?;
+    let template = instances.get(parent)?;
+    schematic.templates[*template]
+        .child_port_bindings
+        .get(child)
+}
+
 impl Schematic {
     pub(crate) fn has_electrical_contracts(&self) -> bool {
         !self.electrical_contracts.is_empty()
@@ -121,10 +135,20 @@ impl Schematic {
     }
 
     pub(crate) fn electrical_contracts_report(&self, revision: u64) -> Result<Value> {
+        let instances: Instances<'_> = self
+            .expand_template_instances()?
+            .into_iter()
+            .map(|(path, template)| (String::from(path), template))
+            .collect();
         let mut paths = BTreeMap::<&str, Vec<String>>::new();
-        for (path, template) in self.expand_template_instances()? {
-            paths.entry(template).or_default().push(String::from(path));
+        for (path, template) in &instances {
+            paths.entry(template).or_default().push(path.clone());
         }
+        let canonical_nets = if self.has_electrical_contracts() {
+            self.resolved_template_nets()?
+        } else {
+            BTreeMap::new()
+        };
         let contracts = self
             .electrical_contracts
             .iter()
@@ -135,11 +159,28 @@ impl Schematic {
                 let mut result = json!({"id":name,"template":contract.template,"instance_paths":instance_paths});
                 if !contract.required_ports.is_empty() {
                     result["boundary_ports"] = json!(contract.required_ports);
-                    let findings: Vec<_> = instance_paths.iter().flat_map(|instance| {
+                    let mut findings: Vec<_> = instance_paths.iter().flat_map(|instance| {
                         contract.required_ports.iter().filter(|(_, role)| role.is_none()).map(move |(port,_)| {
                             json!({"kind":"missing_boundary_role","port_path":format!("{instance}/{port}")})
                         })
                     }).collect();
+                    let mut bindings = Vec::new();
+                    for instance in instance_paths {
+                        let Some((parent,_)) = instance.rsplit_once('/') else { continue };
+                        if !instances.contains_key(parent) { continue; }
+                        let mapping = parent_template_binding(self, &instances, instance);
+                        for port in contract.required_ports.keys() {
+                            let port_path = format!("{instance}/{port}");
+                            if let Some(net) = mapping.and_then(|mapping| mapping.get(port)) {
+                                let parent_net = format!("{parent}/{net}");
+                                let canonical_net = canonical_nets.get(&parent_net).unwrap_or(&parent_net);
+                                bindings.push(json!({"port_path":port_path,"parent_net":parent_net,"canonical_net":canonical_net}));
+                            } else {
+                                findings.push(json!({"kind":"unmapped_boundary_port","port_path":port_path}));
+                            }
+                        }
+                    }
+                    result["interface_bindings"] = json!(bindings);
                     result["findings"] = json!(findings);
                 }
                 result

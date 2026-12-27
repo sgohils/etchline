@@ -20,7 +20,7 @@ pub(super) struct SheetTemplate {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     local_nets: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    child_port_bindings: BTreeMap<String, BTreeMap<String, String>>,
+    pub(super) child_port_bindings: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pin_nets: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
