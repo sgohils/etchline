@@ -18543,3 +18543,59 @@ fn pour_neck_width_inspection_connects_the_witness_to_the_native_connected_regio
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_neck_width_selects_the_added_550_um_bridge_and_preserves_saved_bytes() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-neck-original.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let original = std::fs::read(&path).unwrap();
+    let variant_path = workspace.join("pour-two-necks.etch");
+    std::fs::write(&variant_path, &original).unwrap();
+    let variant = Engine::new(&variant_path, None);
+    assert_eq!(
+        variant
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["second_neck"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let revised = std::fs::read(&variant_path).unwrap();
+    let width = |engine: &Engine, revision| {
+        let result = engine
+            .call(
+                "inspect",
+                json!({"view":"pour","revision":revision,"neck_width_pour":"ground"}),
+            )
+            .unwrap();
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        report["neck_width"].clone()
+    };
+    let before = width(&engine, 1);
+    let after = width(&variant, 2);
+    assert_eq!(before["minimum_width_um"], 600);
+    assert_eq!(
+        after["minimum_width_um"],
+        fixture["expected"]["variant_width_um"]
+    );
+    assert_eq!(
+        after["witness_um"],
+        fixture["expected"]["variant_witness_um"]
+    );
+    assert_eq!(before["region"], after["region"]);
+    assert_eq!(std::fs::read(variant_path).unwrap(), revised);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
