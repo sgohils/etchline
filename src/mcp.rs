@@ -2646,6 +2646,7 @@ fn build_full_tools() -> Value {
             "pin_remap_preview":object(json!({"reference":name,"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"pad_remap":{"type":"object","minProperties":1,"additionalProperties":name}}), &["reference","candidate_revision","pad_remap"]),
             "footprint_drawing":object(json!({"part":name,"revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","revision"]),
             "trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "route_evidence":boolean,
             "route_shove":object(json!({"track":name,"axis":{"enum":["x","y"]},
                 "coordinate_mm":{"type":"number"},"displacement_budget_mm":dimension}),
                 &["track","axis","coordinate_mm","displacement_budget_mm"]),

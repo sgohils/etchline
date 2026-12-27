@@ -16213,3 +16213,62 @@ fn router_shove_over_budget_leaves_both_tracks_and_saved_bytes_unchanged() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_shove_evidence_replays_requested_budget_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("shove-evidence-source.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let response = engine
+        .call(
+            "inspect",
+            json!({"view":"route_shove","revision":1,"route_evidence":true,
+        "route_shove":fixture["request"]}),
+        )
+        .unwrap();
+    let copied = offline.join("portable-shove.zip");
+    std::fs::copy(response["route_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(
+        original["shove"]["displaced"]["track"],
+        fixture["expected"]["obstacle"]
+    );
+    assert_eq!(
+        original["shove"]["displacement_um"],
+        fixture["expected"]["displacement_um"]
+    );
+    assert_eq!(
+        original["shove"]["budget_um"],
+        fixture["expected"]["budget_um"]
+    );
+    let engine = Engine::new(source, Some(offline.join("artifacts")));
+    let replay = engine.call("inspect", request).unwrap();
+    assert_eq!(replay["shove"], original["shove"]);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

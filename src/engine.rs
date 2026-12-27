@@ -140,6 +140,8 @@ struct Selected {
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
+    #[serde(default)]
+    route_evidence: bool,
     route_shove: Option<crate::route_edit::shove::ShoveTrack>,
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
@@ -1159,7 +1161,8 @@ impl Engine {
                     return self.inspect_page(args(input)?);
                 }
                 let replay_request = (input["layout_review_evidence"] == true
-                    || input["rules_evidence"] == true)
+                    || input["rules_evidence"] == true
+                    || input["route_evidence"] == true)
                     .then(|| input.clone());
                 let Selected {
                     revision,
@@ -1191,6 +1194,7 @@ impl Engine {
                     opening_width_um,
                     ownership,
                     priority_swap,
+                    route_evidence,
                     route_shove,
                     track_point,
                     pair_tuning,
@@ -1322,6 +1326,7 @@ impl Engine {
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
+                    || (route_evidence && !matches!(view, Some(InspectView::RouteShove)))
                     || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
                     || (track_point.is_some()
                         && !matches!(
@@ -1558,7 +1563,18 @@ impl Engine {
                             let query = route_shove
                                 .as_ref()
                                 .ok_or("route_shove requires a shove request")?;
-                            return Ok(json!({"revision":revision,"shove":query.preview(board)?}));
+                            let mut report =
+                                json!({"revision":revision,"shove":query.preview(board)?});
+                            if let Some(request) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "route-shove",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteNeighbors) => {
                             let query =
@@ -3235,6 +3251,7 @@ impl Engine {
             .as_object_mut()
             .ok_or("review request must be an object")?;
         fields.remove("layout_review_evidence");
+        fields.remove("route_evidence");
         fields.remove("rules_evidence");
         let against = fields.get("against").and_then(Value::as_u64);
         let mut snapshot = project.single_revision_snapshot(against.unwrap_or(revision))?;
