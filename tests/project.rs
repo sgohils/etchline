@@ -15433,3 +15433,30 @@ fn drc_clearance_witness_fixture_round_trips_both_rotated_rectangles() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_two_rotated_rectangles_emit_one_matching_nearest_point_pair() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("rotated-clearance-witness.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = drc_rules_requested(
+        &engine,
+        json!({"view":"rules","revision":1,
+        "clearance_witness":fixture["request"]}),
+    );
+    let expected = &fixture["expected"];
+    let sample = &report["clearance_witness"];
+    assert_eq!(sample["first_um"], expected["first_um"]);
+    assert_eq!(sample["second_um"], expected["second_um"]);
+    assert!(
+        (sample["gap_um"].as_f64().unwrap() - expected["actual_um"].as_f64().unwrap()).abs() < 1e-8
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

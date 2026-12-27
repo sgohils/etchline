@@ -2654,6 +2654,7 @@ fn build_full_tools() -> Value {
                 "description":"With the pour view, preview connected regions smaller than this area in square micrometers."},
             "rule_point":{"type":"array","prefixItems":[{"type":"number"},{"type":"number"}],
                 "minItems":2,"maxItems":2,"description":"With the rules view, resolve regional clearance at this board point in millimeters."},
+            "clearance_witness":object(json!({"first":text,"second":text,"layer":name}), &["first","second","layer"]),
             "rule_layer":name,"rule_class":name,"rule_net":net_name,"rule_trace":name,"rule_via":name,
             "router_grid":object(json!({"origin_mm":point,"tile_mm":{"type":"number","minimum":0.1,"maximum":100},
                 "columns":{"type":"integer","minimum":1,"maximum":1024},"rows":{"type":"integer","minimum":1,"maximum":1024}}),

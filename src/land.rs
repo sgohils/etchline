@@ -325,6 +325,31 @@ fn contains(path: &[Position], p: Position) -> bool {
     inside
 }
 
+pub(crate) fn core_witness(first: &[Position], second: &[Position]) -> Option<[Position; 2]> {
+    let project = |point: Position, a: Position, b: Position| {
+        let edge = [b[0] - a[0], b[1] - a[1]];
+        let length = edge[0] * edge[0] + edge[1] * edge[1];
+        if length == 0.0 {
+            return a;
+        }
+        let fraction =
+            (((point[0] - a[0]) * edge[0] + (point[1] - a[1]) * edge[1]) / length).clamp(0.0, 1.0);
+        [a[0] + fraction * edge[0], a[1] + fraction * edge[1]]
+    };
+    let forward = first
+        .iter()
+        .copied()
+        .flat_map(|point| edges(second).map(move |(a, b)| [point, project(point, a, b)]));
+    let backward = second
+        .iter()
+        .copied()
+        .flat_map(|point| edges(first).map(move |(a, b)| [project(point, a, b), point]));
+    let gap = |pair: &[Position; 2]| (pair[0][0] - pair[1][0]).hypot(pair[0][1] - pair[1][1]);
+    forward
+        .chain(backward)
+        .min_by(|a, b| gap(a).total_cmp(&gap(b)))
+}
+
 pub(crate) fn core_gap(first: &[Position], second: &[Position]) -> f64 {
     if first.iter().any(|&p| contains(second, p)) || second.iter().any(|&p| contains(first, p)) {
         return -1e-6;

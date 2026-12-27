@@ -1376,7 +1376,73 @@ pub(crate) fn validate_net_clearance(clearance: i32) -> Result<()> {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ClearanceWitnessRequest {
+    first: String,
+    second: String,
+    layer: String,
+}
+
+impl ClearanceWitnessRequest {
+    fn evaluate(&self, board: &Board) -> Result<Value> {
+        if self.first == self.second {
+            return Err("clearance witnesses require two distinct objects".into());
+        }
+        let count = board.inner_copper_layers.len() + 2;
+        let index = board
+            .copper_layer_names()
+            .position(|layer| layer == self.layer)
+            .ok_or_else(|| format!("unknown conductor layer {}", self.layer))?;
+        let layer = crate::geometry::CopperLayer::at(index, count);
+        let reversed = self.first > self.second;
+        let [first, second] = if reversed {
+            [&self.second, &self.first]
+        } else {
+            [&self.first, &self.second]
+        };
+        let items = crate::geometry::items(board);
+        let mut minimum = None::<(f64, &crate::geometry::Copper, &crate::geometry::Copper)>;
+        for left in items.iter().filter(|item| &item.id == first) {
+            for right in items.iter().filter(|item| &item.id == second) {
+                let Some((a, b)) = left
+                    .copper_on_layer(layer)
+                    .zip(right.copper_on_layer(layer))
+                else {
+                    continue;
+                };
+                let gap = a.gap(b);
+                if minimum.is_none_or(|(previous, _, _)| gap < previous) {
+                    minimum = Some((gap, a, b));
+                }
+            }
+        }
+        let (gap, a, b) =
+            minimum.ok_or("both clearance objects need copper on the selected layer")?;
+        if gap <= 0.0 {
+            return Err("nearest clearance witnesses require disjoint copper".into());
+        }
+        let [left, right] =
+            crate::land::core_witness(&a.core(), &b.core()).ok_or("missing copper contour")?;
+        let difference = [right[0] - left[0], right[1] - left[1]];
+        let magnitude = difference[0].hypot(difference[1]);
+        let first = std::array::from_fn::<_, 2, _>(|axis| {
+            left[axis] + a.radius * difference[axis] / magnitude
+        });
+        let second = std::array::from_fn::<_, 2, _>(|axis| {
+            right[axis] - b.radius * difference[axis] / magnitude
+        });
+        let [first_um, second_um] = if reversed {
+            [second, first]
+        } else {
+            [first, second]
+        };
+        Ok(json!({"first_um":first_um,"second_um":second_um,"gap_um":gap}))
+    }
+}
+
 pub(crate) struct Probe<'a> {
+    pub witness: Option<ClearanceWitnessRequest>,
     pub point: Option<crate::model::Point>,
     pub layer: Option<&'a str>,
     pub class: Option<&'a str>,
@@ -1575,6 +1641,9 @@ pub(crate) fn report(
             .collect();
         value["regional_hierarchy_impact"] = json!({"against_revision":previous_revision,
             "newly_violating_objects":newly_violating});
+    }
+    if let Some(witness) = probe.witness {
+        value["clearance_witness"] = witness.evaluate(board)?;
     }
     if let Some(point) = probe.point {
         let resolution = regional_clearance(board, point, probe.layer, probe.class, probe.net);
