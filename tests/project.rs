@@ -17190,3 +17190,63 @@ fn router_locked_waypoint_evidence_replays_the_source_copper_from_a_relocated_ar
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_completion_fixture_materializes_each_candidate_in_native_track_geometry() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    for candidate in fixture["request"]["candidates"].as_array().unwrap() {
+        let id = candidate["id"].as_str().unwrap();
+        let path = workspace.join(format!("{id}.etch"));
+        let engine = Engine::new(&path, None);
+        assert_eq!(
+            engine
+                .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+                .unwrap()["revision"],
+            1
+        );
+        assert_eq!(
+            engine
+                .call("apply", json!({"revision":1,"edits":candidate["edits"]}))
+                .unwrap()["revision"],
+            2
+        );
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let board = project.board(2).unwrap();
+        let mut total = 0;
+        for edit in candidate["edits"].as_array().unwrap() {
+            let track = &board.tracks[edit["id"].as_str().unwrap()];
+            assert_eq!(track.net, "DATA");
+            assert_eq!(track.width, 250);
+            assert_eq!(
+                json!(track.a),
+                json!(
+                    edit["from"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_i64().unwrap() * 1000)
+                        .collect::<Vec<_>>()
+                )
+            );
+            assert_eq!(
+                json!(track.b),
+                json!(
+                    edit["to"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_i64().unwrap() * 1000)
+                        .collect::<Vec<_>>()
+                )
+            );
+            total += (track.a[0] - track.b[0]).abs() + (track.a[1] - track.b[1]).abs();
+        }
+        assert_eq!(total, if id == "straight" { 12000 } else { 14000 });
+        assert!(board.vias.is_empty());
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

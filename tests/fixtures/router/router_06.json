@@ -1,0 +1,251 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        20,
+        12
+      ]
+    },
+    {
+      "op": "footprint",
+      "id": "completion-pad",
+      "revision": 1,
+      "description": "Synthetic completion land",
+      "source": "Router fixture",
+      "pads": {
+        "1": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 0.6
+        }
+      }
+    },
+    {
+      "op": "place",
+      "id": "D1",
+      "part": "completion-pad",
+      "library_revision": 1,
+      "at": [
+        4,
+        6
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "D2",
+      "part": "completion-pad",
+      "library_revision": 1,
+      "at": [
+        16,
+        6
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "connect",
+      "net": "DATA",
+      "pads": [
+        "D1.1",
+        "D2.1"
+      ]
+    }
+  ],
+  "request": {
+    "net": "DATA",
+    "candidates": [
+      {
+        "id": "detour",
+        "edits": [
+          {
+            "op": "track",
+            "id": "detour-1",
+            "net": "DATA",
+            "side": "top",
+            "from": [
+              4,
+              6
+            ],
+            "to": [
+              4,
+              7
+            ],
+            "width": 0.25
+          },
+          {
+            "op": "track",
+            "id": "detour-2",
+            "net": "DATA",
+            "side": "top",
+            "from": [
+              4,
+              7
+            ],
+            "to": [
+              16,
+              7
+            ],
+            "width": 0.25
+          },
+          {
+            "op": "track",
+            "id": "detour-3",
+            "net": "DATA",
+            "side": "top",
+            "from": [
+              16,
+              7
+            ],
+            "to": [
+              16,
+              6
+            ],
+            "width": 0.25
+          }
+        ]
+      },
+      {
+        "id": "straight",
+        "edits": [
+          {
+            "op": "track",
+            "id": "straight-1",
+            "net": "DATA",
+            "side": "top",
+            "from": [
+              4,
+              6
+            ],
+            "to": [
+              16,
+              6
+            ],
+            "width": 0.25
+          }
+        ]
+      }
+    ]
+  },
+  "tie": [
+    {
+      "id": "equal-detour",
+      "edits": [
+        {
+          "op": "track",
+          "id": "equal-detour-1",
+          "net": "DATA",
+          "side": "top",
+          "from": [
+            4,
+            6
+          ],
+          "to": [
+            4,
+            5
+          ],
+          "width": 0.25
+        },
+        {
+          "op": "track",
+          "id": "equal-detour-2",
+          "net": "DATA",
+          "side": "top",
+          "from": [
+            4,
+            5
+          ],
+          "to": [
+            16,
+            5
+          ],
+          "width": 0.25
+        },
+        {
+          "op": "track",
+          "id": "equal-detour-3",
+          "net": "DATA",
+          "side": "top",
+          "from": [
+            16,
+            5
+          ],
+          "to": [
+            16,
+            6
+          ],
+          "width": 0.25
+        }
+      ]
+    },
+    {
+      "id": "detour",
+      "edits": [
+        {
+          "op": "track",
+          "id": "detour-1",
+          "net": "DATA",
+          "side": "top",
+          "from": [
+            4,
+            6
+          ],
+          "to": [
+            4,
+            7
+          ],
+          "width": 0.25
+        },
+        {
+          "op": "track",
+          "id": "detour-2",
+          "net": "DATA",
+          "side": "top",
+          "from": [
+            4,
+            7
+          ],
+          "to": [
+            16,
+            7
+          ],
+          "width": 0.25
+        },
+        {
+          "op": "track",
+          "id": "detour-3",
+          "net": "DATA",
+          "side": "top",
+          "from": [
+            16,
+            7
+          ],
+          "to": [
+            16,
+            6
+          ],
+          "width": 0.25
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "ordered_ids": [
+      "straight",
+      "detour"
+    ],
+    "lengths_um": [
+      12000,
+      14000
+    ],
+    "via_count": 0
+  }
+}
