@@ -1004,6 +1004,7 @@ fn zone(
                 connection,
                 pad_overrides: BTreeMap::new(),
                 via_connection: None,
+                thermal_fallback: None,
                 thermal_gap,
                 spoke_width,
                 thermal_spokes: None,

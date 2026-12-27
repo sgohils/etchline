@@ -141,6 +141,36 @@ pub(crate) fn has_island_retention(board: &Board) -> bool {
         .any(|pour| pour.island_retention.is_some())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThermalFallbackDisposition {
+    AllowSolid,
+    LeaveUnresolved,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThermalFallbackPolicy {
+    minimum_spokes: u8,
+    pad_decisions: BTreeMap<String, ThermalFallbackDisposition>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ThermalFallbackDecision {
+    pad: String,
+    minimum_spokes: u8,
+    viable_spokes: usize,
+    outcome: &'static str,
+    failed_targets: Vec<ClippedThermalSpoke>,
+}
+
+pub(crate) fn has_thermal_fallback(board: &Board) -> bool {
+    board
+        .pours
+        .values()
+        .any(|pour| pour.thermal_fallback.is_some())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pour {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -168,6 +198,8 @@ pub struct Pour {
     pub pad_overrides: BTreeMap<String, Connection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via_connection: Option<Connection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thermal_fallback: Option<ThermalFallbackPolicy>,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
     #[serde(default = "default_spokes", skip_serializing_if = "Option::is_none")]
@@ -194,6 +226,7 @@ pub struct PourEdit {
     #[serde(default)]
     pad_overrides: BTreeMap<String, Connection>,
     via_connection: Option<Connection>,
+    thermal_fallback: Option<ThermalFallbackPolicy>,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
     thermal_spokes: Option<ThermalSpokes>,
@@ -280,10 +313,12 @@ impl PourEdit {
             via_connection: self
                 .via_connection
                 .filter(|&mode| mode != Connection::Solid),
+            thermal_fallback: self.thermal_fallback,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
             thermal_spokes: self.thermal_spokes,
         };
+        config.check_thermal_fallback(board)?;
         config.check_island_retention()?;
         config.dimensions(board)?;
         if let Some(id) = config.id.as_ref() {
@@ -342,7 +377,37 @@ impl Pour {
         Ok(())
     }
 
+    fn check_thermal_fallback(&self, board: &Board) -> Result<()> {
+        if let Some(policy) = &self.thermal_fallback {
+            if self.id.is_none()
+                || !(1..=8).contains(&policy.minimum_spokes)
+                || !(1..=64).contains(&policy.pad_decisions.len())
+            {
+                return Err("thermal fallback requires a named pour, 1 to 8 spokes and 1 to 64 scoped pad decisions".into());
+            }
+            let endpoints = board.resolved_net_endpoints(&self.net);
+            for pad in policy.pad_decisions.keys() {
+                board.pad(pad)?;
+                if !endpoints.contains(pad)
+                    || self
+                        .pad_overrides
+                        .get(pad)
+                        .copied()
+                        .unwrap_or(self.connection)
+                        != Connection::Thermal
+                {
+                    return Err(format!(
+                        "thermal fallback pad {pad} must use thermal relief on the pour net"
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
+        self.check_thermal_fallback(board)?;
         self.check_island_retention()?;
         if self
             .minimum_width_um
@@ -625,6 +690,8 @@ pub struct Fill {
     pub keepout_subtractions: Vec<KeepoutSubtraction>,
     pub removed_islands: Vec<Island>,
     pub connected_pads: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub thermal_fallback_decisions: Vec<ThermalFallbackDecision>,
     pub thermal_spokes: BTreeMap<String, usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thermal_spoke_geometry: Vec<ThermalSpoke>,
@@ -1012,6 +1079,8 @@ impl Fill {
         self.removed_islands.extend(other.removed_islands);
         self.thermal_spoke_geometry
             .extend(other.thermal_spoke_geometry);
+        self.thermal_fallback_decisions
+            .extend(other.thermal_fallback_decisions);
         self.clipped_thermal_spokes
             .extend(other.clipped_thermal_spokes);
         self.discarded_area_um2.pour_cutouts += other.discarded_area_um2.pour_cutouts;
@@ -1285,6 +1354,7 @@ fn thermals(
     area: Rect,
     hard: &[(Option<usize>, Obstacle)],
     reliefs: &[ThermalRelief],
+    fallback: Option<&ThermalFallbackPolicy>,
     report: &mut Fill,
 ) -> Vec<(usize, usize, Contour)> {
     let mut spokes = Vec::new();
@@ -1337,6 +1407,13 @@ fn thermals(
                 candidate_bounds.min[axis] < area.min[axis]
                     || candidate_bounds.max[axis] > area.max[axis]
             }) {
+                if fallback.is_some_and(|policy| policy.pad_decisions.contains_key(&item.id)) {
+                    report.clipped_thermal_spokes.push(ClippedThermalSpoke {
+                        pad: item.id.clone(),
+                        candidate_um: candidate,
+                        blockers: BTreeSet::from(["pour_boundary".to_owned()]),
+                    });
+                }
                 continue;
             }
             let clips: Vec<_> = hard
@@ -1687,7 +1764,7 @@ fn compute(
                 }),
         );
     }
-    let reliefs: Vec<_> = if let Some([gap, width]) = thermal {
+    let mut reliefs: Vec<_> = if let Some([gap, width]) = thermal {
         items
             .iter()
             .enumerate()
@@ -1730,13 +1807,60 @@ fn compute(
     } else {
         Vec::new()
     };
+    let mut spokes = thermals(
+        items,
+        area,
+        &hard,
+        &reliefs,
+        config.thermal_fallback.as_ref(),
+        report,
+    );
+    if let Some(policy) = &config.thermal_fallback {
+        let mut solid = BTreeSet::new();
+        let mut suppressed = BTreeSet::new();
+        for relief in &reliefs {
+            let pad = &items[relief.owner].id;
+            let Some(decision) = policy.pad_decisions.get(pad) else {
+                continue;
+            };
+            let viable_spokes = report.thermal_spokes[pad];
+            if viable_spokes >= usize::from(policy.minimum_spokes) {
+                continue;
+            }
+            suppressed.insert(relief.owner);
+            let outcome = match decision {
+                ThermalFallbackDisposition::AllowSolid => {
+                    solid.insert(relief.owner);
+                    "solid_fallback"
+                }
+                ThermalFallbackDisposition::LeaveUnresolved => "unresolved",
+            };
+            let failed_targets = report
+                .clipped_thermal_spokes
+                .iter()
+                .filter(|target| target.pad == *pad)
+                .cloned()
+                .collect();
+            report
+                .thermal_fallback_decisions
+                .push(ThermalFallbackDecision {
+                    pad: pad.clone(),
+                    minimum_spokes: policy.minimum_spokes,
+                    viable_spokes,
+                    outcome,
+                    failed_targets,
+                });
+            report.thermal_spokes.insert(pad.clone(), 0);
+        }
+        spokes.retain(|(owner, _, _)| !suppressed.contains(owner));
+        reliefs.retain(|relief| !solid.contains(&relief.owner));
+    }
     let hard_paths = || hard.iter().map(|(_, obstacle)| &obstacle.path);
     let base = boolean(
         domains.iter().flat_map(|shape| shape.iter()),
         hard_paths().chain(reliefs.iter().map(|relief| &relief.obstacle.path)),
         OverlayRule::Difference,
     );
-    let spokes = thermals(items, area, &hard, &reliefs, report);
     let mut shapes = if thermal.is_some() {
         boolean(
             base.iter()

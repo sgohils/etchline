@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
 const REGIONAL_CLEARANCE_QUANTIZATION_FORMAT: u32 = 299;
@@ -674,6 +675,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NET_CLEARANCE_OVERRIDE_FORMAT
             | REGIONAL_VIA_SPAN_FORMAT
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+            | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
             | DRC_CLEARANCE_WAIVER_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
@@ -707,7 +709,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 299] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 300] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1191,6 +1193,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 299] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            POUR_THERMAL_FALLBACK_FORMAT,
+            "pour_thermal_fallback",
+            crate::pour::has_thermal_fallback(board),
         ),
         (
             POUR_ISLAND_RETENTION_FORMAT,
@@ -9666,6 +9673,7 @@ impl Project {
                 | NET_CLEARANCE_OVERRIDE_FORMAT
                 | REGIONAL_VIA_SPAN_FORMAT
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+                | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
                 | DRC_CLEARANCE_WAIVER_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
@@ -10002,6 +10010,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < POUR_THERMAL_FALLBACK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| crate::pour::has_thermal_fallback(&entry.board))
+        {
+            return Err("pour thermal fallback requires Etchline project format 302".into());
+        }
         if project.format < POUR_ISLAND_RETENTION_FORMAT
             && project
                 .revisions

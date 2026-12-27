@@ -18929,3 +18929,63 @@ fn pour_thermal_fallback_fixture_round_trips_the_pad_and_the_nearby_pour_edge() 
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_edge_thermal_uses_solid_fallback_only_after_an_explicit_pad_disposition() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-fallback-native.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let first = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let before: Value =
+        serde_json::from_slice(&std::fs::read(first["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        before["fills"]["ground"]
+            .get("thermal_fallback_decisions")
+            .is_none()
+    );
+    assert_eq!(before["fills"]["ground"]["thermal_spokes"]["TP1.1"], 3);
+    let mut pour = edits.pop().unwrap();
+    pour["thermal_fallback"] = fixture["policy"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[pour]}))
+            .unwrap()["revision"],
+        2
+    );
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":2}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let fill = &report["fills"]["ground"];
+    assert_eq!(fill["connected_pads"], json!(["G1.1", "TP1.1"]));
+    assert_eq!(fill["thermal_spokes"]["TP1.1"], 0);
+    let decision = &fill["thermal_fallback_decisions"][0];
+    assert_eq!(decision["outcome"], "solid_fallback");
+    assert_eq!(decision["pad"], fixture["expected"]["pad"]);
+    assert_eq!(decision["viable_spokes"], 3);
+    assert_eq!(decision["minimum_spokes"], 4);
+    let failed = decision["failed_targets"].as_array().unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["blockers"], json!(["pour_boundary"]));
+    assert!(
+        failed[0]["candidate_um"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|pt| pt[0] == fixture["expected"]["candidate_exit_x_um"])
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
