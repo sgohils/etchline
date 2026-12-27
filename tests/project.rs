@@ -19030,3 +19030,50 @@ fn pour_thermal_fallback_inspection_names_the_authored_decision_and_failed_spoke
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_declined_solid_fallback_keeps_the_pad_unresolved_and_preserves_saved_bytes() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-fallback-original.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.last_mut().unwrap()["thermal_fallback"] = fixture["policy"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let original = std::fs::read(&path).unwrap();
+    let declined = workspace.join("thermal-fallback-declined.etch");
+    std::fs::write(&declined, &original).unwrap();
+    let variant = Engine::new(&declined, None);
+    let mut pour = edits.pop().unwrap();
+    pour["thermal_fallback"]["pad_decisions"]["TP1.1"] = json!("leave_unresolved");
+    assert_eq!(
+        variant
+            .call("apply", json!({"revision":1,"edits":[pour]}))
+            .unwrap()["revision"],
+        2
+    );
+    let updated = std::fs::read(&declined).unwrap();
+    let result = variant
+        .call("inspect", json!({"view":"pour","revision":2}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let decision = &report["thermal_fallback_review"]["ground"]["decisions"][0];
+    assert_eq!(decision["pad"], "TP1.1");
+    assert_eq!(decision["outcome"], "unresolved");
+    assert_eq!(
+        decision["failed_targets"][0]["blockers"],
+        json!(["pour_boundary"])
+    );
+    assert_eq!(report["fills"]["ground"]["connected_pads"], json!(["G1.1"]));
+    assert_eq!(std::fs::read(declined).unwrap(), updated);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
