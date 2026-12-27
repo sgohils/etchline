@@ -1,0 +1,16 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[25,16]},
+    {"op":"set_copper_layers","inner":["inner1","inner2"]},
+    {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+    {"op":"connect","net":"signal","pads":["J1.POS"]},
+    {"op":"rule_region","id":"broad-span","polygon":[[2,2],[20,2],[20,14],[2,14]],"precedence":10},
+    {"op":"rule_region","id":"adjacent-span","polygon":[[10,6],[17,6],[17,12],[10,12]],"precedence":20,"adjacent_vias_only":true},
+    {"op":"via","id":"legal","net":"signal","at":[6,8],"diameter":0.6,"drill":0.3,"span":{"from":"top","to":"inner2"}},
+    {"op":"via","id":"restricted","net":"signal","at":[12,8],"diameter":0.6,"drill":0.3,"span":{"from":"top","to":"inner2"}},
+    {"op":"via","id":"adjacent","net":"signal","at":[14,8],"diameter":0.6,"drill":0.3,"span":{"from":"inner1","to":"inner2"}}],
+  "zero_span":{"op":"via","id":"zero","net":"signal","at":[10,8],"diameter":0.6,"drill":0.3,"span":{"from":"inner1","to":"inner1"}},
+  "expected":{"legal":"legal","restricted":"restricted","adjacent":"adjacent","region":"adjacent-span",
+    "span":{"from":"top","to":"inner2"},"limits_steps":1,"span_layers":["top","inner1","inner2"],
+    "diameter_um":600,"drill_um":300,"restrained_at_um":[12000,8000]}
+}

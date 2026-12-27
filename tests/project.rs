@@ -14746,3 +14746,42 @@ fn drc_region_fragment_evidence_replays_exact_measurements_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(relocation).unwrap();
 }
+
+#[test]
+fn drc_native_regional_via_fixture_retains_spans_and_adjacent_layer_policy() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("native-regional-via-span.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let expected = &fixture["expected"];
+    for entry in ["legal", "restricted"] {
+        let via = &board["vias"][expected[entry].as_str().unwrap()];
+        assert_eq!(via["span"], expected["span"]);
+        assert_eq!(via["diameter"], expected["diameter_um"]);
+        assert_eq!(via["drill"], expected["drill_um"]);
+    }
+    assert_eq!(
+        board["vias"]["restricted"]["at"],
+        expected["restrained_at_um"]
+    );
+    assert_eq!(
+        board["rule_regions"]["adjacent-span"]["adjacent_vias_only"],
+        true
+    );
+    assert!(
+        board["rule_regions"]["broad-span"]
+            .get("adjacent_vias_only")
+            .is_none()
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const REGIONAL_VIA_SPAN_FORMAT: u32 = 298;
 const NET_CLEARANCE_OVERRIDE_FORMAT: u32 = 297;
 const MEASURED_CLEARANCE_DISPOSITION_FORMAT: u32 = 296;
 const ELECTRICAL_CONTRACT_FORMAT: u32 = 295;
@@ -668,6 +669,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | ELECTRICAL_CONTRACT_FORMAT
             | MEASURED_CLEARANCE_DISPOSITION_FORMAT
             | NET_CLEARANCE_OVERRIDE_FORMAT
+            | REGIONAL_VIA_SPAN_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
@@ -699,7 +701,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 295] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 296] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1183,6 +1185,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 295] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            REGIONAL_VIA_SPAN_FORMAT,
+            "regional_adjacent_vias",
+            board
+                .rule_regions
+                .values()
+                .any(|region| region.adjacent_vias_only),
         ),
         (
             NET_CLEARANCE_OVERRIDE_FORMAT,
@@ -9630,6 +9640,7 @@ impl Project {
                 | ELECTRICAL_CONTRACT_FORMAT
                 | MEASURED_CLEARANCE_DISPOSITION_FORMAT
                 | NET_CLEARANCE_OVERRIDE_FORMAT
+                | REGIONAL_VIA_SPAN_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
             let mut error = CallError::new(
@@ -9962,6 +9973,19 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < REGIONAL_VIA_SPAN_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .rule_regions
+                    .values()
+                    .any(|region| region.adjacent_vias_only)
+            })
+        {
+            return Err(
+                "regional adjacent-layer via policy requires Etchline project format 298".into(),
+            );
         }
         if project.format < NET_CLEARANCE_OVERRIDE_FORMAT
             && project

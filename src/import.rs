@@ -563,6 +563,7 @@ mod tests {
                 minimum_via_drill_um: None,
                 minimum_trace_width_um: None,
                 forbid_via_capture: false,
+                adjacent_vias_only: false,
                 precedence: 0,
                 clearance_um: Some(400),
             },

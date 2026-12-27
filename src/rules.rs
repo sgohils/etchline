@@ -25,6 +25,8 @@ pub struct RuleRegion {
     pub minimum_trace_width_um: Option<i32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forbid_via_capture: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adjacent_vias_only: bool,
     #[serde(default)]
     pub precedence: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,6 +85,8 @@ pub struct RegionEdit {
     #[serde(default)]
     forbid_via_capture: bool,
     #[serde(default)]
+    adjacent_vias_only: bool,
+    #[serde(default)]
     precedence: i32,
     clearance_mm: Option<f64>,
 }
@@ -103,6 +107,7 @@ impl RegionEdit {
             minimum_via_diameter_um: self.minimum_via_diameter_mm.map(size).transpose()?,
             minimum_via_drill_um: self.minimum_via_drill_mm.map(size).transpose()?,
             minimum_trace_width_um: self.minimum_trace_width_mm.map(size).transpose()?,
+            adjacent_vias_only: self.adjacent_vias_only,
             forbid_via_capture: self.forbid_via_capture,
             precedence: self.precedence,
             clearance_um: self.clearance_mm.map(size).transpose()?,
@@ -1499,6 +1504,7 @@ mod regional_tests {
                 minimum_via_drill_um: None,
                 minimum_trace_width_um: None,
                 forbid_via_capture: false,
+                adjacent_vias_only: false,
                 precedence: 10,
                 clearance_um: Some(400),
             },
@@ -1514,6 +1520,7 @@ mod regional_tests {
                 minimum_via_drill_um: None,
                 minimum_trace_width_um: None,
                 forbid_via_capture: false,
+                adjacent_vias_only: false,
                 precedence: 20,
                 clearance_um: Some(750),
             },
@@ -1566,6 +1573,7 @@ mod regional_tests {
                 minimum_via_drill_um: None,
                 minimum_trace_width_um: None,
                 forbid_via_capture: false,
+                adjacent_vias_only: false,
                 precedence: 0,
                 clearance_um: Some(800),
             },
