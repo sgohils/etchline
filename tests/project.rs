@@ -19554,3 +19554,62 @@ fn pour_incremental_refill_inspection_maps_each_decision_to_its_native_dependenc
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_incremental_refill_keeps_p1_reusable_when_the_new_keepout_only_touches_p3() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("incremental-pour-keepout.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["expand_p1"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let before = std::fs::read(&path).unwrap();
+    let variant_path = workspace.join("incremental-pour-p3-obstacle.etch");
+    std::fs::write(&variant_path, &before).unwrap();
+    let variant = Engine::new(&variant_path, None);
+    assert_eq!(
+        variant
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[fixture["p3_obstacle"]]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    let saved = std::fs::read(&variant_path).unwrap();
+    let report = |engine: &Engine, request| {
+        let result = engine.call("inspect", request).unwrap();
+        serde_json::from_slice::<Value>(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap()
+    };
+    let baseline = report(&engine, json!({"view":"pour","revision":2}));
+    let cached = report(&variant, json!({"view":"pour","revision":3,"against":2}));
+    let fresh = report(&variant, json!({"view":"pour","revision":3}));
+    assert_eq!(cached["fills"], fresh["fills"]);
+    assert_eq!(cached["fills"]["P1"], baseline["fills"]["P1"]);
+    assert_ne!(cached["fills"]["P3"], baseline["fills"]["P3"]);
+    let decisions = &cached["incremental_refill"];
+    assert_eq!(decisions["P1"]["reused"], true);
+    assert_eq!(decisions["P2"]["reused"], true);
+    assert_eq!(
+        decisions["P3"],
+        json!({"reused":false,"reason":"local_keepout_changed","source":"keepout/aux-cut"})
+    );
+    assert_eq!(std::fs::read(variant_path).unwrap(), saved);
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
