@@ -19674,3 +19674,53 @@ fn pour_incremental_refill_evidence_replays_actual_cached_fills_and_dependencies
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_gerber_parity_fixture_round_trips_the_exact_one_millimeter_native_region() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-gerber-parity-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let pour = &board.pours[expected["pour"].as_str().unwrap()];
+    assert_eq!(json!(pour.bounds), expected["bounds_um"]);
+    assert_eq!(
+        json!(etchline::fab::Frame::new(board.outline).origin),
+        expected["frame_origin_um"]
+    );
+    let reply = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    let region = &report["fills"]["parity-plane"]["regions"][0];
+    assert_eq!(region["id"], expected["region"]);
+    assert_eq!(region["contact_ids"], json!(["G1.1"]));
+    let contour = region["contours_um"][0].as_array().unwrap();
+    let xs = contour
+        .iter()
+        .map(|point| point[0].as_i64().unwrap())
+        .collect::<Vec<_>>();
+    let ys = contour
+        .iter()
+        .map(|point| point[1].as_i64().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        json!([
+            xs.iter().max().unwrap() - xs.iter().min().unwrap(),
+            ys.iter().max().unwrap() - ys.iter().min().unwrap()
+        ]),
+        expected["extent_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

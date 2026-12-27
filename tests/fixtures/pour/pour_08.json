@@ -1,0 +1,12 @@
+{
+  "initial":[
+    {"op":"outline","min":[2,3],"max":[12,10]},
+    {"op":"footprint","id":"parity-land","revision":1,"description":"Synthetic fill anchor","source":"Pour fixture",
+     "pads":{"1":{"at":[0,0],"diameter":0.40}}},
+    {"op":"place","id":"G1","part":"parity-land","library_revision":1,"at":[4.5,4.5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["G1.1"]},
+    {"op":"copper_pour","id":"parity-plane","net":"GND","layer":"top","min":[4,4],"max":[5,5],"connection":"solid"}],
+  "expected":{"pour":"parity-plane","region":"pour/parity-plane/region/1",
+    "bounds_um":{"min":[4000,4000],"max":[5000,5000]},"extent_um":[1000,1000],
+    "frame_origin_um":[2000,10000],"shift_um":[100,0]}
+}
