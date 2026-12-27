@@ -141,6 +141,8 @@ struct Selected {
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
     #[serde(default)]
+    pour_evidence: bool,
+    #[serde(default)]
     route_evidence: bool,
     route_via_candidates: Option<router::via_review::Request>,
     route_transcript: Option<String>,
@@ -1183,6 +1185,7 @@ impl Engine {
                 }
                 let replay_request = (input["layout_review_evidence"] == true
                     || input["rules_evidence"] == true
+                    || input["pour_evidence"] == true
                     || input["route_evidence"] == true)
                     .then(|| input.clone());
                 let Selected {
@@ -1215,6 +1218,7 @@ impl Engine {
                     opening_width_um,
                     ownership,
                     priority_swap,
+                    pour_evidence,
                     route_evidence,
                     route_via_candidates,
                     route_transcript,
@@ -1354,6 +1358,7 @@ impl Engine {
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
+                    || (pour_evidence && !matches!(view, Some(InspectView::Pour)))
                     || (route_evidence
                         && !matches!(
                             view,
@@ -1607,7 +1612,7 @@ impl Engine {
                         }
                         Some(InspectView::Pour) => {
                             let path = self.output_path(&format!("pour-r{revision}.json"))?;
-                            return crate::pour::report(
+                            let mut result = crate::pour::report(
                                 board,
                                 revision,
                                 &path,
@@ -1617,7 +1622,17 @@ impl Engine {
                                     ownership,
                                     priority_swap,
                                 },
-                            );
+                            )?;
+                            if let Some(request) = replay_request {
+                                result["pour_evidence"] = self.publish_review_evidence(
+                                    "pour-review",
+                                    project,
+                                    revision,
+                                    request,
+                                    std::fs::read_to_string(&path)?,
+                                )?;
+                            }
+                            return Ok(result);
                         }
                         Some(InspectView::RouteViaCandidates) => {
                             let query = route_via_candidates
@@ -3474,6 +3489,7 @@ impl Engine {
             .as_object_mut()
             .ok_or("review request must be an object")?;
         fields.remove("layout_review_evidence");
+        fields.remove("pour_evidence");
         fields.remove("route_evidence");
         fields.remove("rules_evidence");
         let against = fields.get("against").and_then(Value::as_u64);

@@ -2657,6 +2657,7 @@ fn build_full_tools() -> Value {
             "pin_remap_preview":object(json!({"reference":name,"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"pad_remap":{"type":"object","minProperties":1,"additionalProperties":name}}), &["reference","candidate_revision","pad_remap"]),
             "footprint_drawing":object(json!({"part":name,"revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","revision"]),
             "trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "pour_evidence":{"type":"boolean","description":"Export the resolved pour report with a portable native snapshot and replay request."},
             "route_evidence":boolean,
             "route_via_candidates":object(json!({"net":net_name,"at":point,
                 "candidates":{"type":"array","minItems":1,"maxItems":32,"items":object(json!({"from":name,"to":name}), &["from","to"])}
