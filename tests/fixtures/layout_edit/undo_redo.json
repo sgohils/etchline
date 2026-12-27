@@ -1,0 +1,5 @@
+{
+  "command":{"op":"move_component","id":"A","at":{"unit":"mil","offset":[100,200]},"rotation":{"degrees":90},"side":"top"},
+  "fresh":{"op":"move_component","id":"A","at":[6.54,10.08],"rotation":90,"side":"top"},
+  "states":{"original":[4000,5000],"transformed":[6540,10080]}
+}

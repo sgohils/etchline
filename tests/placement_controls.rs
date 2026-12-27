@@ -3457,3 +3457,66 @@ fn measured_apply_rejects_preview_fingerprint_after_intervening_revision_atomica
     assert_eq!(demo.bytes(), preserved);
     assert_eq!(after_rejection.board(2).unwrap(), &expected_board);
 }
+
+#[test]
+fn measured_transformation_undo_and_checkpoint_redo_match_fresh_geometry() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/undo_redo.json")).unwrap();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let demo = Demo::new("measured-replay", None);
+    let mut session = demo.connect();
+    let fresh = Demo::new("measured-fresh-replay", None);
+    let mut fresh_session = fresh.connect();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut fresh_session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, json!([fixture["command"]]))["revision"],
+        2
+    );
+    assert_eq!(
+        apply(&mut fresh_session, 1, json!([fixture["fresh"]]))["revision"],
+        2
+    );
+    assert_eq!(
+        session
+            .tool(
+                "tx",
+                json!({"action":"checkpoint","revision":2,"name":"transformed"})
+            )
+            .0["revision"],
+        2
+    );
+    assert_eq!(
+        session.tool("tx", json!({"action":"undo","revision":2})).0["revision"],
+        3
+    );
+    let redo = session
+        .tool(
+            "tx",
+            json!({"action":"restore","revision":3,"name":"transformed"}),
+        )
+        .0;
+    assert_eq!(redo["checkpoint_revision"], 2);
+    assert_eq!(redo["revision"], 4);
+    let project = demo.read();
+    let reference = fresh.read();
+    for (saved, replay, state) in [
+        (1, 1, "original"),
+        (2, 2, "transformed"),
+        (3, 1, "original"),
+        (4, 2, "transformed"),
+    ] {
+        let board = project.board(saved).unwrap();
+        assert_eq!(board, reference.board(replay).unwrap());
+        assert_eq!(json!(board.components["A"].at), fixture["states"][state]);
+    }
+    session.close();
+    fresh_session.close();
+}
