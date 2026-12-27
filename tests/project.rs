@@ -16037,3 +16037,38 @@ fn drc_batch_gate_replays_the_same_blocker_advisories_and_exit_after_relocation(
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_shove_budget_fixture_retains_the_track_dimensions_and_clearance() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("router-shove-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let moving = &board.tracks[expected["moving"].as_str().unwrap()];
+    let obstacle = &board.tracks[expected["obstacle"].as_str().unwrap()];
+    assert_eq!(json!(moving.width), expected["width_um"]);
+    assert_eq!(json!(obstacle.width), expected["width_um"]);
+    assert_eq!(json!(obstacle.a[0]), expected["obstacle_before_um"]);
+    assert_eq!(moving.layer, obstacle.layer);
+    let gap = board.copper_clearance(Some(&moving.net), Some(&obstacle.net));
+    assert_eq!(gap, expected["clearance_um"].as_f64().unwrap());
+    let displacement = expected["target_um"].as_i64().unwrap()
+        + i64::from((moving.width + obstacle.width) / 2)
+        + gap as i64
+        - i64::from(obstacle.a[0]);
+    assert_eq!(json!(displacement), expected["displacement_um"]);
+    assert!(displacement <= expected["budget_um"].as_i64().unwrap());
+    std::fs::remove_dir_all(workspace).unwrap();
+}

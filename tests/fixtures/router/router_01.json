@@ -1,0 +1,14 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,16]},
+    {"op":"footprint","id":"shove-pad","revision":1,"description":"Synthetic shove net pad","source":"Router fixture","pads":{"1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"A","part":"shove-pad","library_revision":1,"at":[2,2],"rotation":0,"side":"top"},
+    {"op":"place","id":"B","part":"shove-pad","library_revision":1,"at":[3,2],"rotation":0,"side":"top"},
+    {"op":"connect","net":"moving","pads":["A.1"]},
+    {"op":"connect","net":"obstacle","pads":["B.1"]},
+    {"op":"track","id":"moving","net":"moving","side":"top","from":[4.7,4],"to":[4.7,6],"width":0.25},
+    {"op":"track","id":"obstacle","net":"obstacle","side":"top","from":[5.1,4],"to":[5.1,6],"width":0.25}],
+  "request":{"track":"moving","axis":"x","coordinate_mm":5.0,"displacement_budget_mm":0.40},
+  "expected":{"moving":"moving","obstacle":"obstacle","target_um":5000,"obstacle_before_um":5100,
+    "obstacle_after_um":5400,"displacement_um":300,"budget_um":400,"width_um":250,"clearance_um":150}
+}
