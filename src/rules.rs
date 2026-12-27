@@ -426,7 +426,17 @@ pub struct RegionalViaConstraint {
     pub drill_ok: bool,
     pub tied_regions: Vec<String>,
     pub capture_ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub span_policy: Option<RegionalSpanReview>,
     pub capture_region: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RegionalSpanReview {
+    pub actual_steps: usize,
+    pub maximum_steps: usize,
+    pub region_ids: Vec<String>,
+    pub passed: bool,
 }
 
 pub(crate) fn region_intersects_via_capture(region: &RuleRegion, via: &crate::model::Via) -> bool {
@@ -590,7 +600,15 @@ pub fn regional_via_constraint(board: &Board, id: &str) -> Result<RegionalViaCon
         capture_regions.retain(|(_, region)| region.precedence == precedence);
     }
     let capture_region = (capture_regions.len() == 1).then(|| capture_regions[0].0.clone());
+    let policy = adjacent_via_policy(board, via)?;
+    let span_policy = (!policy.regions.is_empty()).then_some(RegionalSpanReview {
+        actual_steps: policy.steps,
+        maximum_steps: 1,
+        region_ids: policy.regions,
+        passed: policy.steps <= 1,
+    });
     Ok(RegionalViaConstraint {
+        span_policy,
         via_id: id.into(),
         span_layers,
         selected_region,

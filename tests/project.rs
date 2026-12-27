@@ -14813,3 +14813,40 @@ fn drc_regional_via_span_flags_only_the_nonadjacent_via_inside_the_overlap() {
     assert_eq!(findings[0]["net"], "signal");
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_via_span_inspection_explains_layers_limit_and_regional_source() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("regional-via-span-explanation.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let via = |id: &str| {
+        let reply = engine
+            .call(
+                "inspect",
+                json!({"view":"rules","revision":1,"rule_via":id}),
+            )
+            .unwrap();
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        report["regional_via_constraint"].clone()
+    };
+    let expected = &fixture["expected"];
+    let restricted = via("restricted");
+    assert_eq!(restricted["via_id"], expected["restricted"]);
+    assert_eq!(restricted["span_layers"], expected["span_layers"]);
+    assert_eq!(
+        restricted["span_policy"],
+        json!({"actual_steps":2,"maximum_steps":expected["limits_steps"],"region_ids":[expected["region"]],"passed":false})
+    );
+    assert!(via("legal").get("span_policy").is_none());
+    assert_eq!(via("adjacent")["span_policy"]["passed"], true);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
