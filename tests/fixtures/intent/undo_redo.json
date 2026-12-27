@@ -1,0 +1,94 @@
+{
+  "initial": [
+    {
+      "op": "define_sheet_template",
+      "id": "regulator",
+      "name": "Regulator",
+      "ports": [
+        {
+          "name": "out",
+          "net": "vout",
+          "direction": "output"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_symbols",
+      "id": "regulator",
+      "symbols": [
+        {
+          "local_ref": "J1",
+          "part": "POWER-2",
+          "library_revision": 1
+        },
+        {
+          "local_ref": "J2",
+          "part": "POWER-2",
+          "library_revision": 1
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_pins",
+      "id": "regulator",
+      "connections": [
+        {
+          "pin": "J1.POS",
+          "net": "vout"
+        },
+        {
+          "pin": "J2.POS",
+          "net": "vout"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "output-contract",
+      "template": "regulator"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "output-contract",
+      "ports": [
+        {
+          "port": "out",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "op": "set_electrical_contract_membership",
+      "id": "output-contract",
+      "port": "out",
+      "membership": {
+        "allow": [
+          "J1.POS"
+        ],
+        "forbid": [
+          "J2.POS"
+        ]
+      }
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/U1",
+      "template": "regulator"
+    }
+  ],
+  "edit": [
+    {
+      "op": "set_electrical_contract_membership",
+      "id": "output-contract",
+      "port": "out",
+      "membership": {
+        "allow": [
+          "J2.POS"
+        ],
+        "forbid": [
+          "J1.POS"
+        ]
+      }
+    }
+  ]
+}

@@ -5313,6 +5313,71 @@ fn identical_local_contract_pins_are_isolated_between_template_instances() {
 }
 
 #[test]
+fn electrical_contract_undo_and_checkpoint_redo_match_fresh_evaluations() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/undo_redo.json")).unwrap();
+    let run = Run::new("intent-undo-redo", false);
+    let path = run.root.join("history.etch");
+    let engine = Engine::new(&path, None);
+    apply(&engine, 0, fixture["initial"].clone());
+    let initial = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+
+    apply(&engine, 1, fixture["edit"].clone());
+    let edited = with_project(&path, false, |project| {
+        project.electrical_contracts_report(2)
+    })
+    .unwrap();
+    engine
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":2,"name":"intent-edited"}),
+        )
+        .unwrap();
+
+    engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    let undone = with_project(&path, false, |project| {
+        project.electrical_contracts_report(3)
+    })
+    .unwrap();
+    assert_eq!(undone["contracts"], initial["contracts"]);
+
+    engine
+        .call(
+            "tx",
+            json!({"action":"restore","revision":3,"name":"intent-edited"}),
+        )
+        .unwrap();
+    let redone = with_project(&path, false, |project| {
+        project.electrical_contracts_report(4)
+    })
+    .unwrap();
+    assert_eq!(redone["contracts"], edited["contracts"]);
+
+    // Evaluate each state again from fixture edits in a separate project so the
+    // equality above also checks history restoration against fresh reports.
+    let fresh_run = Run::new("intent-undo-redo-fresh", false);
+    let fresh_path = fresh_run.root.join("fresh.etch");
+    let fresh_engine = Engine::new(&fresh_path, None);
+    apply(&fresh_engine, 0, fixture["initial"].clone());
+    let fresh_initial = with_project(&fresh_path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    assert_eq!(undone["contracts"], fresh_initial["contracts"]);
+    apply(&fresh_engine, 1, fixture["edit"].clone());
+    let fresh_edited = with_project(&fresh_path, false, |project| {
+        project.electrical_contracts_report(2)
+    })
+    .unwrap();
+    assert_eq!(redone["contracts"], fresh_edited["contracts"]);
+}
+
+#[test]
 fn electrical_contract_reports_only_the_forbidden_qualified_member() {
     let run = Run::new("intent-membership", false);
     let path = run.root.join("board.etch");
