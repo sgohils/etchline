@@ -2550,6 +2550,10 @@ fn build_full_tools() -> Value {
             "tracks":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name},
             "new_id":name,"radius_mm":dimension
         }), &["tracks","new_id","radius_mm"]),
+        edit("connector_escape",json!({"net":net_name,"corridor":name,"start_pad":text,"neighbor_pad":text,
+            "trace_ids":{"type":"array","items":name,"minItems":2,"maxItems":2,"uniqueItems":true},
+            "points":{"type":"array","items":point,"minItems":3,"maxItems":3},"width_mm":dimension}),
+            &["net","corridor","start_pad","neighbor_pad","trace_ids","points","width_mm"]),
         edit("shove_track",json!({"track":name,"axis":{"enum":["x","y"]},
             "coordinate_mm":{"type":"number"},"displacement_budget_mm":dimension}),
             &["track","axis","coordinate_mm","displacement_budget_mm"]),

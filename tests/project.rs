@@ -16524,3 +16524,63 @@ fn router_connector_escape_fixture_preserves_source_pad_and_corridor_dimensions(
     assert!(board.tracks.is_empty());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_connector_escape_applies_two_segments_and_preserves_neighbor_clearance() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("connector-escape-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let mut request = fixture["request"].clone();
+    request["op"] = json!("connector_escape");
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[request],"dry_run":true}),
+        )
+        .unwrap();
+    assert_eq!(
+        preview["copper"]["tracks"]["added"],
+        json!(["track/escape-a", "track/escape-b"])
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[request],"fingerprint":preview["fingerprint"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(2).unwrap();
+    let [first, second] = [&board.tracks["escape-a"], &board.tracks["escape-b"]];
+    assert_eq!(
+        json!([first.a, first.b, second.b]),
+        fixture["expected"]["point_um"]
+    );
+    assert_eq!(first.b, second.a);
+    for track in [first, second] {
+        assert_eq!(json!(track.width), fixture["expected"]["width_um"]);
+    }
+    assert_eq!(
+        board.pad("J1.P2").unwrap(),
+        project.board(1).unwrap().pad("J1.P2").unwrap()
+    );
+    let neighbor = board.pad("J1.P2").unwrap();
+    let gap =
+        f64::from(neighbor.a[1] - first.a[1]) - f64::from(first.width + neighbor.diameter) / 2.0;
+    assert_eq!(gap, fixture["expected"]["gap_um"].as_f64().unwrap());
+    std::fs::remove_dir_all(workspace).unwrap();
+}

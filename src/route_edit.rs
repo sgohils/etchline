@@ -3,6 +3,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(crate) mod escape;
 pub(crate) mod shove;
 
 #[derive(Debug, Deserialize)]
