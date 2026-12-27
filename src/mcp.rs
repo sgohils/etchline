@@ -2550,6 +2550,9 @@ fn build_full_tools() -> Value {
             "tracks":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name},
             "new_id":name,"radius_mm":dimension
         }), &["tracks","new_id","radius_mm"]),
+        edit("shove_track",json!({"track":name,"axis":{"enum":["x","y"]},
+            "coordinate_mm":{"type":"number"},"displacement_budget_mm":dimension}),
+            &["track","axis","coordinate_mm","displacement_budget_mm"]),
         edit("slide_track",json!({"track":name,"offset_mm":{"type":"number"}}), &["track","offset_mm"]),
         edit("taper_track",json!({"track":name,"end_width_mm":dimension}), &["track","end_width_mm"]),
         edit("lock_track_chain",json!({"track":name,"at":point}), &["track","at"]),

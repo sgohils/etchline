@@ -16072,3 +16072,58 @@ fn router_shove_budget_fixture_retains_the_track_dimensions_and_clearance() {
     assert!(displacement <= expected["budget_um"].as_i64().unwrap());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_native_shove_moves_one_unlocked_track_within_the_budget() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("router-native-shove.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let mut request = fixture["request"].clone();
+    request["op"] = json!("shove_track");
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":1,"dry_run":true,"edits":[request]}),
+        )
+        .unwrap();
+    assert_eq!(preview["candidate_revision"], 2);
+    assert_eq!(
+        preview["copper"]["tracks"]["modified"],
+        json!(["track/moving", "track/obstacle"])
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[request],"fingerprint":preview["fingerprint"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(2).unwrap();
+    assert_eq!(
+        json!(board.tracks["moving"].a[0]),
+        fixture["expected"]["target_um"]
+    );
+    assert_eq!(
+        json!(board.tracks["obstacle"].a[0]),
+        fixture["expected"]["obstacle_after_um"]
+    );
+    let displacement =
+        board.tracks["obstacle"].a[0] - project.board(1).unwrap().tracks["obstacle"].a[0];
+    assert_eq!(json!(displacement), fixture["expected"]["displacement_um"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
