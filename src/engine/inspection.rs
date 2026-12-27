@@ -343,25 +343,14 @@ impl Engine {
             let board = project.board(revision)?;
             let view = request.view.as_str();
             if view == "drc_findings" {
-                use sha2::{Digest, Sha256};
                 let findings = crate::geometry::check(board);
-                let mut identities = findings
-                    .iter()
-                    .map(|finding| {
-                        let bytes = serde_json::to_vec(finding)?;
-                        Ok((format!("{:x}", Sha256::digest(&bytes)), finding))
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                identities.sort_by(|a, b| a.0.cmp(&b.0));
+                let identities = crate::geometry::identify_findings(&findings)?;
                 let window = request.page.window(view, revision, identities.len())?;
                 let rows = identities[window.start..window.end]
                     .iter()
-                    .enumerate()
-                    .map(|(index, (digest, finding))| {
+                    .map(|(id, finding)| {
                         let mut row = serde_json::to_value(finding)?;
-                        let first = identities.partition_point(|(other, _)| other < digest);
-                        let occurrence = window.start + index - first;
-                        row["finding_id"] = json!(format!("{digest}/{occurrence:08}"));
+                        row["finding_id"] = json!(id);
                         Ok(row)
                     })
                     .collect::<Result<Vec<_>>>()?;

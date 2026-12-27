@@ -55,7 +55,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --verify | --warn-findings | --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
+    inspect PROJECT --verify [--profile PROFILE.json] | --warn-findings | --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --electrical-contract-evidence\n\
@@ -293,6 +293,7 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
             ..,
         ]
         | ["export", _, "--panel", _, ..] => Some(3),
+        ["inspect", _, "--verify", "--profile", _] => Some(4),
         ["apply", _, _, "--auto-place-options", _, ..] => Some(4),
         ["apply", _, _, "--auto-place", ..] => None,
         ["apply", _, _, _, ..] => Some(3),
@@ -585,7 +586,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
     if json_errors
         && (matches!(
             args,
-            ["inspect", _] | ["inspect", _, "--verify" | "--warn-findings"]
+            ["inspect", _]
+                | ["inspect", _, "--verify" | "--warn-findings"]
+                | ["inspect", _, "--verify", "--profile", _]
         ) || matches!(args, ["inspect", _, revision, ..] if revision.parse::<u64>().is_ok()))
     {
         let path = std::path::Path::new(&native[1]);
@@ -600,13 +603,23 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .into());
         }
     }
-    if let ["inspect", _, mode @ ("--verify" | "--warn-findings")] = args {
+    let verification = match args {
+        ["inspect", _, mode @ ("--verify" | "--warn-findings")] => Some((*mode, None)),
+        ["inspect", _, "--verify", "--profile", _] => Some(("--verify", Some(&native[4]))),
+        _ => None,
+    };
+    if let Some((mode, profile)) = verification {
         let engine = Engine::new(&native[1], artifact_directory.or(descriptor_artifacts))
             .with_catalogs(catalogs)?;
-        let report = engine.call("inspect", json!({"view":"board"}))?;
+        let request = if let Some(profile) = profile {
+            json!({"view":"rules","drc_gate":read_input_json(profile)?})
+        } else {
+            json!({"view":"board"})
+        };
+        let report = engine.call("inspect", request)?;
         writeln!(output, "{report}")?;
         if report["ok"] != true {
-            if *mode == "--warn-findings" {
+            if mode == "--warn-findings" {
                 let warning = CallError::new(
                     "verification_warning",
                     "Inspection found design rule issues.",

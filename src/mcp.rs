@@ -2654,6 +2654,10 @@ fn build_full_tools() -> Value {
                 "description":"With the pour view, preview connected regions smaller than this area in square micrometers."},
             "rule_point":{"type":"array","prefixItems":[{"type":"number"},{"type":"number"}],
                 "minItems":2,"maxItems":2,"description":"With the rules view, resolve regional clearance at this board point in millimeters."},
+            "drc_gate":object(json!({
+                "advisory_codes":{"type":"array","items":name,"uniqueItems":true},
+                "excluded_codes":{"type":"array","items":name,"uniqueItems":true}
+            }), &[]),
             "drc_dependencies":object(json!({"component":name,"zone":name,"edge_pad":text}), &["component","zone","edge_pad"]),
             "clearance_witness":object(json!({"first":text,"second":text,"layer":name}), &["first","second","layer"]),
             "rule_layer":name,"rule_class":name,"rule_net":net_name,"rule_trace":name,"rule_via":name,

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub(crate) mod dependencies;
+pub(crate) mod gate;
 pub(crate) mod waivers;
 
 pub const DEFAULT: &str = "default";
@@ -1466,6 +1467,7 @@ impl ClearanceWitnessRequest {
 }
 
 pub(crate) struct Probe<'a> {
+    pub gate: Option<gate::Profile>,
     pub dependencies: Option<dependencies::Request>,
     pub witness: Option<ClearanceWitnessRequest>,
     pub point: Option<crate::model::Point>,
@@ -1558,6 +1560,10 @@ pub(crate) fn report(
     let (waived, active): (Vec<_>, Vec<_>) = findings
         .into_iter()
         .partition(|issue| board.drc_waivers.applies(board, issue));
+    let gate = probe
+        .gate
+        .map(|profile| profile.evaluate(&active))
+        .transpose()?;
     let issues: Vec<Value> = active
         .into_iter()
         .filter(|issue| {
@@ -1593,6 +1599,9 @@ pub(crate) fn report(
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
         "regional_clearance_violations":regional_clearance_violations(board),
         "trace_profile_measurements":trace_profile_measurements(board)});
+    if let Some(report) = &gate {
+        value["drc_gate"] = report.clone();
+    }
     if let Some(report) = dependencies {
         value["drc_dependencies"] = report;
     }
@@ -1705,6 +1714,11 @@ pub(crate) fn report(
     let mut summary = json!({"revision":revision,"nets":nets.len(),"issue_count":issues.len(),"report":crate::native_path::encode(path)});
     if !board.differential_pairs.is_empty() {
         summary["differential_pairs"] = json!(board.differential_pairs.len());
+    }
+    if let Some(report) = gate {
+        summary["ok"] = report["ok"].clone();
+        summary["blocking_count"] = report["blocking_count"].clone();
+        summary["advisory_count"] = report["advisory_count"].clone();
     }
     Ok((summary, value))
 }

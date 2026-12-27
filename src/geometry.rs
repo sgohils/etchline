@@ -772,6 +772,26 @@ pub struct Issue {
     pub limit_um: Option<i64>,
 }
 
+pub(crate) fn identify_findings(issues: &[Issue]) -> crate::model::Result<Vec<(String, &Issue)>> {
+    use sha2::{Digest, Sha256};
+    let mut identities = issues
+        .iter()
+        .map(|issue| {
+            let bytes = serde_json::to_vec(issue)?;
+            Ok((format!("{:x}", Sha256::digest(bytes)), issue))
+        })
+        .collect::<crate::model::Result<Vec<_>>>()?;
+    identities.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(identities
+        .iter()
+        .enumerate()
+        .map(|(index, (digest, issue))| {
+            let first = identities.partition_point(|(other, _)| other < digest);
+            (format!("{digest}/{:08}", index - first), *issue)
+        })
+        .collect())
+}
+
 pub fn check(board: &Board) -> Vec<Issue> {
     let items = items(board);
     let fills = crate::pour::FillSnapshot::evaluate(board, &items);

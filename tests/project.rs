@@ -15854,3 +15854,55 @@ fn drc_batch_gate_fixture_keeps_the_three_native_findings_and_dimensions() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn drc_cli_gate(
+    path: &std::path::Path,
+    profile: &serde_json::Value,
+) -> (std::process::Output, serde_json::Value) {
+    let profile_path = path.with_file_name("review profile.json");
+    std::fs::write(&profile_path, serde_json::to_vec(profile).unwrap()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args(["--json-errors", "inspect"])
+        .arg(path)
+        .args(["--verify", "--profile"])
+        .arg(profile_path)
+        .output()
+        .unwrap();
+    let summary: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)));
+    let review =
+        serde_json::from_slice(&std::fs::read(summary["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    (output, review)
+}
+
+#[test]
+fn drc_batch_gate_uses_blocking_exit_status_and_three_ordered_finding_ids() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-batch-gate.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let (output, review) = drc_cli_gate(&path, &fixture["profile"]);
+    assert_eq!(output.status.code(), Some(2));
+    let gate = &review["drc_gate"];
+    assert_eq!(gate["ok"], false);
+    assert_eq!(gate["blocking_count"], 1);
+    assert_eq!(gate["advisory_count"], 2);
+    let findings = gate["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 3);
+    let ids = findings
+        .iter()
+        .map(|row| row["finding_id"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["code"], "verification_rule_failure");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
