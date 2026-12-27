@@ -18000,3 +18000,48 @@ fn pour_thermal_contact_measurement_names_four_retained_spokes_at_the_clearance_
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_thermal_review_indexes_actual_contact_ids_by_native_pour_pad_and_dimensions() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-contact-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["pours_um"]["ground"]["net"], "GND");
+    let contacts = report["thermal_contact_review"]["ground"]["TP1.1"]
+        .as_array()
+        .unwrap();
+    let native = report["fills"]["ground"]["thermal_spoke_geometry"]
+        .as_array()
+        .unwrap();
+    assert_eq!(contacts.len(), 4);
+    for (contact, spoke) in contacts.iter().zip(native) {
+        assert_eq!(contact, &spoke["round_contact"]);
+        assert_eq!(contact["pad_center_um"], fixture["expected"]["center_um"]);
+        assert_eq!(
+            contact["clearance_gap_um"],
+            report["pours_um"]["ground"]["thermal_gap"]
+        );
+        assert_eq!(
+            contact["spoke_width_um"],
+            report["pours_um"]["ground"]["spoke_width"]
+        );
+    }
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

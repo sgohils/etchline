@@ -2110,6 +2110,22 @@ pub(crate) fn report(
         if !named_fills.is_empty() {
             result["fills"] = json!(named_fills);
         }
+        let mut thermal_review = BTreeMap::<&str, BTreeMap<&str, Vec<&RoundThermalContact>>>::new();
+        for (id, fill) in &named_fills {
+            for spoke in &fill.thermal_spoke_geometry {
+                if let Some(contact) = &spoke.round_contact {
+                    thermal_review
+                        .entry(id)
+                        .or_default()
+                        .entry(&spoke.pad)
+                        .or_default()
+                        .push(contact);
+                }
+            }
+        }
+        if !thermal_review.is_empty() {
+            result["thermal_contact_review"] = json!(thermal_review);
+        }
         if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
             result["contact_paths"] = json!(region_contact_paths(&items, fill));
         }
