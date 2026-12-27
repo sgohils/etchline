@@ -14279,3 +14279,56 @@ fn export_plan_roles_and_names_are_stable_after_independent_placement_reordering
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn drc_class_clearance_fixture_retains_authored_inputs_and_object_ids() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("class-clearance.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let board = project.board(1).unwrap();
+    let source = &fixture["source"];
+    let net = source["net"].as_str().unwrap();
+    let class = source["class"].as_str().unwrap();
+    assert_eq!(board.class_name(net), class);
+    assert_eq!(
+        json!(board.net_classes[class].clearance),
+        source["class_clearance_um"]
+    );
+    assert_eq!(
+        json!(board.net_clearance_overrides[net]),
+        source["clearance_um"]
+    );
+    assert_eq!(board.tracks["usb"].net, net);
+    assert_eq!(json!(board.tracks["usb"].width), source["width_um"]);
+    assert_eq!(
+        json!(board.tracks["neighbor"].a[1] - board.tracks["usb"].a[1] - board.tracks["usb"].width),
+        source["gap_um"]
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["clear"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let cleared: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(
+        !cleared
+            .board(2)
+            .unwrap()
+            .net_clearance_overrides
+            .contains_key(net)
+    );
+    assert_eq!(cleared.board(2).unwrap().class_name(net), class);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

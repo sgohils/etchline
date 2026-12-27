@@ -2570,6 +2570,7 @@ pub(crate) fn project_templates(board: &mut Board) -> Result<()> {
         projected.pads = pads;
         if let Some(class) = classes.get(&net) {
             if class == crate::rules::DEFAULT {
+                candidate.net_clearance_overrides.remove(&projected.name);
                 candidate.net_assignments.remove(&projected.name);
             } else {
                 candidate

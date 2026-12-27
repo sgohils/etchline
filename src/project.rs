@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const NET_CLEARANCE_OVERRIDE_FORMAT: u32 = 297;
 const MEASURED_CLEARANCE_DISPOSITION_FORMAT: u32 = 296;
 const ELECTRICAL_CONTRACT_FORMAT: u32 = 295;
 const QUALIFICATION_FACTORY_FORMAT: u32 = 294;
@@ -666,6 +667,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | QUALIFICATION_SOLVER_FORMAT
             | ELECTRICAL_CONTRACT_FORMAT
             | MEASURED_CLEARANCE_DISPOSITION_FORMAT
+            | NET_CLEARANCE_OVERRIDE_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
@@ -697,7 +699,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 294] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 295] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1181,6 +1183,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 294] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            NET_CLEARANCE_OVERRIDE_FORMAT,
+            "net_clearance_overrides",
+            !board.net_clearance_overrides.is_empty(),
         ),
         (
             MEASURED_CLEARANCE_DISPOSITION_FORMAT,
@@ -9622,6 +9629,7 @@ impl Project {
                 | QUALIFICATION_SOLVER_FORMAT
                 | ELECTRICAL_CONTRACT_FORMAT
                 | MEASURED_CLEARANCE_DISPOSITION_FORMAT
+                | NET_CLEARANCE_OVERRIDE_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
             let mut error = CallError::new(
@@ -9954,6 +9962,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < NET_CLEARANCE_OVERRIDE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.net_clearance_overrides.is_empty())
+        {
+            return Err("per-net clearance overrides require Etchline project format 297".into());
         }
         if project.format < MEASURED_CLEARANCE_DISPOSITION_FORMAT
             && project
@@ -12185,6 +12201,10 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         if !board.assembly_datums.contains_key(&approach.datum) {
             return Err(format!("unknown saved cable approach datum {}", approach.datum).into());
         }
+    }
+    for (net, clearance) in &board.net_clearance_overrides {
+        board.require_net(net)?;
+        crate::rules::validate_net_clearance(*clearance)?;
     }
     for (name, region) in &board.rule_regions {
         crate::model::id(name)?;

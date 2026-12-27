@@ -1152,6 +1152,22 @@ impl Board {
         }
     }
 
+    pub(crate) fn set_net_clearance(
+        &mut self,
+        net: String,
+        clearance_mm: Option<f64>,
+    ) -> Result<()> {
+        self.require_net(&net)?;
+        if let Some(mm) = clearance_mm {
+            let clearance = size(mm)?;
+            validate_net_clearance(clearance)?;
+            self.net_clearance_overrides.insert(net, clearance);
+        } else {
+            self.net_clearance_overrides.remove(&net);
+        }
+        Ok(())
+    }
+
     pub(crate) fn assign_class(&mut self, net: String, class: String) -> Result<()> {
         self.require_net(&net)?;
         if class == DEFAULT {
@@ -1163,6 +1179,14 @@ impl Board {
             self.net_assignments.insert(net, class);
         }
         Ok(())
+    }
+}
+
+pub(crate) fn validate_net_clearance(clearance: i32) -> Result<()> {
+    if (CLEARANCE as i32..=crate::model::LIMIT).contains(&clearance) {
+        Ok(())
+    } else {
+        Err("net clearance must meet the board minimum and native geometry range".into())
     }
 }
 

@@ -1,0 +1,17 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+    {"op":"place","id":"J2","part":"POWER-2","library_revision":1,"at":[3,11],"rotation":0,"side":"top"},
+    {"op":"connect","net":"USB_D+","pads":["J1.POS"]},
+    {"op":"connect","net":"neighbor","pads":["J2.POS"]},
+    {"op":"net_class","name":"usb","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3},
+    {"op":"assign_net_class","net":"USB_D+","class":"usb"},
+    {"op":"track","id":"usb","net":"USB_D+","side":"top","from":[5,7],"to":[15,7],"width":0.2},
+    {"op":"track","id":"neighbor","net":"neighbor","side":"top","from":[5,7.375],"to":[15,7.375],"width":0.2},
+    {"op":"set_net_clearance","net":"USB_D+","clearance_mm":0.20}],
+  "clear":{"op":"set_net_clearance","net":"USB_D+","clearance_mm":null},
+  "unknown_class":{"op":"assign_net_class","net":"USB_D+","class":"unknown-usb"},
+  "source":{"net":"USB_D+","class":"usb","clearance_um":200,"class_clearance_um":150,
+    "tracks":["track/usb","track/neighbor"],"width_um":200,"gap_um":175}
+}

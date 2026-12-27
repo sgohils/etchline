@@ -48,6 +48,13 @@ pub fn id(value: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn net_id(value: &str) -> Result<()> {
+    if value.len() > 64 {
+        return Err(format!("invalid net identifier {value:?}").into());
+    }
+    id(value.strip_suffix('+').unwrap_or(value))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
@@ -1611,6 +1618,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) rule_regions: BTreeMap<String, crate::rules::RuleRegion>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub net_clearance_overrides: BTreeMap<String, i32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_assignments: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub differential_pairs: BTreeMap<String, crate::pairs::DifferentialPair>,
@@ -2133,6 +2142,10 @@ pub enum Edit {
     NetClass(crate::rules::ClassEdit),
     TraceProfileEscape(crate::rules::TraceProfileEscapeEdit),
     RuleRegion(crate::rules::RegionEdit),
+    SetNetClearance {
+        net: String,
+        clearance_mm: Option<f64>,
+    },
     AssignNetClass {
         net: String,
         class: String,
@@ -2907,6 +2920,9 @@ pub(crate) fn edit_with_report(
         Edit::NetClass(class) => class.put(board)?,
         Edit::TraceProfileEscape(escape) => escape.put(board)?,
         Edit::RuleRegion(region) => region.put(board)?,
+        Edit::SetNetClearance { net, clearance_mm } => {
+            board.set_net_clearance(net, clearance_mm)?
+        }
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
         Edit::DifferentialPair(pair) => pair.put(board)?,
         Edit::ApplyPairTuning(tuning) => tuning.put(board)?,
@@ -4213,7 +4229,7 @@ pub(crate) fn edit_with_report(
             crate::placement::validate_keepout_placement(board, &id)?;
         }
         Edit::Connect { net, pads } => {
-            id(&net)?;
+            net_id(&net)?;
             if pads.is_empty() {
                 return Err("connect requires pads".into());
             }
@@ -4264,6 +4280,7 @@ pub(crate) fn edit_with_report(
             }
             if existing.is_empty() {
                 board.nets.remove(&net);
+                board.net_clearance_overrides.remove(&net);
                 board.net_assignments.remove(&net);
                 board.net_via_tenting.remove(&net);
                 board.via_spans.remove(&net);

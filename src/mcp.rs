@@ -64,6 +64,7 @@ fn build_full_tools() -> Value {
     let point = json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2});
     let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
         "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
+    let net_name = json!({"type":"string","maxLength":64,"pattern":"^[a-zA-Z0-9_-]+[+]?$"});
     let name = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
     let qualified = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}:[a-zA-Z0-9_-]{1,64}$"});
     let part = json!({"anyOf":[name,qualified]});
@@ -447,11 +448,11 @@ fn build_full_tools() -> Value {
         edit("disposition_layout_clearance",json!({"component":name,"edge":text,"reviewer_note":text}), &["component","edge","reviewer_note"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("set_component_lock",json!({"id":name,"locked":boolean}), &["id","locked"]),
-        edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
-        edit("disconnect",json!({"net":name,"pads":pads}), &["net","pads"]),
-        edit("connect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
-        edit("disconnect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
-        edit("clear_route",json!({"net":name}), &["net"]),
+        edit("connect",json!({"net":net_name,"pads":pads}), &["net","pads"]),
+        edit("disconnect",json!({"net":net_name,"pads":pads}), &["net","pads"]),
+        edit("connect_pins",json!({"net":net_name,"pins":pins}), &["net","pins"]),
+        edit("disconnect_pins",json!({"net":net_name,"pins":pins}), &["net","pins"]),
+        edit("clear_route",json!({"net":net_name}), &["net"]),
         edit("lock_copper",json!({"objects":copper_ids}), &["objects"]),
         edit("unlock_copper",json!({"objects":copper_ids}), &["objects"]),
         edit("delete_copper",json!({"id":copper_ids["items"]}), &["id"]),
@@ -470,7 +471,8 @@ fn build_full_tools() -> Value {
             "minimum_via_diameter_mm":dimension,"minimum_via_drill_mm":dimension,
             "minimum_trace_width_mm":dimension,"forbid_via_capture":boolean}),
             &["id","polygon"]),
-        edit("assign_net_class",json!({"net":name,"class":name}), &["net","class"]),
+        edit("set_net_clearance",json!({"net":net_name,"clearance_mm":{"oneOf":[dimension,{"type":"null"}]}}), &["net","clearance_mm"]),
+        edit("assign_net_class",json!({"net":net_name,"class":name}), &["net","class"]),
         edit("differential_pair",json!({"id":name,
             "nets":json!({"type":"array","minItems":2,"maxItems":2,"items":name,
                 "description":"Two distinct known nets"}),
@@ -2530,11 +2532,11 @@ fn build_full_tools() -> Value {
         edit("no_connect",json!({"pin":text,"marked":boolean}), &["pin","marked"]),
         edit("rename_component_reference",json!({"from":name,"to":name}), &["from","to"]),
         edit("waive_erc_finding",json!({"code":text,"endpoint":text,"reason":text,"scope":name}), &["code","endpoint","reason"]),
-        edit("inner_track",json!({"id":name,"net":name,"layer":name,"from":point,"to":point,"width":dimension}),
+        edit("inner_track",json!({"id":name,"net":net_name,"layer":name,"from":point,"to":point,"width":dimension}),
             &["id","net","layer","from","to","width"]),
-        edit("inner_arc_track",json!({"id":name,"net":name,"layer":name,"from":point,"mid":point,"to":point,"width":dimension}),
+        edit("inner_arc_track",json!({"id":name,"net":net_name,"layer":name,"from":point,"mid":point,"to":point,"width":dimension}),
             &["id","net","layer","from","mid","to","width"]),
-        edit("arc_track",json!({"id":name,"net":name,"side":side,"from":point,"mid":point,"to":point,"width":dimension}),
+        edit("arc_track",json!({"id":name,"net":net_name,"side":side,"from":point,"mid":point,"to":point,"width":dimension}),
             &["id","net","side","from","mid","to","width"]),
         edit("join_tracks",json!({"tracks":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name}}), &["tracks"]),
         edit("drag_track_corner",json!({
@@ -2554,7 +2556,7 @@ fn build_full_tools() -> Value {
         edit("trim_track_tail",json!({"track":name,"from":point}), &["track","from"]),
         edit("split_track",json!({"track":name,"new_id":name,"at":point,
             "first_width_mm":dimension,"second_width_mm":dimension}), &["track","new_id","at"]),
-        edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
+        edit("track",json!({"id":name,"net":net_name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
         edit("silk_line",json!({"id":text,"side":side,"from":point,"to":point,"width":dimension,
             "replace":{"type":"boolean","default":false}}),
@@ -2573,7 +2575,7 @@ fn build_full_tools() -> Value {
             "span":{"anyOf":[object(json!({"from":name,"to":name}), &["from","to"]),{"type":"null"}]}
         }), &["id"]),
         edit("move_via",json!({"id":name,"at":point}), &["id","at"]),
-        edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension,
+        edit("via",json!({"id":name,"net":net_name,"at":point,"diameter":dimension,"drill":dimension,
             "span":object(json!({"from":name,"to":name}), &["from", "to"])}),
             &["id","net","at","diameter","drill"])
     ];
@@ -2651,7 +2653,7 @@ fn build_full_tools() -> Value {
                 "description":"With the pour view, preview connected regions smaller than this area in square micrometers."},
             "rule_point":{"type":"array","prefixItems":[{"type":"number"},{"type":"number"}],
                 "minItems":2,"maxItems":2,"description":"With the rules view, resolve regional clearance at this board point in millimeters."},
-            "rule_layer":name,"rule_class":name,"rule_net":name,"rule_trace":name,"rule_via":name,
+            "rule_layer":name,"rule_class":name,"rule_net":net_name,"rule_trace":name,"rule_via":name,
             "router_grid":object(json!({"origin_mm":point,"tile_mm":{"type":"number","minimum":0.1,"maximum":100},
                 "columns":{"type":"integer","minimum":1,"maximum":1024},"rows":{"type":"integer","minimum":1,"maximum":1024}}),
                 &["origin_mm","tile_mm","columns","rows"]),
