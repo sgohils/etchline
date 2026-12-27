@@ -19284,3 +19284,61 @@ fn pour_connectivity_inspection_names_cutout_bounds_edge_clearance_and_ground_co
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_cutout_move_undo_restores_both_original_region_ids_and_contact_groups() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-cutout-undo.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let original = std::fs::read(&path).unwrap();
+    let variant_path = workspace.join("pour-cutout-undo-variant.etch");
+    std::fs::write(&variant_path, &original).unwrap();
+    let variant = Engine::new(&variant_path, None);
+    assert_eq!(
+        variant
+            .call("apply", json!({"revision":1,"edits":[fixture["moved"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    etchline::project::with_project(&variant_path, true, |project| project.undo(2)).unwrap();
+    let restored = std::fs::read(&variant_path).unwrap();
+    let result = variant
+        .call("inspect", json!({"view":"pour","revision":3,"against":2}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let delta = &report["pour_connectivity_delta"]["pours"]["ground"];
+    assert_eq!(delta["before_count"], 1);
+    assert_eq!(delta["after_count"], 2);
+    let restored_regions = delta["after"].as_array().unwrap();
+    assert_eq!(
+        json!(
+            restored_regions
+                .iter()
+                .map(|row| &row["id"])
+                .collect::<Vec<_>>()
+        ),
+        fixture["expected"]["before_regions"]
+    );
+    assert_eq!(
+        json!(
+            restored_regions
+                .iter()
+                .map(|row| &row["contact_ids"])
+                .collect::<Vec<_>>()
+        ),
+        fixture["expected"]["before_contacts"]
+    );
+    assert_eq!(std::fs::read(variant_path).unwrap(), restored);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
