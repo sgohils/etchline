@@ -1360,6 +1360,7 @@ impl Engine {
                                     | InspectView::RouteRipUp
                                     | InspectView::RouteWaypoint
                                     | InspectView::RouteCompletion
+                                    | InspectView::RouteCheckpoint
                             )
                         ))
                     || (route_via_candidates.is_some()
@@ -1638,11 +1639,19 @@ impl Engine {
                             } else {
                                 "rolled_back"
                             };
-                            return Ok(
-                                json!({"revision":revision,"checkpoint_review":{"command":command,
+                            let mut report = json!({"revision":revision,"checkpoint_review":{"command":command,
                                 "status":status,"rollback":stats.checkpoint_rollback,"unresolved":unresolved,
-                                "search_budget":options.limits()}}),
-                            );
+                                "search_budget":options.limits()}});
+                            if let Some(input) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "route-checkpoint",
+                                    project,
+                                    revision,
+                                    input,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteCompletion) => {
                             let request =
