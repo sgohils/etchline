@@ -14850,3 +14850,39 @@ fn drc_via_span_inspection_explains_layers_limit_and_regional_source() {
     assert_eq!(via("adjacent")["span_policy"]["passed"], true);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_zero_length_span_is_rejected_before_rules_and_without_mutation() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-zero-length-span.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let existing = drc_rule_report(&engine, 1);
+    let bytes = std::fs::read(&path).unwrap();
+    let failure = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[fixture["zero_span"]]}),
+        )
+        .unwrap_err();
+    let error = failure
+        .downcast_ref::<etchline::error::CallError>()
+        .unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 0);
+    assert!(
+        error
+            .to_string()
+            .contains("via span must run from an earlier to a later copper layer"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(drc_rule_report(&engine, 1), existing);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
