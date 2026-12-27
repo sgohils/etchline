@@ -111,3 +111,33 @@ pub(crate) fn preview(before: &Board, after: &Board, component: &str) -> Result<
             .collect::<Vec<_>>()
     ))
 }
+
+pub(super) fn apply(
+    before: &Board,
+    after: &mut Board,
+    component: &str,
+    affected: &std::collections::BTreeSet<String>,
+) -> Result<Vec<String>> {
+    let plan = adjustment_plan(before, after, component)?;
+    let changed: Vec<_> = plan.keys().map(|id| format!("track/{id}")).collect();
+    for (id, track) in plan {
+        after.automatic_copper.remove(&format!("track/{id}"));
+        after.tracks.insert(id, track);
+    }
+    let earlier = crate::ratsnest::Ratsnest::new(before);
+    let later = crate::ratsnest::Ratsnest::new(after);
+    for net in earlier.nets().keys() {
+        let old = earlier.net(net);
+        let new = later.net(net);
+        if old.groups != new.groups || old.missing_pads != new.missing_pads {
+            return Err(format!("measured move would change routed connectivity on {net}").into());
+        }
+    }
+    for net in affected {
+        if !before.stale_routes.contains(net) {
+            after.stale_routes.remove(net);
+        }
+    }
+    crate::route_edit::routing_edit_check(before, after)?;
+    Ok(changed)
+}

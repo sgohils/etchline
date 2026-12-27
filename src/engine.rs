@@ -66,6 +66,7 @@ impl AutoPlaceInput {
 struct ApplyOutcome {
     unresolved: Option<(Vec<router::Unresolved>, router::RetryStats, Value)>,
     references: Option<crate::silk::ReferenceReport>,
+    changed_trace_segments: std::collections::BTreeSet<String>,
     clears: Vec<crate::copper_lock::ClearReport>,
 }
 
@@ -3340,6 +3341,7 @@ impl Engine {
             .at_revision(revision)
             .into());
         }
+        let mut changed_trace_segments = std::collections::BTreeSet::new();
         let mut references = None;
         let mut clears = Vec::new();
         let mut pending_edits = edits.into_iter().enumerate();
@@ -3409,6 +3411,7 @@ impl Engine {
                 }
                 error
             })?;
+            changed_trace_segments.extend(report.changed_trace_segments);
             if report.references.is_some() {
                 references = report.references;
             }
@@ -3437,6 +3440,7 @@ impl Engine {
         crate::rules::validate_regional_clearances(board, Some(&previous_tracks))?;
         board.schematic.validate(board)?;
         Ok(ApplyOutcome {
+            changed_trace_segments,
             unresolved,
             references,
             clears,
@@ -3494,6 +3498,7 @@ impl Engine {
         let mut placement_summary = None;
         with_project(&self.project, true, |p| {
             let ApplyOutcome {
+                changed_trace_segments,
                 unresolved,
                 references,
                 clears,
@@ -3611,6 +3616,16 @@ impl Engine {
                     summary["unplaced"] = json!(references.unplaced);
                 }
                 result["silk_references"] = summary;
+            }
+            if !changed_trace_segments.is_empty() {
+                let bytes = serde_json::to_vec(&changed_trace_segments)?;
+                if bytes.len() <= INLINE_REPORT_BYTES {
+                    result["changed_trace_segments"] = json!(changed_trace_segments);
+                } else {
+                    let path = self.write_report("changed-traces", p.head(), &bytes)?;
+                    result["changed_trace_report"] = crate::native_path::encode(&path);
+                }
+                result["changed_trace_segment_count"] = json!(changed_trace_segments.len());
             }
             if !clears.is_empty() {
                 let bytes = serde_json::to_vec(&clears)?;

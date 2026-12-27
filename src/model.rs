@@ -2869,6 +2869,7 @@ pub fn edit(
 #[derive(Default)]
 pub(crate) struct EditReport {
     pub references: Option<crate::silk::ReferenceReport>,
+    pub changed_trace_segments: Vec<String>,
     pub clear: Option<crate::copper_lock::ClearReport>,
 }
 
@@ -3833,7 +3834,12 @@ pub(crate) fn edit_with_report(
             crate::placement::groups::set(board, id, members)?
         }
         Edit::SpaceFootprints(spacing) => spacing.put(board)?,
-        Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
+        Edit::MoveComponent(movement) => {
+            return Ok(EditReport {
+                changed_trace_segments: crate::placement::apply(board, &movement)?,
+                ..EditReport::default()
+            });
+        }
         Edit::SetComponentLock { id, locked } => {
             if !board.components.contains_key(&id) {
                 return Err(format!("unknown placed component {id}").into());

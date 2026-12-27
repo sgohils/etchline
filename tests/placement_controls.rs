@@ -2996,3 +2996,48 @@ fn measured_route_preview_moves_only_the_attached_endpoint_and_reports_length() 
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_move_preserves_routed_connectivity_and_records_changed_trace_segments() {
+    let demo = Demo::new("routed-measured-move", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/trace_endpoint.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/routed_move.json")).unwrap();
+    assert_eq!(fixture["source"], "trace_endpoint.json");
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let mut movement = seed["movement"].clone();
+    movement["op"] = json!("move_component");
+    movement["preserve_routing"] = json!(true);
+    let moved = apply(&mut session, 1, json!([movement]));
+    assert_eq!(moved["revision"], 2);
+    assert_eq!(moved["changed_trace_segments"], fixture["changed"]);
+    assert_eq!(moved["changed_trace_segment_count"], 1);
+    let project = demo.read();
+    let track = &project.board(2).unwrap().tracks["link"];
+    assert_eq!(json!([track.a, track.b]), fixture["after_um"]);
+    let ratsnest = session
+        .tool(
+            "inspect",
+            json!({"view":"ratsnest","revision":2,"net":"sig"}),
+        )
+        .0;
+    assert_eq!(ratsnest["connections"], 0);
+    assert_eq!(
+        apply(
+            &mut session,
+            2,
+            json!([{"op":"lock_copper","objects":["track/link"]}])
+        )["revision"],
+        3
+    );
+    let bytes = demo.bytes();
+    let blocked = fail(&mut session, 3, json!([movement]));
+    assert_eq!(blocked["code"], "invalid_edit");
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

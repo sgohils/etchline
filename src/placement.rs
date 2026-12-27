@@ -37,6 +37,8 @@ pub(crate) use metrics::{cost_by_net, edge_distances};
 pub struct Move {
     pub(crate) id: String,
     at: measured::PointInput,
+    #[serde(default)]
+    preserve_routing: bool,
     datum: Option<String>,
     rotation: measured::RotationInput,
     side: Side,
@@ -530,14 +532,19 @@ pub(crate) fn candidate(
     Ok((after, affected, detached))
 }
 
-pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<()> {
-    let (after, _, detached) = candidate(board, movement)?;
+pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<Vec<String>> {
+    let (mut after, affected, detached) = candidate(board, movement)?;
     if !detached.is_empty() {
         return Err(LockedMove(detached).into());
     }
     validate_keepout_placement(&after, &movement.id)?;
+    let changed = if movement.preserve_routing {
+        routed_move::apply(board, &mut after, &movement.id, &affected)?
+    } else {
+        Vec::new()
+    };
     *board = after;
-    Ok(())
+    Ok(changed)
 }
 
 pub(crate) fn validate_keepout_placement(board: &Board, id: &str) -> Result<()> {
