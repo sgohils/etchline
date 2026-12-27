@@ -16626,3 +16626,60 @@ fn router_connector_escape_inspection_reports_corridor_and_adjacent_pad_gap() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_connector_escape_rejects_the_narrow_corridor_without_mutation() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("connector-escape-narrow.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["narrow"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let original: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let board = serde_json::to_value(original.board(2).unwrap()).unwrap();
+    let limits = &board["rule_regions"]["connector-corridor"]["polygon"];
+    assert_eq!(
+        json!(limits[2][1].as_i64().unwrap() - limits[0][1].as_i64().unwrap()),
+        fixture["expected"]["narrow_width_um"]
+    );
+    let failure = engine
+        .call(
+            "inspect",
+            json!({"view":"route_escape","revision":2,"route_escape":fixture["request"]}),
+        )
+        .unwrap_err();
+    assert!(
+        failure
+            .to_string()
+            .contains("does not fit the declared corridor"),
+        "{failure}"
+    );
+    let mut request = fixture["request"].clone();
+    request["op"] = json!("connector_escape");
+    assert!(
+        engine
+            .call("apply", json!({"revision":2,"edits":[request]}))
+            .is_err()
+    );
+    let saved = std::fs::read(path).unwrap();
+    let after: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved, bytes);
+    assert_eq!(
+        after.board(2).unwrap().tracks,
+        original.board(2).unwrap().tracks
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
