@@ -5729,3 +5729,46 @@ fn cli_exports_connectivity_pin_sets_and_stable_finding_identity() {
     assert_eq!(membership["actual_members"], expected["actual_members"]);
     assert_eq!(document["finding_index"][0]["id"], expected["finding_id"]);
 }
+
+#[test]
+fn electrical_contract_findings_suggest_distinct_repairs_at_the_affected_paths() {
+    let run = Run::new("contract-finding-hints", false);
+    let cases = [
+        (
+            include_str!("fixtures/intent/interface_binding.json"),
+            false,
+        ),
+        (
+            include_str!("fixtures/intent/inherited_conflict.json"),
+            false,
+        ),
+        (include_str!("fixtures/intent/board_crosscheck.json"), true),
+    ];
+    let expected: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/intent/recovery_hints.json")).unwrap();
+    for (index, ((input, board_case), wanted)) in cases.into_iter().zip(expected).enumerate() {
+        let path = run.root.join(format!("case-{index}.etch"));
+        let engine = Engine::new(&path, None);
+        let fixture: Value = serde_json::from_str(input).unwrap();
+        let revision = if board_case {
+            apply(&engine, 0, fixture["initial"].clone());
+            apply(&engine, 1, fixture["wrong_net"].clone());
+            2
+        } else {
+            apply(&engine, 0, fixture);
+            1
+        };
+        let bytes = fs::read(&path).unwrap();
+        let report = with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap();
+        let hints = report["recovery_hints"].as_array().unwrap();
+        assert_eq!(hints.len(), 1, "{report}");
+        for (field, value) in wanted.as_object().unwrap() {
+            assert_eq!(hints[0][field], *value, "{field}");
+        }
+        assert!(!hints[0]["message"].as_str().unwrap().is_empty());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}

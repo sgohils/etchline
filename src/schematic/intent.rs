@@ -753,6 +753,37 @@ fn board_membership_evidence(
     evidence
 }
 
+fn contract_recovery_hints(contracts: &[Value], conflicts: &[Value]) -> Vec<Value> {
+    let mut hints = Vec::new();
+    for contract in contracts {
+        for finding in contract["findings"].as_array().into_iter().flatten() {
+            match finding["kind"].as_str() {
+                Some("unmapped_boundary_port") => hints.push(json!({
+                    "contract_id":contract["id"],"finding_kind":finding["kind"],
+                    "object_path":finding["port_path"],"action":"bind_child_port",
+                    "message":"Bind the child port to its intended parent net in the parent template."
+                })),
+                Some("board_net_mismatch") => hints.push(json!({
+                    "contract_id":contract["id"],"finding_kind":finding["kind"],
+                    "object_path":finding["board_path"],"schematic_path":finding["schematic_path"],
+                    "action":"reconcile_board_pad_net","expected_board_net":finding["expected_board_net"],
+                    "message":"Check the physical pad and reconcile its board net with the schematic assignment."
+                })),
+                _ => {}
+            }
+        }
+    }
+    for conflict in conflicts {
+        hints.push(json!({
+            "contract_id":conflict["child"]["contract_id"],"finding_kind":conflict["kind"],
+            "object_path":conflict["port_path"],"action":"reconcile_contract_roles",
+            "ancestor":conflict["ancestor"],"child":conflict["child"],
+            "message":"Review the ancestor and child declarations and correct the conflicting port role."
+        }));
+    }
+    hints
+}
+
 fn inherited_conflicts(contracts: &[Value]) -> Vec<Value> {
     let mut by_port = BTreeMap::<(&str, &str), Vec<&Value>>::new();
     for contract in contracts {
@@ -1153,6 +1184,11 @@ impl Schematic {
             })
             .collect::<Result<Vec<_>>>()?;
         let conflicts = inherited_conflicts(&contracts);
-        Ok(json!({"revision":revision,"contracts":contracts,"conflicts":conflicts}))
+        let recovery_hints = contract_recovery_hints(&contracts, &conflicts);
+        let mut report = json!({"revision":revision,"contracts":contracts,"conflicts":conflicts});
+        if !recovery_hints.is_empty() {
+            report["recovery_hints"] = json!(recovery_hints);
+        }
+        Ok(report)
     }
 }

@@ -1,0 +1,5 @@
+[
+  {"action":"bind_child_port","finding_kind":"unmapped_boundary_port","object_path":"root/rack/load/sense","contract_id":"power-interface"},
+  {"action":"reconcile_contract_roles","finding_kind":"inherited_role_conflict","object_path":"root/unit/child/out","contract_id":"child"},
+  {"action":"reconcile_board_pad_net","finding_kind":"board_net_mismatch","object_path":"J1.POS","contract_id":"power-members"}
+]
