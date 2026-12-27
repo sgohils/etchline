@@ -1,0 +1,19 @@
+{
+  "initial": [
+    {"op":"outline","min":[0,0],"max":[30,20]},
+    {"op":"footprint","id":"shared-local-footprint","revision":1,
+      "description":"Project-local measured geometry","source":"Roadmap 2197 fixture",
+      "courtyard":{"min":[-2,-2],"max":[2,2]},
+      "pads":{
+        "1":{"at":[0,0],"diameter":0.6},
+        "2":{"at":[1, 0],"diameter":0.6}
+      }},
+    {"op":"place","id":"A","part":"shared-local-footprint",
+      "library_revision":1,"at":[5,5],"rotation":0,"side":"top"}
+  ],
+  "movement":{"id":"A","at":{"unit":"mm","offset":[2.5,0]},
+    "rotation":0,"side":"top"},
+  "expected_before_origin_um":[5000,5000],
+  "expected_after_origin_um":[7500,5000],
+  "expected_pad_centers_after_um":{"1":[7500,5000],"2":[8500,5000]}
+}

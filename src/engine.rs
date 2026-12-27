@@ -3067,7 +3067,7 @@ impl Engine {
         if let Some(limits) = limits {
             detail["placement_limits"] = limits.check(board, &after, &courtyards, &movement.id)?;
         }
-        if let Some(anchor_pad) = movement.anchor_pad() {
+        if movement.has_measured_coordinates() || movement.anchor_pad().is_some() {
             let component = &after.components[&movement.id];
             let pads: std::collections::BTreeMap<_, _> = component
                 .pads
@@ -3075,7 +3075,9 @@ impl Engine {
                 .filter(|(name, _)| !component.mechanical_pads.contains(*name))
                 .map(|(name, pad)| (name, placement::pad_center(pad)))
                 .collect();
-            detail["anchor_pad"] = json!(anchor_pad);
+            if let Some(anchor_pad) = movement.anchor_pad() {
+                detail["anchor_pad"] = json!(anchor_pad);
+            }
             detail["pad_centers_after_um"] = json!(pads);
         }
         if !after.placement_constraints.is_empty() {

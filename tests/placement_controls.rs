@@ -3781,3 +3781,63 @@ fn equivalent_units_produce_identical_normalized_measured_review_and_saved_geome
     assert_eq!(reports[0], reports[1]);
     assert_eq!(canonical[0], canonical[1]);
 }
+
+#[test]
+fn measured_preview_selection_isolated_across_projects() {
+    let evaluate = |name: &str, source: &str| {
+        let demo = Demo::new(name, None);
+        let mut session = demo.connect();
+        let fixture: Value = serde_json::from_str(source).unwrap();
+        assert_eq!(
+            apply(&mut session, 0, fixture["initial"].clone())["revision"],
+            1
+        );
+
+        let before = demo.bytes();
+        let request = json!({
+            "view":"placement",
+            "revision":1,
+            "movement":fixture["movement"]
+        });
+        let preview = report::read(session.tool("inspect", request.clone()).0);
+        assert_eq!(preview["revision"], 1);
+        assert_eq!(
+            preview["moves"]["A"]["before"]["at_um"],
+            fixture["expected_before_origin_um"]
+        );
+        assert_eq!(
+            preview["moves"]["A"]["after"]["at_um"],
+            fixture["expected_after_origin_um"]
+        );
+        assert_eq!(
+            preview["pad_centers_after_um"],
+            fixture["expected_pad_centers_after_um"]
+        );
+        assert_eq!(demo.bytes(), before);
+
+        let repeated = report::read(session.tool("inspect", request).0);
+        assert_eq!(repeated, preview);
+        assert_eq!(demo.bytes(), before);
+        session.close();
+        preview
+    };
+
+    let project_a: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/project_a.json")).unwrap();
+    let project_b: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/project_b.json")).unwrap();
+    let preview_a = evaluate("measured-preview-project-a", &project_a.to_string());
+    let preview_b = evaluate("measured-preview-project-b", &project_b.to_string());
+
+    // Both sessions use the same local footprint key, component origin, and
+    // requested +2.5 mm X displacement. Distinct pad geometry stays scoped to
+    // its project when the preview is measured.
+    assert_eq!(
+        preview_a["moves"]["A"]["after"]["at_um"],
+        preview_b["moves"]["A"]["after"]["at_um"]
+    );
+    assert_ne!(
+        preview_a["pad_centers_after_um"],
+        preview_b["pad_centers_after_um"]
+    );
+}
