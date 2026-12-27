@@ -15624,3 +15624,70 @@ fn drc_dependency_fixture_keeps_the_moved_component_zone_and_distant_edge() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_dependency_comparison_reuses_the_unchanged_edge_but_refreshes_component_and_zone() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-dependency-cache.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["move"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let report = drc_rules_requested(
+        &engine,
+        json!({"view":"rules","revision":2,"against":1,"drc_dependencies":fixture["query"]}),
+    );
+    let dependencies = &report["drc_dependencies"];
+    let old = &dependencies["baseline"]["checks"];
+    let current = &dependencies["current"];
+    assert_eq!(current["component"]["reused"], false);
+    assert_eq!(current["zone"]["reused"], false);
+    assert_eq!(current["edge"]["reused"], true);
+    assert_eq!(old["edge"]["result"], current["edge"]["result"]);
+    assert_eq!(
+        current["edge"]["result"]["clearance_um"],
+        fixture["expected"]["edge_um"]
+    );
+    assert_eq!(
+        current["edge"]["result"]["minimum_um"],
+        fixture["expected"]["limit_um"]
+    );
+    assert_eq!(
+        current["component"]["result"]["position_um"],
+        fixture["expected"]["after_um"]
+    );
+    assert_eq!(
+        old["component"]["result"]["position_um"],
+        fixture["expected"]["before_um"]
+    );
+    assert_ne!(
+        old["zone"]["result"]["fill"],
+        current["zone"]["result"]["fill"]
+    );
+    let fresh = drc_rules_requested(
+        &engine,
+        json!({"view":"rules","revision":2,"drc_dependencies":fixture["query"]}),
+    );
+    for kind in ["component", "edge", "zone"] {
+        assert_eq!(
+            fresh["drc_dependencies"]["current"][kind]["result"], current[kind]["result"],
+            "{kind}"
+        );
+        assert_eq!(fresh["drc_dependencies"]["current"][kind]["reused"], false);
+    }
+    assert_eq!(report["issues"], fresh["issues"]);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

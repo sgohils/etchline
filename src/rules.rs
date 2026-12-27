@@ -5,6 +5,7 @@ use sha2::Digest;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+pub(crate) mod dependencies;
 pub(crate) mod waivers;
 
 pub const DEFAULT: &str = "default";
@@ -1465,6 +1466,7 @@ impl ClearanceWitnessRequest {
 }
 
 pub(crate) struct Probe<'a> {
+    pub dependencies: Option<dependencies::Request>,
     pub witness: Option<ClearanceWitnessRequest>,
     pub point: Option<crate::model::Point>,
     pub layer: Option<&'a str>,
@@ -1546,7 +1548,12 @@ pub(crate) fn report(
             )
         })
         .collect();
-    let findings = crate::geometry::check(board);
+    let (dependencies, findings) = if let Some(query) = probe.dependencies {
+        let (report, findings) = query.evaluate(board, baseline)?;
+        (Some(report), findings)
+    } else {
+        (None, crate::geometry::check(board))
+    };
     let clearance_waiver_review = board.drc_waivers.review(board, &findings);
     let (waived, active): (Vec<_>, Vec<_>) = findings
         .into_iter()
@@ -1586,6 +1593,9 @@ pub(crate) fn report(
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
         "regional_clearance_violations":regional_clearance_violations(board),
         "trace_profile_measurements":trace_profile_measurements(board)});
+    if let Some(report) = dependencies {
+        value["drc_dependencies"] = report;
+    }
     if let Some(review) = clearance_waiver_review {
         value["clearance_waiver_review"] = review;
     }

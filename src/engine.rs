@@ -127,6 +127,7 @@ struct Selected {
     topic: Option<String>,
     net: Option<String>,
     minimum_region_area_um2: Option<u64>,
+    drc_dependencies: Option<crate::rules::dependencies::Request>,
     clearance_witness: Option<crate::rules::ClearanceWitnessRequest>,
     rule_point: Option<[f64; 2]>,
     rule_layer: Option<String>,
@@ -1173,6 +1174,7 @@ impl Engine {
                     topic,
                     net,
                     minimum_region_area_um2,
+                    drc_dependencies,
                     clearance_witness,
                     rule_point,
                     rule_layer,
@@ -1343,6 +1345,7 @@ impl Engine {
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
                     || (clearance_witness.is_some() && !matches!(view, Some(InspectView::Rules)))
+                    || (drc_dependencies.is_some() && !matches!(view, Some(InspectView::Rules)))
                     || (router_grid.is_some() && !matches!(view, Some(InspectView::Rules)))
                     || ((copper_diff.is_some() || silk_diff.is_some() || schematic_diff)
                         && !matches!(view, Some(InspectView::Compare)))
@@ -1510,6 +1513,7 @@ impl Engine {
                                 revision,
                                 &path,
                                 crate::rules::Probe {
+                                    dependencies: drc_dependencies,
                                     witness: clearance_witness,
                                     point: rule_point,
                                     layer: rule_layer.as_deref(),
