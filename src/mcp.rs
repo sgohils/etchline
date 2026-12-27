@@ -2605,7 +2605,11 @@ fn build_full_tools() -> Value {
                 }), &["kind","anchor","target","axis","tolerance"]),
                 object(json!({"kind":{"const":"align_centers"},"footprints":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,"items":name},
                     "axis":{"enum":["x","y"]},"coordinate":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number"}}), &["unit","value"])
-                }), &["kind","footprints","axis","coordinate"])
+                }), &["kind","footprints","axis","coordinate"]),
+                object(json!({"kind":{"const":"snap_position"},"footprint":name,
+                    "requested":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]},
+                    "grid":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])
+                }), &["kind","footprint","requested","grid"])
             ]},
             "group_transform":object(json!({
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}

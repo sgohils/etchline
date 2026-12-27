@@ -26,6 +26,11 @@ pub(crate) struct MeasuredLayoutAction(Action);
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
+    SnapPosition {
+        footprint: String,
+        requested: measured::PointInput,
+        grid: measured::Length,
+    },
     AlignCenters {
         footprints: Vec<String>,
         axis: Axis,
@@ -42,6 +47,29 @@ enum Action {
 impl MeasuredLayoutAction {
     pub(crate) fn preview(self, board: &Board, revision: u64) -> Result<Value> {
         match self.0 {
+            Action::SnapPosition {
+                footprint,
+                requested,
+                grid,
+            } => {
+                let before = requested.canonical()?;
+                let step = grid.size()?;
+                let snapped = [
+                    snap_coordinate(before[0], step)?,
+                    snap_coordinate(before[1], step)?,
+                ];
+                let part = board
+                    .components
+                    .get(&footprint)
+                    .ok_or("grid snap requires a placed footprint")?;
+                let movement = groups::native_move(&footprint, part, snapped);
+                let (candidate, _, detached) = super::candidate(board, &movement)?;
+                Ok(
+                    json!({"revision":revision,"footprint":footprint,"grid_um":step,
+                    "requested_um":before,"snapped_um":candidate.components[&footprint].at,
+                    "moves":super::moves(board,&candidate),"lock_conflicts":detached}),
+                )
+            }
             Action::AlignCenters {
                 footprints,
                 axis,
@@ -172,4 +200,16 @@ impl SpaceFootprints {
         *board = candidate;
         Ok(())
     }
+}
+
+fn snap_coordinate(coordinate: i32, step: i32) -> Result<i32> {
+    // Round to the nearest grid line, with exact ties away from zero.
+    let coordinate = i64::from(coordinate);
+    let step = i64::from(step);
+    let snapped = coordinate.signum() * ((2 * coordinate.abs() + step) / (2 * step)) * step;
+    let limit = i64::from(crate::model::LIMIT);
+    if snapped.abs() > limit {
+        return Err("grid snap moves coordinate outside the native board range".into());
+    }
+    Ok(snapped as i32)
 }

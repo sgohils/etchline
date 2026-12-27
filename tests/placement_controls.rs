@@ -2901,3 +2901,33 @@ fn measured_axis_alignment_reports_zero_residual_for_selected_centers() {
     assert_eq!(demo.bytes(), unchanged);
     session.close();
 }
+
+#[test]
+fn measured_grid_snap_keeps_both_the_requested_and_snapped_previews() {
+    let demo = Demo::new("measured-grid-snap", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/grid_snap.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let unchanged = demo.bytes();
+    let result = session
+        .tool(
+            "inspect",
+            json!({"revision":1,"view":"measured_layout","measured_layout":fixture["action"]}),
+        )
+        .0;
+    assert_eq!(result["requested_um"], fixture["requested_um"]);
+    assert_eq!(result["snapped_um"], fixture["snapped_um"]);
+    assert_eq!(result["grid_um"], 500);
+    assert_eq!(
+        result["moves"]["A"]["after"]["at_um"],
+        fixture["snapped_um"]
+    );
+    assert_eq!(demo.bytes(), unchanged);
+    session.close();
+}
