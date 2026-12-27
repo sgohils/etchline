@@ -143,6 +143,7 @@ struct Selected {
     #[serde(default)]
     route_evidence: bool,
     route_via_candidates: Option<router::via_review::Request>,
+    route_escape: Option<crate::route_edit::escape::ConnectorEscape>,
     route_shove: Option<crate::route_edit::shove::ShoveTrack>,
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
@@ -249,6 +250,8 @@ enum InspectView {
     Pour,
     #[serde(rename = "route_via_candidates")]
     RouteViaCandidates,
+    #[serde(rename = "route_escape")]
+    RouteEscape,
     #[serde(rename = "route_shove")]
     RouteShove,
     #[serde(rename = "route_neighbors")]
@@ -1199,6 +1202,7 @@ impl Engine {
                     priority_swap,
                     route_evidence,
                     route_via_candidates,
+                    route_escape,
                     route_shove,
                     track_point,
                     pair_tuning,
@@ -1337,6 +1341,7 @@ impl Engine {
                         ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
+                    || (route_escape.is_some() && !matches!(view, Some(InspectView::RouteEscape)))
                     || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
                     || (track_point.is_some()
                         && !matches!(
@@ -1585,6 +1590,14 @@ impl Engine {
                                 )?;
                             }
                             return Ok(report);
+                        }
+                        Some(InspectView::RouteEscape) => {
+                            let query = route_escape
+                                .as_ref()
+                                .ok_or("route_escape requires an escape preview request")?;
+                            return Ok(
+                                json!({"revision":revision,"escape_review":query.preview(board)?}),
+                            );
                         }
                         Some(InspectView::RouteShove) => {
                             let query = route_shove

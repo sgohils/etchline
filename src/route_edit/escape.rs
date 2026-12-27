@@ -16,7 +16,7 @@ pub struct ConnectorEscape {
 }
 
 impl ConnectorEscape {
-    fn candidate(&self, board: &Board) -> Result<Board> {
+    fn candidate(&self, board: &Board) -> Result<(Board, serde_json::Value)> {
         board.require_net(&self.net)?;
         let source = board.pad(&self.start_pad)?;
         board.pad(&self.neighbor_pad)?;
@@ -114,13 +114,16 @@ impl ConnectorEscape {
             .copper_on_layer(layer)
             .ok_or("neighbor has no copper on the escape layer")?;
         let clearance = board.copper_clearance(Some(&self.net), other.net);
+        let mut measured = f64::INFINITY;
         for id in &self.trace_ids {
             let key = format!("track/{id}");
             let track = copper
                 .iter()
                 .find(|item| item.id == key)
                 .expect("new escape track");
-            if track.copper.gap(land) + 1e-7 < clearance {
+            let gap = track.copper.gap(land);
+            measured = measured.min(gap);
+            if gap + 1e-7 < clearance {
                 return Err(format!(
                     "connector escape violates clearance to {}",
                     self.neighbor_pad
@@ -129,11 +132,26 @@ impl ConnectorEscape {
             }
         }
         routing_edit_check(board, &candidate)?;
-        Ok(candidate)
+        let bounds = crate::pour::polygon::bounds(&region.polygon);
+        let width_um = (bounds.max[0] - bounds.min[0]).min(bounds.max[1] - bounds.min[1]);
+        Ok((
+            candidate,
+            serde_json::json!({
+                "net":self.net,"corridor":self.corridor,"layer":layer_name,
+                "corridor_bounds_um":bounds,"corridor_bounding_width_um":width_um,
+                "trace_ids":self.trace_ids,"trace_width_um":width,"points_um":[start,corner,end],
+                "start_pad":self.start_pad,"neighbor_pad":self.neighbor_pad,"actual_gap_um":measured,
+                "minimum_clearance_um":clearance
+            }),
+        ))
+    }
+
+    pub(crate) fn preview(&self, board: &Board) -> Result<serde_json::Value> {
+        self.candidate(board).map(|(_, review)| review)
     }
 
     pub(crate) fn put(&self, board: &mut Board) -> Result<()> {
-        *board = self.candidate(board)?;
+        *board = self.candidate(board)?.0;
         Ok(())
     }
 }

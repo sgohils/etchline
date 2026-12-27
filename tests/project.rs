@@ -16584,3 +16584,45 @@ fn router_connector_escape_applies_two_segments_and_preserves_neighbor_clearance
     assert_eq!(gap, fixture["expected"]["gap_um"].as_f64().unwrap());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_connector_escape_inspection_reports_corridor_and_adjacent_pad_gap() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("connector-escape-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let review = engine
+        .call(
+            "inspect",
+            json!({"view":"route_escape","revision":1,"route_escape":fixture["request"]}),
+        )
+        .unwrap();
+    let details = &review["escape_review"];
+    let expected = &fixture["expected"];
+    assert_eq!(review["revision"], 1);
+    assert_eq!(details["corridor"], fixture["request"]["corridor"]);
+    assert_eq!(details["trace_ids"], fixture["request"]["trace_ids"]);
+    assert_eq!(details["neighbor_pad"], expected["neighbor"]);
+    assert_eq!(
+        details["corridor_bounding_width_um"],
+        expected["corridor_width_um"]
+    );
+    assert_eq!(details["trace_width_um"], expected["width_um"]);
+    assert_eq!(details["points_um"], expected["point_um"]);
+    assert_eq!(details["actual_gap_um"], expected["gap_um"]);
+    assert_eq!(
+        details["minimum_clearance_um"],
+        expected["minimum_clearance_um"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
