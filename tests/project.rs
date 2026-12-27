@@ -15535,3 +15535,56 @@ fn drc_clearance_witness_reverses_roles_without_changing_saved_bytes() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_clearance_witness_evidence_replays_exact_points_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("witness-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,"rules_evidence":true,
+        "clearance_witness":fixture["request"]}),
+        )
+        .unwrap();
+    let copied = offline.join("witness-evidence.zip");
+    std::fs::copy(result["rules_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(recorded["revision"], manifest["source"]["revision"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let expected = &fixture["expected"];
+    assert_eq!(
+        recorded["clearance_witness"]["first_um"],
+        expected["first_um"]
+    );
+    assert_eq!(
+        recorded["clearance_witness"]["second_um"],
+        expected["second_um"]
+    );
+    let engine = Engine::new(source, Some(offline.join("artifacts")));
+    let replay = drc_rules_requested(&engine, request);
+    assert_eq!(replay["clearance_witness"], recorded["clearance_witness"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
