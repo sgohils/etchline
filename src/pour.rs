@@ -2355,6 +2355,29 @@ fn preview_priority_swap(
     Ok(json!({"swap":[first,second],"pours":changes}))
 }
 
+fn cutout_changes(before: &Board, after: &Board) -> Value {
+    let old = before
+        .profile
+        .as_ref()
+        .map_or(&[][..], |profile| profile.cutouts.as_slice());
+    let new = after
+        .profile
+        .as_ref()
+        .map_or(&[][..], |profile| profile.cutouts.as_slice());
+    let rows=(0..old.len().max(new.len())).filter_map(|index|{
+        let previous=old.get(index);
+        let selected=new.get(index);
+        (previous!=selected).then(||json!({
+            "id":format!("profile/cutout/{}",index+1),
+            "before_bounds_um":previous.map(|contour|bounds(contour)),
+            "after_bounds_um":selected.map(|contour|bounds(contour)),
+            "before_edge_clearance_um":before.profile.as_ref().map(|profile|profile.with_tessellation_margin(EDGE)),
+            "after_edge_clearance_um":after.profile.as_ref().map(|profile|profile.with_tessellation_margin(EDGE))
+        }))
+    }).collect::<Vec<_>>();
+    json!(rows)
+}
+
 fn connectivity_delta(
     baseline_revision: u64,
     before: &FillSnapshot,
@@ -2428,7 +2451,9 @@ pub(crate) fn report(
     let connectivity_delta = baseline.map(|(baseline_revision, baseline)| {
         let previous_items = geometry::items(baseline);
         let previous = FillSnapshot::evaluate(baseline, &previous_items);
-        connectivity_delta(baseline_revision, &previous, &snapshot)
+        let mut report = connectivity_delta(baseline_revision, &previous, &snapshot);
+        report["cutout_changes"] = cutout_changes(baseline, board);
+        report
     });
     let neck_width = neck_width_pour
         .as_deref()

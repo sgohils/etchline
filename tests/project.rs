@@ -19233,3 +19233,54 @@ fn pour_cutout_move_reconnects_two_native_ground_regions_into_one() {
     assert_eq!(std::fs::read(path).unwrap(), edited);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_connectivity_inspection_names_cutout_bounds_edge_clearance_and_ground_contacts() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-cutout-inspection.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["moved"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":2,"against":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let delta = &report["pour_connectivity_delta"];
+    let change = &delta["cutout_changes"][0];
+    assert_eq!(change["id"], "profile/cutout/1");
+    assert_eq!(
+        change["before_bounds_um"]["min"],
+        fixture["expected"]["before_cutout_min_um"]
+    );
+    assert_eq!(
+        change["after_bounds_um"]["min"],
+        fixture["expected"]["after_cutout_min_um"]
+    );
+    assert_eq!(change["before_edge_clearance_um"], 250.0);
+    assert_eq!(change["after_edge_clearance_um"], 250.0);
+    assert_eq!(
+        delta["pours"]["ground"]["before"][1]["contact_ids"],
+        json!(["G2.1"])
+    );
+    assert_eq!(
+        delta["pours"]["ground"]["after"][0]["contact_ids"],
+        json!(["G1.1", "G2.1"])
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
