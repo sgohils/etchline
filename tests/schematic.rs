@@ -5137,3 +5137,57 @@ fn contract_override_is_instance_scoped_and_rejects_undeclared_ports() {
             .contains("not declared by electrical contract")
     );
 }
+
+#[test]
+fn contract_boundary_direction_accepts_input_to_output_and_reports_both_reversed_paths() {
+    let run = Run::new("contract-boundary-direction", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/direction_boundary.json")).unwrap();
+    apply(&engine, 0, fixture.clone());
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    assert_eq!(report["contracts"][0]["findings"], json!([]));
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"define_sheet_template","id":"reverse-wrapper","name":"Reverse wrapper","ports":[
+                {"name":"boundary","net":"signal","direction":"output"}
+            ]},
+            {"op":"define_sheet_template","id":"receiver","name":"Receiver","ports":[
+                {"name":"input","net":"local","direction":"input"}
+            ]},
+            {"op":"set_sheet_template_children","id":"reverse-wrapper","children":[{"name":"child","template":"receiver"}]},
+            {"op":"set_sheet_template_bindings","id":"reverse-wrapper","bindings":[
+                {"child":"child","port":"input","parent_net":"signal"}
+            ]},
+            {"op":"define_electrical_contract","id":"reverse-contract","template":"receiver"},
+            {"op":"set_electrical_contract_ports","id":"reverse-contract","ports":[
+                {"port":"input","role":"destination"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/reversed","template":"reverse-wrapper"}
+        ]),
+    );
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(2)
+    })
+    .unwrap();
+    let findings = report["contracts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|contract| contract["id"] == "reverse-contract")
+        .unwrap()["findings"]
+        .clone();
+    assert!(findings.as_array().unwrap().contains(&json!({
+        "kind":"boundary_direction_mismatch",
+        "parent_port_path":"root/reversed/boundary",
+        "child_port_path":"root/reversed/child/input",
+        "parent_direction":"output",
+        "child_direction":"input"
+    })));
+}

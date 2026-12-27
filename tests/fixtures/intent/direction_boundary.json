@@ -1,0 +1,17 @@
+[
+  {"op":"define_sheet_template","id":"wrapper","name":"Wrapper","ports":[
+    {"name":"boundary","net":"signal","direction":"input"}
+  ]},
+  {"op":"define_sheet_template","id":"driver","name":"Driver","ports":[
+    {"name":"out","net":"local","direction":"output"}
+  ]},
+  {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"child","template":"driver"}]},
+  {"op":"set_sheet_template_bindings","id":"wrapper","bindings":[
+    {"child":"child","port":"out","parent_net":"signal"}
+  ]},
+  {"op":"define_electrical_contract","id":"boundary-contract","template":"driver"},
+  {"op":"set_electrical_contract_ports","id":"boundary-contract","ports":[
+    {"port":"out","role":"source"}
+  ]},
+  {"op":"instantiate_sheet_template","path":"root/unit","template":"wrapper"}
+]

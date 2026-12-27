@@ -1,4 +1,4 @@
-use super::{InterfaceRole, Schematic};
+use super::{InterfaceRole, PortDirection, Schematic};
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -327,6 +327,22 @@ impl Schematic {
                                 let parent_net = format!("{parent}/{net}");
                                 let canonical_net = canonical_nets.get(&parent_net).unwrap_or(&parent_net);
                                 bindings.push(json!({"port_path":port_path,"parent_net":parent_net,"canonical_net":canonical_net}));
+                                let child_template = &self.templates[instances[instance]];
+                                let parent_template = &self.templates[instances[parent]];
+                                let child_direction = child_template.ports[port].direction;
+                                let parent_boundary = parent_template.ports.iter()
+                                    .find(|(_, boundary)| boundary.net == *net);
+                                if let Some((parent_port, boundary)) = parent_boundary
+                                    && matches!((boundary.direction,child_direction),(PortDirection::Output,PortDirection::Input))
+                                {
+                                    findings.push(json!({
+                                        "kind":"boundary_direction_mismatch",
+                                        "parent_port_path":format!("{parent}/{parent_port}"),
+                                        "child_port_path":port_path,
+                                        "parent_direction":boundary.direction,
+                                        "child_direction":child_direction,
+                                    }));
+                                }
                             } else {
                                 findings.push(json!({"kind":"unmapped_boundary_port","port_path":port_path}));
                             }
