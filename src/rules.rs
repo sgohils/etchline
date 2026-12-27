@@ -1206,6 +1206,30 @@ pub(crate) struct Probe<'a> {
     pub router_grid: Option<crate::router::OccupancyRequest>,
 }
 
+fn clearance_policy(board: &Board, net: &str, effective: i32) -> Value {
+    let class = board.class_name(net);
+    let inherited = board
+        .net_classes
+        .get(class)
+        .map_or(DEFAULT_CLASS.clearance, |rule| rule.clearance);
+    let explicit = board.net_clearance_overrides.get(net).copied();
+    let selected = explicit.unwrap_or(inherited);
+    let source = if effective > selected {
+        "differential_pair"
+    } else if explicit.is_some() {
+        "net_override"
+    } else if class == DEFAULT {
+        "board_default"
+    } else {
+        "net_class"
+    };
+    let pair_floor = board
+        .paired_member_rule(net)
+        .map(|(_, clearance)| clearance);
+    json!({"net":net,"class":class,"source":source,"inherited_um":inherited,
+        "explicit_um":explicit,"effective_um":effective,"pair_floor_um":pair_floor})
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,
@@ -1217,11 +1241,13 @@ pub(crate) fn report(
         .nets
         .keys()
         .map(|net| {
+            let minima = board.net_rules(net);
             (
                 net,
-                json!({"class":board.class_name(net),"minimums_um":board.net_rules(net),
+                json!({"class":board.class_name(net),"minimums_um":minima,
+                    "clearance_policy":clearance_policy(board,net,minima.clearance),
                     "effective_route_trace_width_um":route_trace_width(board, net),
-                    "requested_trace_profile":board.net_rules(net).trace_profile.map(|profile| json!({
+                    "requested_trace_profile":minima.trace_profile.map(|profile| json!({
                         "revision":profile.revision,
                         "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
                         "trace_width_um":profile.trace_width_um,

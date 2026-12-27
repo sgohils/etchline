@@ -14389,3 +14389,44 @@ fn drc_explicit_net_clearance_wins_and_clearing_restores_inheritance() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_rules_inspection_explains_clearance_and_tracks_the_original_source() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("class-clearance-source.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let source = &fixture["source"];
+    let net = source["net"].as_str().unwrap();
+    let prior = drc_rule_report(&engine, 1);
+    assert_eq!(
+        prior["nets"][net]["clearance_policy"],
+        json!({"net":net,"class":source["class"],
+        "source":"net_override","inherited_um":source["class_clearance_um"],"explicit_um":source["clearance_um"],
+        "effective_um":source["clearance_um"],"pair_floor_um":null})
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["clear"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let restored = drc_rule_report(&engine, 2);
+    assert_eq!(
+        restored["nets"][net]["clearance_policy"],
+        json!({"net":net,"class":source["class"],
+        "source":"net_class","inherited_um":source["class_clearance_um"],"explicit_um":null,
+        "effective_um":source["class_clearance_um"],"pair_floor_um":null})
+    );
+    assert_eq!(prior, drc_rule_report(&engine, 1));
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
