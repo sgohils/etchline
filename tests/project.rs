@@ -16988,3 +16988,50 @@ fn router_locked_waypoint_fixture_retains_clk_track_endpoints_and_locks() {
     assert_eq!(board.pad("D2.1").unwrap().a, [10000, 4000]);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_locked_waypoint_rejection_reports_exact_clk_tracks_and_witness() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("locked-waypoint-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":1,"route":fixture["route"],"dry_run":true}),
+        )
+        .unwrap();
+    let expected = &fixture["expected"];
+    let unresolved = preview["unresolved"].as_array().unwrap();
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!(unresolved[0]["net"], expected["net"]);
+    let blockers = unresolved[0]["locked_waypoint_blockers"]
+        .as_array()
+        .unwrap();
+    assert_eq!(blockers.len(), 2);
+    for (blocker, id) in blockers.iter().zip(expected["tracks"].as_array().unwrap()) {
+        assert_eq!(blocker["object"], *id);
+        assert_eq!(blocker["net"], expected["blocker_net"]);
+        assert_eq!(blocker["waypoint_um"], expected["waypoint_um"]);
+        assert_eq!(
+            blocker["segment_um"],
+            json!([expected["from_um"], expected["to_um"]])
+        );
+        assert!(blocker["signed_copper_gap_nm"].as_i64().unwrap() < 0);
+    }
+    assert_eq!(
+        preview["copper"]["tracks"],
+        json!({"added":[],"modified":[],"removed":[]})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

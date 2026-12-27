@@ -12,7 +12,20 @@ pub struct Unresolved {
     pub net: String,
     pub reason: &'static str,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub locked_waypoint_blockers: Vec<LockedWaypointBlocker>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<BlockedConnection>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct LockedWaypointBlocker {
+    object: String,
+    net: String,
+    layer: String,
+    waypoint_um: crate::model::Point,
+    segment_um: [crate::model::Point; 2],
+    minimum_clearance_um: i32,
+    signed_copper_gap_nm: i64,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -25,6 +38,7 @@ pub struct BlockedConnection {
 pub(super) fn unresolved(
     board: &Board,
     nets: &BTreeSet<String>,
+    waypoint: Option<crate::model::Point>,
     reasons: &BTreeMap<String, &'static str>,
 ) -> Vec<Unresolved> {
     let nest = Ratsnest::new(board);
@@ -36,6 +50,7 @@ pub(super) fn unresolved(
                 return Some(Unresolved {
                     net: net.clone(),
                     reason: "stale_route",
+                    locked_waypoint_blockers: Vec::new(),
                     connections: Vec::new(),
                 });
             }
@@ -45,9 +60,82 @@ pub(super) fn unresolved(
             let incomplete = !detail.links.is_empty()
                 || !detail.missing_pads.is_empty()
                 || board.stale_routes.contains(net);
-            incomplete.then(|| diagnose(board, net, identity, reason, detail, &copper))
+            incomplete.then(|| {
+                let mut finding = diagnose(board, net, identity, reason, detail, &copper);
+                if let Some(point) = waypoint
+                    && matches!(reason, "waypoint_blocked" | "search_limit" | "no_path")
+                {
+                    finding.locked_waypoint_blockers =
+                        locked_waypoint_blockers(board, net, identity, point, &copper);
+                }
+                finding
+            })
         })
         .collect()
+}
+
+fn locked_waypoint_blockers(
+    board: &Board,
+    net: &str,
+    identity: &str,
+    point: crate::model::Point,
+    copper: &[Item<'_>],
+) -> Vec<LockedWaypointBlocker> {
+    let rules = board.net_rules(net);
+    let mut unique = BTreeMap::<&str, LockedWaypointBlocker>::new();
+    for item in copper {
+        let Some(id) = item
+            .id
+            .strip_prefix("track/")
+            .filter(|_| board.locked_copper.contains(&item.id))
+        else {
+            continue;
+        };
+        let (Some(track), LayerSet::Single(layer)) = (board.tracks.get(id), item.copper.layers)
+        else {
+            continue;
+        };
+        if item.net_identity.as_deref() == Some(identity)
+            || rules.trace_profile.as_ref().is_some_and(|profile| {
+                profile.permissible_layers
+                    & crate::rules::layer_bit(layer, board.inner_copper_layers.len())
+                    == 0
+            })
+        {
+            continue;
+        }
+        let probe = Copper {
+            a: point,
+            b: point,
+            land: None,
+            layers: item.copper.layers,
+            radius: f64::from(rules.trace_width) / 2.0,
+        };
+        let clearance = board.copper_clearance(Some(net), item.net);
+        if !item.blocks_copper(&probe, clearance) {
+            continue;
+        }
+        let gap_nm = (probe.gap(&item.copper) * 1000.0).round() as i64;
+        let segment = [item.copper.a, item.copper.b];
+        if unique
+            .get(id)
+            .is_none_or(|best| (gap_nm, segment) < (best.signed_copper_gap_nm, best.segment_um))
+        {
+            unique.insert(
+                id,
+                LockedWaypointBlocker {
+                    object: item.id.clone(),
+                    net: track.net.clone(),
+                    layer: track.layer.conductor_name().into(),
+                    waypoint_um: point,
+                    segment_um: segment,
+                    minimum_clearance_um: clearance as i32,
+                    signed_copper_gap_nm: gap_nm,
+                },
+            );
+        }
+    }
+    unique.into_values().collect()
 }
 
 fn diagnose(
@@ -61,6 +149,7 @@ fn diagnose(
     let mut failure = Unresolved {
         net: net.into(),
         reason,
+        locked_waypoint_blockers: Vec::new(),
         connections: Vec::new(),
     };
     let group = |pad| {

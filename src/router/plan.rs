@@ -363,7 +363,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
     }
     let attempt_limit = options.effective_retry_attempts();
     let mut attempt_budget_exhausted = false;
-    let mut failures = unresolved(board, &nets, &reasons);
+    let mut failures = unresolved(board, &nets, waypoint, &reasons);
     let mut stats = RetryStats {
         initial_expansions: budget.per_net.into_inner(),
         rejections: budget.per_net_rejections.into_inner(),
@@ -503,7 +503,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
                     reasons.remove(affected);
                 }
                 reasons.extend(tried);
-                failures = unresolved(board, &nets, &reasons);
+                failures = unresolved(board, &nets, None, &reasons);
             }
         }
     }
@@ -648,7 +648,7 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
     if !reasons.is_empty() {
         stats.chosen_paths.clear();
         return Ok((
-            super::diagnostics::unresolved(board, &nets, &reasons),
+            super::diagnostics::unresolved(board, &nets, None, &reasons),
             Vec::new(),
             stats,
         ));
