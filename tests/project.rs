@@ -19077,3 +19077,61 @@ fn pour_declined_solid_fallback_keeps_the_pad_unresolved_and_preserves_saved_byt
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_thermal_fallback_archive_replays_the_native_policy_outcome_and_failed_target() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("thermal-fallback-source.etch"), None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.last_mut().unwrap()["thermal_fallback"] = fixture["policy"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"pour_evidence":true}),
+        )
+        .unwrap();
+    let copy = offline.join("portable-thermal-fallback.zip");
+    std::fs::copy(result["pour_evidence"].as_str().unwrap(), &copy).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copy).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(report["revision"], manifest["source"]["revision"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let review = &report["thermal_fallback_review"];
+    assert_eq!(review["ground"]["policy"], fixture["policy"]);
+    let decision = &review["ground"]["decisions"][0];
+    assert_eq!(decision["pad"], "TP1.1");
+    assert_eq!(decision["outcome"], "solid_fallback");
+    assert_eq!(
+        decision["failed_targets"][0]["blockers"],
+        json!(["pour_boundary"])
+    );
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let replayed: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(replayed["thermal_fallback_review"], *review);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
