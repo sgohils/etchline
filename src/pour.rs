@@ -2599,6 +2599,11 @@ pub(crate) fn report(
 
         if let Some(refill) = &refill {
             result["incremental_refill"] = json!(refill.decisions);
+            result["incremental_refill_sources"]=json!(refill.decisions.keys().filter_map(|id|{
+                let configuration=board.pours.get(id)?;
+                Some((id,json!({"bounds_um":configuration.bounds,"priority":configuration.priority,
+                    "net":configuration.net,"region_count":named_fills.get(id).map(|fill|fill.regions.len())})))
+            }).collect::<BTreeMap<_,_>>());
         }
         if let Some(delta) = &connectivity_delta {
             result["pour_connectivity_delta"] = delta.clone();

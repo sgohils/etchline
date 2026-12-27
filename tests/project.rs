@@ -19497,3 +19497,60 @@ fn pour_incremental_refill_rebuilds_p1_and_p2_and_reuses_p3_equal_to_full_replay
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_incremental_refill_inspection_maps_each_decision_to_its_native_dependency() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("incremental-pour-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["expand_p1"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":2,"against":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let decisions = &report["incremental_refill"];
+    assert_eq!(
+        decisions["P1"],
+        json!({"reused":false,"reason":"configuration_changed","source":"P1"})
+    );
+    assert_eq!(
+        decisions["P2"],
+        json!({"reused":false,"reason":"higher_priority_copper_changed","source":"P1"})
+    );
+    assert_eq!(
+        decisions["P3"],
+        json!({"reused":true,"reason":"local_fill_inputs_unchanged"})
+    );
+    let sources = &report["incremental_refill_sources"];
+    assert_eq!(
+        sources["P1"]["bounds_um"]["max"][0],
+        fixture["expected"]["expanded_x_um"]
+    );
+    assert_eq!(sources["P1"]["priority"], 1);
+    assert_eq!(sources["P2"]["net"], "VCC");
+    for (id, source) in sources.as_object().unwrap() {
+        assert_eq!(
+            source["region_count"],
+            report["fills"][id]["regions"].as_array().unwrap().len()
+        );
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
