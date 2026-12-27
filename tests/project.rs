@@ -16732,3 +16732,42 @@ fn router_connector_escape_replays_both_segments_and_clearance_from_offline_evid
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_rip_up_budget_fixture_retains_the_original_track_and_four_failures() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rip-up-budget-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let track = &board.tracks[expected["track"].as_str().unwrap()];
+    assert_eq!(json!([track.a, track.b]), expected["track_um"]);
+    assert_eq!(json!(track.width), expected["width_um"]);
+    let report = engine
+        .call(
+            "apply",
+            json!({"revision":1,"dry_run":true,"route":fixture["route"]}),
+        )
+        .unwrap();
+    assert_eq!(report["copper"]["tracks"]["added"], json!([]));
+    let unresolved = report["unresolved"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["net"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(json!(unresolved), expected["blocked"]);
+    assert_eq!(project.head(), 1);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

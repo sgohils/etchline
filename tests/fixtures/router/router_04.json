@@ -1,0 +1,25 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,14]},
+    {"op":"footprint","id":"retry-pad","revision":1,"description":"Synthetic retry land","source":"Router fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"A1","part":"retry-pad","library_revision":1,"at":[8.5,1],"rotation":0,"side":"top"},
+    {"op":"place","id":"A2","part":"retry-pad","library_revision":1,"at":[8.5,13],"rotation":0,"side":"top"},
+    {"op":"connect","net":"borrowable","pads":["A1.1","A2.1"]},
+    {"op":"track","id":"borrowable","net":"borrowable","side":"top","from":[8.5,1],"to":[8.5,13],"width":0.25},
+    {"op":"place","id":"B1","part":"retry-pad","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+    {"op":"place","id":"B2","part":"retry-pad","library_revision":1,"at":[17,3],"rotation":0,"side":"top"},
+    {"op":"connect","net":"blocked1","pads":["B1.1","B2.1"]},
+    {"op":"place","id":"C1","part":"retry-pad","library_revision":1,"at":[3,5.5],"rotation":0,"side":"top"},
+    {"op":"place","id":"C2","part":"retry-pad","library_revision":1,"at":[17,5.5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"blocked2","pads":["C1.1","C2.1"]},
+    {"op":"place","id":"D1","part":"retry-pad","library_revision":1,"at":[3,8],"rotation":0,"side":"top"},
+    {"op":"place","id":"D2","part":"retry-pad","library_revision":1,"at":[17,8],"rotation":0,"side":"top"},
+    {"op":"connect","net":"blocked3","pads":["D1.1","D2.1"]},
+    {"op":"place","id":"E1","part":"retry-pad","library_revision":1,"at":[3,10.5],"rotation":0,"side":"top"},
+    {"op":"place","id":"E2","part":"retry-pad","library_revision":1,"at":[17,10.5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"blocked4","pads":["E1.1","E2.1"]}],
+  "route":"route --allow-manual --search-nodes 25",
+  "expected":{"track":"borrowable","track_um":[[8500,1000],[8500,13000]],"width_um":250,
+    "blocked":["blocked1","blocked2","blocked3","blocked4"],"budget":3}
+}
