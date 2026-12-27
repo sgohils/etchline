@@ -1,0 +1,92 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        20,
+        15
+      ]
+    },
+    {
+      "op": "footprint",
+      "id": "box",
+      "revision": 1,
+      "description": "Synthetic 2 mm courtyard",
+      "source": "Placement fixture",
+      "courtyard": {
+        "min": [
+          -1,
+          -1
+        ],
+        "max": [
+          1,
+          1
+        ]
+      },
+      "pads": {
+        "1": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 0.6
+        }
+      }
+    },
+    {
+      "op": "place",
+      "id": "A",
+      "part": "box",
+      "library_revision": 1,
+      "at": [
+        5,
+        5
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "B",
+      "part": "box",
+      "library_revision": 1,
+      "at": [
+        10,
+        5
+      ],
+      "rotation": 0,
+      "side": "top"
+    }
+  ],
+  "limits": {
+    "spacing": {
+      "other": "A",
+      "minimum": {
+        "unit": "mm",
+        "value": 0.5
+      }
+    }
+  },
+  "cases": [
+    {
+      "position": [
+        7.8,
+        5
+      ],
+      "gap_um": 800.0,
+      "passed": true
+    },
+    {
+      "position": [
+        7.4,
+        5
+      ],
+      "gap_um": 400.0,
+      "passed": false
+    }
+  ]
+}

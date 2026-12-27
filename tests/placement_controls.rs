@@ -2665,3 +2665,36 @@ fn measured_placement_preview_identifies_the_violated_region_and_footprint() {
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn measured_component_spacing_distinguishes_the_exact_passing_and_failing_gaps() {
+    let demo = Demo::new("measured-component-spacing", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    let before = demo.bytes();
+    for case in fixture["cases"].as_array().unwrap() {
+        let report = report::read(
+            session
+                .tool(
+                    "inspect",
+                    json!({"view":"placement","revision":1,
+            "movement":{"id":"B","at":case["position"],"rotation":0,"side":"top"},
+            "placement_limits":fixture["limits"]}),
+                )
+                .0,
+        );
+        let spacing = &report["placement_limits"]["spacing"];
+        assert_eq!(spacing["component"], "B");
+        assert_eq!(spacing["other"], "A");
+        assert_eq!(spacing["minimum_um"], 500);
+        assert_eq!(spacing["gap_um"], case["gap_um"]);
+        assert_eq!(spacing["passed"], case["passed"]);
+    }
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}

@@ -2593,7 +2593,9 @@ fn build_full_tools() -> Value {
             "group_transform":object(json!({
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","displacement"]),
-            "placement_limits":object(json!({"region":object(json!({"id":name,
+            "placement_limits":object(json!({
+                "spacing":object(json!({"other":name,"minimum":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])}), &["other","minimum"]),
+                "region":object(json!({"id":name,
                 "min":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]},
                 "max":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","min","max"])}), &[]),
