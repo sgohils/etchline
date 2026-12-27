@@ -987,6 +987,26 @@ pub(crate) fn check_snapshot(
         {
             add("via_size", first.net, vec![first.id.clone()]);
         }
+        if let Some(via) = first
+            .id
+            .strip_prefix("via/")
+            .and_then(|id| board.vias.get(id))
+            && board
+                .rule_regions
+                .values()
+                .any(|region| region.adjacent_vias_only)
+        {
+            let policy = crate::rules::adjacent_via_policy(board, via).expect("validated via span");
+            if policy.steps > 1 {
+                for region in policy.regions {
+                    add(
+                        "regional_via_span",
+                        first.net,
+                        vec![first.id.clone(), format!("rule_region/{region}")],
+                    );
+                }
+            }
+        }
         for second in &items[..i] {
             // Pads are collected before tracks. A track can join a plated land
             // on either face, but its copper should stop at the slot wall.

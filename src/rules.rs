@@ -482,6 +482,45 @@ pub(crate) fn validate_via_capture_regions(board: &Board) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct AdjacentViaPolicy {
+    pub(crate) steps: usize,
+    pub(crate) regions: Vec<String>,
+}
+
+pub(crate) fn adjacent_via_policy(
+    board: &Board,
+    via: &crate::model::Via,
+) -> Result<AdjacentViaPolicy> {
+    let layers = board.copper_layer_names().collect::<Vec<_>>();
+    let (first, last) = via
+        .span
+        .as_ref()
+        .map(|span| span.indices(&board.inner_copper_layers))
+        .transpose()?
+        .unwrap_or((0, layers.len() - 1));
+    let class = board.class_name(&via.net);
+    let regions = board
+        .rule_regions
+        .iter()
+        .filter(|(_, region)| {
+            region.adjacent_vias_only
+                && region.net.as_deref().is_none_or(|net| net == via.net)
+                && region.net_class.as_deref().is_none_or(|name| name == class)
+                && (region.layers.is_empty()
+                    || layers[first..=last]
+                        .iter()
+                        .any(|layer| region.layers.contains(*layer)))
+                && crate::profile::contains(&region.polygon, via.at)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    Ok(AdjacentViaPolicy {
+        steps: last - first,
+        regions,
+    })
+}
+
 pub fn regional_via_constraint(board: &Board, id: &str) -> Result<RegionalViaConstraint> {
     let via = board
         .vias
@@ -1355,6 +1394,7 @@ pub(crate) fn report(
             matches!(
                 issue.code,
                 "trace_width"
+                    | "regional_via_span"
                     | "via_size"
                     | "drill_rule"
                     | "clearance"

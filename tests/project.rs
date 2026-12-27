@@ -14785,3 +14785,31 @@ fn drc_native_regional_via_fixture_retains_spans_and_adjacent_layer_policy() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_regional_via_span_flags_only_the_nonadjacent_via_inside_the_overlap() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("regional-via-span.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = drc_rule_report(&engine, 1);
+    let findings = report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|issue| issue["code"] == "regional_via_span")
+        .collect::<Vec<_>>();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(
+        findings[0]["items"],
+        json!(["via/restricted", "rule_region/adjacent-span"])
+    );
+    assert_eq!(findings[0]["net"], "signal");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
