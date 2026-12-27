@@ -219,6 +219,8 @@ struct FootprintDrawingRequest {
 enum InspectView {
     Board,
     Schematic,
+    #[serde(rename = "electrical_contracts")]
+    ElectricalContracts,
     #[serde(rename = "sheet_templates")]
     SheetTemplates,
     Erc,
@@ -1361,6 +1363,9 @@ impl Engine {
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
+                        Some(InspectView::ElectricalContracts) => {
+                            return project.electrical_contracts_report(revision);
+                        }
                         Some(InspectView::Erc) => Some("erc"),
                         Some(InspectView::Silkscreen) => {
                             let path = self.output_path(&format!("silkscreen-r{revision}.json"))?;

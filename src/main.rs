@@ -48,7 +48,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     reroute PROJECT REVISION NET [NET ...] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     fab-compare LEFT_BUNDLE RIGHT_BUNDLE\n\
     fab-inspect BUNDLE\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--plane-continuity|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--electrical-contracts|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--plane-continuity|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REVISION --report-output [--] FILE\n\
     inspect PROJECT --plane-continuity REQUEST.json [ARTIFACT_DIR]\n\
@@ -916,9 +916,22 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             "inspect",
             _,
             ..,
-            option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
-            | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"
-            | "--stencil" | "--stencil-compare" | "--stackup" | "--dfm" | "--dfm-compare"
+            option @ ("--schematic"
+            | "--electrical-contracts"
+            | "--erc"
+            | "--silkscreen"
+            | "--rules"
+            | "--pour"
+            | "--ratsnest"
+            | "--placement"
+            | "--copper"
+            | "--pads"
+            | "--assembly"
+            | "--stencil"
+            | "--stencil-compare"
+            | "--stackup"
+            | "--dfm"
+            | "--dfm-compare"
             | "--mechanical"),
         ] => (
             &args[..args.len() - 1],
@@ -926,6 +939,8 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
                 "stencil_compare"
             } else if *option == "--dfm-compare" {
                 "dfm_compare"
+            } else if *option == "--electrical-contracts" {
+                "electrical_contracts"
             } else {
                 &option[2..]
             }),
@@ -3414,6 +3429,20 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
     } else {
         engine.call(tool, input)?
     };
+    if tool == "inspect" && option == Some("electrical_contracts") {
+        let contracts = result["contracts"]
+            .as_array()
+            .ok_or("contract inspection omitted contracts")?;
+        let conflicts = result["conflicts"]
+            .as_array()
+            .ok_or("contract inspection omitted conflicts")?;
+        result = json!({"revision":result["revision"],"contracts":contracts.iter().map(|contract| json!({
+            "id":contract["id"],
+            "resolved_instance_count":contract["instance_paths"].as_array().map_or(0, Vec::len),
+            "finding_count":contract["findings"].as_array().map_or(0, Vec::len) + conflicts.iter()
+                .filter(|finding| finding["child"]["contract_id"] == contract["id"]).count()
+        })).collect::<Vec<_>>()});
+    }
     if let Some(operations) = applied_operations {
         result["operations"] = json!(operations);
     }

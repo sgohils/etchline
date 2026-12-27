@@ -1,0 +1,9 @@
+[
+  {"op":"define_sheet_template","id":"cli_unit","name":"CLI unit","ports":[{"name":"input","net":"input_net","direction":"input"}]},
+  {"op":"define_electrical_contract","id":"cli-input","template":"cli_unit"},
+  {"op":"set_electrical_contract_ports","id":"cli-input","ports":[{"port":"input","role":"destination"}]},
+  {"op":"define_electrical_contract","id":"a-missing-role","template":"cli_unit"},
+  {"op":"set_electrical_contract_ports","id":"a-missing-role","ports":[{"port":"input"}]},
+  {"op":"instantiate_sheet_template","path":"root/one","template":"cli_unit"},
+  {"op":"instantiate_sheet_template","path":"root/two","template":"cli_unit"}
+]

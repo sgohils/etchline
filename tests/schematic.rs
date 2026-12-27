@@ -5631,3 +5631,31 @@ fn ancestor_mapping_edit_invalidates_warm_contract_report_and_matches_reopened_p
         recomputed
     );
 }
+
+#[test]
+fn electrical_contract_cli_summary_counts_instances_and_findings_in_stable_order() {
+    let run = Run::new("contract-cli-summary", false);
+    let project = run.root.join("board.etch");
+    let engine = Engine::new(&project, None);
+    let fixture = serde_json::from_str(include_str!("fixtures/intent/cli_summary.json")).unwrap();
+    apply(&engine, 0, fixture);
+    let output = Command::new(BIN)
+        .arg("inspect")
+        .arg(&project)
+        .args(["1", "--electrical-contracts"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let summary: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        summary,
+        json!({"revision":1,"contracts":[
+            {"id":"a-missing-role","resolved_instance_count":2,"finding_count":2},
+            {"id":"cli-input","resolved_instance_count":2,"finding_count":0}
+        ]})
+    );
+}
