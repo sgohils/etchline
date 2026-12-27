@@ -18431,3 +18431,39 @@ fn pour_named_island_archive_replays_its_area_and_exception_from_a_relocated_sna
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_neck_fixture_preserves_the_connected_region_and_two_parallel_neck_boundaries() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-neck-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(report["pours_um"]["ground"]["net"], expected["net"]);
+    assert_eq!(report["fills"]["ground"]["connected_pads"], json!(["G1.1"]));
+    let regions = report["fills"]["ground"]["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0]["id"], expected["link_id"]);
+    let contour = regions[0]["contours_um"][0].as_array().unwrap();
+    for point in [[7000, 5000], [11000, 5000], [11000, 5600], [7000, 5600]] {
+        assert!(
+            contour.contains(&json!(point)),
+            "missing neck point {point:?}"
+        );
+    }
+    assert_eq!(expected["minimum_width_um"], 5600 - 5000);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

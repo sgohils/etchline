@@ -1,0 +1,16 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[24,12]},
+    {"op":"footprint","id":"plane-land","revision":1,"description":"Synthetic plane anchor","source":"Pour fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"G1","part":"plane-land","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["G1.1"]},
+    {"op":"copper_pour","id":"ground","net":"GND","layer":"top","connection":"solid",
+     "polygon":[[2,3],[7,3],[7,5],[11,5],[11,3],[16,3],[16,8],[11,8],[11,5.6],[7,5.6],[7,8],[2,8]]}],
+  "second_neck":{"op":"copper_pour","id":"ground","net":"GND","layer":"top","connection":"solid",
+    "polygon":[[2,3],[7,3],[7,5],[11,5],[11,3],[16,3],[16,5.025],[19,5.025],[19,3],[22,3],[22,8],
+      [19,8],[19,5.575],[16,5.575],[16,8],[11,8],[11,5.6],[7,5.6],[7,8],[2,8]]},
+  "expected":{"pour":"ground","link_id":"pour/ground/region/1","net":"GND","minimum_width_um":600,
+    "witness_um":[[9000.0,5000.0],[9000.0,5600.0]],"variant_width_um":550,
+    "variant_witness_um":[[17500.0,5025.0],[17500.0,5575.0]]}
+}
