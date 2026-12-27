@@ -5802,3 +5802,30 @@ fn electrical_contract_duplicate_ids_in_nested_instances() {
     })
     .unwrap();
 }
+
+#[test]
+fn electrical_contract_expansion_order_is_deterministic() {
+    let run = Run::new("contract-report-order", false);
+    let inspect = |name: &str, input: &str| {
+        let path = run.root.join(name);
+        let engine = Engine::new(&path, None);
+        apply(&engine, 0, serde_json::from_str(input).unwrap());
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(1)
+        })
+        .unwrap()
+    };
+    let first = inspect("a.etch", include_str!("fixtures/intent/order_a.json"));
+    let second = inspect("b.etch", include_str!("fixtures/intent/order_b.json"));
+    assert_eq!(first["contracts"].as_array().unwrap().len(), 2);
+    for (index, path) in ["root/unit/a", "root/unit/b"].into_iter().enumerate() {
+        assert_eq!(
+            first["contracts"][index]["resolved_requirements"][0]["declaration"]["instance_path"],
+            path
+        );
+    }
+    assert_eq!(
+        serde_json::to_vec(&first).unwrap(),
+        serde_json::to_vec(&second).unwrap()
+    );
+}

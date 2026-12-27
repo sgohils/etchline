@@ -1,0 +1,80 @@
+[
+  {
+    "op": "define_sheet_template",
+    "id": "root",
+    "name": "Root"
+  },
+  {
+    "op": "define_sheet_template",
+    "id": "alpha",
+    "name": "Alpha",
+    "ports": [
+      {
+        "name": "in",
+        "net": "a",
+        "direction": "input"
+      }
+    ]
+  },
+  {
+    "op": "define_electrical_contract",
+    "id": "alpha-contract",
+    "template": "alpha"
+  },
+  {
+    "op": "set_electrical_contract_ports",
+    "id": "alpha-contract",
+    "ports": [
+      {
+        "port": "in",
+        "role": "destination"
+      }
+    ]
+  },
+  {
+    "op": "define_sheet_template",
+    "id": "beta",
+    "name": "Beta",
+    "ports": [
+      {
+        "name": "in",
+        "net": "b",
+        "direction": "input"
+      }
+    ]
+  },
+  {
+    "op": "define_electrical_contract",
+    "id": "beta-contract",
+    "template": "beta"
+  },
+  {
+    "op": "set_electrical_contract_ports",
+    "id": "beta-contract",
+    "ports": [
+      {
+        "port": "in",
+        "role": "destination"
+      }
+    ]
+  },
+  {
+    "op": "set_sheet_template_children",
+    "id": "root",
+    "children": [
+      {
+        "name": "a",
+        "template": "alpha"
+      },
+      {
+        "name": "b",
+        "template": "beta"
+      }
+    ]
+  },
+  {
+    "op": "instantiate_sheet_template",
+    "path": "root/unit",
+    "template": "root"
+  }
+]
