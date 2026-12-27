@@ -2019,6 +2019,7 @@ impl super::Schematic {
         for (path, id) in self.expand_template_instances()? {
             let parent = String::from(path);
             let template = &self.templates[id];
+            self.union_electrical_aliases(id, &parent, &mut groups);
             for (name, ports) in &template.child_port_bindings {
                 let child = &self.templates[&template.children[name]];
                 for (port, parent_local) in ports {

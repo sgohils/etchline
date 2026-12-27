@@ -10,6 +10,8 @@ pub(super) struct Contract {
     template: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     expected_sources: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    aliases: std::collections::BTreeSet<(String, String)>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     membership: BTreeMap<String, Membership>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -44,6 +46,7 @@ impl DefineElectricalContract {
                 entry.insert(Contract {
                     instance_ports: BTreeMap::new(),
                     expected_sources: BTreeMap::new(),
+                    aliases: std::collections::BTreeSet::new(),
                     membership: BTreeMap::new(),
                     required_ports: BTreeMap::new(),
                     template: self.template,
@@ -272,6 +275,62 @@ fn drivers_by_net<'a>(
     Ok(drivers)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractAliases {
+    id: String,
+    aliases: Vec<AliasDeclaration>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AliasDeclaration {
+    from: String,
+    to: String,
+}
+
+impl SetElectricalContractAliases {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let schematic = &mut board.schematic;
+        let contract = schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        let mut aliases = std::collections::BTreeSet::new();
+        for alias in self.aliases {
+            validate_alias(
+                &schematic.templates[&contract.template],
+                &alias.from,
+                &alias.to,
+            )?;
+            let pair = if alias.from < alias.to {
+                (alias.from, alias.to)
+            } else {
+                (alias.to, alias.from)
+            };
+            if !aliases.insert(pair) {
+                return Err(
+                    format!("duplicate net alias on electrical contract {}", self.id).into(),
+                );
+            }
+        }
+        contract.aliases = aliases;
+        Ok(())
+    }
+}
+
+fn validate_alias(template: &super::templates::SheetTemplate, from: &str, to: &str) -> Result<()> {
+    if !template.ports.contains_key(from) || !template.ports.contains_key(to) {
+        return Err(
+            format!("electrical alias refers to unknown boundary ports {from} or {to}").into(),
+        );
+    }
+    if from == to || template.ports[from].net == template.ports[to].net {
+        return Err("electrical alias requires two distinct local nets".into());
+    }
+    Ok(())
+}
+
 type Instances<'a> = BTreeMap<String, &'a str>;
 
 fn parent_template_binding<'a>(
@@ -410,6 +469,32 @@ impl SetElectricalContractInstancePorts {
 }
 
 impl Schematic {
+    pub(super) fn union_electrical_aliases(
+        &self,
+        template_id: &str,
+        path: &str,
+        groups: &mut BTreeMap<String, String>,
+    ) {
+        let template = &self.templates[template_id];
+        for contract in self
+            .electrical_contracts
+            .values()
+            .filter(|contract| contract.template == template_id)
+        {
+            for (left, right) in &contract.aliases {
+                if let (Some(left), Some(right)) =
+                    (template.ports.get(left), template.ports.get(right))
+                {
+                    super::union_net_names(
+                        groups,
+                        &format!("{path}/{}", left.net),
+                        &format!("{path}/{}", right.net),
+                    );
+                }
+            }
+        }
+    }
+
     pub(crate) fn has_electrical_contracts(&self) -> bool {
         !self.electrical_contracts.is_empty()
     }
@@ -423,6 +508,9 @@ impl Schematic {
                     contract.template
                 )
                 .into());
+            }
+            for (from, to) in &contract.aliases {
+                validate_alias(&self.templates[&contract.template], from, to)?;
             }
             for port in contract.expected_sources.keys() {
                 if !contract.required_ports.contains_key(port) {

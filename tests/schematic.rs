@@ -5246,3 +5246,26 @@ fn one_source_contract_reports_both_qualified_drivers_when_a_second_connects() {
         }])
     );
 }
+
+#[test]
+fn contract_aliases_resolve_across_boundary_without_merging_similar_names() {
+    let run = Run::new("contract-net-aliases", false);
+    let project = run.root.join("board.etch");
+    let engine = Engine::new(&project, None);
+    let edits = serde_json::from_str(include_str!("fixtures/intent/aliases.json")).unwrap();
+    apply(&engine, 0, edits);
+    with_project(&project, false, |project| {
+        let nets = project.board(1)?.schematic.resolved_template_nets()?;
+        assert_eq!(nets["root/scope/signal"], nets["root/scope/cell/data"]);
+        assert_eq!(
+            nets["root/scope/cell/data"],
+            nets["root/scope/cell/data-alias"]
+        );
+        assert_ne!(
+            nets["root/scope/cell/data-alias"],
+            nets["root/scope/cell/data-alias-2"]
+        );
+        Ok(())
+    })
+    .unwrap();
+}

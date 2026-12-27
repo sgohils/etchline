@@ -2331,6 +2331,9 @@ fn build_full_tools() -> Value {
         edit("set_electrical_contract_source_cardinality",json!({
             "id":name,"port":name,"expected_sources":{"type":"integer","minimum":0,"maximum":u32::MAX}
         }), &["id","port","expected_sources"]),
+        edit("set_electrical_contract_aliases",json!({
+            "id":name,"aliases":{"type":"array","items":object(json!({"from":name,"to":name}),&["from","to"])}
+        }), &["id","aliases"]),
         edit("define_electrical_contract",json!({"id":name,"template":name}), &["id","template"]),
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({

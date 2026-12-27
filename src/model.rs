@@ -2376,6 +2376,7 @@ pub enum Edit {
     SetElectricalContractSourceCardinality(
         crate::schematic::SetElectricalContractSourceCardinality,
     ),
+    SetElectricalContractAliases(crate::schematic::SetElectricalContractAliases),
     DefineElectricalContract(crate::schematic::DefineElectricalContract),
     DefineSheetTemplate(crate::schematic::DefineSheetTemplate),
     RenameSheetTemplate(crate::schematic::RenameSheetTemplate),
@@ -3140,6 +3141,7 @@ pub(crate) fn edit_with_report(
         Edit::SetElectricalContractPorts(ports) => ports.put(board)?,
         Edit::SetElectricalContractMembership(membership) => membership.put(board)?,
         Edit::SetElectricalContractSourceCardinality(cardinality) => cardinality.put(board)?,
+        Edit::SetElectricalContractAliases(aliases) => aliases.put(board)?,
         Edit::DefineElectricalContract(contract) => contract.put(board)?,
         Edit::DefineSheetTemplate(template) => template.put(board)?,
         Edit::RenameSheetTemplate(template) => template.put(board)?,
