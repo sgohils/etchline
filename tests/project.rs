@@ -19135,3 +19135,49 @@ fn pour_thermal_fallback_archive_replays_the_native_policy_outcome_and_failed_ta
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_cutout_delta_fixture_round_trips_the_native_cutout_and_both_ground_regions() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-connectivity-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let profile = board.profile.as_ref().unwrap();
+    let cut = &profile.cutouts[0];
+    assert_eq!(cut.iter().map(|p| p[0]).min(), Some(6000));
+    assert_eq!(cut.iter().map(|p| p[0]).max(), Some(6200));
+    assert_eq!(cut.iter().map(|p| p[1]).min(), Some(3850));
+    assert_eq!(cut.iter().map(|p| p[1]).max(), Some(4600));
+    assert_eq!(etchline::model::EDGE, 250.0);
+    assert_eq!(board.pours["ground"].net, "GND");
+    let reply = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    let regions = report["fills"]["ground"]["regions"].as_array().unwrap();
+    assert_eq!(
+        json!(regions.iter().map(|row| &row["id"]).collect::<Vec<_>>()),
+        fixture["expected"]["before_regions"]
+    );
+    assert_eq!(
+        json!(
+            regions
+                .iter()
+                .map(|row| &row["contact_ids"])
+                .collect::<Vec<_>>()
+        ),
+        fixture["expected"]["before_contacts"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

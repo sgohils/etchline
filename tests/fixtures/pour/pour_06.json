@@ -1,0 +1,19 @@
+{
+  "initial":[
+    {"op":"board_profile","outer":[[0,0],[18,0],[18,10],[0,10],[0,0]],
+     "cutouts":[[[6,3.85],[6.2,3.85],[6.2,4.6],[6,4.6],[6,3.85]]]},
+    {"op":"footprint","id":"bridge-pad","revision":1,"description":"Synthetic cutout example","source":"Pour fixture",
+     "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"G1","part":"bridge-pad","library_revision":1,"at":[3,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"G2","part":"bridge-pad","library_revision":1,"at":[13,4],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["G1.1","G2.1"]},
+    {"op":"copper_pour","id":"ground","net":"GND","layer":"top","connection":"solid",
+     "polygon":[[2,2],[5,2],[5,4],[6.65,4],[6.65,4.35],[9,4.35],[9,2],[15,2],[15,8],[9,8],[9,5.7],
+       [6.65,5.7],[6.65,4.5],[5,4.5],[5,8],[2,8]]}],
+  "moved":{"op":"board_profile","outer":[[0,0],[18,0],[18,10],[0,10],[0,0]],
+    "cutouts":[[[7,3.85],[7.2,3.85],[7.2,4.6],[7,4.6],[7,3.85]]]},
+  "expected":{"pour":"ground","net":"GND","before_cutout_min_um":[6000,3850],"after_cutout_min_um":[7000,3850],
+    "cutout_size_um":[200,750],"edge_clearance_um":250,
+    "before_regions":["pour/ground/region/1","pour/ground/region/2"],"after_regions":["pour/ground/region/1"],
+    "before_contacts":[["G1.1"],["G2.1"]],"after_contacts":[["G1.1","G2.1"]]}
+}
