@@ -15313,3 +15313,82 @@ fn drc_waiver_rejects_a_source_revision_without_the_named_pad_atomically() {
     assert_eq!(drc_rule_report(&engine, 1), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_waiver_evidence_keeps_the_replacement_active_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-pad-replacement-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "tx",
+                json!({"action":"approve_clearance_waiver","revision":1,
+        "waiver":fixture["approval"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[fixture["replacement"]]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    let original = engine
+        .call("tx", json!({"action":"snapshot_identity","revision":1}))
+        .unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":3,"rules_evidence":true}),
+        )
+        .unwrap();
+    let copied = offline.join("relocated-pad-review.zip");
+    std::fs::copy(result["rules_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let replay: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 3);
+    assert_eq!(report["revision"], 3);
+    assert_eq!(manifest["replay_revision"], replay["revision"]);
+    let row = &report["clearance_waiver_review"][0];
+    assert_eq!(row["status"], "stale_replaced_pad");
+    assert_eq!(row["waiver"]["source_snapshot_id"], original["snapshot_id"]);
+    assert_eq!(row["waiver"]["source_revision"], original["revision"]);
+    assert!(
+        report["issues"]
+            .as_array()
+            .unwrap()
+            .contains(&row["finding"])
+    );
+    let engine = Engine::new(source, Some(offline.join("review")));
+    let replay = drc_rules_requested(&engine, replay);
+    assert_eq!(
+        replay["clearance_waiver_review"],
+        report["clearance_waiver_review"]
+    );
+    assert_eq!(replay["issues"], report["issues"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
