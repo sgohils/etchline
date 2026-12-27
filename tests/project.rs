@@ -17733,3 +17733,64 @@ fn router_transcript_seed_replays_ordered_search_candidates_and_connectivity() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_transcript_inspection_traces_candidate_order_to_native_inputs_and_route_rules() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-transcript-inspect.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let command = format!(
+        "{} --transcript-seed {}",
+        fixture["route"].as_str().unwrap(),
+        fixture["seed"]
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_transcript","route_transcript":command}),
+        )
+        .unwrap();
+    let details = &report["transcript_review"];
+    let fixture_inputs = &fixture["expected"];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(details["net"], fixture_inputs["net"]);
+    assert_eq!(
+        details["terminals"],
+        json!([{"id":"S1.1","anchor_um":[3000,5000]},{"id":"S2.1","anchor_um":[11000,5000]}])
+    );
+    assert_eq!(
+        details["search_budget"]["nodes_per_search"],
+        fixture_inputs["search_nodes"]
+    );
+    assert_eq!(details["search_budget"]["transcript_seed"], fixture["seed"]);
+    assert_eq!(
+        details["transcript"]["trace_limit_bytes"],
+        fixture_inputs["trace_bytes"]
+    );
+    let obstacle = &details["keepouts"][fixture_inputs["obstacle"].as_str().unwrap()];
+    let decoded: etchline::model::Keepout = serde_json::from_value(obstacle.clone()).unwrap();
+    let obstacle = decoded.rectangle().unwrap();
+    assert_eq!(json!(obstacle.min), fixture_inputs["min_um"]);
+    assert_eq!(json!(obstacle.max), fixture_inputs["max_um"]);
+    assert_eq!(details["clearance_um"], 150);
+    assert_eq!(details["transcript"]["connectivity"]["connections"], 0);
+    assert!(
+        details["transcript"]["candidate_ids"]
+            .as_array()
+            .unwrap()
+            .len()
+            > 2
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
