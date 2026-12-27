@@ -14683,3 +14683,66 @@ fn drc_region_vertex_contact_does_not_create_a_strict_fragment() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_region_fragment_evidence_replays_exact_measurements_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("region-fragment-evidence.etch");
+    let relocation = cli_path_workspace();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let source_bytes = std::fs::read(&path).unwrap();
+    let captured = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,"rules_evidence":true,
+        "rule_trace":fixture["track"]}),
+        )
+        .unwrap();
+    let copied = relocation.join("portable-region-review.zip");
+    std::fs::copy(captured["rules_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = relocation.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let stored: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(stored["revision"], manifest["source"]["revision"]);
+    let finding = &stored["regional_clearance_violations"][0];
+    assert_eq!(finding["track"], fixture["track"]);
+    assert_eq!(finding["other"], fixture["other"]);
+    assert_eq!(finding["actual_gap_um"], fixture["gap_um"]);
+    assert_eq!(finding["fragment_um"], fixture["interval_um"]);
+    assert_eq!(finding["effective_clearance_um"], fixture["strict_um"]);
+    let engine = Engine::new(&source, Some(relocation.join("artifacts")));
+    let replay = engine.call("inspect", request).unwrap();
+    let replay: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        replay["regional_trace_segments"],
+        stored["regional_trace_segments"]
+    );
+    assert_eq!(
+        replay["regional_clearance_violations"],
+        stored["regional_clearance_violations"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), source_bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(relocation).unwrap();
+}
