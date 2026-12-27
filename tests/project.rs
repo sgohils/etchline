@@ -19454,3 +19454,46 @@ fn pour_incremental_refill_fixture_round_trips_the_named_overlap_and_isolated_co
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_incremental_refill_rebuilds_p1_and_p2_and_reuses_p3_equal_to_full_replay() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("incremental-pour-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["expand_p1"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let read = |request| {
+        let reply = engine.call("inspect", request).unwrap();
+        serde_json::from_slice::<Value>(&std::fs::read(reply["report"].as_str().unwrap()).unwrap())
+            .unwrap()
+    };
+    let cached = read(json!({"view":"pour","revision":2,"against":1}));
+    let fresh = read(json!({"view":"pour","revision":2}));
+    let earlier = read(json!({"view":"pour","revision":1}));
+    assert_eq!(cached["fills"], fresh["fills"]);
+    assert_ne!(cached["fills"]["P1"], earlier["fills"]["P1"]);
+    assert_ne!(cached["fills"]["P2"], earlier["fills"]["P2"]);
+    assert_eq!(cached["fills"]["P3"], earlier["fills"]["P3"]);
+    let decisions = &cached["incremental_refill"];
+    assert_eq!(decisions["P1"]["reused"], false);
+    assert_eq!(decisions["P2"]["reused"], false);
+    assert_eq!(decisions["P3"]["reused"], true);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

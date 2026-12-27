@@ -795,6 +795,14 @@ pub(crate) fn evaluation_count() -> usize {
 
 impl FillSnapshot {
     pub(crate) fn evaluate(board: &Board, items: &[Item<'_>]) -> Self {
+        Self::evaluate_with_refill(board, items, None)
+    }
+
+    fn evaluate_with_refill(
+        board: &Board,
+        items: &[Item<'_>],
+        mut refill: Option<&mut refill::Refill<'_>>,
+    ) -> Self {
         #[cfg(test)]
         EVALUATIONS.set(EVALUATIONS.get() + 1);
         let mut snapshot = Self::default();
@@ -825,9 +833,14 @@ impl FillSnapshot {
                 })
                 .map(|(_, _, net, _, clearance, fill)| (net.as_str(), *clearance, fill))
                 .collect();
-            let mut resolved_config = config.clone();
-            resolved_config.layer = layer;
-            let fill = fill_config_items(board, &resolved_config, items, &higher, &resolved_names);
+            let cached = refill.as_deref_mut().and_then(|reuse| {
+                reuse.restore(id.as_deref(), config, layer, &snapshot, &resolved_names)
+            });
+            let fill = cached.unwrap_or_else(|| {
+                let mut resolved_config = config.clone();
+                resolved_config.layer = layer;
+                fill_config_items(board, &resolved_config, items, &higher, &resolved_names)
+            });
             snapshot.layers.push((
                 id,
                 layer,
@@ -2215,6 +2228,7 @@ pub(crate) struct OwnershipQuery {
 }
 
 mod neck_width;
+mod refill;
 
 pub(crate) struct ReportOptions<'a> {
     pub baseline: Option<(u64, &'a Board)>,
@@ -2439,7 +2453,8 @@ pub(crate) fn report(
         return Err("opening width must be between 1 and 200000 micrometers".into());
     }
     let items = geometry::items(board);
-    let snapshot = FillSnapshot::evaluate(board, &items);
+    let mut refill = baseline.map(|(_, previous)| refill::Refill::new(previous, board));
+    let snapshot = FillSnapshot::evaluate_with_refill(board, &items, refill.as_mut());
     let ownership = ownership
         .map(|query| ownership_report(board, &snapshot, query))
         .transpose()?;
@@ -2448,13 +2463,14 @@ pub(crate) fn report(
         .transpose()?;
     let fill = snapshot.primary();
 
-    let connectivity_delta = baseline.map(|(baseline_revision, baseline)| {
-        let previous_items = geometry::items(baseline);
-        let previous = FillSnapshot::evaluate(baseline, &previous_items);
-        let mut report = connectivity_delta(baseline_revision, &previous, &snapshot);
-        report["cutout_changes"] = cutout_changes(baseline, board);
-        report
-    });
+    let connectivity_delta =
+        baseline
+            .zip(refill.as_ref())
+            .map(|((baseline_revision, baseline), refill)| {
+                let mut report = connectivity_delta(baseline_revision, &refill.before, &snapshot);
+                report["cutout_changes"] = cutout_changes(baseline, board);
+                report
+            });
     let neck_width = neck_width_pour
         .as_deref()
         .map(|id| {
@@ -2581,6 +2597,9 @@ pub(crate) fn report(
             result["ownership"] = ownership;
         }
 
+        if let Some(refill) = &refill {
+            result["incremental_refill"] = json!(refill.decisions);
+        }
         if let Some(delta) = &connectivity_delta {
             result["pour_connectivity_delta"] = delta.clone();
         }
