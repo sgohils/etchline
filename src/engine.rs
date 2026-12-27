@@ -673,6 +673,11 @@ fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
 }
 
 fn edit_args<T: DeserializeOwned>(value: &Value, index: usize) -> Result<T> {
+    if let Some(conflict) =
+        crate::mcp::diagnostics::InputError::for_measurement_conflict(value, index)
+    {
+        return Err(conflict.into());
+    }
     T::deserialize(value).map_err(|source| {
         Box::new(crate::mcp::diagnostics::InputError::for_edit(
             value, index, source,

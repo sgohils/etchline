@@ -13,6 +13,33 @@ impl InputError {
         details(&self.source)
     }
 
+    pub(crate) fn for_measurement_conflict(value: &Value, index: usize) -> Option<Self> {
+        let pair = match value["op"].as_str() {
+            Some("set_placement_pad_distance")
+                if value.get("maximum_mm").is_some() && value.get("maximum").is_some() =>
+            {
+                ("maximum", "maximum_mm")
+            }
+            Some("move_component")
+                if value["at"].get("value").is_some() && value["at"].get("offset").is_some() =>
+            {
+                ("at/offset", "at/value")
+            }
+            _ => return None,
+        };
+        Some(Self {
+            source: <serde_json::Error as serde::de::Error>::custom(format!(
+                "conflicting measurement declarations in {} and {}",
+                pair.0, pair.1
+            )),
+            edit_index: index,
+            paths: vec![
+                format!("/edits/{index}/{}", pair.0),
+                format!("/edits/{index}/{}", pair.1),
+            ],
+        })
+    }
+
     pub(crate) fn for_edit(value: &Value, index: usize, source: serde_json::Error) -> Self {
         Self {
             source,

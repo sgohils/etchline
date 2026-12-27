@@ -2606,3 +2606,28 @@ fn measured_group_preview_moves_each_member_and_preserves_the_control_position()
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn mixed_measurement_declarations_identify_both_fields_without_changing_revision() {
+    let demo = Demo::new("ambiguous-measured-units", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let invalid: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/layout_edit/ambiguous_units.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    for case in invalid {
+        let error = fail(&mut session, 1, json!([case["edit"]]));
+        assert_eq!(error["code"], "invalid_edit");
+        assert_eq!(error["path"], case["paths"][0]);
+        assert_eq!(error["paths"], case["paths"]);
+        assert_eq!(error["current_revision"], 1);
+        assert_eq!(demo.bytes(), bytes);
+    }
+    assert_eq!(demo.read().head(), 1);
+    session.close();
+}
