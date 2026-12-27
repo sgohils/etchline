@@ -64,8 +64,11 @@ impl MeasuredLayoutAction {
                     .ok_or("grid snap requires a placed footprint")?;
                 let movement = groups::native_move(&footprint, part, snapped);
                 let (candidate, _, detached) = super::candidate(board, &movement)?;
+                let delta = std::array::from_fn::<_, 2, _>(|axis| snapped[axis] - before[axis]);
+                let max_error_mm = f64::from(delta[0].abs().max(delta[1].abs())) / 1000.0;
                 Ok(
                     json!({"revision":revision,"footprint":footprint,"grid_um":step,
+                    "quantization_delta_um":delta,"maximum_quantization_error_mm":max_error_mm,
                     "requested_um":before,"snapped_um":candidate.components[&footprint].at,
                     "moves":super::moves(board,&candidate),"lock_conflicts":detached}),
                 )

@@ -2931,3 +2931,34 @@ fn measured_grid_snap_keeps_both_the_requested_and_snapped_previews() {
     assert_eq!(demo.bytes(), unchanged);
     session.close();
 }
+
+#[test]
+fn measured_layout_preview_reports_signed_quantization_and_absolute_error() {
+    let demo = Demo::new("measured-grid-error", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/quantization.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let before = demo.bytes();
+    let preview = session
+        .tool(
+            "inspect",
+            json!({"revision":1,"view":"measured_layout",
+        "measured_layout":fixture["action"]}),
+        )
+        .0;
+    assert_eq!(preview["requested_um"], fixture["requested_um"]);
+    assert_eq!(preview["snapped_um"], fixture["applied_um"]);
+    assert_eq!(preview["quantization_delta_um"], fixture["delta_um"]);
+    assert_eq!(
+        preview["maximum_quantization_error_mm"],
+        fixture["maximum_quantization_error_mm"]
+    );
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}

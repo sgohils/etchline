@@ -1,0 +1,8 @@
+{
+  "action":{"kind":"snap_position","footprint":"A","requested":[2.04,5],
+    "grid":{"unit":"mm","value":0.1}},
+  "requested_um":[2040,5000],
+  "applied_um":[2000,5000],
+  "delta_um":[-40,0],
+  "maximum_quantization_error_mm":0.04
+}
