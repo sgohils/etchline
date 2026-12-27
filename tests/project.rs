@@ -15279,3 +15279,37 @@ fn drc_waiver_review_names_the_source_revision_and_replacement_identity() {
     assert_eq!(original["clearance_waiver_review"][0]["waiver"], *saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_waiver_rejects_a_source_revision_without_the_named_pad_atomically() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pad-waiver-missing-source.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = drc_rule_report(&engine, 1);
+    let bytes = std::fs::read(&path).unwrap();
+    let mut waiver = fixture["approval"].clone();
+    waiver["source_revision"] = json!(0);
+    let failure = engine
+        .call(
+            "tx",
+            json!({"action":"approve_clearance_waiver","revision":1,
+        "waiver":waiver}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        failure.contains("A.P1") && failure.contains("source revision 0"),
+        "{failure}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert_eq!(drc_rule_report(&engine, 1), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
