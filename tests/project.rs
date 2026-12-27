@@ -18599,3 +18599,57 @@ fn pour_neck_width_selects_the_added_550_um_bridge_and_preserves_saved_bytes() {
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_neck_width_evidence_replays_the_native_witness_after_archive_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("pour-neck-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"pour_evidence":true,"neck_width_pour":"ground"}),
+        )
+        .unwrap();
+    let copy = offline.join("portable-neck-width.zip");
+    std::fs::copy(result["pour_evidence"].as_str().unwrap(), &copy).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copy).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(report["revision"], manifest["source"]["revision"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["neck_width_pour"], "ground");
+    assert_eq!(
+        report["neck_width"]["witness_um"],
+        fixture["expected"]["witness_um"]
+    );
+    assert_eq!(report["neck_width"]["minimum_width_um"], 600);
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let replayed: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(replayed["neck_width"], report["neck_width"]);
+    assert_eq!(replayed["pours_um"], report["pours_um"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
