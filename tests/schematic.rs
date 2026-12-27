@@ -5556,3 +5556,38 @@ fn explicit_contract_no_connect_does_not_excuse_another_missing_pin() {
         }])
     );
 }
+
+#[test]
+fn electrical_contract_revision_delta_reports_added_cleared_and_unchanged_findings() {
+    let run = Run::new("electrical-contract-revision-delta", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/revision_delta.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["repair_and_add"].clone());
+    let delta = with_project(&path, false, |project| {
+        project.electrical_contracts_revision_delta(1, 2)
+    })
+    .unwrap();
+    assert_eq!(delta["added"].as_array().unwrap().len(), 1);
+    assert_eq!(delta["cleared"].as_array().unwrap().len(), 1);
+    assert_eq!(delta["unchanged"].as_array().unwrap().len(), 1);
+    assert_eq!(delta["added"][0]["identity"]["contract_id"], "added-role");
+    assert_eq!(
+        delta["cleared"][0]["identity"]["contract_id"],
+        "cleared-role"
+    );
+    assert_eq!(
+        delta["unchanged"][0]["identity"]["contract_id"],
+        "unchanged-role"
+    );
+    assert_eq!(
+        delta["added"][0]["identity"]["object_path"],
+        "root/unit/sense_c"
+    );
+    assert_eq!(
+        delta["unchanged"][0]["identity"]["object_path"],
+        "root/unit/sense_b"
+    );
+}

@@ -1,0 +1,85 @@
+{
+  "initial": [
+    {
+      "op": "define_sheet_template",
+      "id": "logic",
+      "name": "Logic",
+      "ports": [
+        {
+          "name": "sense_a",
+          "net": "sense_a",
+          "direction": "input"
+        },
+        {
+          "name": "sense_b",
+          "net": "sense_b",
+          "direction": "input"
+        },
+        {
+          "name": "sense_c",
+          "net": "sense_c",
+          "direction": "input"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "cleared-role",
+      "template": "logic"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "cleared-role",
+      "ports": [
+        {
+          "port": "sense_a"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "unchanged-role",
+      "template": "logic"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "unchanged-role",
+      "ports": [
+        {
+          "port": "sense_b"
+        }
+      ]
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/unit",
+      "template": "logic"
+    }
+  ],
+  "repair_and_add": [
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "cleared-role",
+      "ports": [
+        {
+          "port": "sense_a",
+          "role": "destination"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "added-role",
+      "template": "logic"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "added-role",
+      "ports": [
+        {
+          "port": "sense_c"
+        }
+      ]
+    }
+  ]
+}

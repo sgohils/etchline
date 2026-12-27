@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 mod ancestry;
 pub(crate) mod annotations;
 pub(crate) mod backup;
+mod contract_review;
 mod conversion;
 mod history_bundle;
 pub(crate) mod metadata;
@@ -8891,6 +8892,17 @@ impl Project {
         let snapshot = self.snapshot_with_serial_retirements(entry.board.clone())?;
         self.append_snapshot(snapshot, entry.parent);
         Ok(())
+    }
+
+    /// Compare resolved findings from two saved revisions by stable object identity.
+    pub fn electrical_contracts_revision_delta(
+        &self,
+        before_revision: u64,
+        after_revision: u64,
+    ) -> Result<serde_json::Value> {
+        let before = self.electrical_contracts_report(before_revision)?;
+        let after = self.electrical_contracts_report(after_revision)?;
+        Ok(contract_review::delta(&before, &after))
     }
 
     /// Report stable electrical contract IDs and their expanded instance paths.
