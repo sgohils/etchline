@@ -2332,6 +2332,7 @@ fn build_full_tools() -> Value {
         }), &["id","pairs"]),
         edit("set_electrical_contract_membership",json!({
             "id":name,"port":name,"membership":object(json!({
+                "no_connect":{"type":"array","items":text,"uniqueItems":true},
                 "exact":boolean,
                 "allow":{"type":"array","items":text,"uniqueItems":true},
                 "forbid":{"type":"array","items":text,"uniqueItems":true}

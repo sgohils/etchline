@@ -1,0 +1,18 @@
+[
+  {"op":"define_sheet_template","id":"sensor","name":"Sensor","ports":[
+    {"name":"sense","net":"sig","direction":"input"}
+  ]},
+  {"op":"set_sheet_template_symbols","id":"sensor","symbols":[
+    {"local_ref":"C1","part":"C-0805","library_revision":1},
+    {"local_ref":"C2","part":"C-0805","library_revision":1}
+  ]},
+  {"op":"set_sheet_template_pins","id":"sensor","connections":[
+    {"pin":"C1.1","net":"sig"},{"pin":"C2.1","net":"sig"}
+  ]},
+  {"op":"define_electrical_contract","id":"sensor-contract","template":"sensor"},
+  {"op":"set_electrical_contract_ports","id":"sensor-contract","ports":[{"port":"sense","role":"destination"}]},
+  {"op":"set_electrical_contract_membership","id":"sensor-contract","port":"sense","membership":{
+    "allow":["C1.1","C1.2","C2.1","C2.2"],"no_connect":["C1.2"]
+  }},
+  {"op":"instantiate_sheet_template","path":"root/unit","template":"sensor"}
+]

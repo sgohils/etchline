@@ -240,6 +240,8 @@ impl SetElectricalContractPairs {
 struct Membership {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     exact: bool,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    no_connect: std::collections::BTreeSet<String>,
     #[serde(default)]
     allow: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -286,6 +288,9 @@ fn validate_membership(
     if let Some(pin) = membership.allow.intersection(&membership.forbid).next() {
         return Err(format!("contract member {pin} is both allowed and forbidden").into());
     }
+    if let Some(pin) = membership.no_connect.difference(&membership.allow).next() {
+        return Err(format!("no-connect {pin} must name a required contract member").into());
+    }
     let template = &schematic.templates[&contract.template];
     for pin in membership.allow.iter().chain(&membership.forbid) {
         template.contract_pin_footprint(board, pin)?;
@@ -322,8 +327,22 @@ fn membership_evidence(
                 .collect();
             let port_path = format!("{instance}/{port}");
             let mut allowed = Vec::new();
+            let mut exemptions = Vec::new();
             for pin in &rule.allow {
                 let object_path = format!("{instance}/{pin}");
+                if rule.no_connect.contains(pin) {
+                    if pins
+                        .iter()
+                        .any(|candidate| &candidate.path == instance && candidate.pin == *pin)
+                    {
+                        evidence.findings.push(json!({
+                            "kind":"connected_contract_no_connect","port_path":port_path,"object_path":object_path
+                        }));
+                    } else {
+                        exemptions.push(object_path);
+                    }
+                    continue;
+                }
                 if actual.contains(pin.as_str()) {
                     allowed.push(object_path);
                 } else {
@@ -352,11 +371,14 @@ fn membership_evidence(
             }
             let mut report =
                 json!({"port_path":port_path,"net":identity,"allowed_members":allowed});
+            if !rule.no_connect.is_empty() {
+                report["no_connect_members"] = json!(exemptions);
+            }
             if rule.exact {
                 let qualify = |pin: &str| format!("{instance}/{pin}");
                 report["expected_members"] = json!(
                     rule.allow
-                        .iter()
+                        .difference(&rule.no_connect)
                         .map(|pin| qualify(pin))
                         .collect::<Vec<_>>()
                 );
