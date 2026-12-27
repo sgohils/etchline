@@ -17141,3 +17141,52 @@ fn router_locked_clk_waypoint_witness_survives_unlocking_an_unrelated_track() {
     assert_eq!(std::fs::read(path).unwrap(), second_bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_locked_waypoint_evidence_replays_the_source_copper_from_a_relocated_archive() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("locked-waypoint-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let review = engine
+        .call(
+            "inspect",
+            json!({"view":"route_waypoint","revision":1,"route_evidence":true,
+        "route_waypoint":fixture["route"]}),
+        )
+        .unwrap();
+    let copied = offline.join("portable-locked-waypoint.zip");
+    std::fs::copy(review["route_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(recorded["revision"], manifest["source"]["revision"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let blocker = &recorded["waypoint_review"]["unresolved"][0]["locked_waypoint_blockers"][0];
+    assert_eq!(blocker["object"], fixture["expected"]["tracks"][0]);
+    assert_eq!(blocker["waypoint_um"], fixture["expected"]["waypoint_um"]);
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(replay["waypoint_review"], recorded["waypoint_review"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -1350,6 +1350,7 @@ impl Engine {
                                     | InspectView::RouteViaCandidates
                                     | InspectView::RouteEscape
                                     | InspectView::RouteRipUp
+                                    | InspectView::RouteWaypoint
                             )
                         ))
                     || (route_via_candidates.is_some()
@@ -1616,10 +1617,19 @@ impl Engine {
                             let mut candidate = board.clone();
                             let (unresolved, _, _) =
                                 router::run(&mut candidate, &selector, options)?;
-                            return Ok(json!({"revision":revision,"waypoint_review":{
-                                "command":command,"unresolved":unresolved,
-                                "search_budget":options.limits()
-                            }}));
+                            let mut report = json!({"revision":revision,"waypoint_review":{
+                                "command":command,"unresolved":unresolved,"search_budget":options.limits()
+                            }});
+                            if let Some(request) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "locked-route-waypoint",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteRipUp) => {
                             let command = route_rip_up
