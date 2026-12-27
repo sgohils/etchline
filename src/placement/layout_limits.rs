@@ -138,7 +138,7 @@ fn contour_gap(first: &[crate::model::Point], second: &[crate::model::Point]) ->
         .fold(f64::INFINITY, f64::min)
 }
 
-fn board_edge_gap(
+pub(super) fn board_edge_gap(
     profile: &crate::profile::Profile,
     subject: &BTreeMap<crate::model::Side, Vec<Vec<crate::model::Point>>>,
 ) -> Result<(bool, f64, String)> {

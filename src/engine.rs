@@ -2978,6 +2978,7 @@ impl Engine {
                 details["constraint_conflicts"] =
                     placement::constraints::conflicts(&courtyards.issues);
             }
+            details["clearance_review"] = placement::layout_review::report(board, &courtyards)?;
             details["edge_distances"] = placement::edge_distances(board, &courtyards);
             let nets = crate::ratsnest::Ratsnest::new(board);
             details["placement_cost"] = placement::cost_by_net(&nets.nets());
@@ -3089,6 +3090,7 @@ impl Engine {
             detail["trial"] = json!({"before":placement::trial(board, options)?,
                 "after":placement::trial(&after, options)?, "search_budget":options.limits()});
         }
+        detail["clearance_review"] = placement::layout_review::report(&after, &courtyards)?;
         let mut dimensions = movement.dimensions(&after.components[&movement.id]);
         dimensions["findings"] = json!({
             "courtyards":courtyards.issues.iter().filter(|issue|

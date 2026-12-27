@@ -3594,3 +3594,52 @@ fn measured_placement_comparison_reports_clearance_findings_by_outcome() {
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_clearance_disposition_suppresses_only_the_selected_finding() {
+    let demo = Demo::new("measured-disposition", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/disposition.json")).unwrap();
+    let review = |session: &mut mcp::Session, revision| {
+        report::read(
+            session
+                .tool("inspect", json!({"view":"placement","revision":revision}))
+                .0,
+        )["clearance_review"]
+            .clone()
+    };
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    let baseline = review(&mut session, 1);
+    let active = baseline["active"].as_array().unwrap();
+    assert_eq!(active.len(), 2);
+    let original = &active[0];
+    assert_eq!(original["component"], "A");
+    assert_eq!(original["clearance_um"], fixture["expected_gap_um"]);
+    assert_eq!(
+        apply(
+            &mut session,
+            1,
+            json!([{"op":"disposition_layout_clearance",
+        "component":"A","edge":original["edge"],"reviewer_note":fixture["note"]}])
+        )["revision"],
+        2
+    );
+    let saved = review(&mut session, 2);
+    assert_eq!(saved["active"], json!([active[1]]));
+    let suppressed = saved["suppressed"].as_array().unwrap();
+    assert_eq!(suppressed.len(), 1);
+    assert_eq!(suppressed[0]["component"], "A");
+    assert_eq!(suppressed[0]["clearance_um"], original["clearance_um"]);
+    assert_eq!(
+        suppressed[0]["disposition"]["reviewer_note"],
+        fixture["note"]
+    );
+    let document: Value = serde_json::from_slice(&demo.bytes()).unwrap();
+    assert_eq!(document["format"], 296);
+    assert_eq!(review(&mut session, 1), baseline);
+    session.close();
+}

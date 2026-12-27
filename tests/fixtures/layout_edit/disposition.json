@@ -1,0 +1,9 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"footprint","id":"review-box","revision":1,"description":"Synthetic review courtyard","source":"Placement fixture","courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"A","part":"review-box","library_revision":1,"at":[1.1,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"B","part":"review-box","library_revision":1,"at":[1.1,9],"rotation":0,"side":"top"}],
+  "expected_gap_um":100.0,
+  "note":"Reviewed wall-side assembly access"
+}

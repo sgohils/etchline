@@ -1576,6 +1576,9 @@ pub struct Board {
     )]
     pub(crate) placement_constraints: crate::placement::constraints::Constraints,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) measured_clearance_dispositions:
+        BTreeMap<String, BTreeMap<String, crate::placement::layout_review::Disposition>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) placement_groups: BTreeMap<String, BTreeSet<String>>,
     pub components: BTreeMap<String, Component>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -2046,6 +2049,11 @@ pub enum Edit {
         members: BTreeSet<String>,
     },
     SpaceFootprints(crate::placement::layout_actions::SpaceFootprints),
+    DispositionLayoutClearance {
+        component: String,
+        edge: String,
+        reviewer_note: String,
+    },
     MoveComponent(crate::placement::Move),
     SetComponentLock {
         id: String,
@@ -3834,6 +3842,11 @@ pub(crate) fn edit_with_report(
             crate::placement::groups::set(board, id, members)?
         }
         Edit::SpaceFootprints(spacing) => spacing.put(board)?,
+        Edit::DispositionLayoutClearance {
+            component,
+            edge,
+            reviewer_note,
+        } => crate::placement::layout_review::record(board, component, edge, reviewer_note)?,
         Edit::MoveComponent(movement) => {
             return Ok(EditReport {
                 changed_trace_segments: crate::placement::apply(board, &movement)?,

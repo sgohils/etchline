@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const MEASURED_CLEARANCE_DISPOSITION_FORMAT: u32 = 296;
 const ELECTRICAL_CONTRACT_FORMAT: u32 = 295;
 const QUALIFICATION_FACTORY_FORMAT: u32 = 294;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
@@ -664,6 +665,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | QUALIFICATION_NATIVE_FORMAT
             | QUALIFICATION_SOLVER_FORMAT
             | ELECTRICAL_CONTRACT_FORMAT
+            | MEASURED_CLEARANCE_DISPOSITION_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
@@ -695,7 +697,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 293] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 294] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1179,6 +1181,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 293] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            MEASURED_CLEARANCE_DISPOSITION_FORMAT,
+            "measured_clearance_dispositions",
+            !board.measured_clearance_dispositions.is_empty(),
         ),
         (
             ELECTRICAL_CONTRACT_FORMAT,
@@ -9614,6 +9621,7 @@ impl Project {
                 | QUALIFICATION_NATIVE_FORMAT
                 | QUALIFICATION_SOLVER_FORMAT
                 | ELECTRICAL_CONTRACT_FORMAT
+                | MEASURED_CLEARANCE_DISPOSITION_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
             let mut error = CallError::new(
@@ -9946,6 +9954,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < MEASURED_CLEARANCE_DISPOSITION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.measured_clearance_dispositions.is_empty())
+        {
+            return Err(
+                "measured clearance dispositions require Etchline project format 296".into(),
+            );
         }
         if project.format < ELECTRICAL_CONTRACT_FORMAT
             && project
@@ -12216,6 +12234,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         return Err(format!("unknown saved assembly datum {name}").into());
     }
     crate::placement::groups::validate(board)?;
+    crate::placement::layout_review::validate(&board.measured_clearance_dispositions)?;
     board.placement_constraints.validate(board)?;
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
