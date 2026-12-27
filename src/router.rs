@@ -187,6 +187,8 @@ fn routing_layers(inner_count: usize) -> impl Iterator<Item = CopperLayer> {
         .chain((0..inner_count).map(CopperLayer::Inner))
 }
 
+pub(crate) mod via_review;
+
 struct ViaTransitions {
     through: bool,
     partial: BTreeSet<(CopperLayer, CopperLayer)>,

@@ -142,6 +142,7 @@ struct Selected {
     priority_swap: Option<[String; 2]>,
     #[serde(default)]
     route_evidence: bool,
+    route_via_candidates: Option<router::via_review::Request>,
     route_shove: Option<crate::route_edit::shove::ShoveTrack>,
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
@@ -246,6 +247,8 @@ enum InspectView {
     Silkscreen,
     Rules,
     Pour,
+    #[serde(rename = "route_via_candidates")]
+    RouteViaCandidates,
     #[serde(rename = "route_shove")]
     RouteShove,
     #[serde(rename = "route_neighbors")]
@@ -1195,6 +1198,7 @@ impl Engine {
                     ownership,
                     priority_swap,
                     route_evidence,
+                    route_via_candidates,
                     route_shove,
                     track_point,
                     pair_tuning,
@@ -1327,6 +1331,8 @@ impl Engine {
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
                     || (route_evidence && !matches!(view, Some(InspectView::RouteShove)))
+                    || (route_via_candidates.is_some()
+                        && !matches!(view, Some(InspectView::RouteViaCandidates)))
                     || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
                     || (track_point.is_some()
                         && !matches!(
@@ -1557,6 +1563,14 @@ impl Engine {
                                     ownership,
                                     priority_swap,
                                 },
+                            );
+                        }
+                        Some(InspectView::RouteViaCandidates) => {
+                            let query = route_via_candidates
+                                .as_ref()
+                                .ok_or("route_via_candidates requires a via preview request")?;
+                            return Ok(
+                                json!({"revision":revision,"via_review":query.evaluate(board)?}),
                             );
                         }
                         Some(InspectView::RouteShove) => {
