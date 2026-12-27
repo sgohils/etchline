@@ -75,6 +75,7 @@ pub(super) fn measure(fill: &Fill, pour: &str) -> Result<Value> {
             value
         };
         json!({"pour":pour,"region":region,"minimum_width_um":width,
+            "method":"parallel_boundary_cross_cut","axis":if axis==0 {"y"} else {"x"},
             "witness_um":[point(start),point(end)]})
     });
     Ok(result

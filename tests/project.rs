@@ -18501,3 +18501,45 @@ fn pour_neck_width_reports_the_exact_600_um_cross_cut_on_connected_copper() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_neck_width_inspection_connects_the_witness_to_the_native_connected_region() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-neck-inspection.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = std::fs::read(&path).unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"neck_width_pour":"ground"}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["revision"], 1);
+    let width = &report["neck_width"];
+    assert_eq!(width["method"], "parallel_boundary_cross_cut");
+    assert_eq!(width["axis"], "y");
+    assert_eq!(width["pour"], "ground");
+    assert_eq!(report["pours_um"]["ground"]["net"], "GND");
+    let region = &report["fills"]["ground"]["regions"][0];
+    assert_eq!(width["region"], region["id"]);
+    assert!(
+        region["contact_ids"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("G1.1"))
+    );
+    assert_eq!(width["witness_um"], fixture["expected"]["witness_um"]);
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
