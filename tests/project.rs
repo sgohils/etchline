@@ -16272,3 +16272,31 @@ fn router_shove_evidence_replays_requested_budget_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_via_candidate_fixture_retains_the_partial_span_and_clearance_land() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("router-via-preview-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = saved.board(1).unwrap();
+    assert_eq!(board.inner_copper_layers, ["inner1", "inner2"]);
+    let span = &board.via_spans["signal"];
+    assert_eq!(json!(span), json!([fixture["request"]["candidates"][0]]));
+    let pad = board
+        .pad(fixture["expected"]["pad"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(json!(pad.a), fixture["expected"]["pad_position_um"]);
+    assert_eq!(json!(pad.diameter), fixture["expected"]["pad_diameter_um"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

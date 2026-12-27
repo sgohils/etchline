@@ -1,0 +1,15 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"set_copper_layers","inner":["inner1","inner2"]},
+    {"op":"footprint","id":"via-review-pad","revision":1,"description":"Synthetic via clearance land","source":"Router fixture","pads":{"1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"S1","part":"via-review-pad","library_revision":1,"at":[3,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"P1","part":"via-review-pad","library_revision":1,"at":[10,6],"rotation":0,"side":"top"},
+    {"op":"connect","net":"signal","pads":["S1.1"]},
+    {"op":"connect","net":"neighbor","pads":["P1.1"]},
+    {"op":"set_via_spans","net":"signal","spans":[{"from":"top","to":"inner1"}]}],
+  "request":{"net":"signal","at":[8,6],"candidates":[{"from":"top","to":"inner1"},{"from":"top","to":"bottom"}]},
+  "blocked_at":[9.5,6],
+  "expected":{"position_um":[8000,6000],"blocked_position_um":[9500,6000],"diameter_um":600,"drill_um":300,
+    "pad":"P1.1","pad_position_um":[10000,6000],"pad_diameter_um":600,"excluded":"routing_via_span"}
+}
