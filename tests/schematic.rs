@@ -5100,3 +5100,40 @@ fn nested_contract_inherits_along_bound_branch_and_leaves_parallel_sibling_isola
     .unwrap();
     assert!(expanded.contains_key("root/unit/independent/leaf/local"));
 }
+
+#[test]
+fn contract_override_is_instance_scoped_and_rejects_undeclared_ports() {
+    let run = Run::new("contract-instance-override", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    apply(
+        &engine,
+        0,
+        serde_json::from_str(include_str!("fixtures/intent/contract_override.json")).unwrap(),
+    );
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    let contract = &report["contracts"][0];
+    assert_eq!(contract["boundary_ports"], json!({"sense":null}));
+    assert_eq!(
+        contract["instance_overrides"]["root/first"],
+        json!({"sense":"destination"})
+    );
+    assert_eq!(
+        contract["findings"],
+        json!([
+            {"kind":"missing_boundary_role","port_path":"root/second/sense"}
+        ])
+    );
+    let error = engine.call("apply",json!({"revision":1,"edits":[{
+        "op":"set_electrical_contract_instance_ports","id":"interface","instance":"root/first",
+        "ports":[{"port":"other","role":"destination"}]
+    }]})).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("not declared by electrical contract")
+    );
+}

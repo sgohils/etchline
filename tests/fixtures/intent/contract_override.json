@@ -1,0 +1,10 @@
+[
+  {"op":"define_sheet_template","id":"logic","name":"Logic","ports":[
+    {"name":"sense","net":"sense","direction":"input"}
+  ]},
+  {"op":"define_electrical_contract","id":"interface","template":"logic"},
+  {"op":"set_electrical_contract_ports","id":"interface","ports":[{"port":"sense"}]},
+  {"op":"instantiate_sheet_template","path":"root/first","template":"logic"},
+  {"op":"instantiate_sheet_template","path":"root/second","template":"logic"},
+  {"op":"set_electrical_contract_instance_ports","id":"interface","instance":"root/first","ports":[{"port":"sense","role":"destination"}]}
+]

@@ -5,7 +5,9 @@ pub use bus::{
 };
 mod erc;
 mod intent;
-pub use intent::{DefineElectricalContract, SetElectricalContractPorts};
+pub use intent::{
+    DefineElectricalContract, SetElectricalContractInstancePorts, SetElectricalContractPorts,
+};
 mod navigation;
 pub(crate) use navigation::{cross_probe_pins, net_members};
 mod svg;
