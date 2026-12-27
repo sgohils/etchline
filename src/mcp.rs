@@ -2617,6 +2617,7 @@ fn build_full_tools() -> Value {
                 "selection":{"type":"array","items":name,"minItems":2,"maxItems":512,"uniqueItems":true},
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","displacement"]),
+            "layout_review_evidence":boolean,
             "placement_limits":object(json!({
                 "length_group":object(json!({"id":name,"members":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,"items":name},
                     "maximum_spread":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])

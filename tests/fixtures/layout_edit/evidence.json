@@ -1,0 +1,8 @@
+{
+  "request":{"view":"placement","revision":1,"layout_review_evidence":true,
+    "movement":{"id":"A","at":{"unit":"mil","value":[100,200]},"rotation":0,"side":"top"},
+    "placement_limits":{"edge_clearance":{"unit":"mm","value":2}}},
+  "position_um":[2540,5080],
+  "clearance_um":1540.0,
+  "passes":false
+}

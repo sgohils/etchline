@@ -144,6 +144,8 @@ struct Selected {
     measured_layout: Option<placement::layout_actions::MeasuredLayoutAction>,
     #[serde(default)]
     preview_route_endpoints: bool,
+    #[serde(default)]
+    layout_review_evidence: bool,
     placement_limits: Option<placement::layout_limits::PlacementLimits>,
     movement: Option<Move>,
     against: Option<u64>,
@@ -1144,6 +1146,8 @@ impl Engine {
                 if matches!(input["view"].as_str(), Some("components" | "drc_findings")) {
                     return self.inspect_page(args(input)?);
                 }
+                let replay_request =
+                    (input["layout_review_evidence"] == true).then(|| input.clone());
                 let Selected {
                     revision,
                     other_bundle,
@@ -1177,6 +1181,7 @@ impl Engine {
                     layout_baseline,
                     measured_layout,
                     preview_route_endpoints,
+                    layout_review_evidence,
                     placement_limits,
                     movement,
                     against,
@@ -1245,6 +1250,15 @@ impl Engine {
                 {
                     return Err(
                         "the variant selector requires stencil or assembly inspection".into(),
+                    );
+                }
+                if layout_review_evidence
+                    && (movement.is_none()
+                        || !matches!(view, Some(InspectView::Placement))
+                        || topic.is_some())
+                {
+                    return Err(
+                        "layout_review_evidence requires a placement preview with movement".into(),
                     );
                 }
                 if let Some(topic) = topic {
@@ -1554,14 +1568,23 @@ impl Engine {
                             return transform.preview(board, revision);
                         }
                         Some(InspectView::Placement) => {
-                            return self.placement(
+                            let mut result = self.placement(
                                 board,
                                 revision,
                                 movement.as_ref(),
                                 trial,
                                 preview_route_endpoints,
                                 placement_limits.as_ref(),
-                            );
+                            )?;
+                            if let Some(request) = replay_request {
+                                result["layout_evidence"] = self.publish_layout_review_evidence(
+                                    project,
+                                    revision,
+                                    request,
+                                    &result["report"],
+                                )?;
+                            }
+                            return Ok(result);
                         }
                         Some(InspectView::AutoPlace) => {
                             return crate::placement::initial_preview(
@@ -3146,6 +3169,44 @@ impl Engine {
             summary["svg"] = json!(svg);
         }
         Ok(summary)
+    }
+
+    fn publish_layout_review_evidence(
+        &self,
+        project: &crate::project::Project,
+        revision: u64,
+        mut request: Value,
+        report: &Value,
+    ) -> Result<Value> {
+        let report =
+            crate::native_path::decode(report).ok_or("missing measured placement report")?;
+        let report = std::fs::read_to_string(report)?;
+        let fields = request
+            .as_object_mut()
+            .ok_or("measured placement request must be an object")?;
+        fields.remove("layout_review_evidence");
+        fields.insert("revision".into(), json!(0));
+        let manifest = json!({"schema_version":1,
+            "source":project.snapshot_identity(revision)?,"replay_revision":0,
+            "snapshot":"project.etch","request":"request.json","report":"review.json",
+            "review_sha256":format!("{:x}",Sha256::digest(report.as_bytes()))});
+        let snapshot = project.single_revision_snapshot(revision)?;
+        let members = std::collections::BTreeMap::from([
+            (
+                "manifest.json".into(),
+                serde_json::to_string_pretty(&manifest)?,
+            ),
+            ("project.etch".into(), serde_json::to_string(&snapshot)?),
+            (
+                "request.json".into(),
+                serde_json::to_string_pretty(&request)?,
+            ),
+            ("review.json".into(), report),
+        ]);
+        let digest = Sha256::digest(serde_json::to_vec(&members)?);
+        let destination = self.output_path(&format!("layout-review-r{revision}-{digest:x}.zip"))?;
+        crate::fab::publish_archive(&destination, &members)?;
+        Ok(crate::native_path::encode(&destination))
     }
 
     fn compare(

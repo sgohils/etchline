@@ -3912,3 +3912,74 @@ fn dense_measured_selection_reports_500_results_with_bounded_courtyard_checks() 
     assert!(count <= fixture["maximum_total_courtyard_checks"].as_u64().unwrap());
     assert_eq!(demo.bytes(), bytes);
 }
+
+fn measured_archive_member(path: &Path, name: &str) -> Vec<u8> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let mut entry = zip.by_name(name).unwrap();
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+fn measured_review_archive_replays_dimensions_and_findings_after_relocation() {
+    use sha2::{Digest, Sha256};
+    let demo = Demo::new("measured-review-evidence", None);
+    let relocated = Demo::new("measured-review-relocated", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/evidence.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    let response = session.tool("inspect", fixture["request"].clone()).0;
+    let path = Path::new(response["layout_evidence"].as_str().unwrap());
+    let copied = relocated.root.join("second-review.zip");
+    fs::copy(path, &copied).unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&measured_archive_member(&copied, "manifest.json")).unwrap();
+    let review = measured_archive_member(&copied, "review.json");
+    let mut recorded: Value = serde_json::from_slice(&review).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(recorded["revision"], 1);
+    assert_eq!(
+        manifest["review_sha256"],
+        format!("{:x}", Sha256::digest(&review))
+    );
+    assert_eq!(
+        recorded["dimensions"]["applied"]["position"],
+        fixture["position_um"]
+    );
+    assert_eq!(
+        recorded["placement_limits"]["edge_clearance"]["gap_um"],
+        fixture["clearance_um"]
+    );
+    assert_eq!(
+        recorded["placement_limits"]["edge_clearance"]["passed"],
+        fixture["passes"]
+    );
+    fs::write(
+        relocated.project(),
+        measured_archive_member(&copied, "project.etch"),
+    )
+    .unwrap();
+    let mut replay = relocated.connect();
+    let request: Value =
+        serde_json::from_slice(&measured_archive_member(&copied, "request.json")).unwrap();
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let regenerated = report::read(replay.tool("inspect", request).0);
+    recorded["revision"] = manifest["replay_revision"].clone();
+    assert_eq!(recorded, regenerated);
+    assert_eq!(
+        demo.read().board(1).unwrap(),
+        relocated.read().board(0).unwrap()
+    );
+    assert_eq!(demo.bytes(), bytes);
+    replay.close();
+    session.close();
+}
