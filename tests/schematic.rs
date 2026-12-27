@@ -5932,3 +5932,49 @@ fn electrical_contract_expansion_order_is_deterministic() {
         serde_json::to_vec(&second).unwrap()
     );
 }
+
+#[test]
+fn legacy_project_contract_report_preserves_connectivity_and_saved_bytes() {
+    let run = Run::new("legacy-contract-report", false);
+    let path = run.root.join("legacy-project.etch");
+    fs::write(&path, include_bytes!("fixtures/intent/legacy_project.json")).unwrap();
+    let original = fs::read(&path).unwrap();
+    let native: Value = serde_json::from_slice(&original).unwrap();
+    assert_eq!(native["format"], 1);
+    assert!(
+        native["revisions"][native["head"].as_u64().unwrap() as usize]["board"]
+            .get("schematic")
+            .is_none()
+    );
+
+    let nets_before = with_project(&path, false, |project| {
+        Ok(project.board(project.head())?.nets.clone())
+    })
+    .unwrap();
+    assert!(!nets_before.is_empty(), "legacy project has no netlist");
+    assert!(
+        nets_before.values().any(|pins| pins.len() >= 2),
+        "legacy project has no connected pins"
+    );
+
+    let contract_report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(project.head())
+    })
+    .unwrap();
+    assert_eq!(contract_report["contracts"], json!([]));
+    assert_eq!(contract_report["conflicts"], json!([]));
+
+    let nets_after = with_project(&path, false, |project| {
+        Ok(project.board(project.head())?.nets.clone())
+    })
+    .unwrap();
+    assert_eq!(
+        nets_after, nets_before,
+        "contract inspection changed connectivity"
+    );
+    assert_eq!(
+        fs::read(&path).unwrap(),
+        original,
+        "read-only inspection rewrote the legacy project"
+    );
+}
