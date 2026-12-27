@@ -19613,3 +19613,64 @@ fn pour_incremental_refill_keeps_p1_reusable_when_the_new_keepout_only_touches_p
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_incremental_refill_evidence_replays_actual_cached_fills_and_dependencies_offline() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("incremental-pour-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["expand_p1"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":2,"against":1,"pour_evidence":true}),
+        )
+        .unwrap();
+    let copy = offline.join("portable-incremental-pour.zip");
+    std::fs::copy(result["pour_evidence"].as_str().unwrap(), &copy).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copy).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["baseline_source"]["revision"], 1);
+    assert_eq!(manifest["source"]["revision"], 2);
+    assert_eq!(request["against"], manifest["replay_baseline"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(report["incremental_refill"]["P2"]["source"], "P1");
+    assert_eq!(report["incremental_refill"]["P3"]["reused"], true);
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let reproduced: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    for field in ["incremental_refill", "incremental_refill_sources", "fills"] {
+        assert_eq!(reproduced[field], report[field]);
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
