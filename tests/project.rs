@@ -15037,3 +15037,36 @@ fn drc_quantization_inspection_links_authored_input_to_rule_and_board_floor() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_negative_regional_clearance_preserves_the_previous_quantization_result() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-negative-clearance.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let original = drc_rules_requested(&engine, fixture["query"].clone());
+    let bytes = std::fs::read(&path).unwrap();
+    let failure = engine
+        .call("apply", json!({"revision":1,"edits":[fixture["negative"]]}))
+        .unwrap_err();
+    let error = failure
+        .downcast_ref::<etchline::error::CallError>()
+        .unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 0);
+    assert!(error.to_string().contains("positive"), "{error}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let current = drc_rules_requested(&engine, fixture["query"].clone());
+    assert_eq!(current, original);
+    assert_eq!(
+        current["regional_clearance"]["resolution"]["clearance_um"],
+        fixture["expected"]["resolved_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
