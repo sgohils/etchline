@@ -1,0 +1,7 @@
+{
+  "source":"scoped_exception.json",
+  "reassign":[
+    {"op":"disconnect","net":"other","pads":["J1.POS"]},
+    {"op":"connect","net":"changed","pads":["J1.POS"]}
+  ]
+}

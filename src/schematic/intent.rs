@@ -50,6 +50,17 @@ impl BoardExceptionTarget {
 struct BoardException {
     target: BoardExceptionTarget,
     reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approved_mapping: Option<Value>,
+}
+
+fn exception_mapping(finding: &Value) -> Value {
+    json!({
+        "schematic_net":finding["schematic_net"],
+        "expected_board_net":finding["expected_board_net"],
+        "actual_board_net":finding["actual_board_net"],
+        "board_path":finding["board_path"]
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,7 +86,7 @@ impl SetElectricalContractBoardException {
             .flatten()
             .find(|contract| contract["id"] == self.contract)
             .ok_or("unknown electrical contract")?;
-        let exists = contract_report["findings"]
+        let finding = contract_report["findings"]
             .as_array()
             .into_iter()
             .flatten()
@@ -86,10 +97,9 @@ impl SetElectricalContractBoardException {
                     .flatten()
                     .map(|row| &row["finding"]),
             )
-            .any(|finding| self.target.matches(finding));
-        if !exists {
-            return Err("board exception target does not match a current board net finding".into());
-        }
+            .find(|finding| self.target.matches(finding))
+            .ok_or("board exception target does not match a current board net finding")?;
+        let approved_mapping = Some(exception_mapping(finding));
         let contract = board
             .schematic
             .electrical_contracts
@@ -106,6 +116,7 @@ impl SetElectricalContractBoardException {
             self.id,
             BoardException {
                 target: self.target,
+                approved_mapping,
                 reason: reason.to_owned(),
             },
         );
@@ -1399,16 +1410,25 @@ impl Schematic {
                     result["resolved_requirements"] = json!(resolved);
                     if !contract.board_exceptions.is_empty() {
                         let mut excepted = Vec::new();
-                        findings.retain(|finding| {
-                            if let Some((key, approval)) = contract.board_exceptions.iter()
-                                .find(|(_, approval)| approval.target.matches(finding))
+                        let mut stale = Vec::new();
+                        for (key, approval) in &contract.board_exceptions {
+                            let position = findings.iter().position(|finding| approval.target.matches(finding));
+                            let current_mapping = position.map(|index| exception_mapping(&findings[index]));
+                            if let Some(index) = position
+                                && current_mapping.is_some()
+                                && current_mapping == approval.approved_mapping
                             {
+                                let finding = findings.remove(index);
                                 excepted.push(json!({"id":key,"reason":approval.reason,"finding":finding}));
-                                return false;
+                            } else {
+                                stale.push(json!({"id":key,"target":approval.target,"reason":approval.reason,
+                                    "approved_mapping":approval.approved_mapping,"current_mapping":current_mapping}));
                             }
-                            true
-                        });
+                        }
                         result["excepted"] = json!(excepted);
+                        if !stale.is_empty() {
+                            result["stale_exceptions"] = json!(stale);
+                        }
                     }
                     result["findings"] = json!(findings);
                 }

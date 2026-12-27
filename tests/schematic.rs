@@ -6137,3 +6137,41 @@ fn electrical_board_exception_waives_only_one_same_net_deviation() {
     })
     .unwrap();
 }
+
+#[test]
+fn electrical_board_exception_expires_after_the_approved_pad_net_changes() {
+    let run = Run::new("board-exception-expiry", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/scoped_exception.json")).unwrap();
+    let change: Value =
+        serde_json::from_str(include_str!("fixtures/intent/exception_expiry.json")).unwrap();
+    assert_eq!(change["source"], "scoped_exception.json");
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["wrong_net"].clone());
+    apply(&engine, 2, fixture["approval"].clone());
+    apply(&engine, 3, change["reassign"].clone());
+    with_project(&path, false, |project| {
+        let earlier = project.electrical_contracts_report(3)?;
+        assert_eq!(
+            earlier["contracts"][0]["excepted"][0]["id"],
+            "approved-test"
+        );
+        let current = project.electrical_contracts_report(4)?;
+        let contract = &current["contracts"][0];
+        assert_eq!(contract["excepted"], json!([]));
+        let stale = &contract["stale_exceptions"][0];
+        assert_eq!(stale["id"], "approved-test");
+        assert_eq!(stale["approved_mapping"]["actual_board_net"], "other");
+        assert_eq!(stale["current_mapping"]["actual_board_net"], "changed");
+        assert_eq!(contract["findings"][0]["board_path"], "J1.POS");
+        assert_eq!(contract["findings"][0]["actual_board_net"], "changed");
+        assert_eq!(
+            contract["findings"][1],
+            earlier["contracts"][0]["findings"][0]
+        );
+        Ok(())
+    })
+    .unwrap();
+}
