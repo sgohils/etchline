@@ -16951,3 +16951,40 @@ fn router_rip_up_evidence_replays_the_budget_and_trial_order_offline() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_locked_waypoint_fixture_retains_clk_track_endpoints_and_locks() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("locked-waypoint-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    for track_id in expected["tracks"].as_array().unwrap() {
+        let id = track_id.as_str().unwrap();
+        let track = &board.tracks[id.strip_prefix("track/").unwrap()];
+        assert!(board.locked_copper.contains(id));
+        assert_eq!(track.net, expected["blocker_net"].as_str().unwrap());
+        assert_eq!(json!(track.a), expected["from_um"]);
+        assert_eq!(json!(track.b), expected["to_um"]);
+        assert_eq!(track.width, expected["width_um"].as_i64().unwrap() as i32);
+    }
+    assert!(
+        board
+            .locked_copper
+            .contains(expected["remote"].as_str().unwrap())
+    );
+    assert_eq!(board.pad("D1.1").unwrap().a, [2000, 4000]);
+    assert_eq!(board.pad("D2.1").unwrap().a, [10000, 4000]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

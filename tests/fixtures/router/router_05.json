@@ -1,0 +1,20 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[14,10]},
+    {"op":"footprint","id":"witness-pad","revision":1,"description":"Synthetic route witness land","source":"Router fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"D1","part":"witness-pad","library_revision":1,"at":[2,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"D2","part":"witness-pad","library_revision":1,"at":[10,4],"rotation":0,"side":"top"},
+    {"op":"connect","net":"DATA","pads":["D1.1","D2.1"]},
+    {"op":"place","id":"C1","part":"witness-pad","library_revision":1,"at":[6,1],"rotation":0,"side":"top"},
+    {"op":"place","id":"C2","part":"witness-pad","library_revision":1,"at":[6,8],"rotation":0,"side":"top"},
+    {"op":"connect","net":"CLK","pads":["C1.1","C2.1"]},
+    {"op":"track","id":"clock-top","net":"CLK","side":"top","from":[6,1],"to":[6,8],"width":0.25},
+    {"op":"track","id":"clock-bottom","net":"CLK","side":"bottom","from":[6,1],"to":[6,8],"width":0.25},
+    {"op":"track","id":"clock-remote","net":"CLK","side":"top","from":[9,8],"to":[11,8],"width":0.25},
+    {"op":"lock_copper","objects":["track/clock-top","track/clock-bottom","track/clock-remote"]}],
+  "route":"route DATA through 6,4 --no-retry --search-nodes 80",
+  "expected":{"net":"DATA","waypoint_um":[6000,4000],"blocker_net":"CLK",
+    "tracks":["track/clock-bottom","track/clock-top"],"from_um":[6000,1000],"to_um":[6000,8000],
+    "width_um":250,"remote":"track/clock-remote"}
+}
