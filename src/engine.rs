@@ -221,6 +221,8 @@ enum InspectView {
     Schematic,
     #[serde(rename = "electrical_contracts")]
     ElectricalContracts,
+    #[serde(rename = "electrical_contract_migration")]
+    ElectricalContractMigration,
     #[serde(rename = "sheet_templates")]
     SheetTemplates,
     Erc,
@@ -1365,6 +1367,9 @@ impl Engine {
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
+                        Some(InspectView::ElectricalContractMigration) => {
+                            return project.electrical_contract_migration_preview(revision);
+                        }
                         Some(InspectView::ElectricalContracts) => {
                             let mut report = project.electrical_contracts_report(revision)?;
                             let mut source_paths = std::collections::BTreeSet::new();

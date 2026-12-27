@@ -861,6 +861,43 @@ impl Schematic {
         }
     }
 
+    /// Propose declarations only from explicit native template port roles.
+    pub(crate) fn electrical_contract_migration(&self) -> Value {
+        let mut proposals = Vec::new();
+        let mut conflicts = Vec::new();
+        for (template_id, template) in &self.templates {
+            if self
+                .electrical_contracts
+                .values()
+                .any(|contract| contract.template == *template_id)
+            {
+                continue;
+            }
+            let ports: Vec<_> = template
+                .ports
+                .iter()
+                .filter_map(|(name, port)| {
+                    Some(json!({
+                        "port":name,"role":port.role?,"net":port.net,
+                        "source_path":format!("templates/{template_id}/ports/{name}")
+                    }))
+                })
+                .collect();
+            if ports.is_empty() {
+                continue;
+            }
+            if let Some(occupied) = self.electrical_contracts.get(template_id) {
+                conflicts.push(json!({
+                    "kind":"contract_id_in_use","contract_id":template_id,
+                    "existing_template":occupied.template,"requested_template":template_id
+                }));
+                continue;
+            }
+            proposals.push(json!({"id":template_id,"template":template_id,"ports":ports}));
+        }
+        json!({"proposals":proposals,"conflicts":conflicts})
+    }
+
     pub(crate) fn has_electrical_contracts(&self) -> bool {
         !self.electrical_contracts.is_empty()
     }

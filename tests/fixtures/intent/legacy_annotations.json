@@ -1,0 +1,7 @@
+[
+  {"op":"define_sheet_template","id":"sensor","name":"Sensor","ports":[
+    {"name":"signal","net":"input","direction":"input","role":"destination"},
+    {"name":"unused","net":"test","direction":"bidirectional"}
+  ]},
+  {"op":"instantiate_sheet_template","path":"root/legacy","template":"sensor"}
+]

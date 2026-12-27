@@ -8922,6 +8922,18 @@ impl Project {
         })
     }
 
+    /// Preview explicit contracts from the selected revision's template annotations.
+    pub fn electrical_contract_migration_preview(
+        &self,
+        revision: u64,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        let mut preview = board.schematic.electrical_contract_migration();
+        preview["revision"] = serde_json::json!(revision);
+        preview["snapshot_sha256"] = serde_json::json!(snapshot_digest(board)?);
+        Ok(preview)
+    }
+
     /// Report stable electrical contract IDs and their expanded instance paths.
     pub fn electrical_contracts_report(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;

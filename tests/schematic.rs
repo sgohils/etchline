@@ -5978,3 +5978,29 @@ fn legacy_project_contract_report_preserves_connectivity_and_saved_bytes() {
         "read-only inspection rewrote the legacy project"
     );
 }
+
+#[test]
+fn contract_migration_previews_only_explicit_legacy_roles_without_writing() {
+    let run = Run::new("legacy-annotation-preview", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let edits =
+        serde_json::from_str(include_str!("fixtures/intent/legacy_annotations.json")).unwrap();
+    apply(&engine, 0, edits);
+    let before = fs::read(&path).unwrap();
+    let request = json!({"revision":1,"view":"electrical_contract_migration"});
+    let preview = engine.call("inspect", request.clone()).unwrap();
+    assert_eq!(preview["revision"], 1);
+    assert_eq!(preview["snapshot_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(
+        preview["proposals"],
+        json!([{
+            "id":"sensor","template":"sensor","ports":[{
+                "port":"signal","role":"destination","net":"input","source_path":"templates/sensor/ports/signal"
+            }]
+        }])
+    );
+    assert_eq!(preview["conflicts"], json!([]));
+    assert_eq!(preview, engine.call("inspect", request).unwrap());
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
