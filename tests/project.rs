@@ -14635,3 +14635,51 @@ fn drc_rules_inspection_identifies_the_decision_and_source_for_a_regional_fragme
     assert_eq!(spans[2]["clearance_um"], fixture["base_um"]);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_region_vertex_contact_does_not_create_a_strict_fragment() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-clearance-tangent.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["tangent"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":2,"rule_trace":fixture["track"]}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["regional_clearance_violations"], json!([]));
+    let fragments = report["regional_trace_segments"].as_array().unwrap();
+    assert_eq!(fragments.len(), 2);
+    for fragment in fragments {
+        assert_eq!(fragment["region"], "base-overlap");
+        assert_eq!(fragment["clearance_um"], fixture["base_um"]);
+        assert_ne!(fragment["from_um"], fragment["to_um"]);
+    }
+    let former = drc_rule_report(&engine, 1);
+    assert_eq!(
+        former["regional_clearance_violations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
