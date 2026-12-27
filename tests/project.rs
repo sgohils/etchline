@@ -17794,3 +17794,75 @@ fn router_transcript_inspection_traces_candidate_order_to_native_inputs_and_rout
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_transcript_obstacle_change_reports_the_first_different_native_candidate() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-transcript-divergence.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let command = format!(
+        "{} --transcript-seed {}",
+        fixture["route"].as_str().unwrap(),
+        fixture["seed"]
+    );
+    let original = std::fs::read(&path).unwrap();
+    let base = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_transcript","route_transcript":command}),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let changed = workspace.join("route-transcript-changed.etch");
+    std::fs::write(&changed, &original).unwrap();
+    let changed_engine = Engine::new(&changed, None);
+    assert_eq!(
+        changed_engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["obstacle_variant"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let revised = std::fs::read(&changed).unwrap();
+    let review = changed_engine
+        .call(
+            "inspect",
+            json!({"revision":2,"view":"route_transcript","route_transcript":command,
+        "against":1}),
+        )
+        .unwrap();
+    let before = &base["transcript_review"];
+    let after = &review["transcript_review"];
+    assert_eq!(review["baseline_revision"], 1);
+    assert_eq!(before["terminals"], after["terminals"]);
+    assert_eq!(before["search_budget"], after["search_budget"]);
+    assert_ne!(before["keepouts"], after["keepouts"]);
+    assert_eq!(before["transcript"]["omitted_candidates"], 0);
+    assert_eq!(after["transcript"]["omitted_candidates"], 0);
+    let a = before["transcript"]["candidate_ids"].as_array().unwrap();
+    let b = after["transcript"]["candidate_ids"].as_array().unwrap();
+    let index = a
+        .iter()
+        .zip(b)
+        .position(|(x, y)| x != y)
+        .expect("changed obstacle must change a candidate");
+    assert_eq!(
+        review["transcript_comparison"],
+        json!({"status":"diverged",
+        "first_changed_candidate":{"index":index,"before":a[index],"after":b[index]}})
+    );
+    assert_eq!(std::fs::read(changed).unwrap(), revised);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

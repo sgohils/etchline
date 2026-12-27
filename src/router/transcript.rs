@@ -64,3 +64,24 @@ pub(crate) fn review(board: &Board, command: &str) -> Result<Value> {
         "transcript":record(trace,seed,&candidate)?,"unresolved":unresolved}),
     )
 }
+
+pub(crate) fn compare(before: &Value, after: &Value) -> Value {
+    if before["omitted_candidates"] != 0 || after["omitted_candidates"] != 0 {
+        return json!({"status":"inconclusive_truncated_trace"});
+    }
+    let baseline = before["candidate_ids"]
+        .as_array()
+        .expect("recorded candidate IDs");
+    let candidate = after["candidate_ids"]
+        .as_array()
+        .expect("recorded candidate IDs");
+    let shared = baseline.iter().zip(candidate).position(|(a, b)| a != b);
+    let first = shared.or_else(|| {
+        (baseline.len() != candidate.len()).then_some(baseline.len().min(candidate.len()))
+    });
+    match first {
+        Some(index) => json!({"status":"diverged","first_changed_candidate":{"index":index,
+            "before":baseline.get(index),"after":candidate.get(index)}}),
+        None => json!({"status":"identical"}),
+    }
+}

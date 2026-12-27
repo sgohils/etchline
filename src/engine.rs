@@ -1402,7 +1402,14 @@ impl Engine {
                         && !matches!(view, Some(InspectView::LayoutBaseline)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
-                        && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
+                        && !matches!(
+                            view,
+                            Some(
+                                InspectView::Compare
+                                    | InspectView::Rules
+                                    | InspectView::RouteTranscript
+                            )
+                        ))
                     || (clearance_witness.is_some() && !matches!(view, Some(InspectView::Rules)))
                     || (drc_dependencies.is_some() && !matches!(view, Some(InspectView::Rules)))
                     || (drc_gate.is_some() && !matches!(view, Some(InspectView::Rules)))
@@ -1634,7 +1641,20 @@ impl Engine {
                                 .as_deref()
                                 .ok_or("route_transcript requires a route command")?;
                             let transcript = router::transcript::review(board, command)?;
-                            return Ok(json!({"revision":revision,"transcript_review":transcript}));
+                            let mut report =
+                                json!({"revision":revision,"transcript_review":transcript});
+                            if let Some(baseline_revision) = against {
+                                let baseline = router::transcript::review(
+                                    project.board(baseline_revision)?,
+                                    command,
+                                )?;
+                                report["transcript_comparison"] = router::transcript::compare(
+                                    &baseline["transcript"],
+                                    &report["transcript_review"]["transcript"],
+                                );
+                                report["baseline_revision"] = json!(baseline_revision);
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteCheckpoint) => {
                             let command = route_checkpoint
