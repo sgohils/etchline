@@ -22,6 +22,8 @@ pub(super) struct Contract {
     instance_ports: BTreeMap<String, BTreeMap<String, Option<InterfaceRole>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     power_boundaries: BTreeMap<String, PowerBoundary>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pairs: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -57,6 +59,7 @@ impl DefineElectricalContract {
                 entry.insert(Contract {
                     instance_ports: BTreeMap::new(),
                     power_boundaries: BTreeMap::new(),
+                    pairs: Vec::new(),
                     expected_sources: BTreeMap::new(),
                     aliases: std::collections::BTreeSet::new(),
                     membership: BTreeMap::new(),
@@ -176,6 +179,58 @@ impl SetElectricalContractPowerBoundaries {
             .get_mut(&self.id)
             .unwrap()
             .power_boundaries = boundaries;
+        Ok(())
+    }
+}
+
+const MAX_CONTRACT_PAIRS: usize = 64;
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractPairs {
+    id: String,
+    pairs: Vec<ContractPair>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContractPair {
+    first: String,
+    second: String,
+}
+
+impl SetElectricalContractPairs {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let contract = board
+            .schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        if self.pairs.len() > MAX_CONTRACT_PAIRS {
+            return Err(format!("electrical contract pair limit is {MAX_CONTRACT_PAIRS}").into());
+        }
+        let mut pairs = Vec::with_capacity(self.pairs.len());
+        let mut ports = std::collections::BTreeSet::new();
+        for pair in self.pairs {
+            if pair.first == pair.second {
+                return Err(format!("contract pair ports must be distinct: {}", pair.first).into());
+            }
+            for port in [&pair.first, &pair.second] {
+                if !contract.required_ports.contains_key(port) {
+                    return Err(format!("pair requires declared contract port {port}").into());
+                }
+                if !ports.insert(port.clone()) {
+                    return Err(format!("contract port {port} occurs in more than one pair").into());
+                }
+            }
+            pairs.push(if pair.first < pair.second {
+                (pair.first, pair.second)
+            } else {
+                (pair.second, pair.first)
+            });
+        }
+        pairs.sort();
+        contract.pairs = pairs;
         Ok(())
     }
 }
@@ -683,6 +738,22 @@ impl Schematic {
             for (from, to) in &contract.aliases {
                 validate_alias(&self.templates[&contract.template], from, to)?;
             }
+            if contract.pairs.len() > MAX_CONTRACT_PAIRS {
+                return Err(
+                    format!("electrical contract pair limit is {MAX_CONTRACT_PAIRS}").into(),
+                );
+            }
+            for (first, second) in &contract.pairs {
+                if first == second
+                    || !contract.required_ports.contains_key(first)
+                    || !contract.required_ports.contains_key(second)
+                {
+                    return Err(format!(
+                        "invalid required-port pair {first}/{second} on contract {name}"
+                    )
+                    .into());
+                }
+            }
             for port in contract.expected_sources.keys() {
                 if !contract.required_ports.contains_key(port) {
                     return Err(format!(
@@ -826,6 +897,47 @@ impl Schematic {
                         result["optional_ports"] = json!(contract.optional_ports);
                     }
                     result["interface_bindings"] = json!(bindings);
+                    if !contract.pairs.is_empty() {
+                        let mut pair_rows = Vec::new();
+                        for instance in instance_paths {
+                            let Some((parent, _)) = instance.rsplit_once('/') else { continue };
+                            if !instances.contains_key(parent) { continue; }
+                            let mapping = parent_template_binding(self, &instances, instance);
+                            for (first, second) in &contract.pairs {
+                                let first_path = format!("{instance}/{first}");
+                                let second_path = format!("{instance}/{second}");
+                                let first_net = mapping.and_then(|m| m.get(first)).map(|net| {
+                                    let qualified = format!("{parent}/{net}");
+                                    canonical_nets.get(&qualified).unwrap_or(&qualified).clone()
+                                });
+                                let second_net = mapping.and_then(|m| m.get(second)).map(|net| {
+                                    let qualified = format!("{parent}/{net}");
+                                    canonical_nets.get(&qualified).unwrap_or(&qualified).clone()
+                                });
+                                let status = match (&first_net, &second_net) {
+                                    (Some(a), Some(b)) if a == b => "shorted",
+                                    (Some(_), Some(_)) => "mapped",
+                                    (Some(_), None) | (None, Some(_)) => "split",
+                                    (None, None) => "unmapped",
+                                };
+                                pair_rows.push(json!({"first_port_path":first_path,"second_port_path":second_path,
+                                    "first_net":first_net,"second_net":second_net,"status":status}));
+                                match (&first_net, &second_net) {
+                                    (Some(a), Some(b)) if a == b => findings.push(json!({
+                                        "kind":"shorted_pair_alias","first_port_path":first_path,"second_port_path":second_path,"canonical_net":a
+                                    })),
+                                    (Some(_), None) => findings.push(json!({
+                                        "kind":"split_pair_missing_mate","port_path":second_path,"mate_port_path":first_path
+                                    })),
+                                    (None, Some(_)) => findings.push(json!({
+                                        "kind":"split_pair_missing_mate","port_path":first_path,"mate_port_path":second_path
+                                    })),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        result["interface_pairs"] = json!(pair_rows);
+                    }
                     let mut power_crossings = Vec::new();
                     for instance in instance_paths {
                         let Some((parent, _)) = instance.rsplit_once('/') else { continue };

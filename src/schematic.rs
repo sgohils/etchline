@@ -8,6 +8,7 @@ mod intent;
 pub use intent::SetElectricalContractAliases;
 pub use intent::SetElectricalContractMembership;
 pub use intent::SetElectricalContractOptionalPorts;
+pub use intent::SetElectricalContractPairs;
 pub use intent::SetElectricalContractSourceCardinality;
 pub use intent::{
     DefineElectricalContract, SetElectricalContractInstancePorts, SetElectricalContractPorts,

@@ -1,0 +1,21 @@
+[
+  {"op":"define_sheet_template","id":"pair_wrapper","name":"Pair wrapper","ports":[
+    {"name":"supply","net":"a_supply_net","direction":"input"},
+    {"name":"sense","net":"a_sense_net","direction":"input"}
+  ]},
+  {"op":"define_sheet_template","id":"pair_leaf","name":"Pair leaf","ports":[
+    {"name":"input","net":"input_net","direction":"input"},
+    {"name":"return","net":"return_net","direction":"input"}
+  ]},
+  {"op":"set_sheet_template_children","id":"pair_wrapper","children":[{"name":"leaf","template":"pair_leaf"}]},
+  {"op":"set_sheet_template_bindings","id":"pair_wrapper","bindings":[
+    {"child":"leaf","port":"input","parent_net":"a_supply_net"},
+    {"child":"leaf","port":"return","parent_net":"a_sense_net"}
+  ]},
+  {"op":"define_electrical_contract","id":"paired_interface","template":"pair_leaf"},
+  {"op":"set_electrical_contract_ports","id":"paired_interface","ports":[
+    {"port":"input","role":"destination"},{"port":"return","role":"destination"}
+  ]},
+  {"op":"set_electrical_contract_pairs","id":"paired_interface","pairs":[{"first":"input","second":"return"}]},
+  {"op":"instantiate_sheet_template","path":"root/pair_demo","template":"pair_wrapper"}
+]

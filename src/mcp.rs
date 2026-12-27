@@ -2327,6 +2327,9 @@ fn build_full_tools() -> Value {
                 "port":name,"role":{"enum":["source","destination","bidirectional"]}
             }),&["port"])}
         }), &["id","ports"]),
+        edit("set_electrical_contract_pairs", json!({
+            "id":name,"pairs":{"type":"array","maxItems":64,"items":object(json!({"first":name,"second":name}),&["first","second"])}
+        }), &["id","pairs"]),
         edit("set_electrical_contract_membership",json!({
             "id":name,"port":name,"membership":object(json!({
                 "allow":{"type":"array","items":text,"uniqueItems":true},

@@ -5086,6 +5086,45 @@ fn required_contract_boundary_ports_report_a_role_or_the_exact_missing_path() {
 }
 
 #[test]
+fn differential_contract_pair_reports_mapped_and_split_mate_paths() {
+    let run = Run::new("differential-contract-pair", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/differential_interface.json")).unwrap();
+    apply(&engine, 0, fixture);
+    let inspect = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let mapped = &inspect(1)["contracts"][0];
+    assert_eq!(
+        mapped["interface_pairs"],
+        json!([{
+            "first_port_path":"root/pair_demo/leaf/input","second_port_path":"root/pair_demo/leaf/return",
+            "first_net":"root/pair_demo/a_supply_net","second_net":"root/pair_demo/a_sense_net","status":"mapped"
+        }])
+    );
+    assert_eq!(mapped["findings"], json!([]));
+
+    apply(
+        &engine,
+        1,
+        json!([{"op":"set_sheet_template_bindings","id":"pair_wrapper","bindings":[
+            {"child":"leaf","port":"input","parent_net":"a_supply_net"}
+        ]}]),
+    );
+    let split = &inspect(2)["contracts"][0];
+    assert_eq!(split["interface_pairs"][0]["status"], "split");
+    assert!(split["findings"].as_array().unwrap().contains(&json!({
+        "kind":"split_pair_missing_mate","port_path":"root/pair_demo/leaf/return",
+        "mate_port_path":"root/pair_demo/leaf/input"
+    })));
+}
+
+#[test]
 fn named_contract_interface_resolves_parent_net_and_identifies_unmapped_port() {
     let run = Run::new("contract-interface-binding", false);
     let path = run.root.join("board.etch");
