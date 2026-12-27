@@ -5772,3 +5772,33 @@ fn electrical_contract_findings_suggest_distinct_repairs_at_the_affected_paths()
         assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
+
+#[test]
+fn electrical_contract_duplicate_ids_in_nested_instances() {
+    let run = Run::new("contract-duplicate-nested", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/duplicate_ids.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let before = fs::read(&path).unwrap();
+    let error = engine
+        .call("apply", json!({"revision":1,"edits":fixture["duplicate"]}))
+        .unwrap_err()
+        .to_string();
+    for expected in ["shared-contract", "root/device/left", "root/device/right"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(fs::read(&path).unwrap(), before);
+    with_project(&path, false, |project| {
+        assert_eq!(project.head(), 1);
+        let report = project.electrical_contracts_report(1)?;
+        assert_eq!(
+            report["contracts"][0]["instance_paths"],
+            json!(["root/device/left"])
+        );
+        assert_eq!(report["contracts"].as_array().unwrap().len(), 1);
+        Ok(())
+    })
+    .unwrap();
+}

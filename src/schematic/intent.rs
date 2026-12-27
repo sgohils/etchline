@@ -51,25 +51,35 @@ impl DefineElectricalContract {
             )
             .into());
         }
-        match schematic.electrical_contracts.entry(self.id) {
-            std::collections::btree_map::Entry::Occupied(entry) => {
-                Err(format!("electrical contract {} already exists", entry.key()).into())
-            }
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(Contract {
-                    instance_ports: BTreeMap::new(),
-                    power_boundaries: BTreeMap::new(),
-                    pairs: Vec::new(),
-                    expected_sources: BTreeMap::new(),
-                    aliases: std::collections::BTreeSet::new(),
-                    membership: BTreeMap::new(),
-                    optional_ports: BTreeMap::new(),
-                    required_ports: BTreeMap::new(),
-                    template: self.template,
-                });
-                Ok(())
-            }
+        if let Some(existing) = schematic.electrical_contracts.get(&self.id) {
+            let instances = schematic.expand_template_instances()?;
+            let declaration = |template: &str| {
+                let path = instances.iter().find(|(_, name)| *name == template);
+                path.map_or_else(
+                    || format!("templates/{template}"),
+                    |(inst, _)| String::from(inst.clone()),
+                )
+            };
+            return Err(format!("electrical contract {} already exists: declarations at {} (template {}) and {} (template {})",
+                self.id, declaration(&existing.template), existing.template,
+                declaration(&self.template), self.template
+            ).into());
         }
+        schematic.electrical_contracts.insert(
+            self.id,
+            Contract {
+                instance_ports: BTreeMap::new(),
+                power_boundaries: BTreeMap::new(),
+                pairs: Vec::new(),
+                expected_sources: BTreeMap::new(),
+                aliases: std::collections::BTreeSet::new(),
+                membership: BTreeMap::new(),
+                optional_ports: BTreeMap::new(),
+                required_ports: BTreeMap::new(),
+                template: self.template,
+            },
+        );
+        Ok(())
     }
 }
 

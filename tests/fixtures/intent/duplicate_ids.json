@@ -1,0 +1,82 @@
+{
+  "initial": [
+    {
+      "op": "define_sheet_template",
+      "id": "leaf",
+      "name": "Leaf",
+      "ports": [
+        {
+          "name": "sense",
+          "net": "sense",
+          "direction": "input"
+        }
+      ]
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "branch_a",
+      "name": "Branch A"
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "branch_b",
+      "name": "Branch B"
+    },
+    {
+      "op": "set_sheet_template_children",
+      "id": "branch_a",
+      "children": [
+        {
+          "name": "leaf",
+          "template": "leaf"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_children",
+      "id": "branch_b",
+      "children": [
+        {
+          "name": "leaf",
+          "template": "leaf"
+        }
+      ]
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "assembly",
+      "name": "Assembly"
+    },
+    {
+      "op": "set_sheet_template_children",
+      "id": "assembly",
+      "children": [
+        {
+          "name": "left",
+          "template": "branch_a"
+        },
+        {
+          "name": "right",
+          "template": "branch_b"
+        }
+      ]
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/device",
+      "template": "assembly"
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "shared-contract",
+      "template": "branch_a"
+    }
+  ],
+  "duplicate": [
+    {
+      "op": "define_electrical_contract",
+      "id": "shared-contract",
+      "template": "branch_b"
+    }
+  ]
+}
