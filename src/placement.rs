@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) mod constraints;
 pub(crate) mod groups;
 pub(crate) mod layout_actions;
+mod routed_move;
+pub(crate) use routed_move::preview as preview_routed_move;
 pub(crate) mod layout_limits;
 pub use groups::{
     GroupTrackTransform, MirrorConsent, PlacementBoundsPreview, PlacementClientTransformPreview,

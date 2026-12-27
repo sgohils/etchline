@@ -140,6 +140,8 @@ struct Selected {
     pair_tuning: Option<router::PairTuningQuery>,
     group_transform: Option<placement::MeasuredGroupTransform>,
     measured_layout: Option<placement::layout_actions::MeasuredLayoutAction>,
+    #[serde(default)]
+    preview_route_endpoints: bool,
     placement_limits: Option<placement::layout_limits::PlacementLimits>,
     movement: Option<Move>,
     against: Option<u64>,
@@ -1169,6 +1171,7 @@ impl Engine {
                     pair_tuning,
                     group_transform,
                     measured_layout,
+                    preview_route_endpoints,
                     placement_limits,
                     movement,
                     against,
@@ -1294,6 +1297,8 @@ impl Engine {
                         && (movement.is_none() || !matches!(view, Some(InspectView::Placement))))
                     || (measured_layout.is_some()
                         && !matches!(view, Some(InspectView::MeasuredLayout)))
+                    || (preview_route_endpoints
+                        && (movement.is_none() || !matches!(view, Some(InspectView::Placement))))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
@@ -1541,6 +1546,7 @@ impl Engine {
                                 revision,
                                 movement.as_ref(),
                                 trial,
+                                preview_route_endpoints,
                                 placement_limits.as_ref(),
                             );
                         }
@@ -2945,6 +2951,7 @@ impl Engine {
         revision: u64,
         movement: Option<&Move>,
         trial: Option<router::Options>,
+        preview_route_endpoints: bool,
         limits: Option<&placement::layout_limits::PlacementLimits>,
     ) -> Result<Value> {
         let Some(movement) = movement else {
@@ -3015,6 +3022,10 @@ impl Engine {
                 "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
+        if preview_route_endpoints {
+            detail["route_endpoint_adjustments"] =
+                placement::preview_routed_move(board, &after, &movement.id)?;
+        }
         if let Some(limits) = limits {
             detail["placement_limits"] = limits.check(&after, &courtyards, &movement.id)?;
         }

@@ -2962,3 +2962,37 @@ fn measured_layout_preview_reports_signed_quantization_and_absolute_error() {
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn measured_route_preview_moves_only_the_attached_endpoint_and_reports_length() {
+    let demo = Demo::new("measured-trace-endpoint", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/trace_endpoint.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    let response = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"revision":1,"view":"placement",
+        "preview_route_endpoints":true,"movement":fixture["movement"]}),
+            )
+            .0,
+    );
+    let rows = response["route_endpoint_adjustments"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["track"], "link");
+    assert_eq!(
+        rows[0]["before_um"],
+        json!([[10000, 10000], [20000, 10000]])
+    );
+    assert_eq!(rows[0]["after_um"], json!([[11000, 11000], [20000, 10000]]));
+    assert_eq!(rows[0]["length_before_um"].as_f64().unwrap(), 10000.0);
+    assert!((rows[0]["length_after_um"].as_f64().unwrap() - 9000.0_f64.hypot(1000.0)).abs() < 1e-6);
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}
