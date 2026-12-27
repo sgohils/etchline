@@ -2614,6 +2614,7 @@ fn build_full_tools() -> Value {
                 }), &["kind","footprint","requested","grid"])
             ]},
             "group_transform":object(json!({
+                "selection":{"type":"array","items":name,"minItems":2,"maxItems":512,"uniqueItems":true},
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","displacement"]),
             "placement_limits":object(json!({

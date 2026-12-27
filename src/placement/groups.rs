@@ -420,8 +420,57 @@ pub fn preview_translate(
     })
 }
 
+pub(super) fn preview_selected(
+    board: &Board,
+    id: &str,
+    members: &BTreeSet<String>,
+    delta_mm: [f64; 2],
+) -> Result<(PlacementGroupPreview, super::CourtyardChecks)> {
+    let delta = crate::model::point(delta_mm)?;
+    let mut candidate = board.clone();
+    for member in members {
+        let component = &board.components[member];
+        let target = super::measured::offset_point(component.at, delta)?;
+        let movement = native_move(member, component, target);
+        (candidate, _, _) = super::candidate(&candidate, &movement)?;
+    }
+    let geometry = super::courtyards(&candidate);
+    for member in members {
+        super::validate_placement_findings(&geometry.issues, member)?;
+    }
+    let positions = |board: &Board| {
+        members
+            .iter()
+            .map(|id| (id.clone(), board.components[id].at))
+            .collect()
+    };
+    let preview = PlacementGroupPreview {
+        id: id.into(),
+        positions_before_um: positions(board),
+        positions_after_um: positions(&candidate),
+        boundary_before: selection_boundary(board, id, members),
+        boundary_after: selection_boundary(&candidate, id, members),
+        detached_pads: crate::copper_lock::detached(board, &candidate)
+            .into_iter()
+            .map(|pad| pad.pad)
+            .collect(),
+    };
+    Ok((preview, geometry.checks))
+}
+
 pub fn external_connections(board: &Board, group_id: &str) -> Result<PlacementGroupBoundary> {
-    let components = members(board, group_id)?;
+    Ok(selection_boundary(
+        board,
+        group_id,
+        members(board, group_id)?,
+    ))
+}
+
+fn selection_boundary(
+    board: &Board,
+    group_id: &str,
+    components: &BTreeSet<String>,
+) -> PlacementGroupBoundary {
     let items = crate::geometry::items(board);
     let connectivity = crate::geometry::Connectivity::new(&items);
     let pad_indices = items
@@ -430,9 +479,10 @@ pub fn external_connections(board: &Board, group_id: &str) -> Result<PlacementGr
         .filter(|(_, item)| {
             !item.id.starts_with("track/")
                 && !item.id.starts_with("via/")
-                && components
-                    .iter()
-                    .any(|component| item.id.starts_with(&format!("{component}.")))
+                && item
+                    .id
+                    .split_once('.')
+                    .is_some_and(|(component, _)| components.contains(component))
         })
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
@@ -456,12 +506,12 @@ pub fn external_connections(board: &Board, group_id: &str) -> Result<PlacementGr
             external_vias.push(item.id.clone());
         }
     }
-    Ok(PlacementGroupBoundary {
+    PlacementGroupBoundary {
         group_id: group_id.into(),
         pads,
         external_tracks,
         external_vias,
-    })
+    }
 }
 
 pub fn transform_group_track(

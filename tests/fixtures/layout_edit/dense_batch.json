@@ -1,0 +1,7 @@
+{
+  "columns":25,"rows":20,"pitch_mm":3,
+  "displacement":{"unit":"mm","value":[0.5,0.75]},
+  "control_mm":[79,63],
+  "maximum_total_courtyard_checks":126000,
+  "expected_checks":{"outline_tests":501,"cutout_tests":0,"pair_bounds_tests":125250,"pair_intersections":0,"keepout_tests":0}
+}

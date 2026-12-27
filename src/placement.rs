@@ -72,6 +72,8 @@ impl Move {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MeasuredGroupTransform {
+    #[serde(default)]
+    selection: Option<Vec<String>>,
     id: String,
     displacement: measured::PointInput,
 }
@@ -79,16 +81,37 @@ pub(crate) struct MeasuredGroupTransform {
 impl MeasuredGroupTransform {
     pub(crate) fn preview(&self, board: &Board, revision: u64) -> Result<serde_json::Value> {
         let delta = self.displacement.millimeters()?;
-        let preview = preview_placement_group_translate(board, &self.id, delta)?;
+        let (preview, geometry_checks) = if let Some(selection) = &self.selection {
+            let members: BTreeSet<_> = selection.iter().cloned().collect();
+            if selection.len() != members.len() || !(2..=512).contains(&members.len()) {
+                return Err("measured selection requires 2 to 512 unique placed footprints".into());
+            }
+            if let Some(missing) = members
+                .iter()
+                .find(|id| !board.components.contains_key(*id))
+            {
+                return Err(format!("unknown placed component {missing}").into());
+            }
+            crate::model::id(&self.id)?;
+            let (preview, checks) = groups::preview_selected(board, &self.id, &members, delta)?;
+            (preview, Some(checks))
+        } else {
+            (
+                preview_placement_group_translate(board, &self.id, delta)?,
+                None,
+            )
+        };
         let control_positions: BTreeMap<_, _> = board
             .components
             .iter()
             .filter(|(id, _)| !preview.positions_after_um.contains_key(*id))
             .map(|(id, component)| (id, component.at))
             .collect();
-        Ok(
-            serde_json::json!({"revision":revision,"group":preview,"unselected_positions_um":control_positions}),
-        )
+        let mut report = serde_json::json!({"revision":revision,"group":preview,"unselected_positions_um":control_positions});
+        if let Some(checks) = geometry_checks {
+            report["courtyard_checks"] = serde_json::to_value(checks)?;
+        }
+        Ok(report)
     }
 }
 
@@ -583,12 +606,16 @@ impl std::error::Error for PlacementConstraintBlocked {}
 
 pub(crate) fn validate_keepout_placement(board: &Board, id: &str) -> Result<()> {
     let result = courtyards(board);
-    if result.issues.iter().any(|issue| {
+    validate_placement_findings(&result.issues, id)
+}
+
+pub(super) fn validate_placement_findings(issues: &[Issue], id: &str) -> Result<()> {
+    if issues.iter().any(|issue| {
         issue.code == "courtyard_keepout" && issue.items.first().is_some_and(|item| item == id)
     }) {
         return Err(format!("component {id} courtyard intersects a restricted keepout").into());
     }
-    let conflicts = constraints::conflicts_for_component(&result.issues, id);
+    let conflicts = constraints::conflicts_for_component(issues, id);
     if !conflicts["smallest_conflict"].is_null() {
         return Err(PlacementConstraintBlocked {
             component: id.into(),
@@ -607,6 +634,15 @@ struct CourtyardOverlap<'a> {
     area_um2: f64,
 }
 
+#[derive(Debug, Default, Serialize)]
+pub(crate) struct CourtyardChecks {
+    outline_tests: usize,
+    cutout_tests: usize,
+    pair_bounds_tests: usize,
+    pair_intersections: usize,
+    keepout_tests: usize,
+}
+
 #[derive(Serialize)]
 pub(crate) struct Courtyards<'a> {
     pub bounds: BTreeMap<&'a str, Rect>,
@@ -614,6 +650,8 @@ pub(crate) struct Courtyards<'a> {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     overlaps: Vec<CourtyardOverlap<'a>>,
     pub missing: Vec<&'a str>,
+    #[serde(skip)]
+    checks: CourtyardChecks,
     pub issues: Vec<Issue>,
 }
 
@@ -642,6 +680,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
         bounds: BTreeMap::new(),
         outlines: BTreeMap::new(),
         overlaps: Vec::new(),
+        checks: CourtyardChecks::default(),
         missing: Vec::new(),
         issues: Vec::new(),
     };
@@ -686,6 +725,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                     })
                 };
                 if contours.iter().any(|contour| {
+                    result.checks.outline_tests += 1;
                     !contains(&profile.outer, contour[0]) || near(contour, &profile.outer)
                 }) {
                     result
@@ -694,6 +734,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 }
                 for (index, cutout) in profile.cutouts.iter().enumerate() {
                     if contours.iter().any(|contour| {
+                        result.checks.cutout_tests += 1;
                         contains(cutout, contour[0])
                             || contains(contour, cutout[0])
                             || near(contour, cutout)
@@ -710,12 +751,15 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 let Some(previous) = previous.get(&face) else {
                     continue;
                 };
-                if !contours
-                    .iter()
-                    .any(|a| previous.iter().any(|b| overlaps(bounds(a), bounds(b))))
-                {
+                if !contours.iter().any(|a| {
+                    previous.iter().any(|b| {
+                        result.checks.pair_bounds_tests += 1;
+                        overlaps(bounds(a), bounds(b))
+                    })
+                }) {
                     continue;
                 }
+                result.checks.pair_intersections += 1;
                 let intersection = boolean(&contours, previous, OverlayRule::Intersect);
                 let twice_area: i64 = intersection
                     .iter()
@@ -757,9 +801,10 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                         })
                 };
                 if contours.iter().any(|contour| {
-                    keepout_contours
-                        .iter()
-                        .any(|obstacle| intersects(contour, obstacle))
+                    keepout_contours.iter().any(|obstacle| {
+                        result.checks.keepout_tests += 1;
+                        intersects(contour, obstacle)
+                    })
                 }) {
                     result.issues.push(issue(
                         "courtyard_keepout",

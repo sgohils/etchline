@@ -3841,3 +3841,74 @@ fn measured_preview_selection_isolated_across_projects() {
         preview_b["pad_centers_after_um"]
     );
 }
+
+#[test]
+fn dense_measured_selection_reports_500_results_with_bounded_courtyard_checks() {
+    let demo = Demo::new("measured-dense-batch", None);
+    let engine = etchline::engine::Engine::new(demo.project(), None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/dense_batch.json")).unwrap();
+    let mut edits = vec![
+        json!({"op":"outline","min":[0,0],"max":[83,68]}),
+        json!({"op":"footprint","id":"batch-box","revision":1,"description":"Batch courtyard","source":"Synthetic fixture",
+        "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}}),
+    ];
+    let mut refs = Vec::new();
+    let columns = fixture["columns"].as_i64().unwrap();
+    let rows = fixture["rows"].as_i64().unwrap();
+    let pitch = fixture["pitch_mm"].as_i64().unwrap();
+    for y in 0..rows {
+        for x in 0..columns {
+            let id = format!("U{}", y * columns + x + 1);
+            edits.push(
+                json!({"op":"place","id":id,"part":"batch-box","library_revision":1,
+                "at":[(x+1)*pitch,(y+1)*pitch],"rotation":0,"side":"top"}),
+            );
+            refs.push(id);
+        }
+    }
+    edits.push(
+        json!({"op":"place","id":"control","part":"batch-box","library_revision":1,
+        "at":fixture["control_mm"],"rotation":0,"side":"top"}),
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"group_transform","revision":1,
+        "group_transform":{"id":"batch","selection":refs,"displacement":fixture["displacement"]}}),
+        )
+        .unwrap();
+    let after = result["group"]["positions_after_um"].as_object().unwrap();
+    let before = result["group"]["positions_before_um"].as_object().unwrap();
+    assert_eq!(after.len(), 500);
+    for id in refs {
+        let (first, second) = (&before[&id], &after[&id]);
+        assert_eq!(
+            *second,
+            json!([
+                first[0].as_i64().unwrap() + 500,
+                first[1].as_i64().unwrap() + 750
+            ])
+        );
+    }
+    assert_eq!(
+        result["unselected_positions_um"],
+        json!({"control":[79000,63000]})
+    );
+    assert_eq!(result["courtyard_checks"], fixture["expected_checks"]);
+    let count = result["courtyard_checks"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|value| value.as_u64().unwrap())
+        .sum::<u64>();
+    assert!(count <= fixture["maximum_total_courtyard_checks"].as_u64().unwrap());
+    assert_eq!(demo.bytes(), bytes);
+}
