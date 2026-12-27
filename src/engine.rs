@@ -138,6 +138,7 @@ struct Selected {
     priority_swap: Option<[String; 2]>,
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
+    group_transform: Option<placement::MeasuredGroupTransform>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -240,6 +241,8 @@ enum InspectView {
     Ratsnest,
     #[serde(rename = "placement_trials")]
     PlacementTrials,
+    #[serde(rename = "group_transform")]
+    GroupTransform,
     Placement,
     #[serde(rename = "footprint_upgrade")]
     FootprintUpgrade,
@@ -1155,6 +1158,7 @@ impl Engine {
                     priority_swap,
                     track_point,
                     pair_tuning,
+                    group_transform,
                     movement,
                     against,
                     copper_diff,
@@ -1273,6 +1277,8 @@ impl Engine {
                             )
                         ))
                     || (pair_tuning.is_some() && !matches!(view, Some(InspectView::PairTuning)))
+                    || (group_transform.is_some()
+                        && !matches!(view, Some(InspectView::GroupTransform)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
@@ -1502,6 +1508,12 @@ impl Engine {
                             let options = placement_trials
                                 .ok_or("placement_trials requires group search options")?;
                             return placement::trials::preview(board, revision, &options);
+                        }
+                        Some(InspectView::GroupTransform) => {
+                            let transform = group_transform
+                                .as_ref()
+                                .ok_or("group_transform input is required")?;
+                            return transform.preview(board, revision);
                         }
                         Some(InspectView::Placement) => {
                             return self.placement(board, revision, movement.as_ref(), trial);

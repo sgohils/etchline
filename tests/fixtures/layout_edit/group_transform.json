@@ -1,0 +1,7 @@
+{
+  "edits":[
+    {"op":"place","id":"control","part":"R-0805","library_revision":1,"at":[20,10],"rotation":0,"side":"top"},
+    {"op":"set_placement_group","id":"pair","members":["A","B"]}
+  ],
+  "request":{"id":"pair","displacement":{"value":[100,50],"unit":"mil"}}
+}

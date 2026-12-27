@@ -47,6 +47,29 @@ impl Move {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MeasuredGroupTransform {
+    id: String,
+    displacement: measured::PointInput,
+}
+
+impl MeasuredGroupTransform {
+    pub(crate) fn preview(&self, board: &Board, revision: u64) -> Result<serde_json::Value> {
+        let delta = self.displacement.millimeters()?;
+        let preview = preview_placement_group_translate(board, &self.id, delta)?;
+        let control_positions: BTreeMap<_, _> = board
+            .components
+            .iter()
+            .filter(|(id, _)| !preview.positions_after_um.contains_key(*id))
+            .map(|(id, component)| (id, component.at))
+            .collect();
+        Ok(
+            serde_json::json!({"revision":revision,"group":preview,"unselected_positions_um":control_positions}),
+        )
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct LockedMove(pub Vec<DetachedPad>);
 

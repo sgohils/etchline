@@ -393,13 +393,10 @@ pub fn preview_translate(
         .iter()
         .map(|id| {
             let component = &board.components[id];
-            native_move(
-                id,
-                component,
-                [component.at[0] + delta[0], component.at[1] + delta[1]],
-            )
+            let position = super::measured::offset_point(component.at, delta)?;
+            Ok(native_move(id, component, position))
         })
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>>>()?;
     for movement in &movements {
         (candidate_board, _, _) = super::candidate(&candidate_board, movement)?;
         super::validate_keepout_placement(&candidate_board, &movement.id)?;

@@ -2564,3 +2564,45 @@ fn measured_rotation_preserves_native_top_and_bottom_pad_conventions() {
         assert_eq!(json!(component.pads["2"].a), case["pad2_um"]);
     }
 }
+
+#[test]
+fn measured_group_preview_moves_each_member_and_preserves_the_control_position() {
+    let demo = Demo::new("measured-group", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/group_transform.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, fixture["edits"].clone())["revision"],
+        2
+    );
+    let bytes = demo.bytes();
+    let response = session
+        .tool(
+            "inspect",
+            json!({
+                "view":"group_transform","revision":2,"group_transform":fixture["request"]
+            }),
+        )
+        .0;
+    assert_eq!(response["revision"], 2);
+    assert_eq!(
+        response["group"]["positions_before_um"],
+        json!({"A":[4000,5000],"B":[12000,5000]})
+    );
+    assert_eq!(
+        response["group"]["positions_after_um"],
+        json!({"A":[6540,6270],"B":[14540,6270]})
+    );
+    assert_eq!(
+        response["unselected_positions_um"],
+        json!({"control":[20000,10000]})
+    );
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}
