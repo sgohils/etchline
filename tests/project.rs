@@ -14971,3 +14971,34 @@ fn drc_regional_clearance_quantization_fixture_persists_authored_and_native_valu
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn drc_rules_requested(engine: &Engine, request: serde_json::Value) -> serde_json::Value {
+    let reply = engine.call("inspect", request).unwrap();
+    serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn drc_regional_clearance_quantization_reports_signed_and_absolute_error() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-quantization-probe.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = drc_rules_requested(&engine, fixture["query"].clone());
+    let expected = &fixture["expected"];
+    let probe = &report["regional_clearance"];
+    assert_eq!(probe["resolution"]["clearance_um"], expected["resolved_um"]);
+    let trace = &probe["quantization"];
+    assert_eq!(trace["authored_mm"], expected["authored_mm"]);
+    assert_eq!(trace["resolved_um"], expected["resolved_um"]);
+    assert_eq!(trace["direction"], expected["direction"]);
+    let signed = expected["difference_um"].as_f64().unwrap();
+    assert!((trace["signed_delta_um"].as_f64().unwrap() - signed).abs() < 1e-10);
+    assert!((trace["absolute_delta_um"].as_f64().unwrap() - signed.abs()).abs() < 1e-10);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

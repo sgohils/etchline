@@ -1408,6 +1408,19 @@ fn clearance_policy(board: &Board, net: &str, effective: i32) -> Value {
         "explicit_um":explicit,"effective_um":effective,"pair_floor_um":pair_floor})
 }
 
+fn regional_quantization(board: &Board, resolution: &RegionalClearance) -> Option<Value> {
+    let region = board
+        .rule_regions
+        .get(resolution.selected_region.as_ref()?)?;
+    let authored = region.clearance_authored_mm.as_ref()?;
+    let requested = authored.parse::<f64>().ok()? * 1000.0;
+    let resolved = resolution.clearance_um?;
+    let signed = f64::from(resolved) - requested;
+    let direction = if signed < 0.0 { "down" } else { "up" };
+    Some(json!({"authored_mm":authored,"resolved_um":resolved,
+        "signed_delta_um":signed,"absolute_delta_um":signed.abs(),"direction":direction}))
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,
@@ -1549,8 +1562,14 @@ pub(crate) fn report(
             "newly_violating_objects":newly_violating});
     }
     if let Some(point) = probe.point {
-        value["regional_clearance"] = json!({"at_um":point,"layer":probe.layer,"net_class":probe.class,"net":probe.net,
-                "resolution":regional_clearance(board, point, probe.layer, probe.class, probe.net)});
+        let resolution = regional_clearance(board, point, probe.layer, probe.class, probe.net);
+        let quantization = regional_quantization(board, &resolution);
+        let mut regional = json!({"at_um":point,"layer":probe.layer,"net_class":probe.class,"net":probe.net,
+            "resolution":resolution});
+        if let Some(trace) = quantization {
+            regional["quantization"] = trace;
+        }
+        value["regional_clearance"] = regional;
     }
     if let Some(id) = probe.trace {
         value["regional_trace_segments"] = trace_regional_segments(board, id)?;
