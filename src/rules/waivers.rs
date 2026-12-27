@@ -34,6 +34,38 @@ impl Waivers {
         self.clearance.is_empty() && self.pads.is_empty()
     }
 
+    pub(crate) fn replace_pad(&mut self, pad: &str) -> Result<()> {
+        if let Some(generation) = self.pads.get_mut(pad) {
+            *generation = generation
+                .checked_add(1)
+                .ok_or("pad generation exhausted")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn replace_component_pads(&mut self, component: &str) -> Result<()> {
+        let pads = self
+            .pads
+            .keys()
+            .filter(|pad| {
+                pad.split_once('.')
+                    .is_some_and(|(owner, _)| owner == component)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for pad in pads {
+            self.replace_pad(&pad)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn applies(&self, board: &Board, issue: &crate::geometry::Issue) -> bool {
+        self.clearance.values().any(|waiver| {
+            waiver.matches(issue)
+                && identity(board, &waiver.pad).is_ok_and(|current| current == waiver.source_pad)
+        })
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (key, waiver) in &self.clearance {
             id(key)?;
@@ -61,6 +93,15 @@ impl Waivers {
         self.pads.entry(waiver.pad.clone()).or_default();
         self.clearance.insert(key, waiver);
         self.validate()
+    }
+}
+
+impl ClearanceWaiver {
+    fn matches(&self, issue: &crate::geometry::Issue) -> bool {
+        issue.code == "clearance"
+            && issue.items.len() == 2
+            && issue.items.contains(&self.pad)
+            && issue.items.contains(&self.other)
     }
 }
 

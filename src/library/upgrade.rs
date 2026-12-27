@@ -416,6 +416,7 @@ impl UpgradePreview {
             return Err(format!("upgrade of {reference} affects {reason} {}", item.object).into());
         }
         let mut candidate = board.clone();
+        candidate.drc_waivers.replace_component_pads(reference)?;
         let target_revision = target.key.revision;
         candidate.embed_library_part(target.clone())?;
         candidate.schematic.revise_template_parts(

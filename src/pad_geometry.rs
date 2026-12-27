@@ -1288,6 +1288,7 @@ pub(crate) fn set_pad_stack(
         .iter()
         .find(|(_, pads)| pads.contains(&id))
         .map(|(net, _)| net.clone());
+    board.drc_waivers.replace_pad(&id)?;
     let component = board
         .components
         .get_mut(reference)

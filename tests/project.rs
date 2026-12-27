@@ -15166,3 +15166,60 @@ fn drc_pad_waiver_fixture_retains_source_identity_and_clearance_dimensions() {
     assert_eq!(stored["source_pad"]["generation"], 0);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_clearance_waiver_does_not_follow_a_replaced_pad_with_the_same_label() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-pad-waiver-replacement.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "tx",
+                json!({"action":"approve_clearance_waiver","revision":1,
+        "waiver":fixture["approval"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let original = drc_rule_report(&engine, 2);
+    let endpoints = json!([fixture["expected"]["other"], fixture["expected"]["pad"]]);
+    let has_clearance = |issues: &Value| {
+        issues
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["code"] == "clearance" && finding["items"] == endpoints)
+    };
+    assert!(!has_clearance(&original["issues"]));
+    assert!(has_clearance(&original["waived_clearance"]));
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[fixture["replacement"]]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    let updated = drc_rule_report(&engine, 3);
+    assert!(has_clearance(&updated["issues"]));
+    assert!(updated.get("waived_clearance").is_none());
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = serde_json::to_value(saved.board(3).unwrap()).unwrap();
+    assert_eq!(board["drc_waivers"]["pads"]["A.P1"], 1);
+    assert_eq!(
+        board["drc_waivers"]["clearance"]["original-p1"]["source_pad"]["generation"],
+        0
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
