@@ -18653,3 +18653,50 @@ fn pour_neck_width_evidence_replays_the_native_witness_after_archive_relocation(
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_shared_void_fixture_round_trips_the_keepout_and_both_native_plane_ids() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("shared-void-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let void = board.keepouts[expected["keepout"].as_str().unwrap()]
+        .rectangle()
+        .unwrap();
+    assert_eq!(json!(void.min), expected["authored_min_um"]);
+    assert_eq!(json!(void.max), expected["authored_max_um"]);
+    assert_eq!(
+        json!([void.max[0] - void.min[0], void.max[1] - void.min[1]]),
+        expected["dimensions_um"]
+    );
+    for id in expected["pours"].as_array().unwrap() {
+        let pour = &board.pours[id.as_str().unwrap()];
+        assert_eq!(pour.net, "GND");
+        assert!(
+            pour.bounds
+                .min
+                .iter()
+                .zip(void.min)
+                .all(|(bound, coordinate)| *bound < coordinate)
+        );
+        assert!(
+            pour.bounds
+                .max
+                .iter()
+                .zip(void.max)
+                .all(|(bound, coordinate)| *bound > coordinate)
+        );
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

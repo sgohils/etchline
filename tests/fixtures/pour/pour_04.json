@@ -1,0 +1,15 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,14]},
+    {"op":"footprint","id":"void-land","revision":1,"description":"Synthetic void witness land","source":"Pour fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"G1","part":"void-land","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"G2","part":"void-land","library_revision":1,"at":[15,4],"rotation":0,"side":"bottom"},
+    {"op":"connect","net":"GND","pads":["G1.1","G2.1"]},
+    {"op":"copper_pour","id":"P1","net":"GND","layer":"top","min":[2,2],"max":[13,11],"connection":"solid"},
+    {"op":"copper_pour","id":"P2","net":"GND","layer":"bottom","min":[8,2],"max":[17,11],"connection":"solid"},
+    {"op":"keepout","id":"shared-void","min":[9,5],"max":[11,7]}],
+  "moved":{"op":"keepout","id":"shared-void","min":[4,5],"max":[6,7],"replace":true},
+  "expected":{"keepout":"shared-void","pours":["P1","P2"],"dimensions_um":[2000,2000],
+    "authored_min_um":[9000,5000],"authored_max_um":[11000,7000]}
+}
