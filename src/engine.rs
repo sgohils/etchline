@@ -1355,6 +1355,7 @@ impl Engine {
                                     | InspectView::RouteEscape
                                     | InspectView::RouteRipUp
                                     | InspectView::RouteWaypoint
+                                    | InspectView::RouteCompletion
                             )
                         ))
                     || (route_via_candidates.is_some()
@@ -1618,9 +1619,17 @@ impl Engine {
                         Some(InspectView::RouteCompletion) => {
                             let request =
                                 route_completion.ok_or("route_completion requires candidates")?;
-                            return Ok(
-                                json!({"revision":revision,"completion_review":request.preview(board)?}),
-                            );
+                            let mut report = json!({"revision":revision,"completion_review":request.preview(board)?});
+                            if let Some(input) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "route-completion",
+                                    project,
+                                    revision,
+                                    input,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteWaypoint) => {
                             let command = route_waypoint
