@@ -18045,3 +18045,58 @@ fn pour_thermal_review_indexes_actual_contact_ids_by_native_pour_pad_and_dimensi
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_thermal_pad_rotation_keeps_named_contacts_and_rotates_the_witness_coordinates() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-contact-original.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = std::fs::read(&path).unwrap();
+    let rotated = workspace.join("thermal-contact-rotated.etch");
+    std::fs::write(&rotated, &before).unwrap();
+    let variant = Engine::new(&rotated, None);
+    assert_eq!(
+        variant
+            .call("apply", json!({"revision":1,"edits":fixture["rotated"]}))
+            .unwrap()["revision"],
+        2
+    );
+    let updated = std::fs::read(&rotated).unwrap();
+    let contacts = |engine: &Engine, revision| {
+        let result = engine
+            .call("inspect", json!({"view":"pour","revision":revision}))
+            .unwrap();
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        report["thermal_contact_review"]["ground"]["TP1.1"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let first = contacts(&engine, 1);
+    let second = contacts(&variant, 2);
+    assert_eq!(first.len(), 4);
+    assert_eq!(second.len(), 4);
+    let [cx, cy]: [i32; 2] =
+        serde_json::from_value(fixture["expected"]["center_um"].clone()).unwrap();
+    for (a, b) in first.iter().zip(second) {
+        assert_eq!(a["id"], b["id"]);
+        for field in ["pad_contact_um", "relief_edge_um"] {
+            let [x, y]: [i32; 2] = serde_json::from_value(a[field].clone()).unwrap();
+            assert_eq!(b[field], json!([cx - (y - cy), cy + (x - cx)]));
+        }
+        assert_eq!(a["clearance_gap_um"], b["clearance_gap_um"]);
+    }
+    assert_eq!(std::fs::read(rotated).unwrap(), updated);
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
