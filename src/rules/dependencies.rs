@@ -29,7 +29,7 @@ fn remember<T>(
     entry: &mut Option<Entry<T>>,
     key: String,
     check: impl FnOnce() -> Result<T>,
-) -> Result<(&T, bool)> {
+) -> Result<(&Entry<T>, bool)> {
     let reused = entry.as_ref().is_some_and(|previous| previous.key == key);
     if !reused {
         *entry = Some(Entry {
@@ -37,10 +37,7 @@ fn remember<T>(
             result: check()?,
         });
     }
-    Ok((
-        &entry.as_ref().expect("entry evaluated or reused").result,
-        reused,
-    ))
+    Ok((entry.as_ref().expect("entry evaluated or reused"), reused))
 }
 
 fn input_key(input: &impl Serialize) -> Result<String> {
@@ -102,20 +99,21 @@ impl Cache {
         let (fills, zone_reused) = remember(&mut self.fills, key, || {
             Ok(FillSnapshot::evaluate(board, &items))
         })?;
-        let zones = fills.named_fills();
+        let zones = fills.result.named_fills();
         let zone = zones
             .get(&request.zone)
             .ok_or("DRC copper zone has no resolved fill")?;
         let result = json!({
-            "component":{"reused":component_reused,"result":component_result},
-            "edge":{"reused":edge_reused,"result":edge},
-            "zone":{"reused":zone_reused,"result":{"id":request.zone,"bounds_um":config.bounds,"fill":zone}}
+            "component":{"reused":component_reused,"inputs_sha256":component_result.key,"result":component_result.result},
+            "edge":{"reused":edge_reused,"inputs_sha256":edge.key,"result":edge.result},
+            "zone":{"reused":zone_reused,"inputs_sha256":fills.key,
+                "result":{"id":request.zone,"bounds_um":config.bounds,"fill":zone}}
         });
         let issues = crate::geometry::check_snapshot(
             board,
             &crate::silk::artwork(board),
             &items,
-            fills.primary(),
+            fills.result.primary(),
         );
         Ok((result, issues))
     }

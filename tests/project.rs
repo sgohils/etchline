@@ -15691,3 +15691,52 @@ fn drc_dependency_comparison_reuses_the_unchanged_edge_but_refreshes_component_a
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_dependency_inspection_traces_each_reuse_decision_to_inputs_and_results() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-dependency-review.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["move"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let report = drc_rules_requested(
+        &engine,
+        json!({"view":"rules","revision":2,"against":1,"drc_dependencies":fixture["query"]}),
+    );
+    let dependencies = &report["drc_dependencies"];
+    let baseline = &dependencies["baseline"]["checks"];
+    let current = &dependencies["current"];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(dependencies["baseline"]["revision"], 1);
+    assert_eq!(
+        current["component"]["result"]["component"],
+        fixture["query"]["component"]
+    );
+    assert_eq!(current["zone"]["result"]["id"], fixture["query"]["zone"]);
+    assert_eq!(
+        current["zone"]["result"]["bounds_um"],
+        fixture["expected"]["zone_bounds_um"]
+    );
+    assert_eq!(
+        current["edge"]["result"]["object"],
+        fixture["query"]["edge_pad"]
+    );
+    for kind in ["component", "zone", "edge"] {
+        let now = &current[kind]["inputs_sha256"];
+        let then = &baseline[kind]["inputs_sha256"];
+        assert_eq!(now.as_str().unwrap().len(), 64);
+        assert_eq!(current[kind]["reused"], now == then, "{kind}");
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
