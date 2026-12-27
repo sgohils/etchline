@@ -17086,3 +17086,58 @@ fn router_locked_waypoint_inspection_connects_the_witness_to_its_layer_and_rule(
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_locked_clk_waypoint_witness_survives_unlocking_an_unrelated_track() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("locked-waypoint-unrelated.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let first_bytes = std::fs::read(&path).unwrap();
+    let before = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_waypoint","route_waypoint":fixture["route"]}),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), first_bytes);
+    let result = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"unlock_copper",
+        "objects":[fixture["expected"]["remote"]]}]}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 2);
+    let second_bytes = std::fs::read(&path).unwrap();
+    let after = engine
+        .call(
+            "inspect",
+            json!({"revision":2,"view":"route_waypoint","route_waypoint":fixture["route"]}),
+        )
+        .unwrap();
+    let expected = &before["waypoint_review"]["unresolved"][0]["locked_waypoint_blockers"];
+    assert_eq!(expected.as_array().unwrap().len(), 2);
+    assert_eq!(
+        after["waypoint_review"]["unresolved"][0]["locked_waypoint_blockers"],
+        *expected
+    );
+    let project: etchline::project::Project = serde_json::from_slice(&second_bytes).unwrap();
+    assert!(
+        !project
+            .board(2)
+            .unwrap()
+            .locked_copper
+            .contains(fixture["expected"]["remote"].as_str().unwrap())
+    );
+    assert_eq!(std::fs::read(path).unwrap(), second_bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
