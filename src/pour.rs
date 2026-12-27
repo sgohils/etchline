@@ -104,12 +104,33 @@ impl IslandRetention {
         Ok(())
     }
 
-    fn matches(&self, shape: &Shape, area2: i64) -> bool {
-        area2 >= self.minimum_area_um2 * 2
-            || self.exceptions.values().any(|&point| {
-                polygon::contains(&shape[0], point)
-                    && !shape[1..].iter().any(|hole| polygon::contains(hole, point))
+    fn classify(&self, shape: &Shape, bounds: Rect, area2: i64) -> IslandRetentionDecision {
+        let above_threshold = area2 >= self.minimum_area_um2 * 2;
+        let exception = if above_threshold {
+            None
+        } else {
+            self.exceptions.iter().find(|&(_, point)| {
+                polygon::contains(&shape[0], *point)
+                    && !shape[1..]
+                        .iter()
+                        .any(|hole| polygon::contains(hole, *point))
             })
+        };
+        let reason = if above_threshold {
+            "minimum_area_met"
+        } else if exception.is_some() {
+            "named_exception"
+        } else {
+            "below_minimum_area"
+        };
+        IslandRetentionDecision {
+            bounds_um: bounds,
+            area_um2: area2 as f64 / 2.0,
+            minimum_area_um2: self.minimum_area_um2,
+            retained: above_threshold || exception.is_some(),
+            reason,
+            exception: exception.map(|(id, at)| (id.clone(), *at)),
+        }
     }
 }
 
@@ -483,6 +504,17 @@ impl Region {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct IslandRetentionDecision {
+    bounds_um: Rect,
+    area_um2: f64,
+    minimum_area_um2: i64,
+    retained: bool,
+    reason: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exception: Option<(String, Point)>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct Island {
     pub id: String,
     pub bounds_um: Rect,
@@ -579,6 +611,8 @@ pub struct ClippedThermalSpoke {
 pub struct Fill {
     pub discarded_area_um2: DiscardedArea,
     pub regions: Vec<Region>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub island_retention_decisions: Vec<IslandRetentionDecision>,
     pub removed_islands: Vec<Island>,
     pub connected_pads: BTreeSet<String>,
     pub thermal_spokes: BTreeMap<String, usize>,
@@ -960,6 +994,9 @@ impl FillSnapshot {
 impl Fill {
     fn append(&mut self, other: Self) {
         self.regions.extend(other.regions);
+
+        self.island_retention_decisions
+            .extend(other.island_retention_decisions);
         self.removed_islands.extend(other.removed_islands);
         self.thermal_spoke_geometry
             .extend(other.thermal_spoke_geometry);
@@ -1729,11 +1766,19 @@ fn compute(
             .map(|&i| connectivity.root(i))
             .filter(|root| anchors.contains(root));
         let area2 = polygon::shape_area2(&shape);
-        let retain = root.is_some()
-            || config
-                .island_retention
-                .as_ref()
-                .is_some_and(|policy| policy.matches(&shape, area2));
+        let decision = root
+            .is_none()
+            .then(|| {
+                config
+                    .island_retention
+                    .as_ref()
+                    .map(|policy| policy.classify(&shape, extent, area2))
+            })
+            .flatten();
+        let retain = root.is_some() || decision.as_ref().is_some_and(|value| value.retained);
+        if let Some(decision) = decision {
+            report.island_retention_decisions.push(decision);
+        }
         if !retain {
             let area_um2 = area2 as f64 / 2.0;
             report.discarded_area_um2.disconnected_islands += area_um2;
@@ -1804,6 +1849,14 @@ fn compute(
         }
     }
     index_regions(&mut report.regions, config.id.as_deref());
+
+    report.island_retention_decisions.sort_by_key(|value| {
+        (
+            value.bounds_um.min,
+            value.bounds_um.max,
+            value.area_um2.to_bits(),
+        )
+    });
     index_islands(&mut report.removed_islands, config.id.as_deref());
     report.connected_pads = items
         .iter()

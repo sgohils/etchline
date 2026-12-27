@@ -18274,3 +18274,40 @@ fn pour_small_island_is_retained_only_when_its_named_exception_matches_geometry(
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_island_inspection_explains_its_measured_area_and_named_exception_match() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("named-island-explanation.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.last_mut().unwrap()["island_retention"] = fixture["retention"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["pours_um"]["ground"]["net"], "GND");
+    let decisions = report["fills"]["ground"]["island_retention_decisions"]
+        .as_array()
+        .unwrap();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(
+        decisions[0],
+        json!({"bounds_um":fixture["expected"]["bounds_um"],
+        "area_um2":800000.0,"minimum_area_um2":1000000,"retained":true,
+        "reason":"named_exception","exception":["sensor-shield",[10400,2500]]})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
