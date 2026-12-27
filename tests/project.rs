@@ -15460,3 +15460,42 @@ fn drc_two_rotated_rectangles_emit_one_matching_nearest_point_pair() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_clearance_witness_inspection_explains_objects_layer_and_rule() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("clearance-witness-provenance.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = drc_rules_requested(
+        &engine,
+        json!({"view":"rules","revision":1,
+        "clearance_witness":fixture["request"]}),
+    );
+    let finding = &report["clearance_witness"];
+    assert_eq!(finding["units"], "um");
+    assert_eq!(finding["layer"], fixture["request"]["layer"]);
+    assert_eq!(
+        finding["first"],
+        json!({"id":fixture["request"]["first"],"net":"left"})
+    );
+    assert_eq!(
+        finding["second"],
+        json!({"id":fixture["request"]["second"],"net":"right"})
+    );
+    assert_eq!(
+        finding["rule"],
+        json!({"kind":"net_clearance","minimum_um":fixture["expected"]["minimum_um"],"passed":false})
+    );
+    assert_eq!(
+        report["nets"]["left"]["clearance_policy"]["effective_um"],
+        200
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

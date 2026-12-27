@@ -1437,7 +1437,30 @@ impl ClearanceWitnessRequest {
         } else {
             [first, second]
         };
-        Ok(json!({"first_um":first_um,"second_um":second_um,"gap_um":gap}))
+        let object_net = |id: &str| {
+            items
+                .iter()
+                .find(|item| item.id == id)
+                .and_then(|item| item.net)
+        };
+        let first_net = object_net(&self.first);
+        let second_net = object_net(&self.second);
+        let identities = board.resolved_net_names();
+        let same_net = first_net.zip(second_net).is_some_and(|(a, b)| {
+            a == b
+                || identities
+                    .get(a)
+                    .zip(identities.get(b))
+                    .is_some_and(|(a, b)| a == b)
+        });
+        let minimum = (!same_net).then(|| board.copper_clearance(first_net, second_net));
+        Ok(
+            json!({"first_um":first_um,"second_um":second_um,"gap_um":gap,
+            "first":{"id":self.first,"net":first_net},"second":{"id":self.second,"net":second_net},
+            "layer":self.layer,"units":"um",
+            "rule":{"kind":"net_clearance","minimum_um":minimum,
+                "passed":minimum.is_none_or(|needed|gap+1e-7>=needed)}}),
+        )
     }
 }
 
