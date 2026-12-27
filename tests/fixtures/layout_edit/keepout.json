@@ -1,0 +1,4 @@
+{
+  "keepout":{"op":"keepout","id":"sensor-clearance","min":[7.4,8.4],"max":[8.6,9.6]},
+  "movement":{"id":"A","at":{"unit":"mm","value":[8,9]},"rotation":0,"side":"top"}
+}

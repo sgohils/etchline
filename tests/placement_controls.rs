@@ -3082,3 +3082,45 @@ fn measured_placement_preview_names_the_new_route_obstacle_without_editing_coppe
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_keepout_preview_names_the_rule_and_apply_preserves_the_board() {
+    let demo = Demo::new("measured-keepout", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/keepout.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, json!([fixture["keepout"]]))["revision"],
+        2
+    );
+    let bytes = demo.bytes();
+    let response = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"revision":2,"view":"placement",
+        "movement":fixture["movement"]}),
+            )
+            .0,
+    );
+    assert_eq!(response["placement_blocked"], true);
+    assert_eq!(
+        response["keepout_blockers"],
+        json!([{
+            "kind":"component_keepout","rule":"sensor-clearance","component":"A",
+            "side":"top","issue":"courtyard_keepout"
+        }])
+    );
+    let mut edit = fixture["movement"].clone();
+    edit["op"] = json!("move_component");
+    let error = fail(&mut session, 2, json!([edit]));
+    assert_eq!(error["code"], "invalid_edit");
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

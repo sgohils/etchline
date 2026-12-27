@@ -3026,6 +3026,23 @@ impl Engine {
                 "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
+        let keepout_blockers: Vec<_> = courtyards
+            .issues
+            .iter()
+            .filter(|issue| {
+                issue.code == "courtyard_keepout"
+                    && issue.items.first().is_some_and(|item| item == &movement.id)
+            })
+            .filter_map(|issue| {
+                let rule = issue.items.get(1)?.strip_prefix("keepout/")?;
+                Some(json!({"kind":"component_keepout","rule":rule,
+                    "component":movement.id,"side":issue.side,"issue":issue.code}))
+            })
+            .collect();
+        if !keepout_blockers.is_empty() {
+            detail["placement_blocked"] = json!(true);
+            detail["keepout_blockers"] = json!(keepout_blockers);
+        }
         if !route_obstacles.is_empty() {
             detail["route_obstacles"] = json!(route_obstacles);
         }
