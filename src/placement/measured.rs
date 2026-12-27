@@ -56,3 +56,39 @@ impl PointInput {
         crate::model::point(self.millimeters())
     }
 }
+
+/// Convert a datum-local assembly coordinate back to native board axes.
+pub(super) fn from_assembly_datum(
+    board: &crate::model::Board,
+    name: &str,
+    local: Point,
+) -> Result<Point> {
+    let origin = board
+        .assembly_datums
+        .get(name)
+        .ok_or_else(|| format!("unknown assembly datum {name}"))?;
+    let orientation = board
+        .assembly_datum_x_axes_deg
+        .get(name)
+        .copied()
+        .unwrap_or(0);
+    let [x, y] = local;
+    let offset = match orientation {
+        0 => [x, -y],
+        90 => [y, x],
+        180 => [-x, y],
+        270 => [-y, -x],
+        _ => return Err(format!("invalid orientation for assembly datum {name}").into()),
+    };
+    offset_point(*origin, offset)
+}
+
+pub(super) fn offset_point(origin: Point, delta: Point) -> Result<Point> {
+    let one_axis = |axis: usize| {
+        origin[axis]
+            .checked_add(delta[axis])
+            .filter(|value| (-crate::model::LIMIT..=crate::model::LIMIT).contains(value))
+            .ok_or("resolved measured coordinate is outside the board range")
+    };
+    Ok([one_axis(0)?, one_axis(1)?])
+}

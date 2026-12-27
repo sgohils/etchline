@@ -2421,3 +2421,44 @@ fn measured_placement_requests_normalize_mil_and_millimeter_inputs() {
     assert_eq!(board("mil"), expected);
     assert_eq!(board("legacy"), expected);
 }
+
+#[test]
+fn measured_movement_uses_a_named_oriented_assembly_datum() {
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/datum.json")).unwrap();
+    let units: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let evaluate = |variant: &str| {
+        let demo = Demo::new(variant, None);
+        let mut session = demo.connect();
+        let mut edits = units["initial"].as_array().unwrap().clone();
+        edits.push(fixture["datum"].clone());
+        assert_eq!(apply(&mut session, 0, json!(edits))["revision"], 1);
+        assert_eq!(
+            apply(&mut session, 1, json!([fixture[variant]]))["revision"],
+            2
+        );
+        let saved = demo.bytes();
+        let mut unknown = fixture["relative"].clone();
+        unknown["datum"] = json!("missing");
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({
+                "name":"apply","arguments":{"revision":2,"edits":[unknown]}
+            }),
+        );
+        assert_eq!(reply["isError"], true);
+        assert!(
+            reply["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("unknown assembly datum missing")
+        );
+        assert_eq!(demo.bytes(), saved);
+        session.close();
+        serde_json::to_value(demo.read().board(2).unwrap()).unwrap()
+    };
+    let relative = evaluate("relative");
+    assert_eq!(relative["components"]["A"]["at"], json!([15080, 5540]));
+    assert_eq!(relative, evaluate("absolute"));
+}

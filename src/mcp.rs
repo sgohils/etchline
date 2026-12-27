@@ -140,7 +140,7 @@ fn build_full_tools() -> Value {
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
     let unit = json!({"enum":["mm","mil"]});
     let measured_point = object(json!({"unit":unit,"value":point}), &["unit", "value"]);
-    let movement = json!({"id":name,"at":{"oneOf":[point,measured_point]},"rotation":component_rotation,"side":side});
+    let movement = json!({"id":name,"at":{"oneOf":[point,measured_point]},"datum":name,"rotation":component_rotation,"side":side});
     let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
     let assembly_metadata = object(
         json!({"manufacturer":text,"manufacturer_part_number":text,

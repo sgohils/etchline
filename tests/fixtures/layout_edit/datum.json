@@ -1,0 +1,5 @@
+{
+  "datum":{"op":"set_assembly_datum","name":"assembly","at":[10,3],"x_axis_deg":90},
+  "relative":{"op":"move_component","id":"A","at":{"value":[100,200],"unit":"mil"},"datum":"assembly","rotation":0,"side":"top"},
+  "absolute":{"op":"move_component","id":"A","at":[15.08,5.54],"rotation":0,"side":"top"}
+}

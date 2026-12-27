@@ -33,6 +33,7 @@ pub(crate) use metrics::{cost_by_net, edge_distances};
 pub struct Move {
     pub(crate) id: String,
     at: measured::PointInput,
+    datum: Option<String>,
     rotation: f64,
     side: Side,
 }
@@ -218,7 +219,10 @@ pub(crate) fn candidate(
         .components
         .get(&movement.id)
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
-    let at = movement.at.canonical()?;
+    let mut at = movement.at.canonical()?;
+    if let Some(datum) = movement.datum.as_deref() {
+        at = measured::from_assembly_datum(board, datum, at)?;
+    }
     let rotation_mdeg = crate::pad_geometry::orientation(movement.rotation)?;
     let side = movement.side;
     if board.locked_components.contains(&movement.id)

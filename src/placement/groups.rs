@@ -875,6 +875,7 @@ pub(super) fn native_move(
     super::Move {
         id: id.into(),
         at: super::measured::PointInput::Millimeters(at.map(|value| f64::from(value) / 1000.0)),
+        datum: None,
         rotation: f64::from(component.pose_rotation_mdeg()) / 1000.0,
         side: component.side,
     }
