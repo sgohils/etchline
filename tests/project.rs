@@ -15392,3 +15392,44 @@ fn drc_waiver_evidence_keeps_the_replacement_active_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn drc_clearance_witness_fixture_round_trips_both_rotated_rectangles() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rotated-witness-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = saved.board(1).unwrap();
+    let expected = &fixture["expected"];
+    for (index, request_field) in ["first", "second"].into_iter().enumerate() {
+        let component = fixture["request"][request_field].as_str().unwrap();
+        let pad = board.pad(component).unwrap();
+        assert_eq!(json!(pad.a), expected["centers_um"][index]);
+        let shape = serde_json::to_value(pad.shape.as_ref().unwrap()).unwrap();
+        assert_eq!(shape["size"], expected["size_um"]);
+        assert_eq!(shape["rotation_mdeg"], expected["rotation_mdeg"][index]);
+    }
+    assert_eq!(
+        board.copper_clearance(Some("left"), Some("right")),
+        expected["minimum_um"].as_f64().unwrap()
+    );
+    let report = drc_rule_report(&engine, 1);
+    assert!(
+        report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["code"] == "clearance"
+                && finding["items"] == json!(["B.P1", "A.P1"]))
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

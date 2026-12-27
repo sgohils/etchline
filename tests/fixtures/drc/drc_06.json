@@ -1,0 +1,17 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"footprint","id":"witness-a","revision":1,"description":"Synthetic rotated witness pad","source":"DRC fixture",
+      "pads":{"P1":{"at":[0,0],"shape":{"size":[2,1],"rotation":90}}}},
+    {"op":"footprint","id":"witness-b","revision":1,"description":"Synthetic rotated witness pad","source":"DRC fixture",
+      "pads":{"P1":{"at":[0,0],"shape":{"size":[2,1],"rotation":270}}}},
+    {"op":"place","id":"A","part":"witness-a","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+    {"op":"place","id":"B","part":"witness-b","library_revision":1,"at":[6.108,7.144],"rotation":0,"side":"top"},
+    {"op":"connect","net":"left","pads":["A.P1"]},
+    {"op":"connect","net":"right","pads":["B.P1"]},
+    {"op":"net_class","name":"clearance-target","revision":1,"trace_width":0.2,"clearance":0.2,"via_land":0.6,"via_drill":0.3},
+    {"op":"assign_net_class","net":"left","class":"clearance-target"}],
+  "request":{"first":"A.P1","second":"B.P1","layer":"top"},
+  "expected":{"first_um":[5500.0,6000.0],"second_um":[5608.0,6144.0],"actual_um":180.0,"minimum_um":200.0,
+    "size_um":[2000,1000],"centers_um":[[5000,5000],[6108,7144]],"rotation_mdeg":[90000,270000]}
+}
