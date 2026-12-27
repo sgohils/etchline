@@ -2462,3 +2462,40 @@ fn measured_movement_uses_a_named_oriented_assembly_datum() {
     assert_eq!(relative["components"]["A"]["at"], json!([15080, 5540]));
     assert_eq!(relative, evaluate("absolute"));
 }
+
+#[test]
+fn measured_translation_preview_reports_the_new_origin_and_preserves_source_bytes() {
+    let demo = Demo::new("measured-offset", None);
+    let mut session = demo.connect();
+    let input: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/translate.json")).unwrap();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let before = demo.bytes();
+    let proposed = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({
+                    "view":"placement","revision":1,"movement":input["movement"]
+                }),
+            )
+            .0,
+    );
+    assert_eq!(proposed["revision"], 1);
+    assert_eq!(
+        proposed["moves"]["A"]["before"]["at_um"],
+        json!([4000, 5000])
+    );
+    assert_eq!(
+        proposed["moves"]["A"]["after"]["at_um"],
+        input["expected_origin_um"]
+    );
+    assert!(proposed["moves"].get("B").is_none());
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}

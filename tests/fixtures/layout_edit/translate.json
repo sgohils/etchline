@@ -1,0 +1,4 @@
+{
+  "movement":{"id":"A","at":{"unit":"mm","offset":[2.5,0]},"rotation":0,"side":"top"},
+  "expected_origin_um":[6500,5000]
+}

@@ -219,10 +219,15 @@ pub(crate) fn candidate(
         .components
         .get(&movement.id)
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
-    let mut at = movement.at.canonical()?;
-    if let Some(datum) = movement.datum.as_deref() {
-        at = measured::from_assembly_datum(board, datum, at)?;
-    }
+    let requested = movement.at.canonical()?;
+    let at = match (movement.at, movement.datum.as_deref()) {
+        (measured::PointInput::Offset(_), None) => measured::offset_point(old.at, requested)?,
+        (measured::PointInput::Offset(_), Some(_)) => {
+            return Err("measured translation already uses the footprint origin".into());
+        }
+        (_, Some(datum)) => measured::from_assembly_datum(board, datum, requested)?,
+        (_, None) => requested,
+    };
     let rotation_mdeg = crate::pad_geometry::orientation(movement.rotation)?;
     let side = movement.side;
     if board.locked_components.contains(&movement.id)

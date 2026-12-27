@@ -38,9 +38,17 @@ pub(super) struct SpecifiedPoint {
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SpecifiedOffset {
+    unit: Unit,
+    offset: [f64; 2],
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(untagged)]
 pub(super) enum PointInput {
     Millimeters([f64; 2]),
+    Offset(SpecifiedOffset),
     Specified(SpecifiedPoint),
 }
 
@@ -48,6 +56,7 @@ impl PointInput {
     pub(super) fn millimeters(self) -> [f64; 2] {
         match self {
             Self::Millimeters(value) => value,
+            Self::Offset(point) => point.offset.map(|value| point.unit.to_mm(value)),
             Self::Specified(point) => point.value.map(|value| point.unit.to_mm(value)),
         }
     }
