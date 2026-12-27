@@ -1,0 +1,14 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[22,15]},
+    {"op":"footprint","id":"fallback-land","revision":1,"description":"Synthetic thermal fallback land","source":"Pour fixture",
+      "pads":{"1":{"at":[0,0],"diameter":1.20}}},
+    {"op":"place","id":"TP1","part":"fallback-land","library_revision":1,"at":[2.4,8],"rotation":0,"side":"top"},
+    {"op":"place","id":"G1","part":"fallback-land","library_revision":1,"at":[14,7],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["TP1.1","G1.1"]},
+    {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[20,13],"connection":"thermal",
+     "thermal_gap":0.30,"spoke_width":0.25,"pad_overrides":{"G1.1":"solid"}}],
+  "policy":{"minimum_spokes":4,"pad_decisions":{"TP1.1":"allow_solid"}},
+  "expected":{"pour":"ground","pad":"TP1.1","pad_um":[2400,8000],"pour_edge_x_um":2000,
+    "attempted":4,"viable":3,"minimum_spokes":4,"candidate_exit_x_um":1244}
+}

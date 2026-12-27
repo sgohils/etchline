@@ -18889,3 +18889,43 @@ fn pour_shared_void_evidence_replays_both_subtractions_after_archive_relocation(
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_thermal_fallback_fixture_round_trips_the_pad_and_the_nearby_pour_edge() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-fallback-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let expected = &fixture["expected"];
+    let board = project.board(1).unwrap();
+    let pad = board.pad(expected["pad"].as_str().unwrap()).unwrap();
+    assert_eq!(json!(pad.a), expected["pad_um"]);
+    let pour = &board.pours[expected["pour"].as_str().unwrap()];
+    assert_eq!(json!(pour.bounds.min[0]), expected["pour_edge_x_um"]);
+    assert_eq!(pour.thermal_gap, Some(300));
+    assert_eq!(pour.spoke_width, Some(250));
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["fills"]["ground"]["thermal_spokes"]["TP1.1"],
+        expected["viable"]
+    );
+    assert_eq!(
+        fixture["policy"]["minimum_spokes"],
+        expected["minimum_spokes"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
