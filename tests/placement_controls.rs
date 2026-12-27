@@ -3643,3 +3643,55 @@ fn measured_clearance_disposition_suppresses_only_the_selected_finding() {
     assert_eq!(review(&mut session, 1), baseline);
     session.close();
 }
+
+#[test]
+fn measured_clearance_disposition_stales_for_changed_footprint_geometry() {
+    let demo = Demo::new("measured-disposition-stale", None);
+    let mut session = demo.connect();
+    let baseline: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/disposition.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/disposition_stale.json")).unwrap();
+    let review = |session: &mut mcp::Session, revision| {
+        report::read(
+            session
+                .tool("inspect", json!({"view":"placement","revision":revision}))
+                .0,
+        )["clearance_review"]
+            .clone()
+    };
+    assert_eq!(
+        apply(&mut session, 0, baseline["initial"].clone())["revision"],
+        1
+    );
+    let old = review(&mut session, 1);
+    let reviewer_note = &baseline["note"];
+    assert_eq!(
+        apply(
+            &mut session,
+            1,
+            json!([{"op":"disposition_layout_clearance","component":"A",
+        "edge":old["active"][0]["edge"],"reviewer_note":reviewer_note}])
+        )["revision"],
+        2
+    );
+    let before = review(&mut session, 2);
+    let saved = &before["suppressed"][0];
+    assert_eq!(saved["disposition_status"], "applied");
+    assert_eq!(saved["clearance_um"], fixture["expected_before_gap_um"]);
+    assert_eq!(
+        apply(&mut session, 2, json!([fixture["movement"]]))["revision"],
+        3
+    );
+    let after = review(&mut session, 3);
+    assert_eq!(after["suppressed"], json!([]));
+    let restored = &after["active"][0];
+    assert_eq!(restored["component"], "A");
+    assert_eq!(restored["disposition_status"], "stale");
+    assert_eq!(restored["clearance_um"], fixture["expected_after_gap_um"]);
+    assert_eq!(restored["disposition"]["reviewer_note"], *reviewer_note);
+    assert_ne!(restored["geometry_sha256"], saved["geometry_sha256"]);
+    assert_eq!(after["active"][1], before["active"][0]);
+    assert_eq!(review(&mut session, 2), before);
+    session.close();
+}

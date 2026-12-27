@@ -1,0 +1,5 @@
+{
+  "movement":{"op":"move_component","id":"A","at":{"unit":"mm","value":[1.15,4]},"rotation":0,"side":"top"},
+  "expected_before_gap_um":100.0,
+  "expected_after_gap_um":150.0
+}

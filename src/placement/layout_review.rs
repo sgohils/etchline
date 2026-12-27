@@ -113,10 +113,14 @@ pub(crate) fn report(board: &Board, geometry: &Courtyards<'_>) -> Result<Value> 
             .and_then(|edges| edges.get(&edge))
         {
             value["disposition"] = json!(disposition);
-            suppressed.push(value);
-        } else {
-            active.push(value);
+            if finding.geometry_sha256 == disposition.geometry_sha256 {
+                value["disposition_status"] = json!("applied");
+                suppressed.push(value);
+                continue;
+            }
+            value["disposition_status"] = json!("stale");
         }
+        active.push(value);
     }
     Ok(json!({"active":active,"suppressed":suppressed}))
 }
