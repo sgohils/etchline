@@ -17866,3 +17866,68 @@ fn router_transcript_obstacle_change_reports_the_first_different_native_candidat
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_transcript_evidence_replays_seed_and_obstacles_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("transcript-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let command = format!(
+        "{} --transcript-seed {}",
+        fixture["route"].as_str().unwrap(),
+        fixture["seed"]
+    );
+    let review = engine
+        .call(
+            "inspect",
+            json!({"view":"route_transcript","revision":1,"route_evidence":true,
+        "route_transcript":command}),
+        )
+        .unwrap();
+    let copied = offline.join("portable-transcript.zip");
+    std::fs::copy(review["route_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(recorded["revision"], manifest["source"]["revision"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["route_transcript"], command);
+    assert_eq!(
+        recorded["transcript_review"]["transcript"]["seed"],
+        fixture["seed"]
+    );
+    assert_eq!(
+        recorded["transcript_review"]["transcript"]["connectivity"]["connections"],
+        0
+    );
+    assert!(
+        recorded["transcript_review"]["keepouts"]
+            .get("transcript-obstacle")
+            .is_some()
+    );
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(replay["transcript_review"], recorded["transcript_review"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

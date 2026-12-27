@@ -1365,6 +1365,7 @@ impl Engine {
                                     | InspectView::RouteWaypoint
                                     | InspectView::RouteCompletion
                                     | InspectView::RouteCheckpoint
+                                    | InspectView::RouteTranscript
                             )
                         ))
                     || (route_via_candidates.is_some()
@@ -1653,6 +1654,15 @@ impl Engine {
                                     &report["transcript_review"]["transcript"],
                                 );
                                 report["baseline_revision"] = json!(baseline_revision);
+                            }
+                            if let Some(input) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "route-transcript",
+                                    project,
+                                    revision,
+                                    input,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
                             }
                             return Ok(report);
                         }
