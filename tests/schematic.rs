@@ -6404,3 +6404,23 @@ fn electrical_contract_evidence_replays_detached_snapshot_and_revision_identity(
     })
     .unwrap();
 }
+
+#[test]
+fn documented_contract_workflow_reports_and_corrects_a_swapped_pad() {
+    let run = Run::new("documented-contract-flow", false);
+    let text = include_str!("../docs/electrical-contracts.md");
+    let (_, after_marker) = text.split_once("```sh etchline-verify\n").unwrap();
+    let (script, _) = after_marker.split_once("\n```").unwrap();
+    let fixture_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures");
+    let search_paths = std::iter::once(PathBuf::from(BIN).parent().unwrap().to_owned()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect::<Vec<_>>(),
+    );
+    let output = Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", script])
+        .env("PATH", std::env::join_paths(search_paths).unwrap())
+        .env("ETCHLINE_FIXTURES", fixture_root)
+        .current_dir(&run.root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
