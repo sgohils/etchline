@@ -3051,7 +3051,7 @@ impl Engine {
                 placement::preview_routed_move(board, &after, &movement.id)?;
         }
         if let Some(limits) = limits {
-            detail["placement_limits"] = limits.check(&after, &courtyards, &movement.id)?;
+            detail["placement_limits"] = limits.check(board, &after, &courtyards, &movement.id)?;
         }
         if let Some(anchor_pad) = movement.anchor_pad() {
             let component = &after.components[&movement.id];

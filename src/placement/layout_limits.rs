@@ -23,6 +23,7 @@ struct ComponentSpacing {
 #[serde(deny_unknown_fields)]
 pub(crate) struct PlacementLimits {
     edge_clearance: Option<measured::Length>,
+    differential_pair: Option<String>,
     spacing: Option<ComponentSpacing>,
     region: Option<AllowedRegion>,
 }
@@ -30,6 +31,7 @@ pub(crate) struct PlacementLimits {
 impl PlacementLimits {
     pub(crate) fn check(
         &self,
+        before: &crate::model::Board,
         board: &crate::model::Board,
         courtyards: &Courtyards<'_>,
         component: &str,
@@ -102,6 +104,10 @@ impl PlacementLimits {
             checks.insert("edge_clearance",json!({"component":component,"edge":edge,"minimum_um":minimum,
                 "gap_um":gap,"inside":inside,"passed":inside && gap >= profile.with_tessellation_margin(f64::from(minimum))}));
         }
+        if let Some(id) = &self.differential_pair {
+            let routed = super::routed_move::routed_preview(before, board, component)?;
+            checks.insert("differential_pair", pair_preview(before, &routed, id)?);
+        }
         Ok(json!(checks))
     }
 }
@@ -160,4 +166,58 @@ fn board_edge_gap(
     }
     let (distance, edge) = result.ok_or("edge clearance requires a footprint contour")?;
     Ok((inside, distance, edge))
+}
+
+fn pair_preview(
+    before: &crate::model::Board,
+    after: &crate::model::Board,
+    id: &str,
+) -> Result<Value> {
+    let pair = before
+        .differential_pairs
+        .get(id)
+        .ok_or_else(|| format!("unknown differential pair {id}"))?;
+    let measure = |board: &crate::model::Board| {
+        let connected = crate::ratsnest::Ratsnest::new(board);
+        let complete = pair.nets.iter().all(|net| {
+            let net = connected.net(net);
+            net.groups.len() == 1 && net.missing_pads.is_empty()
+        });
+        let copper = crate::geometry::items(board);
+        let member = |leg: usize| {
+            copper.iter().filter(move |item| {
+                item.id.starts_with("track/")
+                    && item
+                        .net
+                        .is_some_and(|net| board.same_electrical_net(net, &pair.nets[leg]))
+            })
+        };
+        let mut gap: Option<f64> = None;
+        for first in member(0) {
+            for second in member(1) {
+                if first.copper.layers_overlap(&second.copper) {
+                    let measured = first.copper.gap(&second.copper);
+                    gap = Some(gap.map_or(measured, |prior| prior.min(measured)));
+                }
+            }
+        }
+        let lengths =
+            crate::router::pair_member_lengths_um(board, pair).map(|value| value.round() as i64);
+        let skew = lengths[0].abs_diff(lengths[1]);
+        let passed = complete
+            && gap.is_some_and(|value| value >= f64::from(pair.spacing_um) - 1e-7)
+            && pair
+                .max_skew_um
+                .is_none_or(|limit| skew <= limit.unsigned_abs() as u64)
+            && pair
+                .max_length_um
+                .is_none_or(|limit| lengths.into_iter().all(|length| length <= i64::from(limit)));
+        json!({"lengths_um":lengths,"gap_um":gap,"skew_um":skew,"connected":complete,"passed":passed})
+    };
+    let baseline = measure(before);
+    let candidate = measure(after);
+    Ok(
+        json!({"id":id,"nets":pair.nets,"before":baseline,"after":candidate,"minimum_gap_um":pair.spacing_um,
+        "maximum_skew_um":pair.max_skew_um,"passed":candidate["passed"]}),
+    )
 }

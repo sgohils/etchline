@@ -98,6 +98,14 @@ pub(super) fn adjustment_plan(
     Ok(adjusted)
 }
 
+pub(super) fn routed_preview(before: &Board, after: &Board, component: &str) -> Result<Board> {
+    let mut preview = after.clone();
+    preview
+        .tracks
+        .extend(adjustment_plan(before, after, component)?);
+    Ok(preview)
+}
+
 pub(crate) fn preview(before: &Board, after: &Board, component: &str) -> Result<Value> {
     let plan = adjustment_plan(before, after, component)?;
     Ok(json!(

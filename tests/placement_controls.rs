@@ -3170,3 +3170,45 @@ fn measured_spacing_respects_clearance_while_the_locked_footprint_stays_identica
     assert_eq!(serde_json::to_vec(&board.components["A"]).unwrap(), old);
     assert_eq!(json!(board.components["B"].at), fixture["target_um"]);
 }
+
+#[test]
+fn measured_pair_preview_reports_gap_and_skew_and_blocks_an_out_of_limit_move() {
+    let demo = Demo::new("measured-differential-pair", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/differential_pair.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    let view = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"view":"placement","revision":1,
+        "movement":fixture["movement"],"placement_limits":fixture["limits"]}),
+            )
+            .0,
+    );
+    let pair = &view["placement_limits"]["differential_pair"];
+    assert_eq!(pair["before"]["lengths_um"], json!([10000, 10000]));
+    assert_eq!(pair["after"]["lengths_um"], json!([10400, 10000]));
+    assert_eq!(pair["before"]["gap_um"].as_f64().unwrap(), 3800.0);
+    assert_eq!(pair["after"]["gap_um"].as_f64().unwrap(), 3800.0);
+    assert_eq!(pair["before"]["skew_um"], 0);
+    assert_eq!(pair["after"]["skew_um"], 400);
+    assert_eq!(pair["passed"], false);
+    let mut edit = fixture["movement"].clone();
+    edit["op"] = json!("move_component");
+    edit["preserve_routing"] = json!(true);
+    let failure = fail(&mut session, 1, json!([edit]));
+    assert!(
+        failure["message"]
+            .as_str()
+            .unwrap()
+            .contains("differential_pair_skew")
+    );
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}
