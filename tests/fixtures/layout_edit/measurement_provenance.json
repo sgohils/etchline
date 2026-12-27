@@ -1,0 +1,9 @@
+{
+  "movement":{"id":"A","at":{"unit":"mm","value":[4,5]},"rotation":0,"side":"top"},
+  "limits":{"spacing":{"other":"B","minimum":{"unit":"mm","value":2}},
+    "edge_clearance":{"unit":"mm","value":1}},
+  "results":{
+    "edge_clearance":{"source":"footprint_courtyard_to_board_profile","units":"um","tolerance_um":0.0},
+    "spacing":{"source":"same_side_footprint_courtyards","units":"um","tolerance_um":0.0}
+  }
+}

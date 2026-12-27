@@ -97,6 +97,7 @@ impl PlacementLimits {
                 "spacing",
                 json!({
                     "component":component,"other":spacing.other,"minimum_um":minimum,
+                    "measurement":{"source":"same_side_footprint_courtyards","units":"um","tolerance_um":0.0},
                     "gap_um":gap,"passed":gap.is_none_or(|value| value >= f64::from(minimum))
                 }),
             );
@@ -110,8 +111,14 @@ impl PlacementLimits {
                 .get(component)
                 .ok_or("edge clearance requires a footprint courtyard")?;
             let (inside, gap, edge) = board_edge_gap(&profile, subject)?;
-            checks.insert("edge_clearance",json!({"component":component,"edge":edge,"minimum_um":minimum,
-                "gap_um":gap,"inside":inside,"passed":inside && gap >= profile.with_tessellation_margin(f64::from(minimum))}));
+            let applied_minimum = profile.with_tessellation_margin(f64::from(minimum));
+            checks.insert(
+                "edge_clearance",
+                json!({"component":component,"edge":edge,"minimum_um":minimum,
+                "gap_um":gap,"inside":inside,"passed":inside && gap >= applied_minimum,
+                "measurement":{"source":"footprint_courtyard_to_board_profile","units":"um",
+                    "tolerance_um":applied_minimum-f64::from(minimum)}}),
+            );
         }
         if self.differential_pair.is_some() || self.length_group.is_some() {
             let routed = super::routed_move::routed_preview(before, board, component)?;

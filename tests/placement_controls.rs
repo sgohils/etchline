@@ -3695,3 +3695,34 @@ fn measured_clearance_disposition_stales_for_changed_footprint_geometry() {
     assert_eq!(review(&mut session, 2), before);
     session.close();
 }
+
+#[test]
+fn measured_clearance_results_record_geometry_units_and_tolerance() {
+    let demo = Demo::new("measured-provenance", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "fixtures/layout_edit/measurement_provenance.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let report = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"view":"placement","revision":1,
+        "movement":fixture["movement"],"placement_limits":fixture["limits"]}),
+            )
+            .0,
+    );
+    for (kind, evidence) in fixture["results"].as_object().unwrap() {
+        let outcome = &report["placement_limits"][kind];
+        assert!(outcome["gap_um"].is_number(), "{kind}: {outcome}");
+        assert_eq!(outcome["measurement"], *evidence);
+    }
+    session.close();
+}
