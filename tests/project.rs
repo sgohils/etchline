@@ -14465,3 +14465,60 @@ fn drc_missing_class_reports_the_name_and_preserves_a_saved_override() {
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_class_clearance_evidence_replays_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let other = cli_path_workspace();
+    let path = workspace.join("class-clearance-evidence.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,"rules_evidence":true}),
+        )
+        .unwrap();
+    let copy = other.join("moved-clearance-review.zip");
+    std::fs::copy(reply["rules_evidence"].as_str().unwrap(), &copy).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&copy).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let mut report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let restored = other.join("project.etch");
+    std::fs::write(&restored, member("project.etch")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(manifest["replay_revision"], request["revision"]);
+    assert_eq!(
+        report["nets"]["USB_D+"]["clearance_policy"]["effective_um"],
+        fixture["source"]["clearance_um"]
+    );
+    assert_eq!(
+        report["nets"]["USB_D+"]["clearance_policy"]["source"],
+        "net_override"
+    );
+    let engine = Engine::new(restored, Some(other.join("review")));
+    let reply = engine.call("inspect", request).unwrap();
+    let replay: Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    report["revision"] = manifest["replay_revision"].clone();
+    assert_eq!(replay, report);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(other).unwrap();
+}

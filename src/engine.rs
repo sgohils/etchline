@@ -145,6 +145,8 @@ struct Selected {
     #[serde(default)]
     preview_route_endpoints: bool,
     #[serde(default)]
+    rules_evidence: bool,
+    #[serde(default)]
     layout_review_evidence: bool,
     placement_limits: Option<placement::layout_limits::PlacementLimits>,
     movement: Option<Move>,
@@ -1146,8 +1148,9 @@ impl Engine {
                 if matches!(input["view"].as_str(), Some("components" | "drc_findings")) {
                     return self.inspect_page(args(input)?);
                 }
-                let replay_request =
-                    (input["layout_review_evidence"] == true).then(|| input.clone());
+                let replay_request = (input["layout_review_evidence"] == true
+                    || input["rules_evidence"] == true)
+                    .then(|| input.clone());
                 let Selected {
                     revision,
                     other_bundle,
@@ -1181,6 +1184,7 @@ impl Engine {
                     layout_baseline,
                     measured_layout,
                     preview_route_endpoints,
+                    rules_evidence,
                     layout_review_evidence,
                     placement_limits,
                     movement,
@@ -1250,6 +1254,15 @@ impl Engine {
                 {
                     return Err(
                         "the variant selector requires stencil or assembly inspection".into(),
+                    );
+                }
+                if rules_evidence
+                    && (!matches!(view, Some(InspectView::Rules))
+                        || against.is_some()
+                        || topic.is_some())
+                {
+                    return Err(
+                        "rules_evidence requires rules inspection of one selected revision".into(),
                     );
                 }
                 if layout_review_evidence
@@ -1485,7 +1498,7 @@ impl Engine {
                                     ))
                                 })
                                 .transpose()?;
-                            return crate::rules::report(
+                            let (mut result, report) = crate::rules::report(
                                 board,
                                 revision,
                                 &path,
@@ -1499,7 +1512,17 @@ impl Engine {
                                     router_grid,
                                 },
                                 baseline,
-                            );
+                            )?;
+                            if let Some(request) = replay_request {
+                                result["rules_evidence"] = self.publish_review_evidence(
+                                    "rules-review",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(result);
                         }
                         Some(InspectView::Pour) => {
                             let path = self.output_path(&format!("pour-r{revision}.json"))?;
@@ -1577,11 +1600,14 @@ impl Engine {
                                 placement_limits.as_ref(),
                             )?;
                             if let Some(request) = replay_request {
-                                result["layout_evidence"] = self.publish_layout_review_evidence(
+                                let report = crate::native_path::decode(&result["report"])
+                                    .ok_or("missing measured placement report")?;
+                                result["layout_evidence"] = self.publish_review_evidence(
+                                    "layout-review",
                                     project,
                                     revision,
                                     request,
-                                    &result["report"],
+                                    std::fs::read_to_string(report)?,
                                 )?;
                             }
                             return Ok(result);
@@ -3171,20 +3197,19 @@ impl Engine {
         Ok(summary)
     }
 
-    fn publish_layout_review_evidence(
+    fn publish_review_evidence(
         &self,
+        kind: &str,
         project: &crate::project::Project,
         revision: u64,
         mut request: Value,
-        report: &Value,
+        report: String,
     ) -> Result<Value> {
-        let report =
-            crate::native_path::decode(report).ok_or("missing measured placement report")?;
-        let report = std::fs::read_to_string(report)?;
         let fields = request
             .as_object_mut()
-            .ok_or("measured placement request must be an object")?;
+            .ok_or("review request must be an object")?;
         fields.remove("layout_review_evidence");
+        fields.remove("rules_evidence");
         fields.insert("revision".into(), json!(0));
         let manifest = json!({"schema_version":1,
             "source":project.snapshot_identity(revision)?,"replay_revision":0,
@@ -3204,7 +3229,7 @@ impl Engine {
             ("review.json".into(), report),
         ]);
         let digest = Sha256::digest(serde_json::to_vec(&members)?);
-        let destination = self.output_path(&format!("layout-review-r{revision}-{digest:x}.zip"))?;
+        let destination = self.output_path(&format!("{kind}-r{revision}-{digest:x}.zip"))?;
         crate::fab::publish_archive(&destination, &members)?;
         Ok(crate::native_path::encode(&destination))
     }

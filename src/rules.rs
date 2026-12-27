@@ -1236,7 +1236,7 @@ pub(crate) fn report(
     path: &Path,
     probe: Probe<'_>,
     baseline: Option<(&Board, u64)>,
-) -> Result<Value> {
+) -> Result<(Value, Value)> {
     let nets: BTreeMap<_, _> = board
         .nets
         .keys()
@@ -1391,7 +1391,7 @@ pub(crate) fn report(
     if !board.differential_pairs.is_empty() {
         summary["differential_pairs"] = json!(board.differential_pairs.len());
     }
-    Ok(summary)
+    Ok((summary, value))
 }
 
 #[cfg(test)]
