@@ -1,0 +1,16 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"footprint","id":"fragment-pad","revision":1,"description":"Synthetic fragment net pad","source":"DRC fixture","pads":{"P1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"J1","part":"fragment-pad","library_revision":1,"at":[3,2],"rotation":0,"side":"top"},
+    {"op":"place","id":"J2","part":"fragment-pad","library_revision":1,"at":[3,11],"rotation":0,"side":"top"},
+    {"op":"connect","net":"victim","pads":["J1.P1"]},
+    {"op":"connect","net":"neighbor","pads":["J2.P1"]},
+    {"op":"rule_region","id":"base-overlap","polygon":[[1,4],[19,4],[19,7],[1,7]],"precedence":10,"clearance_mm":0.20},
+    {"op":"rule_region","id":"strict-overlap","polygon":[[8,4],[12,4],[12,6],[8,6]],"net":"victim","precedence":20,"clearance_mm":0.30},
+    {"op":"track","id":"victim","net":"victim","side":"top","from":[2,5],"to":[18,5],"width":0.20},
+    {"op":"track","id":"neighbor","net":"neighbor","side":"top","from":[2,5.45],"to":[18,5.45],"width":0.20}],
+  "tangent":{"op":"rule_region","id":"strict-overlap","polygon":[[8,4],[12,4],[10,5]],"net":"victim","precedence":20,"clearance_mm":0.30},
+  "track":"victim","other":"track/neighbor","gap_um":250,"base_um":200,"strict_um":300,
+  "interval_um":[[8000,5000],[12000,5000]]
+}

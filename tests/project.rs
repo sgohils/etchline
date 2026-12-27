@@ -14522,3 +14522,42 @@ fn drc_class_clearance_evidence_replays_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(other).unwrap();
 }
+
+#[test]
+fn drc_region_overlap_fixture_retains_both_regions_and_authored_track_geometry() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("clearance-fragment-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let declared = serde_json::to_value(board).unwrap();
+    assert_eq!(
+        declared["rule_regions"]["base-overlap"]["clearance_um"],
+        fixture["base_um"]
+    );
+    assert_eq!(
+        declared["rule_regions"]["strict-overlap"]["clearance_um"],
+        fixture["strict_um"]
+    );
+    let victim = &board.tracks[fixture["track"].as_str().unwrap()];
+    let neighbor = &board.tracks["neighbor"];
+    assert_eq!(victim.a, [2000, 5000]);
+    assert_eq!(victim.b, [18000, 5000]);
+    assert_eq!(victim.net, "victim");
+    assert_eq!(victim.width, 200);
+    assert_eq!(neighbor.width, 200);
+    assert_eq!(
+        json!(neighbor.a[1] - victim.a[1] - (victim.width + neighbor.width) / 2),
+        fixture["gap_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
