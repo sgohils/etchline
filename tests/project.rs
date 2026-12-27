@@ -17543,3 +17543,60 @@ fn router_checkpoint_review_names_the_blocking_pad_and_rejected_candidate_tracks
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_corrected_endpoint_keeps_each_completed_checkpoint_track_on_its_own_net() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-batch-rejected.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let failure = engine
+        .call(
+            "apply",
+            json!({"revision":1,"route":fixture["route"],"dry_run":true}),
+        )
+        .unwrap();
+    assert_eq!(
+        failure["route_checkpoint_rollback"]["failed_nets"],
+        json!(["B_BLOCKED"])
+    );
+    let corrected_path = workspace.join("route-batch-corrected.etch");
+    std::fs::write(&corrected_path, &saved).unwrap();
+    let corrected = Engine::new(&corrected_path, None);
+    let result = corrected
+        .call(
+            "apply",
+            json!({"revision":1,"edits":fixture["corrected"],"route":fixture["route"]}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 2);
+    assert!(result["route_checkpoint_rollback"].is_null());
+    assert_eq!(result["unresolved"], json!([]));
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(corrected_path).unwrap()).unwrap();
+    let board = project.board(2).unwrap();
+    assert_eq!(
+        json!(board.pad("B2.1").unwrap().a),
+        fixture["expected"]["after_pad_um"]
+    );
+    let nets = board
+        .tracks
+        .values()
+        .map(|track| track.net.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        nets,
+        std::collections::BTreeSet::from(["A_GOOD", "B_BLOCKED"])
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
