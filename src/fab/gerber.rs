@@ -150,6 +150,87 @@ struct ArcStroke {
     width: i32,
 }
 
+pub(crate) fn filled_region_artwork(
+    board: &Board,
+    frame: Frame,
+    layer: CopperLayer,
+    fill: &Fill,
+) -> String {
+    let (ordinal, role) = match layer {
+        CopperLayer::Top => (1, "Top"),
+        CopperLayer::Bottom => (board.inner_copper_layers.len() + 2, "Bot"),
+        CopperLayer::Inner(index) => (index + 2, "Inr"),
+    };
+    let function = format!("Copper,L{ordinal},{role}");
+    let contours = fill
+        .regions
+        .iter()
+        .flat_map(|region| region.gerber_regions.iter().map(Vec::as_slice));
+    write_shapes(frame, &function, "Positive", [], contours)
+}
+
+pub(crate) fn read_filled_regions(source: &str, frame: Frame) -> Result<Vec<Vec<Point>>> {
+    const LIMIT: usize = 1_048_576;
+    if source.len() > LIMIT {
+        return Err(format!("Gerber region review is limited to {LIMIT} bytes").into());
+    }
+    validate_coordinate_format(source)?;
+    let mut result = Vec::new();
+    let mut current: Option<Vec<Point>> = None;
+    let mut linear = false;
+    let mut dark = false;
+    for line in source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        match line {
+            "G36*" if current.is_none() && linear && dark => current = Some(Vec::new()),
+            "G37*" => {
+                let mut contour = current
+                    .take()
+                    .ok_or("Gerber closes a region that never opened")?;
+                if contour.len() < 4 || contour.pop() != contour.first().copied() {
+                    return Err(
+                        "Gerber region requires a closed contour of at least three vertices".into(),
+                    );
+                }
+                result.push(contour);
+            }
+            "G36*" => return Err("expected one active dark linear Gerber region".into()),
+            _ if current.is_some() => {
+                let contour = current.as_mut().expect("region is active");
+                let opcode = if contour.is_empty() { "D02*" } else { "D01*" };
+                let (x, y) = line
+                    .strip_prefix('X')
+                    .and_then(|cmd| cmd.strip_suffix(opcode))
+                    .and_then(|coords| coords.split_once('Y'))
+                    .ok_or("unsupported coordinate or interpolation in Gerber region")?;
+                let [x, y] = [x.parse::<i64>()?, y.parse::<i64>()?];
+                if x % 1000 != 0 || y % 1000 != 0 {
+                    return Err("Gerber region must align to the native micrometer grid".into());
+                }
+                let x = i64::from(frame.origin[0])
+                    .checked_add(x / 1000)
+                    .ok_or("Gerber X coordinate overflow")?;
+                let y = i64::from(frame.origin[1])
+                    .checked_sub(y / 1000)
+                    .ok_or("Gerber Y coordinate overflow")?;
+                contour.push([i32::try_from(x)?, i32::try_from(y)?]);
+            }
+            "G01*" => linear = true,
+            "G02*" | "G03*" => linear = false,
+            "%LPD*%" => dark = true,
+            "%LPC*%" => dark = false,
+            _ => {}
+        }
+    }
+    if current.is_some() || result.is_empty() {
+        return Err("Gerber region data is empty or has an open region".into());
+    }
+    Ok(result)
+}
+
 pub fn copper(board: &Board, frame: Frame, side: Side) -> Result<String> {
     let items = geometry::items(board);
     let fills = crate::pour::FillSnapshot::evaluate(board, &items);

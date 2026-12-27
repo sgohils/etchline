@@ -19724,3 +19724,37 @@ fn pour_gerber_parity_fixture_round_trips_the_exact_one_millimeter_native_region
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_gerber_reader_reconstructs_the_native_one_millimeter_fill_extent() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-gerber-reader.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"gerber_replay":{"pour":"parity-plane"}}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    let parity = &report["filled_copper_parity"];
+    let expected = &fixture["expected"];
+    assert_eq!(parity["matches"], true);
+    assert_eq!(parity["native_bounds_um"], expected["bounds_um"]);
+    assert_eq!(parity["reader_bounds_um"], expected["bounds_um"]);
+    assert_eq!(parity["native_extent_um"], expected["extent_um"]);
+    assert_eq!(parity["reader_extent_um"], expected["extent_um"]);
+    assert!(parity["gerber"].as_str().unwrap().contains("G36*"));
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

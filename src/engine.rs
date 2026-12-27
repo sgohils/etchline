@@ -137,6 +137,7 @@ struct Selected {
     rule_trace: Option<String>,
     rule_via: Option<String>,
     router_grid: Option<crate::router::OccupancyRequest>,
+    gerber_replay: Option<crate::pour::reader_parity::Request>,
     neck_width_pour: Option<String>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
@@ -1215,6 +1216,7 @@ impl Engine {
                     rule_net,
                     rule_trace,
                     rule_via,
+                    gerber_replay,
                     neck_width_pour,
                     router_grid,
                     opening_width_um,
@@ -1327,6 +1329,7 @@ impl Engine {
                         || sheet.is_some()
                         || net.is_some()
                         || minimum_region_area_um2.is_some()
+                        || gerber_replay.is_some()
                         || neck_width_pour.is_some()
                         || opening_width_um.is_some()
                         || ownership.is_some()
@@ -1354,6 +1357,7 @@ impl Engine {
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || ((minimum_region_area_um2.is_some()
+                        || gerber_replay.is_some()
                         || neck_width_pour.is_some()
                         || opening_width_um.is_some()
                         || ownership.is_some()
@@ -1625,6 +1629,7 @@ impl Engine {
                                     baseline: against
                                         .map(|base| project.board(base).map(|board| (base, board)))
                                         .transpose()?,
+                                    gerber_replay,
                                     neck_width_pour,
                                     minimum_region_area_um2,
                                     opening_width_um,

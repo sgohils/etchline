@@ -2228,9 +2228,11 @@ pub(crate) struct OwnershipQuery {
 }
 
 mod neck_width;
+pub(crate) mod reader_parity;
 mod refill;
 
 pub(crate) struct ReportOptions<'a> {
+    pub gerber_replay: Option<reader_parity::Request>,
     pub baseline: Option<(u64, &'a Board)>,
     pub neck_width_pour: Option<String>,
     pub minimum_region_area_um2: Option<u64>,
@@ -2439,6 +2441,7 @@ pub(crate) fn report(
     options: ReportOptions<'_>,
 ) -> Result<Value> {
     let ReportOptions {
+        gerber_replay,
         baseline,
         neck_width_pour,
         minimum_region_area_um2,
@@ -2483,6 +2486,18 @@ pub(crate) fn report(
         })
         .transpose()?;
     let named_fills = snapshot.named_fills();
+    let gerber_replay = gerber_replay
+        .map(|request| {
+            let config = board
+                .pours
+                .get(&request.pour)
+                .ok_or("unknown named pour for Gerber parity")?;
+            let fill = named_fills
+                .get(&request.pour)
+                .ok_or("named pour has no resolved fill")?;
+            reader_parity::report(board, config, fill, request)
+        })
+        .transpose()?;
     let mut clearance_rules = BTreeMap::new();
     if let Some(pour) = board
         .pour
@@ -2607,6 +2622,9 @@ pub(crate) fn report(
         }
         if let Some(delta) = &connectivity_delta {
             result["pour_connectivity_delta"] = delta.clone();
+        }
+        if let Some(parity) = &gerber_replay {
+            result["filled_copper_parity"] = parity.clone();
         }
         if let Some(neck_width) = &neck_width {
             result["neck_width"] = neck_width.clone();
