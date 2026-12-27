@@ -405,7 +405,72 @@ pub struct DiscardedArea {
 pub struct ThermalSpoke {
     pub pad: String,
     pub layer: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub round_contact: Option<RoundThermalContact>,
     pub contours_um: Vec<Shape>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RoundThermalContact {
+    pub id: String,
+    pub pad_center_um: Point,
+    pub pad_diameter_um: i32,
+    pub pad_contact_um: Point,
+    pub relief_edge_um: Point,
+    pub clearance_gap_um: i32,
+    pub spoke_width_um: i32,
+}
+
+impl RoundThermalContact {
+    fn measure(
+        pad: &str,
+        ordinal: usize,
+        relief: &ThermalRelief,
+        spoke: &Contour,
+        pieces: &[Shape],
+        gap: i32,
+    ) -> Option<Self> {
+        let copper = &relief.copper;
+        if copper.land.is_some() || copper.a != copper.b {
+            return None;
+        }
+        let center = copper.a;
+        let delta: [f64; 2] = std::array::from_fn(|axis| {
+            spoke
+                .iter()
+                .map(|point| f64::from(point[axis] - center[axis]))
+                .sum::<f64>()
+        });
+        let length = delta[0].hypot(delta[1]);
+        if length == 0.0 {
+            return None;
+        }
+        let at = |distance: f64| {
+            std::array::from_fn(|axis| {
+                (f64::from(center[axis]) + delta[axis] * distance / length).round() as i32
+            })
+        };
+        let contact = at(copper.radius);
+        let edge = at(copper.radius + f64::from(gap));
+        let on_spoke = |point| {
+            pieces.iter().any(|shape| {
+                polygon::contains(&shape[0], point)
+                    && !shape[1..].iter().any(|hole| polygon::contains(hole, point))
+            })
+        };
+        if !on_spoke(contact) || !on_spoke(edge) {
+            return None;
+        }
+        Some(Self {
+            id: format!("{pad}/spoke/{}", ordinal + 1),
+            pad_center_um: center,
+            pad_diameter_um: (copper.radius * 2.0).round() as i32,
+            pad_contact_um: contact,
+            relief_edge_um: edge,
+            clearance_gap_um: gap,
+            spoke_width_um: relief.width,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1077,7 +1142,7 @@ fn thermals(
     hard: &[(Option<usize>, Obstacle)],
     reliefs: &[ThermalRelief],
     report: &mut Fill,
-) -> Vec<(usize, Contour)> {
+) -> Vec<(usize, usize, Contour)> {
     let mut spokes = Vec::new();
     for ThermalRelief {
         owner: index,
@@ -1122,7 +1187,7 @@ fn thermals(
                     .map(|rect| corners(rect).to_vec()),
             );
         }
-        for candidate in candidates {
+        for (ordinal, candidate) in candidates.into_iter().enumerate() {
             let candidate_bounds = bounds(&candidate);
             if (0..2).any(|axis| {
                 candidate_bounds.min[axis] < area.min[axis]
@@ -1149,7 +1214,7 @@ fn thermals(
             )
             .is_empty()
             {
-                spokes.push((*index, candidate));
+                spokes.push((*index, ordinal, candidate));
                 count += 1;
             } else {
                 let blockers = clips
@@ -1512,7 +1577,7 @@ fn compute(
         boolean(
             base.iter()
                 .flatten()
-                .chain(spokes.iter().map(|(_, contour)| contour)),
+                .chain(spokes.iter().map(|(_, _, contour)| contour)),
             hard_paths(),
             OverlayRule::Difference,
         )
@@ -1601,7 +1666,7 @@ fn compute(
         return Err("no filled copper connects to a pad on the selected net");
     }
     if let Some(layer_name) = layer_name {
-        for (owner, candidate) in spokes {
+        for (owner, ordinal, candidate) in spokes {
             let Some(relief) = reliefs.iter().find(|relief| relief.owner == owner) else {
                 continue;
             };
@@ -1624,6 +1689,11 @@ fn compute(
                 report.thermal_spoke_geometry.push(ThermalSpoke {
                     pad: item.id.clone(),
                     layer: layer_name.to_owned(),
+                    round_contact: thermal.and_then(|[gap, _]| {
+                        RoundThermalContact::measure(
+                            &item.id, ordinal, relief, &candidate, &pieces, gap,
+                        )
+                    }),
                     contours_um: pieces,
                 });
             }

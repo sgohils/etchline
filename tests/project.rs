@@ -17960,3 +17960,43 @@ fn pour_thermal_contact_fixture_round_trips_the_pad_and_authored_spoke_dimension
     assert_eq!(json!(pour.thermal_spokes), "pad_relative");
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_thermal_contact_measurement_names_four_retained_spokes_at_the_clearance_edge() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-contact-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let expected = &fixture["expected"];
+    let fill = &report["fills"][expected["pour"].as_str().unwrap()];
+    assert_eq!(fill["connected_pads"], json!(["TP1.1"]));
+    assert_eq!(fill["thermal_spokes"]["TP1.1"], 4);
+    let spokes = fill["thermal_spoke_geometry"].as_array().unwrap();
+    assert_eq!(json!(spokes.len()), expected["contact_count"]);
+    for (index, spoke) in spokes.iter().enumerate() {
+        assert_eq!(spoke["pad"], expected["pad"]);
+        assert_eq!(spoke["layer"], "top");
+        assert!(!spoke["contours_um"].as_array().unwrap().is_empty());
+        let contact = &spoke["round_contact"];
+        assert_eq!(contact["id"], format!("TP1.1/spoke/{}", index + 1));
+        assert_eq!(contact["pad_diameter_um"], expected["diameter_um"]);
+        assert_eq!(contact["pad_contact_um"], expected["contact_um"][index]);
+        assert_eq!(contact["relief_edge_um"], expected["relief_edge_um"][index]);
+        assert_eq!(contact["clearance_gap_um"], expected["gap_um"]);
+        assert_eq!(contact["spoke_width_um"], expected["spoke_width_um"]);
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
