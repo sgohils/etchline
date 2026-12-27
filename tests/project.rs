@@ -19796,3 +19796,60 @@ fn pour_gerber_parity_inspection_names_the_region_and_shared_metric_frame() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_gerber_shift_reports_the_first_different_coordinate_without_changing_the_project() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-gerber-reader-shift.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let read = |request| {
+        let reply = engine.call("inspect", request).unwrap();
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        report["filled_copper_parity"].clone()
+    };
+    let baseline =
+        read(json!({"view":"pour","revision":1,"gerber_replay":{"pour":"parity-plane"}}));
+    assert_eq!(baseline["matches"], true);
+    let offset = fixture["expected"]["shift_um"][0].as_i64().unwrap() * 1000;
+    let original = baseline["gerber"].as_str().unwrap();
+    let shifted = original
+        .lines()
+        .map(|line| {
+            if let Some((x, remainder)) = line
+                .strip_prefix('X')
+                .and_then(|coords| coords.split_once('Y'))
+            {
+                format!("X{}Y{remainder}", x.parse::<i64>().unwrap() + offset)
+            } else {
+                line.into()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        );
+    let variant = read(
+        json!({"view":"pour","revision":1,"gerber_replay":{"pour":"parity-plane","gerber":shifted}}),
+    );
+    assert_eq!(variant["matches"], false);
+    assert_eq!(variant["reader_extent_um"], baseline["reader_extent_um"]);
+    assert_eq!(
+        variant["first_different_coordinate"],
+        json!({"region_index":0,"vertex_index":0,
+        "native_um":[4000,4000],"reader_um":[4100,4000]})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

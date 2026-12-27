@@ -31,6 +31,8 @@ pub(super) fn report(board: &Board, config: &Pour, fill: &Fill, request: Request
     let extent = |rect: Rect| {
         std::array::from_fn::<_, 2, _>(|axis| i64::from(rect.max[axis]) - i64::from(rect.min[axis]))
     };
+
+    let difference = first_difference(&normalized_native, &normalized_reconstructed);
     let region_ids = fill
         .regions
         .iter()
@@ -44,7 +46,21 @@ pub(super) fn report(board: &Board, config: &Pour, fill: &Fill, request: Request
         },
         "native_bounds_um":native_bounds,"reader_bounds_um":reader_bounds,
         "native_extent_um":extent(native_bounds),"reader_extent_um":extent(reader_bounds),
-        "matches":normalized_native==normalized_reconstructed,"gerber":artwork}))
+        "matches":difference.is_none(),"first_different_coordinate":difference,"gerber":artwork}))
+}
+
+fn first_difference(native: &[Vec<Point>], reader: &[Vec<Point>]) -> Option<Value> {
+    for region in 0..native.len().max(reader.len()) {
+        let before = native.get(region).map_or(&[][..], Vec::as_slice);
+        let after = reader.get(region).map_or(&[][..], Vec::as_slice);
+        if let Some(index) =
+            (0..before.len().max(after.len())).find(|&index| before.get(index) != after.get(index))
+        {
+            return Some(json!({"region_index":region,"vertex_index":index,
+                "native_um":before.get(index),"reader_um":after.get(index)}));
+        }
+    }
+    None
 }
 
 fn shape_bounds(contours: &[Vec<Point>]) -> Option<Rect> {
