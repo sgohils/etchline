@@ -238,6 +238,8 @@ impl SetElectricalContractPairs {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Membership {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    exact: bool,
     #[serde(default)]
     allow: std::collections::BTreeSet<String>,
     #[serde(default)]
@@ -336,9 +338,27 @@ fn membership_evidence(
                     }));
                 }
             }
-            evidence
-                .reports
-                .push(json!({"port_path":port_path,"net":identity,"allowed_members":allowed}));
+            let mut report =
+                json!({"port_path":port_path,"net":identity,"allowed_members":allowed});
+            if rule.exact {
+                let qualify = |pin: &str| format!("{instance}/{pin}");
+                report["expected_members"] = json!(
+                    rule.allow
+                        .iter()
+                        .map(|pin| qualify(pin))
+                        .collect::<Vec<_>>()
+                );
+                report["actual_members"] =
+                    json!(actual.iter().map(|pin| qualify(pin)).collect::<Vec<_>>());
+                for pin in actual {
+                    if !rule.allow.contains(pin) && !rule.forbid.contains(pin) {
+                        evidence.findings.push(json!({
+                            "kind":"unexpected_member","port_path":port_path,"object_path":qualify(pin)
+                        }));
+                    }
+                }
+            }
+            evidence.reports.push(report);
         }
     }
     evidence

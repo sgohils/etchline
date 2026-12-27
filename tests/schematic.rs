@@ -5423,3 +5423,51 @@ fn optional_port_policy_allows_only_the_named_instance_to_be_unbound() {
         }])
     );
 }
+
+#[test]
+fn exact_contract_preserves_intended_pins_and_reports_unexpected_schematic_members() {
+    let run = Run::new("schematic-contract-crosscheck", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/schematic_crosscheck.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let report = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let before = report(1);
+    let contract = &before["contracts"][0];
+    assert_eq!(contract["findings"], json!([]));
+    assert_eq!(
+        contract["membership"][0]["expected_members"],
+        json!(["root/unit/J1.POS"])
+    );
+    assert_eq!(
+        contract["membership"][0]["actual_members"],
+        json!(["root/unit/J1.POS"])
+    );
+    apply(&engine, 1, fixture["add_member"].clone());
+    let after = report(2);
+    let contract = &after["contracts"][0];
+    assert_eq!(
+        contract["membership"][0]["expected_members"],
+        json!(["root/unit/J1.POS"])
+    );
+    assert_eq!(
+        contract["membership"][0]["allowed_members"],
+        json!(["root/unit/J1.POS"])
+    );
+    assert_eq!(
+        contract["membership"][0]["actual_members"],
+        json!(["root/unit/J1.POS", "root/unit/J2.POS"])
+    );
+    assert_eq!(
+        contract["findings"],
+        json!([{
+            "kind":"unexpected_member","port_path":"root/unit/out","object_path":"root/unit/J2.POS"
+        }])
+    );
+}
