@@ -45,6 +45,82 @@ fn close_contour(mut contour: Contour) -> Contour {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IslandRetention {
+    minimum_area_um2: i64,
+    exceptions: BTreeMap<String, Point>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IslandRetentionEdit {
+    minimum_area_um2: i64,
+    #[serde(default)]
+    exceptions: Vec<IslandExceptionEdit>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IslandExceptionEdit {
+    id: String,
+    at: [f64; 2],
+}
+
+impl IslandRetention {
+    fn from_edit(edit: IslandRetentionEdit) -> Result<Self> {
+        let mut exceptions = BTreeMap::new();
+        for exception in edit.exceptions {
+            crate::model::id(&exception.id)?;
+            let at = crate::model::point(exception.at)?;
+            if exceptions.insert(exception.id.clone(), at).is_some() {
+                return Err(
+                    format!("duplicate island retention exception {}", exception.id).into(),
+                );
+            }
+        }
+        Ok(Self {
+            minimum_area_um2: edit.minimum_area_um2,
+            exceptions,
+        })
+    }
+
+    fn validate(&self, bounds: Rect) -> Result<()> {
+        let maximum_area = (2 * i64::from(crate::model::LIMIT)).pow(2);
+        if !(1..=maximum_area).contains(&self.minimum_area_um2) || self.exceptions.len() > 64 {
+            return Err(
+                "island retention requires a positive board-scale area and at most 64 exceptions"
+                    .into(),
+            );
+        }
+        for (id, point) in &self.exceptions {
+            crate::model::id(id)?;
+            if (0..2).any(|axis| point[axis] <= bounds.min[axis] || point[axis] >= bounds.max[axis])
+            {
+                return Err(format!(
+                    "island retention exception {id} lies outside the pour interior"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+
+    fn matches(&self, shape: &Shape, area2: i64) -> bool {
+        area2 >= self.minimum_area_um2 * 2
+            || self.exceptions.values().any(|&point| {
+                polygon::contains(&shape[0], point)
+                    && !shape[1..].iter().any(|hole| polygon::contains(hole, point))
+            })
+    }
+}
+
+pub(crate) fn has_island_retention(board: &Board) -> bool {
+    board
+        .pours
+        .values()
+        .any(|pour| pour.island_retention.is_some())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pour {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
@@ -64,6 +140,8 @@ pub struct Pour {
     pub clearance_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_width_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub island_retention: Option<IslandRetention>,
     pub connection: Connection,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pad_overrides: BTreeMap<String, Connection>,
@@ -90,6 +168,7 @@ pub struct PourEdit {
     priority: i32,
     clearance: Option<f64>,
     minimum_width: Option<f64>,
+    island_retention: Option<IslandRetentionEdit>,
     connection: Connection,
     #[serde(default)]
     pad_overrides: BTreeMap<String, Connection>,
@@ -171,6 +250,10 @@ impl PourEdit {
             priority: self.priority,
             clearance_um: self.clearance.map(size).transpose()?,
             minimum_width_um: self.minimum_width.map(size).transpose()?,
+            island_retention: self
+                .island_retention
+                .map(IslandRetention::from_edit)
+                .transpose()?,
             connection: self.connection,
             pad_overrides: self.pad_overrides,
             via_connection: self
@@ -180,6 +263,7 @@ impl PourEdit {
             spoke_width: self.spoke_width.map(size).transpose()?,
             thermal_spokes: self.thermal_spokes,
         };
+        config.check_island_retention()?;
         config.dimensions(board)?;
         if let Some(id) = config.id.as_ref() {
             if board.pour.is_some() {
@@ -227,7 +311,18 @@ pub(crate) fn set_priorities(board: &mut Board, changes: Vec<PriorityChange>) ->
 }
 
 impl Pour {
+    fn check_island_retention(&self) -> Result<()> {
+        if let Some(policy) = &self.island_retention {
+            if self.id.is_none() {
+                return Err("island retention requires a named pour".into());
+            }
+            policy.validate(self.bounds)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
+        self.check_island_retention()?;
         if self
             .minimum_width_um
             .is_some_and(|width| !(1..=crate::model::LIMIT).contains(&width))
@@ -1629,11 +1724,18 @@ fn compute(
         .collect();
     let mut connected_roots = BTreeSet::new();
     for (shape, extent, contacts) in candidates {
-        if contacts
+        let root = contacts
             .first()
-            .is_none_or(|&i| !anchors.contains(&connectivity.root(i)))
-        {
-            let area_um2 = polygon::shape_area2(&shape) as f64 / 2.0;
+            .map(|&i| connectivity.root(i))
+            .filter(|root| anchors.contains(root));
+        let area2 = polygon::shape_area2(&shape);
+        let retain = root.is_some()
+            || config
+                .island_retention
+                .as_ref()
+                .is_some_and(|policy| policy.matches(&shape, area2));
+        if !retain {
+            let area_um2 = area2 as f64 / 2.0;
             report.discarded_area_um2.disconnected_islands += area_um2;
             report.removed_islands.push(Island {
                 id: String::new(),
@@ -1649,7 +1751,9 @@ fn compute(
         {
             return Err("computed copper violates an edge, drill, or copper clearance");
         }
-        connected_roots.insert(connectivity.root(contacts[0]));
+        if let Some(root) = root {
+            connected_roots.insert(root);
+        }
         let gerber_regions = polygon::gerber_regions(&shape)?;
         report.regions.push(Region {
             id: String::new(),

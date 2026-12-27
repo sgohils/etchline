@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
 const REGIONAL_CLEARANCE_QUANTIZATION_FORMAT: u32 = 299;
 const REGIONAL_VIA_SPAN_FORMAT: u32 = 298;
@@ -673,6 +674,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NET_CLEARANCE_OVERRIDE_FORMAT
             | REGIONAL_VIA_SPAN_FORMAT
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+            | POUR_ISLAND_RETENTION_FORMAT
             | DRC_CLEARANCE_WAIVER_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
@@ -705,7 +707,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 298] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 299] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1189,6 +1191,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 298] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            POUR_ISLAND_RETENTION_FORMAT,
+            "pour_island_retention",
+            crate::pour::has_island_retention(board),
         ),
         (
             DRC_CLEARANCE_WAIVER_FORMAT,
@@ -9659,6 +9666,7 @@ impl Project {
                 | NET_CLEARANCE_OVERRIDE_FORMAT
                 | REGIONAL_VIA_SPAN_FORMAT
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+                | POUR_ISLAND_RETENTION_FORMAT
                 | DRC_CLEARANCE_WAIVER_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
@@ -9992,6 +10000,15 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+
+        if project.format < POUR_ISLAND_RETENTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| crate::pour::has_island_retention(&entry.board))
+        {
+            return Err("pour island retention requires Etchline project format 301".into());
         }
         if project.format < DRC_CLEARANCE_WAIVER_FORMAT
             && project

@@ -999,6 +999,7 @@ fn zone(
                 cutouts: cutouts.clone(),
                 priority: priority.unwrap_or_default(),
                 clearance_um,
+                island_retention: None,
                 minimum_width_um: None,
                 connection,
                 pad_overrides: BTreeMap::new(),

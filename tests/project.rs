@@ -18202,3 +18202,75 @@ fn pour_named_island_fixture_round_trips_the_exact_small_island_and_threshold() 
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_small_island_is_retained_only_when_its_named_exception_matches_geometry() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("named-island-acceptance.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let mut pour = fixture["initial"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    pour["island_retention"] = fixture["retention"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[pour]}))
+            .unwrap()["revision"],
+        2
+    );
+    let inspect = |revision| {
+        let result = engine
+            .call("inspect", json!({"view":"pour","revision":revision}))
+            .unwrap();
+        serde_json::from_slice::<Value>(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap()
+    };
+    let retained = inspect(2);
+    assert_eq!(
+        retained["pours_um"]["ground"]["island_retention"]["exceptions"]["sensor-shield"],
+        json!([10400, 2500])
+    );
+    assert_eq!(
+        retained["fills"]["ground"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(retained["fills"]["ground"]["removed_islands"], json!([]));
+    assert_eq!(
+        retained["fills"]["ground"]["connected_pads"],
+        json!(["G1.1"])
+    );
+    pour["island_retention"]["exceptions"][0]["at"] = json!([5, 2.5]);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":2,"edits":[pour]}))
+            .unwrap()["revision"],
+        3
+    );
+    let removed = inspect(3);
+    assert_eq!(
+        removed["fills"]["ground"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        removed["fills"]["ground"]["removed_islands"][0]["area_um2"],
+        fixture["expected"]["area_um2"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
