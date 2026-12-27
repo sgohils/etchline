@@ -16173,3 +16173,43 @@ fn router_shove_inspection_reports_both_track_ids_and_budget_measurements() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_shove_over_budget_leaves_both_tracks_and_saved_bytes_unchanged() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("router-shove-blocked.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let mut request = fixture["request"].clone();
+    request["displacement_budget_mm"] = json!(0.20);
+    let failure = engine
+        .call(
+            "inspect",
+            json!({"view":"route_shove","revision":1,"route_shove":request}),
+        )
+        .unwrap_err();
+    let evidence = failure.to_string();
+    assert!(
+        evidence.contains("track/obstacle")
+            && evidence.contains("300 um")
+            && evidence.contains("200 um"),
+        "{evidence}"
+    );
+    request["op"] = json!("shove_track");
+    assert!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[request]}))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
