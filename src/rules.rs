@@ -1418,7 +1418,9 @@ fn regional_quantization(board: &Board, resolution: &RegionalClearance) -> Optio
     let signed = f64::from(resolved) - requested;
     let direction = if signed < 0.0 { "down" } else { "up" };
     Some(json!({"authored_mm":authored,"resolved_um":resolved,
-        "signed_delta_um":signed,"absolute_delta_um":signed.abs(),"direction":direction}))
+        "signed_delta_um":signed,"absolute_delta_um":signed.abs(),"direction":direction,
+        "rule_id":resolution.selected_region,"input_field":"clearance_mm",
+        "board_floor_um":CLEARANCE}))
 }
 
 pub(crate) fn report(
