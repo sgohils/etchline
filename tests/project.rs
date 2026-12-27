@@ -16340,3 +16340,39 @@ fn router_via_preview_offers_the_partial_span_and_withholds_the_unlisted_through
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_via_candidate_inspection_exposes_dimensions_and_source_span_rule() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("router-via-provenance.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"route_via_candidates","revision":1,
+        "route_via_candidates":fixture["request"]}),
+        )
+        .unwrap();
+    let review = &preview["via_review"];
+    assert_eq!(preview["revision"], 1);
+    assert_eq!(review["net"], fixture["request"]["net"]);
+    assert_eq!(review["position_um"], fixture["expected"]["position_um"]);
+    assert_eq!(review["diameter_um"], fixture["expected"]["diameter_um"]);
+    assert_eq!(review["drill_um"], fixture["expected"]["drill_um"]);
+    let excluded = &review["candidates"][1]["reasons"][0];
+    assert_eq!(excluded["code"], fixture["expected"]["excluded"]);
+    assert_eq!(excluded["rule"], "set_via_spans");
+    assert_eq!(
+        excluded["allowed_spans"],
+        json!([fixture["request"]["candidates"][0]])
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

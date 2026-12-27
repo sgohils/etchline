@@ -54,7 +54,10 @@ impl Request {
             };
             let mut reasons = Vec::new();
             if transitions.scope(from, to) != Some(layers) {
-                reasons.push(json!({"code":"routing_via_span","net":self.net}));
+                reasons.push(
+                    json!({"code":"routing_via_span","net":self.net,"rule":"set_via_spans",
+                    "allowed_spans":board.via_spans.get(&self.net)}),
+                );
             }
             if fill.is_some_and(|capability| {
                 !(capability.drill_min_um..=capability.drill_max_um).contains(&drill)
