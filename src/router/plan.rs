@@ -134,10 +134,50 @@ pub(crate) struct RipUpAccounting {
     exhausted: bool,
 }
 
+#[derive(Serialize)]
+pub(crate) struct CheckpointRollback {
+    failed_nets: BTreeSet<String>,
+    rolled_back: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl CheckpointRollback {
+    fn between(before: &Board, after: &Board, failures: &[Unresolved]) -> Self {
+        let failed_nets = failures
+            .iter()
+            .map(|failure| failure.net.clone())
+            .collect::<BTreeSet<_>>();
+        let mut rolled_back = BTreeMap::<String, BTreeSet<String>>::new();
+        for (source, other) in [(before, after), (after, before)] {
+            for (id, track) in &source.tracks {
+                if !failed_nets.contains(&track.net) && other.tracks.get(id) != Some(track) {
+                    rolled_back
+                        .entry(track.net.clone())
+                        .or_default()
+                        .insert(format!("track/{id}"));
+                }
+            }
+            for (id, via) in &source.vias {
+                if !failed_nets.contains(&via.net) && other.vias.get(id) != Some(via) {
+                    rolled_back
+                        .entry(via.net.clone())
+                        .or_default()
+                        .insert(format!("via/{id}"));
+                }
+            }
+        }
+        Self {
+            failed_nets,
+            rolled_back,
+        }
+    }
+}
+
 #[derive(Default, Serialize)]
 pub(crate) struct RetryStats {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) rip_up: Option<RipUpAccounting>,
+    #[serde(skip)]
+    pub(crate) checkpoint_rollback: Option<CheckpointRollback>,
     pub attempted: usize,
     accepted: usize,
     exhausted: bool,
@@ -251,6 +291,9 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         let (failures, cleared, mut stats) = run_inner(&mut candidate, command, route_options)?;
         if failures.is_empty() {
             *board = candidate;
+        } else {
+            stats.checkpoint_rollback =
+                Some(CheckpointRollback::between(board, &candidate, &failures));
         }
         stats.checkpoint = true;
         return Ok((failures, cleared, stats));

@@ -87,6 +87,9 @@ impl Engine {
             }
         });
         if let Some((unresolved, retry, budget)) = outcome.unresolved {
+            if let Some(rollback) = &retry.checkpoint_rollback {
+                report["route_checkpoint_rollback"] = json!(rollback);
+            }
             if let Some(accounting) = &retry.rip_up {
                 report["rip_up"] = json!(accounting);
                 report["rip_up_trials"] = json!(retry.trials);

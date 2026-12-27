@@ -17452,3 +17452,49 @@ fn router_checkpoint_fixture_preserves_both_nets_and_the_blocked_endpoint_geomet
     assert!(board.tracks.is_empty());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_checkpoint_identifies_both_the_failed_net_and_the_rolled_back_route() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-batch-roll-back.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":1,"route":fixture["route"],"dry_run":true}),
+        )
+        .unwrap();
+    let expected = &fixture["expected"];
+    let rollback = &preview["route_checkpoint_rollback"];
+    assert_eq!(rollback["failed_nets"], json!([expected["failed_net"]]));
+    let discarded = rollback["rolled_back"].as_object().unwrap();
+    assert_eq!(discarded.len(), 1);
+    let ids = discarded[expected["rolled_back_net"].as_str().unwrap()]
+        .as_array()
+        .unwrap();
+    assert!(!ids.is_empty());
+    assert!(
+        ids.iter()
+            .all(|id| id.as_str().unwrap().starts_with("track/"))
+    );
+    assert_eq!(
+        preview["copper"]["tracks"],
+        json!({"added":[],"modified":[],"removed":[]})
+    );
+    assert_eq!(
+        preview["copper"]["vias"],
+        json!({"added":[],"modified":[],"removed":[]})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

@@ -3926,6 +3926,10 @@ impl Engine {
                         json!({"expanded_states":stats["expanded_states"]})
                     };
                 }
+
+                if let Some(rollback) = &retry.checkpoint_rollback {
+                    result["route_checkpoint_rollback"] = json!(rollback);
+                }
                 if let Some(accounting) = &retry.rip_up {
                     result["rip_up"] = json!(accounting);
                 }
