@@ -15990,3 +15990,50 @@ fn drc_batch_gate_profile_excludes_the_blocker_without_changing_saved_bytes() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_batch_gate_replays_the_same_blocker_advisories_and_exit_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-gate-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let review = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,
+        "drc_gate":fixture["profile"],"rules_evidence":true}),
+        )
+        .unwrap();
+    let copied = offline.join("portable-drc-gate.zip");
+    std::fs::copy(review["rules_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    assert_eq!(manifest["source"]["revision"], report["revision"]);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(manifest["replay_revision"], request["revision"]);
+    assert_eq!(request["drc_gate"], fixture["profile"]);
+    let (result, replayed) = drc_cli_gate(&source, &request["drc_gate"]);
+    assert_eq!(result.status.code(), Some(2));
+    assert_eq!(replayed["drc_gate"], report["drc_gate"]);
+    assert_eq!(replayed["drc_gate"]["blocking_count"], 1);
+    assert_eq!(replayed["drc_gate"]["advisory_count"], 2);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
