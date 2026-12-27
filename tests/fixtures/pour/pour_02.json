@@ -1,0 +1,14 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[17,10]},
+    {"op":"footprint","id":"island-land","revision":1,"description":"Synthetic connected pour land","source":"Pour fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"G1","part":"island-land","library_revision":1,"at":[4,2.5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["G1.1"]},
+    {"op":"keepout","id":"island-divider","min":[9.25,1],"max":[9.85,4]},
+    {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[10.8,3],"connection":"solid"}],
+  "retention":{"minimum_area_um2":1000000,"exceptions":[{"id":"sensor-shield","at":[10.4,2.5]}]},
+  "second_island":{"op":"keepout","id":"second-divider","min":[10.95,1],"max":[11.05,4]},
+  "expected":{"pour":"ground","net":"GND","area_um2":800000.0,"minimum_area_um2":1000000,
+    "bounds_um":{"min":[10000,2000],"max":[10800,3000]},"exception_id":"sensor-shield"}
+}

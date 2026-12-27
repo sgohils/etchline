@@ -18159,3 +18159,46 @@ fn pour_thermal_evidence_replays_the_four_named_contact_witnesses_after_relocati
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_named_island_fixture_round_trips_the_exact_small_island_and_threshold() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("named-island-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let expected = &fixture["expected"];
+    let pour_id = expected["pour"].as_str().unwrap();
+    assert_eq!(report["pours_um"][pour_id]["net"], expected["net"]);
+    let islands = report["fills"][pour_id]["removed_islands"]
+        .as_array()
+        .unwrap();
+    assert_eq!(islands.len(), 1);
+    assert_eq!(islands[0]["bounds_um"], expected["bounds_um"]);
+    assert_eq!(islands[0]["area_um2"], expected["area_um2"]);
+    assert_eq!(
+        fixture["retention"]["minimum_area_um2"],
+        expected["minimum_area_um2"]
+    );
+    assert!(
+        expected["area_um2"].as_f64().unwrap()
+            < (expected["minimum_area_um2"].as_u64().unwrap() as f64)
+    );
+    assert_eq!(
+        fixture["retention"]["exceptions"][0]["id"],
+        expected["exception_id"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
