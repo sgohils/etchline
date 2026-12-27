@@ -18735,3 +18735,52 @@ fn pour_shared_void_tracks_the_same_native_keepout_in_both_subtraction_reports()
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_shared_void_inspection_connects_both_pour_ids_to_the_authored_rectangle() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("shared-void-inspection.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let ownership = &report["void_ownership"][fixture["expected"]["keepout"].as_str().unwrap()];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(
+        ownership["rectangle_size_um"],
+        fixture["expected"]["dimensions_um"]
+    );
+    assert_eq!(
+        ownership["basis"],
+        "expanded_keepout_intersection_with_pour_domain"
+    );
+    let source: etchline::model::Keepout =
+        serde_json::from_value(ownership["source"].clone()).unwrap();
+    assert_eq!(
+        json!(source.rectangle().unwrap().min),
+        fixture["expected"]["authored_min_um"]
+    );
+    assert_eq!(
+        json!(source.rectangle().unwrap().max),
+        fixture["expected"]["authored_max_um"]
+    );
+    for (id, name) in [("P1", "top"), ("P2", "bottom")] {
+        assert_eq!(report["pours_um"][id]["layer"], name);
+        assert_eq!(
+            ownership["pours"][id],
+            report["fills"][id]["keepout_subtractions"][0]
+        );
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

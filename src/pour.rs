@@ -2331,6 +2331,33 @@ pub(crate) fn report(
         if !thermal_review.is_empty() {
             result["thermal_contact_review"] = json!(thermal_review);
         }
+        let mut by_void = BTreeMap::<&str, BTreeMap<&str, &KeepoutSubtraction>>::new();
+        for (pour, fill) in &named_fills {
+            for source in &fill.keepout_subtractions {
+                by_void
+                    .entry(&source.source_id)
+                    .or_default()
+                    .insert(pour, source);
+            }
+        }
+        if !by_void.is_empty() {
+            result["void_ownership"] = json!(
+                by_void
+                    .into_iter()
+                    .map(|(id, pours)| {
+                        let keepout = &board.keepouts[id];
+                        let dimensions_um = keepout
+                            .rectangle()
+                            .map(|rect| [rect.max[0] - rect.min[0], rect.max[1] - rect.min[1]]);
+                        (
+                            id,
+                            json!({"source":keepout,"rectangle_size_um":dimensions_um,
+                    "basis":"expanded_keepout_intersection_with_pour_domain","pours":pours}),
+                        )
+                    })
+                    .collect::<BTreeMap<_, _>>()
+            );
+        }
         if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
             result["contact_paths"] = json!(region_contact_paths(&items, fill));
         }
