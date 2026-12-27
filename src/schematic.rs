@@ -4,6 +4,8 @@ pub use bus::{
     SetSparseBusMembers,
 };
 mod erc;
+mod intent;
+pub use intent::DefineElectricalContract;
 mod navigation;
 pub(crate) use navigation::{cross_probe_pins, net_members};
 mod svg;
@@ -68,6 +70,8 @@ pub struct Schematic {
     erc_waivers: BTreeMap<String, ErcWaiver>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     level_shifters: BTreeMap<String, LevelShifter>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    electrical_contracts: BTreeMap<String, intent::Contract>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     templates: BTreeMap<String, templates::SheetTemplate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -468,6 +472,7 @@ impl Schematic {
         for (path, template) in &self.template_instances {
             self.validate_template_instance(path, template)?;
         }
+        self.validate_electrical_contracts()?;
         self.validate_template_symbol_count()?;
         self.validate_template_directions()?;
         self.validate_template_pins(board)?;

@@ -1,0 +1,11 @@
+{
+  "initial": [
+    {"op":"define_sheet_template","id":"regulator","name":"Regulator"},
+    {"op":"define_electrical_contract","id":"regulated-power","template":"regulator"},
+    {"op":"instantiate_sheet_template","path":"root/old","template":"regulator"}
+  ],
+  "rename": [
+    {"op":"delete_sheet_template_instance","path":"root/old"},
+    {"op":"instantiate_sheet_template","path":"root/new","template":"regulator"}
+  ]
+}

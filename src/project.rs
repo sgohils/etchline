@@ -311,6 +311,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const ELECTRICAL_CONTRACT_FORMAT: u32 = 295;
 const QUALIFICATION_FACTORY_FORMAT: u32 = 294;
 const SEARCH_PARAMETERS_FORMAT: u32 = 279;
 
@@ -661,6 +662,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | QUALIFICATION_REPLAY_FORMAT
             | QUALIFICATION_NATIVE_FORMAT
             | QUALIFICATION_SOLVER_FORMAT
+            | ELECTRICAL_CONTRACT_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
@@ -692,7 +694,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 292] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 293] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1176,6 +1178,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 292] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            ELECTRICAL_CONTRACT_FORMAT,
+            "hierarchical_electrical_contracts",
+            board.schematic.has_electrical_contracts(),
         ),
         (
             QUALIFICATION_FACTORY_FORMAT,
@@ -8886,6 +8893,13 @@ impl Project {
         Ok(())
     }
 
+    /// Report stable electrical contract IDs and their expanded instance paths.
+    pub fn electrical_contracts_report(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .electrical_contracts_report(revision)
+    }
+
     pub fn checkpoints(&self) -> &BTreeMap<String, u64> {
         &self.checkpoints
     }
@@ -9480,6 +9494,7 @@ impl Project {
                 | QUALIFICATION_REPLAY_FORMAT
                 | QUALIFICATION_NATIVE_FORMAT
                 | QUALIFICATION_SOLVER_FORMAT
+                | ELECTRICAL_CONTRACT_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
             let mut error = CallError::new(
@@ -9812,6 +9827,16 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < ELECTRICAL_CONTRACT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_electrical_contracts())
+        {
+            return Err(
+                "hierarchical electrical contracts require Etchline project format 295".into(),
+            );
         }
         if project.format < QUALIFICATION_FACTORY_FORMAT
             && project

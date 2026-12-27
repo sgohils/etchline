@@ -4958,3 +4958,41 @@ fn multi_unit_gate_swaps_require_matching_pin_functions() {
     assert!(conflict.to_string().contains("different function"));
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn electrical_contract_identity_survives_reopen_and_instance_path_change() {
+    let run = Run::new("electrical-contract-identity", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/contract_identity.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let inspect = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    assert_eq!(inspect(1), inspect(1));
+    assert_eq!(
+        inspect(1)["contracts"][0],
+        json!({
+            "id":"regulated-power","template":"regulator","instance_paths":["root/old"]
+        })
+    );
+    apply(&engine, 1, fixture["rename"].clone());
+    assert_eq!(
+        inspect(2)["contracts"][0],
+        json!({
+            "id":"regulated-power","template":"regulator","instance_paths":["root/new"]
+        })
+    );
+    assert_eq!(
+        inspect(1)["contracts"][0]["instance_paths"],
+        json!(["root/old"])
+    );
+    assert_eq!(
+        engine.call("tx", json!({"action":"format"})).unwrap()["format"],
+        295
+    );
+}
