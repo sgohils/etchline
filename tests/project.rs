@@ -16376,3 +16376,57 @@ fn router_via_candidate_inspection_exposes_dimensions_and_source_span_rule() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_via_candidate_clearance_rejects_both_spans_without_mutation() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("router-via-blocked.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let mut request = fixture["request"].clone();
+    request["at"] = fixture["blocked_at"].clone();
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"route_via_candidates","revision":1,
+        "route_via_candidates":request}),
+        )
+        .unwrap();
+    let review = &preview["via_review"];
+    assert_eq!(
+        review["position_um"],
+        fixture["expected"]["blocked_position_um"]
+    );
+    for candidate in review["candidates"].as_array().unwrap() {
+        assert_eq!(candidate["offered"], false);
+        assert!(
+            candidate["reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reason| {
+                    reason["code"] == "copper_clearance"
+                        && reason["object"] == fixture["expected"]["pad"]
+                })
+        );
+    }
+    assert_eq!(
+        review["candidates"][0]["reasons"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        review["candidates"][1]["reasons"][0]["code"],
+        fixture["expected"]["excluded"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
