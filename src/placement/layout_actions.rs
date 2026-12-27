@@ -159,6 +159,8 @@ impl MeasuredLayoutAction {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpaceFootprints {
+    #[serde(default)]
+    locked_reference: bool,
     reference: String,
     target: String,
     axis: Axis,
@@ -168,6 +170,9 @@ pub struct SpaceFootprints {
 
 impl SpaceFootprints {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        if self.locked_reference && !board.locked_components.contains(&self.reference) {
+            return Err(format!("spacing reference {} must be locked", self.reference).into());
+        }
         if self.reference == self.target {
             return Err("spacing needs different reference and target footprints".into());
         }

@@ -1,0 +1,6 @@
+{
+  "lock":{"op":"set_component_lock","id":"A","locked":true},
+  "spacing":{"op":"space_footprints","reference":"A","target":"B","axis":"x",
+    "gap":{"value":2,"unit":"mm"},"tolerance":{"value":0.01,"unit":"mm"},"locked_reference":true},
+  "target_um":[9000,5000]
+}

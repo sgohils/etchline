@@ -3124,3 +3124,49 @@ fn measured_keepout_preview_names_the_rule_and_apply_preserves_the_board() {
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_spacing_respects_clearance_while_the_locked_footprint_stays_identical() {
+    let demo = Demo::new("measured-lock-clearance", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/locked_object.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let open = demo.bytes();
+    let error = fail(&mut session, 1, json!([fixture["spacing"]]));
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("must be locked")
+    );
+    assert_eq!(demo.bytes(), open);
+    assert_eq!(
+        apply(&mut session, 1, json!([fixture["lock"]]))["revision"],
+        2
+    );
+    let old = serde_json::to_vec(&demo.read().board(2).unwrap().components["A"]).unwrap();
+    assert_eq!(
+        apply(&mut session, 2, json!([fixture["spacing"]]))["revision"],
+        3
+    );
+    let report = report::read(
+        session
+            .tool("inspect", json!({"revision":3,"view":"placement"}))
+            .0,
+    );
+    let bounds = &report["courtyards"]["bounds"];
+    let separation =
+        bounds["B"]["min"][0].as_i64().unwrap() - bounds["A"]["max"][0].as_i64().unwrap();
+    assert_eq!(separation, 2000);
+    session.close();
+    let project = demo.read();
+    let board = project.board(3).unwrap();
+    assert_eq!(serde_json::to_vec(&board.components["A"]).unwrap(), old);
+    assert_eq!(json!(board.components["B"].at), fixture["target_um"]);
+}
