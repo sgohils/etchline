@@ -17329,3 +17329,43 @@ fn router_completion_review_traces_rank_and_lengths_to_named_track_geometry() {
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_completion_equal_cost_candidates_use_stable_id_after_reversal() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-completion-tie.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let mut candidates = fixture["tie"].as_array().unwrap().clone();
+    let inspect = |options: &[Value]| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":1,"view":"route_completion",
+        "route_completion":{"net":"DATA","candidates":options}}),
+            )
+            .unwrap()
+    };
+    let before = inspect(&candidates);
+    candidates.reverse();
+    assert_eq!(inspect(&candidates), before);
+    let review = &before["completion_review"];
+    assert_eq!(review["winner"], "detour");
+    assert_eq!(review["candidates"][0]["id"], "detour");
+    assert_eq!(review["candidates"][1]["id"], "equal-detour");
+    for row in review["candidates"].as_array().unwrap() {
+        assert_eq!(row["cost_um"], 14000);
+        assert_eq!(row["via_count"], 0);
+    }
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
