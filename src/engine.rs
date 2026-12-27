@@ -143,6 +143,7 @@ struct Selected {
     #[serde(default)]
     route_evidence: bool,
     route_via_candidates: Option<router::via_review::Request>,
+    route_rip_up: Option<String>,
     route_escape: Option<crate::route_edit::escape::ConnectorEscape>,
     route_shove: Option<crate::route_edit::shove::ShoveTrack>,
     track_point: Option<crate::route_edit::TrackPoint>,
@@ -250,6 +251,8 @@ enum InspectView {
     Pour,
     #[serde(rename = "route_via_candidates")]
     RouteViaCandidates,
+    #[serde(rename = "route_rip_up")]
+    RouteRipUp,
     #[serde(rename = "route_escape")]
     RouteEscape,
     #[serde(rename = "route_shove")]
@@ -1202,6 +1205,7 @@ impl Engine {
                     priority_swap,
                     route_evidence,
                     route_via_candidates,
+                    route_rip_up,
                     route_escape,
                     route_shove,
                     track_point,
@@ -1345,6 +1349,7 @@ impl Engine {
                         ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
+                    || (route_rip_up.is_some() && !matches!(view, Some(InspectView::RouteRipUp)))
                     || (route_escape.is_some() && !matches!(view, Some(InspectView::RouteEscape)))
                     || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
                     || (track_point.is_some()
@@ -1594,6 +1599,29 @@ impl Engine {
                                 )?;
                             }
                             return Ok(report);
+                        }
+
+                        Some(InspectView::RouteRipUp) => {
+                            let command = route_rip_up
+                                .as_deref()
+                                .ok_or("route_rip_up requires a route command")?;
+                            let (selector, options) = router::Options::parse(command)?;
+                            if options.rip_up_attempts.is_none() {
+                                return Err(
+                                    "route_rip_up requires an explicit --rip-up-attempts budget"
+                                        .into(),
+                                );
+                            }
+                            let mut candidate = board.clone();
+                            let (unresolved, _, stats) =
+                                router::run(&mut candidate, &selector, options)?;
+                            return Ok(json!({
+                                "revision":revision,
+                                "rip_up_review":{
+                                    "command":command,"accounting":stats.rip_up,"trials":stats.trials,
+                                    "unresolved":unresolved,"search_budget":options.limits()
+                                }
+                            }));
                         }
                         Some(InspectView::RouteEscape) => {
                             let query = route_escape

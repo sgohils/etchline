@@ -16818,3 +16818,49 @@ fn router_rip_up_budget_counts_three_rejected_trials_without_changing_copper() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_rip_up_inspection_exposes_trial_targets_removed_objects_and_rejections() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rip-up-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let command = format!("{} --rip-up-attempts 3", fixture["route"].as_str().unwrap());
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_rip_up","route_rip_up":command}),
+        )
+        .unwrap();
+    let review = &reply["rip_up_review"];
+    assert_eq!(reply["revision"], 1);
+    assert_eq!(review["command"], command);
+    assert_eq!(review["search_budget"]["retry_trials"], 3);
+    assert_eq!(review["accounting"]["considered"], 3);
+    for (trial, net) in review["trials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(&fixture["expected"]["blocked"].as_array().unwrap()[..3])
+    {
+        assert_eq!(trial["net"], *net);
+        assert_eq!(trial["removed_objects"], json!(["track/borrowable"]));
+        assert!(
+            trial["outcome"]
+                .as_str()
+                .is_some_and(|reason| reason != "accepted")
+        );
+    }
+    assert_eq!(review["unresolved"].as_array().unwrap().len(), 4);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
