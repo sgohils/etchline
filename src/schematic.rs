@@ -5,6 +5,7 @@ pub use bus::{
 };
 mod erc;
 mod intent;
+pub use intent::SetElectricalContractMembership;
 pub use intent::{
     DefineElectricalContract, SetElectricalContractInstancePorts, SetElectricalContractPorts,
 };
@@ -475,6 +476,7 @@ impl Schematic {
             self.validate_template_instance(path, template)?;
         }
         self.validate_electrical_contracts()?;
+        self.validate_electrical_memberships(board)?;
         self.validate_template_symbol_count()?;
         self.validate_template_directions()?;
         self.validate_template_pins(board)?;

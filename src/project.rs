@@ -8895,9 +8895,8 @@ impl Project {
 
     /// Report stable electrical contract IDs and their expanded instance paths.
     pub fn electrical_contracts_report(&self, revision: u64) -> Result<serde_json::Value> {
-        self.board(revision)?
-            .schematic
-            .electrical_contracts_report(revision)
+        let board = self.board(revision)?;
+        board.schematic.electrical_contracts_report(board, revision)
     }
 
     pub fn checkpoints(&self) -> &BTreeMap<String, u64> {

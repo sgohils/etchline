@@ -5191,3 +5191,28 @@ fn contract_boundary_direction_accepts_input_to_output_and_reports_both_reversed
         "child_direction":"input"
     })));
 }
+
+#[test]
+fn electrical_contract_reports_only_the_forbidden_qualified_member() {
+    let run = Run::new("intent-membership", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture = serde_json::from_str(include_str!("fixtures/intent/membership.json")).unwrap();
+    apply(&engine, 0, fixture);
+    let result = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    let contract = &result["contracts"][0];
+    assert_eq!(contract["membership"][0]["net"], "root/unit/pwr");
+    assert_eq!(
+        contract["membership"][0]["allowed_members"],
+        json!(["root/unit/J1.POS"])
+    );
+    assert_eq!(
+        contract["findings"],
+        json!([{
+            "kind":"forbidden_member","port_path":"root/unit/out","object_path":"root/unit/J2.POS"
+        }])
+    );
+}

@@ -2322,6 +2322,12 @@ fn build_full_tools() -> Value {
                 "port":name,"role":{"enum":["source","destination","bidirectional"]}
             }),&["port"])}
         }), &["id","ports"]),
+        edit("set_electrical_contract_membership",json!({
+            "id":name,"port":name,"membership":object(json!({
+                "allow":{"type":"array","items":text,"uniqueItems":true},
+                "forbid":{"type":"array","items":text,"uniqueItems":true}
+            }),&[])
+        }), &["id","port","membership"]),
         edit("define_electrical_contract",json!({"id":name,"template":name}), &["id","template"]),
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({

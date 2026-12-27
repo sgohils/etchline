@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub(super) struct Contract {
     template: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    membership: BTreeMap<String, Membership>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     required_ports: BTreeMap<String, Option<InterfaceRole>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     instance_ports: BTreeMap<String, BTreeMap<String, Option<InterfaceRole>>>,
@@ -39,6 +41,7 @@ impl DefineElectricalContract {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(Contract {
                     instance_ports: BTreeMap::new(),
+                    membership: BTreeMap::new(),
                     required_ports: BTreeMap::new(),
                     template: self.template,
                 });
@@ -95,6 +98,115 @@ impl SetElectricalContractPorts {
         contract.required_ports = required_ports;
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Membership {
+    #[serde(default)]
+    allow: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    forbid: std::collections::BTreeSet<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractMembership {
+    id: String,
+    port: String,
+    membership: Membership,
+}
+
+impl SetElectricalContractMembership {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let schematic = &board.schematic;
+        let contract = schematic
+            .electrical_contracts
+            .get(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        validate_membership(schematic, board, contract, &self.port, &self.membership)?;
+        board
+            .schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .expect("known contract")
+            .membership
+            .insert(self.port, self.membership);
+        Ok(())
+    }
+}
+
+fn validate_membership(
+    schematic: &Schematic,
+    board: &Board,
+    contract: &Contract,
+    port: &str,
+    membership: &Membership,
+) -> Result<()> {
+    if !contract.required_ports.contains_key(port) {
+        return Err(format!("membership requires a declared contract port {port}").into());
+    }
+    if let Some(pin) = membership.allow.intersection(&membership.forbid).next() {
+        return Err(format!("contract member {pin} is both allowed and forbidden").into());
+    }
+    let template = &schematic.templates[&contract.template];
+    for pin in membership.allow.iter().chain(&membership.forbid) {
+        template.pin_pad(board, pin)?;
+    }
+    Ok(())
+}
+
+struct MembershipEvidence {
+    reports: Vec<Value>,
+    findings: Vec<Value>,
+}
+
+fn membership_evidence(
+    schematic: &Schematic,
+    contract: &Contract,
+    instances: &[String],
+    canonical_nets: &BTreeMap<String, String>,
+    pins: &[super::ExpandedTemplatePin],
+) -> MembershipEvidence {
+    let template = &schematic.templates[&contract.template];
+    let mut evidence = MembershipEvidence {
+        reports: Vec::new(),
+        findings: Vec::new(),
+    };
+    for instance in instances {
+        for (port, rule) in &contract.membership {
+            let net = format!("{instance}/{}", template.ports[port].net);
+            let identity = canonical_nets.get(&net).unwrap_or(&net);
+            let actual: std::collections::BTreeSet<_> = pins
+                .iter()
+                .filter(|pin| &pin.net == identity && &pin.path == instance)
+                .map(|pin| pin.pin.as_str())
+                .collect();
+            let port_path = format!("{instance}/{port}");
+            let mut allowed = Vec::new();
+            for pin in &rule.allow {
+                let object_path = format!("{instance}/{pin}");
+                if actual.contains(pin.as_str()) {
+                    allowed.push(object_path);
+                } else {
+                    evidence.findings.push(json!({
+                        "kind":"missing_allowed_member","port_path":port_path,"object_path":object_path
+                    }));
+                }
+            }
+            for pin in &rule.forbid {
+                if actual.contains(pin.as_str()) {
+                    evidence.findings.push(json!({
+                        "kind":"forbidden_member","port_path":port_path,"object_path":format!("{instance}/{pin}")
+                    }));
+                }
+            }
+            evidence
+                .reports
+                .push(json!({"port_path":port_path,"net":identity,"allowed_members":allowed}));
+        }
+    }
+    evidence
 }
 
 type Instances<'a> = BTreeMap<String, &'a str>;
@@ -278,7 +390,20 @@ impl Schematic {
         Ok(())
     }
 
-    pub(crate) fn electrical_contracts_report(&self, revision: u64) -> Result<Value> {
+    pub(super) fn validate_electrical_memberships(&self, board: &Board) -> Result<()> {
+        for contract in self.electrical_contracts.values() {
+            for (port, membership) in &contract.membership {
+                validate_membership(self, board, contract, port, membership)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn electrical_contracts_report(
+        &self,
+        board: &Board,
+        revision: u64,
+    ) -> Result<Value> {
         let instances: Instances<'_> = self
             .expand_template_instances()?
             .into_iter()
@@ -292,6 +417,15 @@ impl Schematic {
             self.resolved_template_nets()?
         } else {
             BTreeMap::new()
+        };
+        let pins = if self
+            .electrical_contracts
+            .values()
+            .any(|contract| !contract.membership.is_empty())
+        {
+            self.expanded_template_pins(board)?
+        } else {
+            Vec::new()
         };
         let edges = interface_edges(self, &instances);
         let contracts = self
@@ -352,6 +486,11 @@ impl Schematic {
                     let inherited = inherit_contract_ports(self,contract,instance_paths,&edges);
                     if !inherited.is_empty() {
                         result["inherited_ports"] = json!(inherited);
+                    }
+                    let membership = membership_evidence(self,contract,instance_paths,&canonical_nets,&pins);
+                    if !membership.reports.is_empty() {
+                        result["membership"] = json!(membership.reports);
+                        findings.extend(membership.findings);
                     }
                     result["findings"] = json!(findings);
                 }

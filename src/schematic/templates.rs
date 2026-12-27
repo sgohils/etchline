@@ -2161,7 +2161,7 @@ impl SetSheetTemplatePins {
 }
 
 impl SheetTemplate {
-    fn pin_pad(&self, board: &Board, pin: &str) -> Result<(String, String)> {
+    pub(super) fn pin_pad(&self, board: &Board, pin: &str) -> Result<(String, String)> {
         let (local_ref, number) = pin
             .split_once('.')
             .ok_or("template pin requires REFERENCE.PIN")?;
