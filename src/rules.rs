@@ -332,7 +332,14 @@ fn regional_clearance_violations(board: &Board) -> Vec<Value> {
                     .map(|piece| piece.gap(&other.copper))
                     .reduce(f64::min);
                 if let Some(gap) = gap.filter(|gap| gap + 1e-7 < f64::from(required)) {
+                    let rule = regional
+                        .selected_region
+                        .as_ref()
+                        .map(|id| &board.rule_regions[id]);
                     violations.push(json!({"track":track_id,"other":other.id,
+                        "provenance":{"units":"um","layer":layer,"class":class,"net":track.net,
+                            "selection":regional.source,"precedence":rule.map(|region| region.precedence),
+                            "region":regional.selected_region,"net_selector":rule.and_then(|region| region.net.as_deref())},
                         "rule_id":regional.selected_region,"source_region":regional.selected_region,
                         "overridden_rules":if board.net_clearance_overrides.contains_key(&track.net) {
                             vec!["net.override_clearance"]

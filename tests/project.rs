@@ -14586,3 +14586,52 @@ fn drc_region_clearance_flags_only_the_stricter_positive_length_fragment() {
     assert_eq!(issue["effective_clearance_um"], fixture["strict_um"]);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_rules_inspection_identifies_the_decision_and_source_for_a_regional_fragment() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("review-regional-fragment.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let response = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,"rule_trace":fixture["track"]}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let verdict = &report["regional_clearance_violations"][0];
+    let provenance = &verdict["provenance"];
+    assert_eq!(
+        *provenance,
+        json!({"units":"um","layer":"top","class":"default","net":"victim",
+        "selection":"net_override","precedence":20,"region":"strict-overlap","net_selector":"victim"})
+    );
+    let region = provenance["region"].as_str().unwrap();
+    assert_eq!(
+        report["rule_regions"][region]["clearance_um"],
+        verdict["effective_clearance_um"]
+    );
+    let spans = report["regional_trace_segments"].as_array().unwrap();
+    assert_eq!(spans.len(), 3);
+    assert_eq!(spans[0]["region"], "base-overlap");
+    assert_eq!(spans[1]["region"], region);
+    assert_eq!(spans[2]["region"], "base-overlap");
+    assert_eq!(
+        json!([spans[1]["from_um"], spans[1]["to_um"]]),
+        verdict["fragment_um"]
+    );
+    assert_eq!(spans[1]["clearance_um"], fixture["strict_um"]);
+    assert_eq!(spans[0]["clearance_um"], fixture["base_um"]);
+    assert_eq!(spans[2]["clearance_um"], fixture["base_um"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
