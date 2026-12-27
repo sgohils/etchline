@@ -1,0 +1,6 @@
+{
+  "source":"component_spacing.json",
+  "separated":[8,5],
+  "intersecting":[6.5,5],
+  "expected":{"first":"A","second":"B","side":"top","area_um2":1000000.0}
+}

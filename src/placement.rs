@@ -535,9 +535,19 @@ pub(crate) fn validate_keepout_placement(board: &Board, id: &str) -> Result<()> 
 }
 
 #[derive(Serialize)]
+struct CourtyardOverlap<'a> {
+    first: &'a str,
+    second: &'a str,
+    side: Side,
+    area_um2: f64,
+}
+
+#[derive(Serialize)]
 pub(crate) struct Courtyards<'a> {
     pub bounds: BTreeMap<&'a str, Rect>,
     pub outlines: BTreeMap<&'a str, BTreeMap<Side, Vec<Vec<Point>>>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    overlaps: Vec<CourtyardOverlap<'a>>,
     pub missing: Vec<&'a str>,
     pub issues: Vec<Issue>,
 }
@@ -566,6 +576,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
     let mut result = Courtyards {
         bounds: BTreeMap::new(),
         outlines: BTreeMap::new(),
+        overlaps: Vec::new(),
         missing: Vec::new(),
         issues: Vec::new(),
     };
@@ -631,19 +642,32 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 }
             }
             for (&other, previous) in &result.outlines {
-                if let Some(previous) = previous.get(&face)
-                    && contours.iter().any(|a| {
-                        previous.iter().any(|b| {
-                            overlaps(bounds(a), bounds(b))
-                                && !boolean([a], [b], OverlayRule::Intersect).is_empty()
-                        })
-                    })
+                let Some(previous) = previous.get(&face) else {
+                    continue;
+                };
+                if !contours
+                    .iter()
+                    .any(|a| previous.iter().any(|b| overlaps(bounds(a), bounds(b))))
                 {
+                    continue;
+                }
+                let intersection = boolean(&contours, previous, OverlayRule::Intersect);
+                let twice_area: i64 = intersection
+                    .iter()
+                    .map(crate::pour::polygon::shape_area2)
+                    .sum();
+                if twice_area > 0 {
                     result.issues.push(issue(
                         "courtyard_overlap",
                         vec![other.into(), id.clone()],
                         face,
                     ));
+                    result.overlaps.push(CourtyardOverlap {
+                        first: other,
+                        second: id,
+                        side: face,
+                        area_um2: twice_area as f64 / 2.0,
+                    });
                 }
             }
             let layer = match face {

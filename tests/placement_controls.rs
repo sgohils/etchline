@@ -2731,3 +2731,34 @@ fn measured_edge_clearance_reports_the_actual_courtyard_gap() {
     }
     session.close();
 }
+
+#[test]
+fn measured_courtyard_preview_reports_the_intersection_area_and_footprints() {
+    let demo = Demo::new("measured-courtyard", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/courtyard.json")).unwrap();
+    assert_eq!(fixture["source"], "component_spacing.json");
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let preview = |session: &mut mcp::Session, position| {
+        report::read(session.tool("inspect", json!({
+        "view":"placement","revision":1,"movement":{"id":"B","at":position,"rotation":0,"side":"top"}
+    })).0)
+    };
+    assert!(
+        preview(&mut session, &fixture["separated"])["courtyards"]
+            .get("overlaps")
+            .is_none()
+    );
+    let intersection = preview(&mut session, &fixture["intersecting"]);
+    assert_eq!(
+        intersection["courtyards"]["overlaps"],
+        json!([fixture["expected"]])
+    );
+    session.close();
+}
