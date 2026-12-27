@@ -19342,3 +19342,66 @@ fn pour_cutout_move_undo_restores_both_original_region_ids_and_contact_groups() 
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_cutout_connectivity_evidence_replays_both_native_revisions_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("cutout-delta-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["moved"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":2,"against":1,"pour_evidence":true}),
+        )
+        .unwrap();
+    let copy = offline.join("portable-cutout-delta.zip");
+    std::fs::copy(result["pour_evidence"].as_str().unwrap(), &copy).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copy).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let report: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 2);
+    assert_eq!(manifest["baseline_source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["against"], manifest["replay_baseline"]);
+    let evidence = &report["pour_connectivity_delta"];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(evidence["baseline_revision"], 1);
+    assert_eq!(evidence["pours"]["ground"]["before_count"], 2);
+    assert_eq!(evidence["pours"]["ground"]["after_count"], 1);
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let replayed: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let rebuilt = &replayed["pour_connectivity_delta"];
+    assert_eq!(rebuilt["baseline_revision"], manifest["replay_baseline"]);
+    assert_eq!(replayed["revision"], manifest["replay_revision"]);
+    assert_eq!(rebuilt["pours"], evidence["pours"]);
+    assert_eq!(rebuilt["cutout_changes"], evidence["cutout_changes"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
