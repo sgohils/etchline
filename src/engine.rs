@@ -139,6 +139,7 @@ struct Selected {
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
     group_transform: Option<placement::MeasuredGroupTransform>,
+    measured_layout: Option<placement::layout_actions::MeasuredLayoutAction>,
     placement_limits: Option<placement::layout_limits::PlacementLimits>,
     movement: Option<Move>,
     against: Option<u64>,
@@ -242,6 +243,8 @@ enum InspectView {
     Ratsnest,
     #[serde(rename = "placement_trials")]
     PlacementTrials,
+    #[serde(rename = "measured_layout")]
+    MeasuredLayout,
     #[serde(rename = "group_transform")]
     GroupTransform,
     Placement,
@@ -1165,6 +1168,7 @@ impl Engine {
                     track_point,
                     pair_tuning,
                     group_transform,
+                    measured_layout,
                     placement_limits,
                     movement,
                     against,
@@ -1288,6 +1292,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::GroupTransform)))
                     || (placement_limits.is_some()
                         && (movement.is_none() || !matches!(view, Some(InspectView::Placement))))
+                    || (measured_layout.is_some()
+                        && !matches!(view, Some(InspectView::MeasuredLayout)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
@@ -1517,6 +1523,11 @@ impl Engine {
                             let options = placement_trials
                                 .ok_or("placement_trials requires group search options")?;
                             return placement::trials::preview(board, revision, &options);
+                        }
+                        Some(InspectView::MeasuredLayout) => {
+                            let action =
+                                measured_layout.ok_or("measured_layout input is required")?;
+                            return action.preview(board, revision);
                         }
                         Some(InspectView::GroupTransform) => {
                             let transform = group_transform

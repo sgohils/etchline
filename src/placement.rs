@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod constraints;
 pub(crate) mod groups;
+pub(crate) mod layout_actions;
 pub(crate) mod layout_limits;
 pub use groups::{
     GroupTrackTransform, MirrorConsent, PlacementBoundsPreview, PlacementClientTransformPreview,

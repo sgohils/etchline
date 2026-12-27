@@ -1,0 +1,9 @@
+{
+  "initial_change":[
+    {"op":"move_component","id":"B","at":[12,7],"rotation":0,"side":"top"},
+    {"op":"place","id":"control","part":"R-0805","library_revision":1,"at":[20,10],"rotation":0,"side":"top"}
+  ],
+  "action":{"kind":"align_pads","anchor":"A.1","target":"B.2","axis":"y","tolerance":{"value":0.01,"unit":"mm"}},
+  "target_before_um":[12950,7000],
+  "target_after_um":[12950,5000]
+}

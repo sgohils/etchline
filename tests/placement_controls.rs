@@ -2792,3 +2792,45 @@ fn measured_rotation_applies_about_the_selected_board_coordinate() {
         assert_eq!(json!(pad.a), fixture["pads_um"][pin]);
     }
 }
+
+#[test]
+fn measured_pad_alignment_previews_one_axis_without_moving_unselected_footprints() {
+    let demo = Demo::new("measured-pad-alignment", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/pad_alignment.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, fixture["initial_change"].clone())["revision"],
+        2
+    );
+    let before = demo.bytes();
+    let response = session
+        .tool(
+            "inspect",
+            json!({"view":"measured_layout","revision":2,
+        "measured_layout":fixture["action"]}),
+        )
+        .0;
+    assert_eq!(response["revision"], 2);
+    assert_eq!(response["anchor_um"], json!([3050, 5000]));
+    assert_eq!(response["target_before_um"], fixture["target_before_um"]);
+    assert_eq!(response["target_after_um"], fixture["target_after_um"]);
+    assert_eq!(response["residual_um"], 0);
+    assert_eq!(response["passed"], true);
+    assert_eq!(
+        response["moves"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        vec!["B"]
+    );
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}
