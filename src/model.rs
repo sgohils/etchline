@@ -2372,6 +2372,7 @@ pub enum Edit {
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
     SetElectricalContractInstancePorts(crate::schematic::SetElectricalContractInstancePorts),
     SetElectricalContractPorts(crate::schematic::SetElectricalContractPorts),
+    SetElectricalContractPowerBoundaries(crate::schematic::SetElectricalContractPowerBoundaries),
     SetElectricalContractMembership(crate::schematic::SetElectricalContractMembership),
     SetElectricalContractSourceCardinality(
         crate::schematic::SetElectricalContractSourceCardinality,
@@ -3140,6 +3141,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSparseBusMembers(members) => members.put(board)?,
         Edit::SetElectricalContractInstancePorts(ports) => ports.put(board)?,
         Edit::SetElectricalContractPorts(ports) => ports.put(board)?,
+        Edit::SetElectricalContractPowerBoundaries(boundaries) => boundaries.put(board)?,
         Edit::SetElectricalContractMembership(membership) => membership.put(board)?,
         Edit::SetElectricalContractSourceCardinality(cardinality) => cardinality.put(board)?,
         Edit::SetElectricalContractAliases(aliases) => aliases.put(board)?,

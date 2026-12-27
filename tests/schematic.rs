@@ -4960,6 +4960,49 @@ fn multi_unit_gate_swaps_require_matching_pin_functions() {
 }
 
 #[test]
+fn electrical_contract_power_domains_report_exact_hierarchical_crossing_and_boundary() {
+    let run = Run::new("electrical-contract-power-domains", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/power_domains.json")).unwrap();
+    apply(&engine, 0, fixture);
+    let inspect = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let first = inspect(1);
+    assert_eq!(
+        first["contracts"][0]["interface_bindings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        first["contracts"][0]["findings"],
+        json!([{"kind":"power_domain_discontinuity",
+        "parent_port_path":"root/rack/rail","child_port_path":"root/rack/load/vin",
+        "from_domain":"core","to_domain":"io"}])
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"set_electrical_contract_power_boundaries","id":"power-interface",
+        "boundaries":[{"instance":"root/rack/load","port":"vin","from_domain":"core","to_domain":"io"}]}]),
+    );
+    let second = inspect(2);
+    assert_eq!(
+        second["contracts"][0]["power_domain_crossings"][0]["declared_boundary"],
+        true
+    );
+    assert_eq!(second["contracts"][0]["findings"], json!([]));
+    assert_eq!(inspect(1), first);
+}
+
+#[test]
 fn electrical_contract_identity_survives_reopen_and_instance_path_change() {
     let run = Run::new("electrical-contract-identity", false);
     let path = run.root.join("board.etch");

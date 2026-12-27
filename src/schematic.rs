@@ -11,6 +11,7 @@ pub use intent::SetElectricalContractOptionalPorts;
 pub use intent::SetElectricalContractSourceCardinality;
 pub use intent::{
     DefineElectricalContract, SetElectricalContractInstancePorts, SetElectricalContractPorts,
+    SetElectricalContractPowerBoundaries,
 };
 mod navigation;
 pub(crate) use navigation::{cross_probe_pins, net_members};

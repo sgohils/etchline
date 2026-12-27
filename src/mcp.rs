@@ -2317,6 +2317,11 @@ fn build_full_tools() -> Value {
                 "port":name,"role":{"enum":["source","destination","bidirectional"]}
             }),&["port"])}
         }), &["id","instance","ports"]),
+        edit("set_electrical_contract_power_boundaries",json!({
+            "id":name,"boundaries":{"type":"array","items":object(json!({
+                "instance":text,"port":name,"from_domain":name,"to_domain":name
+            }), &["instance","port","from_domain","to_domain"])}
+        }), &["id","boundaries"]),
         edit("set_electrical_contract_ports", json!({
             "id":name,"ports":{"type":"array","items":object(json!({
                 "port":name,"role":{"enum":["source","destination","bidirectional"]}
@@ -2341,7 +2346,7 @@ fn build_full_tools() -> Value {
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({
                 "name":name,"net":name,"direction":{"enum":["input","output","bidirectional"]},
-                "role":{"enum":["source","destination","bidirectional"]},"supply":boolean
+                "role":{"enum":["source","destination","bidirectional"]},"supply":boolean,"voltage_domain":name
             }), &["name","net","direction"])}
         }), &["id","name"]),
         edit("pin_block_version",json!({

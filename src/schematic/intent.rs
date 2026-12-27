@@ -20,6 +20,15 @@ pub(super) struct Contract {
     required_ports: BTreeMap<String, Option<InterfaceRole>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     instance_ports: BTreeMap<String, BTreeMap<String, Option<InterfaceRole>>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    power_boundaries: BTreeMap<String, PowerBoundary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PowerBoundary {
+    from_domain: String,
+    to_domain: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +56,7 @@ impl DefineElectricalContract {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(Contract {
                     instance_ports: BTreeMap::new(),
+                    power_boundaries: BTreeMap::new(),
                     expected_sources: BTreeMap::new(),
                     aliases: std::collections::BTreeSet::new(),
                     membership: BTreeMap::new(),
@@ -105,6 +115,67 @@ impl SetElectricalContractPorts {
             }
         }
         contract.required_ports = required_ports;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractPowerBoundaries {
+    id: String,
+    boundaries: Vec<PowerBoundaryDeclaration>,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PowerBoundaryDeclaration {
+    instance: String,
+    port: String,
+    from_domain: String,
+    to_domain: String,
+}
+impl SetElectricalContractPowerBoundaries {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let schematic = &board.schematic;
+        let contract = schematic
+            .electrical_contracts
+            .get(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        let instances: Instances<'_> = schematic
+            .expand_template_instances()?
+            .into_iter()
+            .map(|(path, template)| (String::from(path), template))
+            .collect();
+        let mut boundaries = BTreeMap::new();
+        for entry in self.boundaries {
+            id(&entry.from_domain)?;
+            id(&entry.to_domain)?;
+            if entry.from_domain == entry.to_domain {
+                return Err("power boundary domains must differ".into());
+            }
+            if instances.get(&entry.instance).copied() != Some(contract.template.as_str())
+                || !contract.required_ports.contains_key(&entry.port)
+            {
+                return Err(format!(
+                    "unknown contract boundary port {}/{}",
+                    entry.instance, entry.port
+                )
+                .into());
+            }
+            let path = format!("{}/{}", entry.instance, entry.port);
+            let value = PowerBoundary {
+                from_domain: entry.from_domain,
+                to_domain: entry.to_domain,
+            };
+            if boundaries.insert(path.clone(), value).is_some() {
+                return Err(format!("duplicate power boundary {path}").into());
+            }
+        }
+        board
+            .schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .unwrap()
+            .power_boundaries = boundaries;
         Ok(())
     }
 }
@@ -755,6 +826,35 @@ impl Schematic {
                         result["optional_ports"] = json!(contract.optional_ports);
                     }
                     result["interface_bindings"] = json!(bindings);
+                    let mut power_crossings = Vec::new();
+                    for instance in instance_paths {
+                        let Some((parent, _)) = instance.rsplit_once('/') else { continue };
+                        let Some(mapping) = parent_template_binding(self, &instances, instance) else { continue };
+                        let child_template = &self.templates[instances[instance]];
+                        let parent_template = &self.templates[instances[parent]];
+                        for (port, parent_net) in mapping {
+                            if !contract.required_ports.contains_key(port) { continue; }
+                            let child_domain = child_template.ports[port].voltage_domain.as_deref();
+                            let Some(to_domain) = child_domain else { continue };
+                            for (parent_port, boundary) in &parent_template.ports {
+                                if boundary.net != *parent_net { continue; }
+                                let Some(from_domain) = boundary.voltage_domain.as_deref() else { continue };
+                                if from_domain == to_domain { continue; }
+                                let parent_port_path = format!("{parent}/{parent_port}");
+                                let child_port_path = format!("{instance}/{port}");
+                                let declared = contract.power_boundaries.get(&child_port_path)
+                                    .is_some_and(|boundary| boundary.from_domain == from_domain && boundary.to_domain == to_domain);
+                                power_crossings.push(json!({"parent_port_path":parent_port_path,
+                                    "child_port_path":child_port_path,"from_domain":from_domain,
+                                    "to_domain":to_domain,"declared_boundary":declared}));
+                                if !declared { findings.push(json!({"kind":"power_domain_discontinuity",
+                                    "parent_port_path":parent_port_path,"child_port_path":child_port_path,
+                                    "from_domain":from_domain,"to_domain":to_domain})); }
+                            }
+                        }
+                    }
+                    if !power_crossings.is_empty() { result["power_domain_crossings"] = json!(power_crossings); }
+                    if !contract.power_boundaries.is_empty() { result["power_boundaries"] = json!(contract.power_boundaries); }
                     let inherited = inherit_contract_ports(self,contract,instance_paths,&edges);
                     if !inherited.is_empty() {
                         result["inherited_ports"] = json!(inherited);

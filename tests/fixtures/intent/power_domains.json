@@ -1,0 +1,14 @@
+[
+  {"op":"define_sheet_template","id":"wrapper","name":"Wrapper","ports":[
+    {"name":"rail","net":"rail","direction":"input","voltage_domain":"core"}
+  ]},
+  {"op":"define_sheet_template","id":"load","name":"Load","ports":[
+    {"name":"vin","net":"vin","direction":"input","voltage_domain":"io"},
+    {"name":"logic","net":"logic","direction":"input","voltage_domain":"core"}
+  ]},
+  {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"load","template":"load"}]},
+  {"op":"set_sheet_template_bindings","id":"wrapper","bindings":[{"child":"load","port":"vin","parent_net":"rail"},{"child":"load","port":"logic","parent_net":"rail"}]},
+  {"op":"define_electrical_contract","id":"power-interface","template":"load"},
+  {"op":"set_electrical_contract_ports","id":"power-interface","ports":[{"port":"vin","role":"destination"},{"port":"logic","role":"destination"}]},
+  {"op":"instantiate_sheet_template","path":"root/rack","template":"wrapper"}
+]

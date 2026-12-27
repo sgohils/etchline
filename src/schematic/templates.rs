@@ -151,6 +151,9 @@ impl SheetTemplate {
         for (name, port) in &self.ports {
             id(name)?;
             id(&port.net)?;
+            if let Some(domain) = &port.voltage_domain {
+                id(domain)?;
+            }
         }
         if self
             .supply_ports
@@ -186,6 +189,8 @@ struct TemplatePort {
     supply: bool,
     #[serde(default)]
     role: Option<InterfaceRole>,
+    #[serde(default)]
+    voltage_domain: Option<String>,
 }
 
 impl DefineSheetTemplate {
@@ -222,7 +227,7 @@ impl DefineSheetTemplate {
                         net: port.net,
                         direction: port.direction,
                         role: port.role,
-                        voltage_domain: None,
+                        voltage_domain: port.voltage_domain,
                     },
                 )
                 .is_some()
