@@ -1,0 +1,15 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[18,14]},
+    {"op":"footprint","id":"witness-land","revision":1,"description":"Synthetic round thermal land","source":"Pour fixture",
+      "pads":{"1":{"at":[0,0],"diameter":1.2}}},
+    {"op":"place","id":"TP1","part":"witness-land","library_revision":1,"at":[8,7],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["TP1.1"]},
+    {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[16,12],
+     "connection":"thermal","thermal_gap":0.30,"spoke_width":0.25,"thermal_spokes":"pad_relative"}],
+  "rotated":[{"op":"move_component","id":"TP1","at":[8,7],"rotation":90,"side":"top"}],
+  "expected":{"pour":"ground","net":"GND","pad":"TP1.1","center_um":[8000,7000],"diameter_um":1200,
+    "gap_um":300,"spoke_width_um":250,"contact_count":4,
+    "contact_um":[[8600,7000],[8000,7600],[7400,7000],[8000,6400]],
+    "relief_edge_um":[[8900,7000],[8000,7900],[7100,7000],[8000,6100]]}
+}

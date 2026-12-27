@@ -17931,3 +17931,32 @@ fn router_transcript_evidence_replays_seed_and_obstacles_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pour_thermal_contact_fixture_round_trips_the_pad_and_authored_spoke_dimensions() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-contact-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let pad = board.pad(expected["pad"].as_str().unwrap()).unwrap();
+    assert_eq!(json!(pad.a), expected["center_um"]);
+    assert_eq!(pad.a, pad.b);
+    assert_eq!(json!(pad.diameter), expected["diameter_um"]);
+    let pour = &board.pours[expected["pour"].as_str().unwrap()];
+    assert_eq!(json!(pour.net), expected["net"]);
+    assert_eq!(json!(pour.thermal_gap), expected["gap_um"]);
+    assert_eq!(json!(pour.spoke_width), expected["spoke_width_um"]);
+    assert_eq!(json!(pour.thermal_spokes), "pad_relative");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
