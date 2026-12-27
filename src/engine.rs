@@ -3836,6 +3836,9 @@ impl Engine {
                         json!({"expanded_states":stats["expanded_states"]})
                     };
                 }
+                if let Some(accounting) = &retry.rip_up {
+                    result["rip_up"] = json!(accounting);
+                }
                 if retry.attempted > 0 || !unresolved.is_empty() {
                     result["retry"] = json!(retry);
                 }

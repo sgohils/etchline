@@ -1,6 +1,4 @@
-use super::{
-    Budget, RETRY_LIMIT, RETRY_NETS, RETRY_NODES, RETRY_TRIAL_NODES, SEARCH_LIMIT, SEARCH_PAIRS,
-};
+use super::{Budget, RETRY_LIMIT, RETRY_NETS, RETRY_TRIAL_NODES, SEARCH_LIMIT, SEARCH_PAIRS};
 use crate::geometry::items;
 use crate::model::{Board, Point, Rect, Result};
 use serde::Serialize;
@@ -15,6 +13,7 @@ pub(crate) struct Options {
     pub corridor_probes: usize,
     pub checkpoint: bool,
     pub cleanup_window: Option<Rect>,
+    pub rip_up_attempts: Option<usize>,
     pub retry: bool,
     pub manual: bool,
     pub trace_bytes: Option<usize>,
@@ -28,6 +27,7 @@ impl Default for Options {
             corridor_probes: SEARCH_LIMIT,
             checkpoint: false,
             cleanup_window: None,
+            rip_up_attempts: None,
             retry: true,
             manual: false,
             trace_bytes: None,
@@ -43,6 +43,16 @@ impl Options {
         let mut words = command.split_whitespace();
         while let Some(word) = words.next() {
             match word {
+                "--rip-up-attempts" => {
+                    let attempts = words
+                        .next()
+                        .ok_or("expected --rip-up-attempts N")?
+                        .parse()?;
+                    if attempts > RETRY_LIMIT {
+                        return Err(format!("rip-up attempts must be at most {RETRY_LIMIT}").into());
+                    }
+                    options.rip_up_attempts = Some(attempts);
+                }
                 "--no-retry" => options.retry = false,
                 "--search-stats" => options.search_stats = true,
                 "--checkpoint" => options.checkpoint = true,
@@ -97,17 +107,37 @@ impl Options {
         Ok((selector.join(" "), options))
     }
 
+    fn effective_retry_attempts(self) -> usize {
+        if self.retry {
+            self.rip_up_attempts.unwrap_or(RETRY_LIMIT)
+        } else {
+            0
+        }
+    }
+
     pub(crate) fn limits(self) -> serde_json::Value {
+        let attempts = self.effective_retry_attempts();
         serde_json::json!({"nodes_per_search":self.nodes,
             "searched_pairs_per_connection":SEARCH_PAIRS,
-            "retry_trials":if self.retry { RETRY_LIMIT } else { 0 },
-            "retry_nodes_per_trial":if self.retry { RETRY_TRIAL_NODES } else { 0 },
-            "retry_total_nodes":if self.retry { RETRY_NODES } else { 0 }})
+            "retry_trials":attempts,
+            "retry_nodes_per_trial":if attempts>0 { RETRY_TRIAL_NODES } else { 0 },
+            "retry_total_nodes":attempts*RETRY_TRIAL_NODES})
     }
+}
+
+#[derive(Serialize)]
+pub(crate) struct RipUpAccounting {
+    budget: usize,
+    considered: usize,
+    accepted: usize,
+    rejected: usize,
+    exhausted: bool,
 }
 
 #[derive(Default, Serialize)]
 pub(crate) struct RetryStats {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) rip_up: Option<RipUpAccounting>,
     pub attempted: usize,
     accepted: usize,
     exhausted: bool,
@@ -192,6 +222,8 @@ impl RetryStats {
 #[derive(Serialize)]
 pub(crate) struct Trial {
     net: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    removed_objects: Vec<String>,
     ripped_up: Vec<String>,
     nodes_visited: usize,
     remaining_before: usize,
@@ -329,6 +361,8 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             });
         }
     }
+    let attempt_limit = options.effective_retry_attempts();
+    let mut attempt_budget_exhausted = false;
     let mut failures = unresolved(board, &nets, &reasons);
     let mut stats = RetryStats {
         initial_expansions: budget.per_net.into_inner(),
@@ -354,10 +388,14 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             .collect();
         targets.sort_unstable();
         let mut stable_issues = physical_issues(board);
-        for (_, net) in targets.iter().take(RETRY_LIMIT) {
+        for (_, net) in &targets {
             let Some(failure) = failures.iter().find(|failure| failure.net == *net) else {
                 continue;
             };
+            if stats.attempted == attempt_limit {
+                attempt_budget_exhausted = true;
+                break;
+            }
             let neighbors = retry_neighbors(board, failure, options.manual);
             let copper_before = board.tracks.len() + board.vias.len();
             let vias_before = board.vias.len();
@@ -365,6 +403,23 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             for affected in &neighbors {
                 crate::copper_lock::clear_for_route(&mut trial, affected.clone(), options.manual)?;
             }
+            let removed_objects = if options.rip_up_attempts.is_some() {
+                board
+                    .tracks
+                    .keys()
+                    .filter(|id| !trial.tracks.contains_key(*id))
+                    .map(|id| format!("track/{id}"))
+                    .chain(
+                        board
+                            .vias
+                            .keys()
+                            .filter(|id| !trial.vias.contains_key(*id))
+                            .map(|id| format!("via/{id}")),
+                    )
+                    .collect()
+            } else {
+                Vec::new()
+            };
             stats.attempted += 1;
             let retry_budget = Budget::new(options.nodes, RETRY_TRIAL_NODES, dense)
                 .with_trace(stats.trace.clone())
@@ -394,6 +449,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             }
             let mut record = Trial {
                 net: net.clone(),
+                removed_objects,
                 ripped_up: neighbors.clone(),
                 nodes_visited: visited,
                 remaining_before: stable.0,
@@ -450,6 +506,15 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
                 failures = unresolved(board, &nets, &reasons);
             }
         }
+    }
+    if options.rip_up_attempts.is_some() {
+        stats.rip_up = Some(RipUpAccounting {
+            budget: attempt_limit,
+            considered: stats.attempted,
+            accepted: stats.accepted,
+            rejected: stats.attempted - stats.accepted,
+            exhausted: attempt_budget_exhausted,
+        });
     }
     stats
         .frontiers

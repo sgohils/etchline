@@ -87,6 +87,10 @@ impl Engine {
             }
         });
         if let Some((unresolved, retry, budget)) = outcome.unresolved {
+            if let Some(accounting) = &retry.rip_up {
+                report["rip_up"] = json!(accounting);
+                report["rip_up_trials"] = json!(retry.trials);
+            }
             report["unresolved"] = json!(unresolved);
             if retry.show_search_stats {
                 report["search_stats"] = retry.search_stats();

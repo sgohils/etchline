@@ -16771,3 +16771,50 @@ fn router_rip_up_budget_fixture_retains_the_original_track_and_four_failures() {
     assert_eq!(project.head(), 1);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_rip_up_budget_counts_three_rejected_trials_without_changing_copper() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rip-up-budget-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let route = format!(
+        "{} --rip-up-attempts {}",
+        fixture["route"].as_str().unwrap(),
+        fixture["expected"]["budget"]
+    );
+    let preview = engine
+        .call("apply", json!({"revision":1,"route":route,"dry_run":true}))
+        .unwrap();
+    assert_eq!(
+        preview["rip_up"],
+        json!({"budget":3,"considered":3,"accepted":0,"rejected":3,"exhausted":true})
+    );
+    let trials = preview["rip_up_trials"].as_array().unwrap();
+    assert_eq!(trials.len(), 3);
+    assert!(
+        trials
+            .iter()
+            .all(|trial| trial["outcome"] == "disconnects_complete_net")
+    );
+    assert!(
+        trials
+            .iter()
+            .all(|trial| trial["removed_objects"] == json!(["track/borrowable"]))
+    );
+    assert_eq!(
+        preview["copper"]["tracks"],
+        json!({"added":[],"modified":[],"removed":[]})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
