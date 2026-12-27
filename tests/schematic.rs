@@ -6175,3 +6175,45 @@ fn electrical_board_exception_expires_after_the_approved_pad_net_changes() {
     })
     .unwrap();
 }
+
+#[test]
+fn electrical_contract_coverage_counts_each_resolved_port_once() {
+    let run = Run::new("contract-coverage", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    apply(
+        &engine,
+        0,
+        serde_json::from_str(include_str!("fixtures/intent/coverage.json")).unwrap(),
+    );
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    let coverage = &report["coverage"];
+    assert_eq!(
+        coverage["counts"],
+        json!({"required":4,"satisfied":1,"excepted":1,"unbound":1,"failed":1})
+    );
+    let by_port: BTreeMap<_, _> = coverage["ports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["port_path"].as_str().unwrap(),
+                row["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by_port,
+        BTreeMap::from([
+            ("root/finish/fail", "failed"),
+            ("root/finish/ready", "satisfied"),
+            ("root/unit/optional/data", "excepted"),
+            ("root/unit/required/data", "unbound")
+        ])
+    );
+    assert_eq!(coverage["ports"].as_array().unwrap().len(), by_port.len());
+}

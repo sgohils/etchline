@@ -1,0 +1,101 @@
+[
+  {
+    "op": "define_sheet_template",
+    "id": "wrapper",
+    "name": "Wrapper"
+  },
+  {
+    "op": "define_sheet_template",
+    "id": "cell",
+    "name": "Cell",
+    "ports": [
+      {
+        "name": "data",
+        "net": "local",
+        "direction": "input"
+      }
+    ]
+  },
+  {
+    "op": "set_sheet_template_children",
+    "id": "wrapper",
+    "children": [
+      {
+        "name": "optional",
+        "template": "cell"
+      },
+      {
+        "name": "required",
+        "template": "cell"
+      }
+    ]
+  },
+  {
+    "op": "define_electrical_contract",
+    "id": "data-interface",
+    "template": "cell"
+  },
+  {
+    "op": "set_electrical_contract_ports",
+    "id": "data-interface",
+    "ports": [
+      {
+        "port": "data",
+        "role": "destination"
+      }
+    ]
+  },
+  {
+    "op": "instantiate_sheet_template",
+    "path": "root/unit",
+    "template": "wrapper"
+  },
+  {
+    "op": "set_electrical_contract_optional_ports",
+    "id": "data-interface",
+    "instance": "root/unit/optional",
+    "ports": [
+      "data"
+    ]
+  },
+  {
+    "op": "define_sheet_template",
+    "id": "finish",
+    "name": "Finish",
+    "ports": [
+      {
+        "name": "ready",
+        "net": "ready",
+        "direction": "input"
+      },
+      {
+        "name": "fail",
+        "net": "fail",
+        "direction": "input"
+      }
+    ]
+  },
+  {
+    "op": "define_electrical_contract",
+    "id": "finish-contract",
+    "template": "finish"
+  },
+  {
+    "op": "set_electrical_contract_ports",
+    "id": "finish-contract",
+    "ports": [
+      {
+        "port": "ready",
+        "role": "destination"
+      },
+      {
+        "port": "fail"
+      }
+    ]
+  },
+  {
+    "op": "instantiate_sheet_template",
+    "path": "root/finish",
+    "template": "finish"
+  }
+]

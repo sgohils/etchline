@@ -946,6 +946,95 @@ fn board_membership_evidence(
     evidence
 }
 
+fn contract_coverage(contracts: &[Value], conflicts: &[Value]) -> Value {
+    let mut counts = BTreeMap::from([
+        ("required", 0),
+        ("satisfied", 0),
+        ("excepted", 0),
+        ("unbound", 0),
+        ("failed", 0),
+    ]);
+    let mut rows = Vec::new();
+    for contract in contracts {
+        let mut ports = std::collections::BTreeSet::new();
+        for requirement in contract["resolved_requirements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let instance = requirement["instance_path"]
+                .as_str()
+                .expect("resolved instance");
+            let port = requirement["port"].as_str().expect("resolved port");
+            if !ports.insert((instance, port)) {
+                continue;
+            }
+            let path = format!("{instance}/{port}");
+            let applies = |finding: &Value| {
+                [
+                    "port_path",
+                    "child_port_path",
+                    "parent_port_path",
+                    "first_port_path",
+                    "second_port_path",
+                    "mate_port_path",
+                ]
+                .iter()
+                .any(|field| finding[*field] == path)
+            };
+            let active = contract["findings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|finding| applies(finding));
+            let unbound = active.clone().any(|finding| {
+                matches!(
+                    finding["kind"].as_str(),
+                    Some("unmapped_boundary_port" | "unbound_physical_pin")
+                )
+            });
+            let role_conflict = conflicts.iter().any(|finding| {
+                applies(finding)
+                    && (finding["child"]["contract_id"] == contract["id"]
+                        || finding["ancestor"]["contract_id"] == contract["id"])
+            });
+            let failed = active.count() > 0 || role_conflict;
+            let optional = contract["optional_ports"][instance]
+                .as_array()
+                .is_some_and(|optional| optional.iter().any(|candidate| candidate == port))
+                && !contract["interface_bindings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(applies);
+            let excepted = optional
+                || contract["excepted"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|exception| applies(&exception["finding"]));
+            let status = if unbound {
+                "unbound"
+            } else if failed {
+                "failed"
+            } else if excepted {
+                "excepted"
+            } else {
+                "satisfied"
+            };
+            *counts.get_mut(status).expect("known coverage bucket") += 1;
+            *counts
+                .get_mut("required")
+                .expect("required coverage bucket") += 1;
+            rows.push(
+                json!({"contract_id":contract["id"],"port_path":path,"status":status,
+                "declaration":requirement["declaration"]}),
+            );
+        }
+    }
+    json!({"counts":counts,"ports":rows})
+}
+
 fn contract_recovery_hints(contracts: &[Value], conflicts: &[Value]) -> Vec<Value> {
     let mut hints = Vec::new();
     for contract in contracts {
@@ -1436,8 +1525,10 @@ impl Schematic {
             })
             .collect::<Result<Vec<_>>>()?;
         let conflicts = inherited_conflicts(&contracts);
+        let coverage = contract_coverage(&contracts, &conflicts);
         let recovery_hints = contract_recovery_hints(&contracts, &conflicts);
         let mut report = json!({"revision":revision,"contracts":contracts,"conflicts":conflicts});
+        report["coverage"] = coverage;
         if !recovery_hints.is_empty() {
             report["recovery_hints"] = json!(recovery_hints);
         }
