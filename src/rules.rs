@@ -290,57 +290,109 @@ pub(crate) fn validate_regional_clearances(
 }
 
 fn regional_clearance_violations(board: &Board) -> Vec<Value> {
+    if board
+        .rule_regions
+        .values()
+        .all(|region| region.clearance_um.is_none())
+    {
+        return Vec::new();
+    }
     let items = crate::geometry::items(board);
     let mut violations = Vec::new();
     for (track_id, track) in &board.tracks {
-        let layer = match &track.layer {
-            crate::model::TrackLayer::Outer {
-                side: crate::model::Side::Top,
-            } => "top",
-            crate::model::TrackLayer::Outer {
-                side: crate::model::Side::Bottom,
-            } => "bottom",
-            crate::model::TrackLayer::Inner { layer } => layer,
+        let key = format!("track/{track_id}");
+        let Some(subject) = items.iter().find(|item| item.id == key) else {
+            continue;
         };
-        let midpoint = [(track.a[0] + track.b[0]) / 2, (track.a[1] + track.b[1]) / 2];
+        let layer = track.layer.conductor_name();
         let class = board.class_name(&track.net);
-        let regional =
-            regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
-        let Some(required) = regional.clearance_um else {
-            continue;
-        };
-        let subjects: Vec<_> = items
-            .iter()
-            .filter(|item| item.id == format!("track/{track_id}"))
-            .collect();
-        if subjects.is_empty() {
-            continue;
-        }
-        for subject in &subjects {
+        for interval in trace_intervals(board, track).expect("validated trace geometry") {
+            let regional = regional_clearance(
+                board,
+                interval.midpoint,
+                Some(layer),
+                Some(class),
+                Some(&track.net),
+            );
+            let Some(required) = regional.clearance_um else {
+                continue;
+            };
+            let fragments = track_clearance_fragments(track, &interval, &subject.copper);
             for other in &items {
-                if other.id.starts_with(&format!("track/{track_id}"))
+                if other.id == key
                     || subject.net.is_some() && subject.net == other.net
                     || subject.net_identity.is_some() && subject.net_identity == other.net_identity
                     || !subject.copper.layers_overlap(&other.copper)
-                    || !subject.copper.near(&other.copper, f64::from(required))
                 {
                     continue;
                 }
-                if subject.copper.gap(&other.copper) + 1e-7 < f64::from(required) {
+                let gap = fragments
+                    .iter()
+                    .filter(|piece| piece.near(&other.copper, f64::from(required)))
+                    .map(|piece| piece.gap(&other.copper))
+                    .reduce(f64::min);
+                if let Some(gap) = gap.filter(|gap| gap + 1e-7 < f64::from(required)) {
                     violations.push(json!({"track":track_id,"other":other.id,
                         "rule_id":regional.selected_region,"source_region":regional.selected_region,
-                        "overridden_rules":if board.class_name(&track.net) == DEFAULT {
+                        "overridden_rules":if board.net_clearance_overrides.contains_key(&track.net) {
+                            vec!["net.override_clearance"]
+                        } else if class == DEFAULT {
                             vec!["board.default_clearance"]
                         } else { vec!["net_class.clearance"] },
-                        "at_um":midpoint,"effective_clearance_um":required,
-                        "actual_gap_um":subject.copper.gap(&other.copper).round() as i32}));
+                        "at_um":interval.midpoint,"fragment_um":[interval.from,interval.to],
+                        "effective_clearance_um":required,"actual_gap_um":gap.round() as i32}));
                 }
             }
         }
     }
-    violations.sort_by_key(|value| (value["track"].to_string(), value["other"].to_string()));
+    violations.sort_by_key(|value| {
+        (
+            value["track"].to_string(),
+            value["other"].to_string(),
+            value["fragment_um"].to_string(),
+        )
+    });
     violations.dedup();
     violations
+}
+
+fn track_clearance_fragments(
+    track: &crate::model::Track,
+    interval: &TraceInterval,
+    source: &crate::geometry::Copper,
+) -> Vec<crate::geometry::Copper> {
+    let mut fragment = source.clone();
+    fragment.a = interval.from;
+    fragment.b = interval.to;
+    if let Some(final_width) = track.taper_end_width_um {
+        let width_at = |fraction: f64| {
+            (f64::from(track.width) + fraction * f64::from(final_width - track.width)).round()
+                as i32
+        };
+        let mut taper = track.clone();
+        taper.a = interval.from;
+        taper.b = interval.to;
+        taper.width = width_at(interval.start);
+        taper.taper_end_width_um = Some(width_at(interval.end));
+        fragment.land = taper.taper_land().ok().flatten();
+        if fragment.land.is_none() {
+            fragment.radius = f64::from(taper.width.max(width_at(interval.end))) / 2.0;
+        }
+        return vec![fragment];
+    }
+    if track.arc.is_some() {
+        let chords = crate::profile::tessellate_arc(interval.from, interval.midpoint, interval.to)
+            .unwrap_or_else(|_| vec![interval.from, interval.to]);
+        return chords
+            .windows(2)
+            .map(|pair| crate::geometry::Copper {
+                a: pair[0],
+                b: pair[1],
+                ..fragment.clone()
+            })
+            .collect();
+    }
+    vec![fragment]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -566,11 +618,15 @@ pub fn regional_clearance(
     }
 }
 
-fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
-    let track = board
-        .tracks
-        .get(id)
-        .ok_or_else(|| format!("unknown track {id}"))?;
+struct TraceInterval {
+    start: f64,
+    end: f64,
+    from: crate::model::Point,
+    to: crate::model::Point,
+    midpoint: crate::model::Point,
+}
+
+fn trace_intervals(board: &Board, track: &crate::model::Track) -> Result<Vec<TraceInterval>> {
     let a = track.a;
     let b = track.b;
     let delta = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
@@ -629,24 +685,43 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
     }
     cuts.sort_by(f64::total_cmp);
     cuts.dedup_by(|left, right| (*left - *right).abs() < 1e-10);
-    let layer = track.layer.conductor_name();
-    let class = board.class_name(&track.net);
-    let segments: Vec<_> = cuts
+    let point = |t: f64| {
+        arc.as_ref().map_or_else(
+            || {
+                [
+                    (f64::from(a[0]) + delta[0] * t).round() as i32,
+                    (f64::from(a[1]) + delta[1] * t).round() as i32,
+                ]
+            },
+            |arc| arc.sample(t).map(|value| value.round() as i32),
+        )
+    };
+    Ok(cuts
         .windows(2)
         .filter(|pair| pair[1] - pair[0] > 1e-10)
-        .map(|pair| {
-            let point = |t: f64| {
-                arc.as_ref().map_or_else(
-                    || {
-                        [
-                            (f64::from(a[0]) + delta[0] * t).round() as i32,
-                            (f64::from(a[1]) + delta[1] * t).round() as i32,
-                        ]
-                    },
-                    |arc| arc.sample(t).map(|value| value.round() as i32),
-                )
-            };
-            let midpoint = point((pair[0] + pair[1]) / 2.0);
+        .filter_map(|pair| {
+            let (start, end) = (pair[0], pair[1]);
+            let (from, to) = (point(start), point(end));
+            (from != to).then(|| TraceInterval {
+                start,
+                end,
+                from,
+                to,
+                midpoint: point((start + end) / 2.0),
+            })
+        })
+        .collect())
+}
+
+fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
+    let track = board
+        .tracks
+        .get(id)
+        .ok_or_else(|| format!("unknown track {id}"))?;
+    let layer = track.layer.conductor_name();
+    let class = board.class_name(&track.net);
+    let segments: Vec<_> = trace_intervals(board,track)?.into_iter().map(|interval| {
+            let midpoint = interval.midpoint;
             let rule =
                 regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
             let minimum_trace_width_um = rule
@@ -678,7 +753,7 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
             let escape_id = board.trace_profile_escapes.iter()
                 .find(|(_, escape)| escape.track_id == *id)
                 .map(|(escape_id, _)| escape_id.as_str());
-            json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),
+            json!({"track_id":id,"from_um":interval.from,"to_um":interval.to,
                 "actual_trace_width_um":track.width,
                 "region":rule.selected_region,"clearance_um":rule.clearance_um,
                 "minimum_trace_width_um":minimum_trace_width_um,"source":rule.source,

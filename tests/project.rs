@@ -14561,3 +14561,28 @@ fn drc_region_overlap_fixture_retains_both_regions_and_authored_track_geometry()
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_region_clearance_flags_only_the_stricter_positive_length_fragment() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("clearance-fragment.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = drc_rule_report(&engine, 1);
+    let findings = report["regional_clearance_violations"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    let issue = &findings[0];
+    assert_eq!(issue["track"], fixture["track"]);
+    assert_eq!(issue["other"], fixture["other"]);
+    assert_eq!(issue["source_region"], "strict-overlap");
+    assert_eq!(issue["fragment_um"], fixture["interval_um"]);
+    assert_eq!(issue["actual_gap_um"], fixture["gap_um"]);
+    assert_eq!(issue["effective_clearance_um"], fixture["strict_um"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
