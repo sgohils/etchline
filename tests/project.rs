@@ -18311,3 +18311,63 @@ fn pour_island_inspection_explains_its_measured_area_and_named_exception_match()
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_named_exception_retains_one_island_and_removes_the_equal_area_neighbor() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("named-island-original.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.last_mut().unwrap()["island_retention"] = fixture["retention"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let candidate = workspace.join("named-island-with-neighbor.etch");
+    std::fs::write(&candidate, &saved).unwrap();
+    let variant = Engine::new(&candidate, None);
+    let mut pour = edits.last().unwrap().clone();
+    pour["max"] = json!([12, 3]);
+    assert_eq!(
+        variant
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["second_island"],pour]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let updated = std::fs::read(&candidate).unwrap();
+    let result = variant
+        .call("inspect", json!({"view":"pour","revision":2}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let fill = &report["fills"]["ground"];
+    let decisions = fill["island_retention_decisions"].as_array().unwrap();
+    assert_eq!(decisions.len(), 2);
+    for decision in decisions {
+        assert_eq!(decision["area_um2"], 800000.0);
+    }
+    assert_eq!(decisions[0]["bounds_um"], fixture["expected"]["bounds_um"]);
+    assert_eq!(decisions[0]["retained"], true);
+    assert_eq!(decisions[0]["reason"], "named_exception");
+    assert_eq!(
+        decisions[1]["bounds_um"],
+        json!({"min":[11200,2000],"max":[12000,3000]})
+    );
+    assert_eq!(decisions[1]["retained"], false);
+    assert_eq!(decisions[1]["reason"], "below_minimum_area");
+    assert!(decisions[1].get("exception").is_none());
+    assert_eq!(fill["removed_islands"].as_array().unwrap().len(), 1);
+    assert_eq!(fill["regions"].as_array().unwrap().len(), 2);
+    assert_eq!(std::fs::read(candidate).unwrap(), updated);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
