@@ -2599,9 +2599,14 @@ fn build_full_tools() -> Value {
         json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"relative_reports":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":10,"items":text},"alternative_profile":{"enum":["prototype"]},"stackup_against":revision,"plane_continuity":object(json!({"pour":name,"layer":name,"net":name,"terminals":{"type":"array","minItems":2,"uniqueItems":true,"items":name}}), &["pour","layer","net","terminals"]),"signoff_checks":{"type":"array","items":{"type":"object","properties":{"name":text,"status":{"enum":["pending","accepted","superseded"]},"evidence_path":text},"required":["name","status","evidence_path"],"additionalProperties":false}},"requests":{"type":"array","minItems":1,"maxItems":crate::engine::MAX_BATCH_INSPECTIONS,"items":{"type":"object","properties":{"view":{"enum":["stackup","net_membership"]},"net":name,"key":text},"required":["view"]}},
             "view":{"enum":["batch","net_membership","board","components","drc_findings","schematic","electrical_contracts","electrical_contract_migration","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","group_transform","measured_layout","footprint_upgrade","footprint_paint_compare","pin_remap","footprint_drawing","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","plane_continuity","reference_overlay","dfm","dfm_compare","mechanical","operations","capability_diff","schema_change_summary","signoff"]},
             "sheet":name,"harness":name,
-            "measured_layout":object(json!({"kind":{"const":"align_pads"},"anchor":text,"target":text,"axis":{"enum":["x","y"]},
-                "tolerance":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])
-            }), &["kind","anchor","target","axis","tolerance"]),
+            "measured_layout":{"oneOf":[
+                object(json!({"kind":{"const":"align_pads"},"anchor":text,"target":text,"axis":{"enum":["x","y"]},
+                    "tolerance":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"])
+                }), &["kind","anchor","target","axis","tolerance"]),
+                object(json!({"kind":{"const":"align_centers"},"footprints":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,"items":name},
+                    "axis":{"enum":["x","y"]},"coordinate":object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number"}}), &["unit","value"])
+                }), &["kind","footprints","axis","coordinate"])
+            ]},
             "group_transform":object(json!({
                 "id":name,"displacement":{"oneOf":[point,object(json!({"unit":{"enum":["mm","mil"]},"value":point}), &["unit","value"])]}
             }), &["id","displacement"]),

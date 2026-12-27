@@ -25,6 +25,10 @@ pub(super) struct Length {
 }
 
 impl Length {
+    pub(super) fn coordinate(self) -> Result<i32> {
+        crate::model::um(self.unit.to_mm(self.value))
+    }
+
     pub(super) fn size(self) -> Result<i32> {
         crate::model::size(self.unit.to_mm(self.value))
     }

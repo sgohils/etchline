@@ -1,0 +1,5 @@
+{
+  "offset":[{"op":"move_component","id":"B","at":[10,9],"rotation":0,"side":"top"}],
+  "action":{"kind":"align_centers","footprints":["B","A"],"axis":"x","coordinate":{"value":8,"unit":"mm"}},
+  "expected_centers_um":{"A":8000,"B":8000}
+}

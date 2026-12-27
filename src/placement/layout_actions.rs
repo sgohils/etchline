@@ -26,6 +26,11 @@ pub(crate) struct MeasuredLayoutAction(Action);
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Action {
+    AlignCenters {
+        footprints: Vec<String>,
+        axis: Axis,
+        coordinate: measured::Length,
+    },
     AlignPads {
         anchor: String,
         target: String,
@@ -37,6 +42,50 @@ enum Action {
 impl MeasuredLayoutAction {
     pub(crate) fn preview(self, board: &Board, revision: u64) -> Result<Value> {
         match self.0 {
+            Action::AlignCenters {
+                footprints,
+                axis,
+                coordinate,
+            } => {
+                let axis = axis.index();
+                let coordinate = coordinate.coordinate()?;
+                let requested: std::collections::BTreeSet<_> = footprints.iter().collect();
+                if requested.len() != footprints.len() || !(2..=128).contains(&requested.len()) {
+                    return Err("axis alignment requires two to 128 distinct footprints".into());
+                }
+                let before = super::courtyards(board);
+                let mut movements = Vec::new();
+                let center = |bounds: &crate::model::Rect| {
+                    (bounds.min[axis] + bounds.max[axis]).div_euclid(2)
+                };
+                for id in &requested {
+                    let bounds = before
+                        .bounds
+                        .get(id.as_str())
+                        .ok_or_else(|| format!("missing courtyard for {id}"))?;
+                    let footprint = &board.components[id.as_str()];
+                    let mut delta = [0, 0];
+                    delta[axis] = coordinate - center(bounds);
+                    let updated = measured::offset_point(footprint.at, delta)?;
+                    movements.push(groups::native_move(id, footprint, updated));
+                }
+                let mut candidate = board.clone();
+                groups::apply_moves(&mut candidate, &movements)?;
+                let placed = super::courtyards(&candidate);
+                let centers: std::collections::BTreeMap<_, _> = requested
+                    .iter()
+                    .map(|id| (*id, center(&placed.bounds[id.as_str()])))
+                    .collect();
+                let residual = centers
+                    .values()
+                    .map(|value| value.abs_diff(coordinate))
+                    .max()
+                    .unwrap_or(0);
+                Ok(
+                    json!({"revision":revision,"coordinate_um":coordinate,"centers_um":centers,
+                    "maximum_residual_um":residual,"moves":super::moves(board,&candidate)}),
+                )
+            }
             Action::AlignPads {
                 anchor,
                 target,

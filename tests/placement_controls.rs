@@ -2870,3 +2870,34 @@ fn measured_footprint_spacing_applies_the_requested_courtyard_edge_gap() {
     assert_eq!(board.components["B"].at, [10000, 5000]);
     assert_eq!(board.components["control"].at, [15000, 10000]);
 }
+
+#[test]
+fn measured_axis_alignment_reports_zero_residual_for_selected_centers() {
+    let demo = Demo::new("measured-axis-alignment", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/axis_alignment.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, fixture["offset"].clone())["revision"],
+        2
+    );
+    let unchanged = demo.bytes();
+    let result = session
+        .tool(
+            "inspect",
+            json!({"revision":2,"view":"measured_layout","measured_layout":fixture["action"]}),
+        )
+        .0;
+    assert_eq!(result["centers_um"], fixture["expected_centers_um"]);
+    assert_eq!(result["maximum_residual_um"], 0);
+    assert_eq!(result["moves"]["A"]["after"]["at_um"], json!([8000, 5000]));
+    assert_eq!(result["moves"]["B"]["after"]["at_um"], json!([8000, 9000]));
+    assert_eq!(demo.bytes(), unchanged);
+    session.close();
+}
