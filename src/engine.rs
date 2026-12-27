@@ -140,6 +140,7 @@ struct Selected {
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
+    route_shove: Option<crate::route_edit::shove::ShoveTrack>,
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
     group_transform: Option<placement::MeasuredGroupTransform>,
@@ -243,6 +244,8 @@ enum InspectView {
     Silkscreen,
     Rules,
     Pour,
+    #[serde(rename = "route_shove")]
+    RouteShove,
     #[serde(rename = "route_neighbors")]
     RouteNeighbors,
     #[serde(rename = "route_pick")]
@@ -1188,6 +1191,7 @@ impl Engine {
                     opening_width_um,
                     ownership,
                     priority_swap,
+                    route_shove,
                     track_point,
                     pair_tuning,
                     group_transform,
@@ -1318,6 +1322,7 @@ impl Engine {
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
+                    || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
                     || (track_point.is_some()
                         && !matches!(
                             view,
@@ -1548,6 +1553,12 @@ impl Engine {
                                     priority_swap,
                                 },
                             );
+                        }
+                        Some(InspectView::RouteShove) => {
+                            let query = route_shove
+                                .as_ref()
+                                .ok_or("route_shove requires a shove request")?;
+                            return Ok(json!({"revision":revision,"shove":query.preview(board)?}));
                         }
                         Some(InspectView::RouteNeighbors) => {
                             let query =

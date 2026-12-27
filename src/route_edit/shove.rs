@@ -99,8 +99,36 @@ fn translated(track: &Track, axis: usize, coordinate: i32) -> Result<Track> {
     })
 }
 
+#[derive(serde::Serialize)]
+pub(crate) struct Preview {
+    pub(crate) moving: SegmentMove,
+    pub(crate) displaced: SegmentMove,
+    pub(crate) displacement_um: i32,
+    pub(crate) budget_um: i32,
+    pub(crate) required_clearance_um: f64,
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct SegmentMove {
+    track: String,
+    before_um: [Point; 2],
+    after_um: [Point; 2],
+    width_um: i32,
+}
+
+impl SegmentMove {
+    fn new(id: &str, before: &Track, after: &Track) -> Self {
+        Self {
+            track: id.into(),
+            before_um: [before.a, before.b],
+            after_um: [after.a, after.b],
+            width_um: before.width,
+        }
+    }
+}
+
 impl ShoveTrack {
-    fn candidate(&self, board: &Board) -> Result<Board> {
+    fn candidate(&self, board: &Board) -> Result<(Board, Preview)> {
         let axis = match self.axis {
             Axis::X => 0,
             Axis::Y => 1,
@@ -160,17 +188,28 @@ impl ShoveTrack {
         if let Some(blocker) = remaining.first() {
             return Err(format!("shove of {object} would encounter {blocker}").into());
         }
+        let preview = Preview {
+            moving: SegmentMove::new(&self.track, driver, &translated_driver),
+            displaced: SegmentMove::new(key, obstacle, &translated_obstacle),
+            displacement_um: displacement,
+            budget_um: limit,
+            required_clearance_um: clearance,
+        };
         let mut pending = board.clone();
         pending.tracks.insert(self.track.clone(), translated_driver);
         pending.tracks.insert(key.into(), translated_obstacle);
         pending.automatic_copper.remove(&track_id);
         pending.automatic_copper.remove(object);
         routing_edit_check(board, &pending)?;
-        Ok(pending)
+        Ok((pending, preview))
+    }
+
+    pub(crate) fn preview(&self, board: &Board) -> Result<Preview> {
+        self.candidate(board).map(|(_, preview)| preview)
     }
 
     pub(crate) fn put(&self, board: &mut Board) -> Result<()> {
-        *board = self.candidate(board)?;
+        *board = self.candidate(board)?.0;
         Ok(())
     }
 }
