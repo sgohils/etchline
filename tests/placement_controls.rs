@@ -3411,3 +3411,49 @@ fn measured_apply_preview_commits_every_move_once_and_undo_restores_board() {
     assert_eq!(undone.head(), 3);
     assert_eq!(undone.board(3).unwrap(), &before_board);
 }
+
+#[test]
+fn measured_apply_rejects_preview_fingerprint_after_intervening_revision_atomically() {
+    let demo = Demo::new("stale-preview", None);
+    let project = demo.project();
+    let engine = etchline::engine::Engine::new(&project, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/stale_preview.json")).unwrap();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let preview_edits = fixture["preview_edits"].clone();
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":preview_edits,"dry_run":true}),
+        )
+        .unwrap();
+    let stale_token = preview["fingerprint"].clone();
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":fixture["intervening_edits"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let before_rejection: etchline::project::Project = demo.read();
+    let expected_board = before_rejection.board(2).unwrap().clone();
+    let preserved = demo.bytes();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":preview_edits,"fingerprint":stale_token}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("stale_fingerprint"), "{error}");
+    let after_rejection: etchline::project::Project = demo.read();
+    assert_eq!(after_rejection.head(), 2);
+    assert_eq!(demo.bytes(), preserved);
+    assert_eq!(after_rejection.board(2).unwrap(), &expected_board);
+}
