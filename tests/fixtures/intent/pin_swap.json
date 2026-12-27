@@ -1,0 +1,285 @@
+{
+  "catalog": {
+    "version": 1,
+    "catalog": {
+      "parts": [
+        {
+          "key": {
+            "namespace": "review",
+            "part": "SWAP",
+            "revision": 1
+          },
+          "footprint_units": "um",
+          "footprint": {
+            "id": "SWAP",
+            "revision": 1,
+            "description": "Two pad review fixture",
+            "source": "Synthetic fixture",
+            "pads": {
+              "A": {
+                "a": [
+                  0,
+                  0
+                ],
+                "b": [
+                  0,
+                  0
+                ],
+                "diameter": 1000,
+                "drill": null
+              },
+              "B": {
+                "a": [
+                  2540,
+                  0
+                ],
+                "b": [
+                  2540,
+                  0
+                ],
+                "diameter": 1000,
+                "drill": null
+              }
+            }
+          },
+          "symbol": {
+            "name": "Swap",
+            "pins": [
+              {
+                "number": "1",
+                "label": "1",
+                "pad": "A",
+                "at": [
+                  -100,
+                  0
+                ],
+                "kind": "passive",
+                "required": true
+              },
+              {
+                "number": "2",
+                "label": "2",
+                "pad": "B",
+                "at": [
+                  -100,
+                  200
+                ],
+                "kind": "passive",
+                "required": true
+              }
+            ]
+          },
+          "metadata": {
+            "package": "SWAP",
+            "verification": "unverified",
+            "sources": []
+          },
+          "model": null
+        },
+        {
+          "key": {
+            "namespace": "review",
+            "part": "SWAP",
+            "revision": 2
+          },
+          "footprint_units": "um",
+          "footprint": {
+            "id": "SWAP",
+            "revision": 2,
+            "description": "Two pad review fixture",
+            "source": "Synthetic fixture",
+            "pads": {
+              "A": {
+                "a": [
+                  0,
+                  0
+                ],
+                "b": [
+                  0,
+                  0
+                ],
+                "diameter": 1000,
+                "drill": null
+              },
+              "B": {
+                "a": [
+                  2540,
+                  0
+                ],
+                "b": [
+                  2540,
+                  0
+                ],
+                "diameter": 1000,
+                "drill": null
+              }
+            }
+          },
+          "symbol": {
+            "name": "Swap",
+            "pins": [
+              {
+                "number": "1",
+                "label": "1",
+                "pad": "B",
+                "at": [
+                  -100,
+                  0
+                ],
+                "kind": "passive",
+                "required": true
+              },
+              {
+                "number": "2",
+                "label": "2",
+                "pad": "A",
+                "at": [
+                  -100,
+                  200
+                ],
+                "kind": "passive",
+                "required": true
+              }
+            ]
+          },
+          "metadata": {
+            "package": "SWAP",
+            "verification": "unverified",
+            "sources": []
+          },
+          "model": null
+        }
+      ],
+      "models": {}
+    }
+  },
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        24,
+        16
+      ]
+    },
+    {
+      "op": "use_part",
+      "part": "review:SWAP",
+      "library_revision": 1,
+      "catalog": 0
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "device",
+      "name": "Device",
+      "ports": [
+        {
+          "name": "first",
+          "net": "a",
+          "direction": "input"
+        },
+        {
+          "name": "second",
+          "net": "b",
+          "direction": "input"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_symbols",
+      "id": "device",
+      "symbols": [
+        {
+          "local_ref": "J1",
+          "part": "review:SWAP",
+          "library_revision": 1
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_pins",
+      "id": "device",
+      "connections": [
+        {
+          "pin": "J1.1",
+          "net": "a"
+        },
+        {
+          "pin": "J1.2",
+          "net": "b"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "pad-assignment",
+      "template": "device"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "pad-assignment",
+      "ports": [
+        {
+          "port": "first",
+          "role": "destination"
+        },
+        {
+          "port": "second",
+          "role": "destination"
+        }
+      ]
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/device",
+      "template": "device"
+    },
+    {
+      "op": "project_sheet_templates"
+    }
+  ],
+  "without_projection": [
+    {
+      "op": "use_part",
+      "part": "review:SWAP",
+      "library_revision": 2,
+      "catalog": 0
+    },
+    {
+      "op": "set_sheet_template_symbols",
+      "id": "device",
+      "symbols": [
+        {
+          "local_ref": "J1",
+          "part": "review:SWAP",
+          "library_revision": 2
+        }
+      ]
+    }
+  ],
+  "with_projection": [
+    {
+      "op": "use_part",
+      "part": "review:SWAP",
+      "library_revision": 2,
+      "catalog": 0
+    },
+    {
+      "op": "set_sheet_template_symbols",
+      "id": "device",
+      "symbols": [
+        {
+          "local_ref": "J1",
+          "part": "review:SWAP",
+          "library_revision": 2
+        }
+      ]
+    },
+    {
+      "op": "project_sheet_templates"
+    }
+  ]
+}

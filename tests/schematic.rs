@@ -6243,3 +6243,49 @@ fn board_path_trace_resolves_projected_pins_to_their_contract_declarations() {
         json!([trace["expected"]])
     );
 }
+
+#[test]
+fn footprint_pin_swap_preserves_contract_membership_only_after_board_reprojection() {
+    let run = Run::new("footprint-pin-swap-contract", false);
+    let path = run.root.join("board.etch");
+    let catalog = run.root.join("catalog.json");
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/pin_swap.json")).unwrap();
+    fs::write(&catalog, serde_json::to_vec(&fixture["catalog"]).unwrap()).unwrap();
+    let engine = Engine::new(&path, None)
+        .with_catalogs(vec![catalog])
+        .unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let report = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let initial = report(1);
+    assert_eq!(initial["contracts"][0]["findings"], json!([]));
+    assert_eq!(
+        initial["contracts"][0]["board_membership"][0]["board_path"],
+        "J1.A"
+    );
+    apply(&engine, 1, fixture["without_projection"].clone());
+    let wrong = report(2);
+    let findings = wrong["contracts"][0]["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 2);
+    assert_eq!(findings[0]["kind"], "board_net_mismatch");
+    assert_eq!(findings[0]["schematic_path"], "root/device/J1.1");
+    assert_eq!(findings[0]["board_path"], "J1.B");
+    assert_eq!(findings[0]["expected_board_net"], "sheet-net-1");
+    assert_eq!(findings[0]["actual_board_net"], "sheet-net-2");
+    engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    apply(&engine, 3, fixture["with_projection"].clone());
+    let correct = report(4);
+    assert_eq!(correct["contracts"][0]["findings"], json!([]));
+    let rows = &correct["contracts"][0]["board_membership"];
+    assert_eq!(rows[0]["board_path"], "J1.B");
+    assert_eq!(rows[0]["actual_board_net"], "sheet-net-1");
+    assert_eq!(rows[1]["board_path"], "J1.A");
+    assert_eq!(rows[1]["actual_board_net"], "sheet-net-2");
+}
