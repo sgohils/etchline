@@ -244,10 +244,18 @@ fn object_delta<T: PartialEq>(
 }
 
 fn issue_delta<T: Serialize>(before: Vec<T>, after: Vec<T>) -> Result<Value> {
-    fn counts<T: Serialize>(issues: Vec<T>) -> Result<BTreeMap<String, usize>> {
+    compare_issues(&before, &after, false)
+}
+
+pub(super) fn compare_issues<T: Serialize>(
+    before: &[T],
+    after: &[T],
+    include_unchanged: bool,
+) -> Result<Value> {
+    fn counts<T: Serialize>(issues: &[T]) -> Result<BTreeMap<String, usize>> {
         let mut counts = BTreeMap::new();
         for issue in issues {
-            *counts.entry(serde_json::to_string(&issue)?).or_default() += 1;
+            *counts.entry(serde_json::to_string(issue)?).or_default() += 1;
         }
         Ok(counts)
     }
@@ -269,10 +277,21 @@ fn issue_delta<T: Serialize>(before: Vec<T>, after: Vec<T>) -> Result<Value> {
 
     let (before_count, after_count) = (before.len(), after.len());
     let (before, after) = (counts(before)?, counts(after)?);
-    Ok(json!({
+    let mut result = json!({
         "before_count": before_count,
         "after_count": after_count,
         "added": difference(&after, &before)?,
         "removed": difference(&before, &after)?
-    }))
+    });
+    if include_unchanged {
+        let mut unchanged = Vec::new();
+        for (issue, count) in &before {
+            if let Some(after_count) = after.get(issue) {
+                let value = serde_json::from_str::<Value>(issue)?;
+                unchanged.extend(std::iter::repeat_n(value, *count.min(after_count)));
+            }
+        }
+        result["unchanged"] = json!(unchanged);
+    }
+    Ok(result)
 }

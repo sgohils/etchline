@@ -3558,3 +3558,39 @@ fn measured_constraint_conflicts_identify_both_rules_and_the_moved_footprint() {
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_placement_comparison_reports_clearance_findings_by_outcome() {
+    let demo = Demo::new("measured-review-delta", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/review_delta.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, fixture["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, fixture["moves"].clone())["revision"],
+        2
+    );
+    let bytes = demo.bytes();
+    let comparison = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"view":"compare","revision":2,"against":1}),
+            )
+            .0,
+    );
+    let results = &comparison["placement_findings"];
+    assert_eq!(results["before_count"], 2);
+    assert_eq!(results["after_count"], 2);
+    for (outcome, reference) in fixture["expected"].as_object().unwrap() {
+        let findings = results[outcome].as_array().unwrap();
+        assert_eq!(findings.len(), 1, "{outcome}");
+        assert_eq!(findings[0]["items"], json!([reference]));
+        assert_eq!(findings[0]["code"], "courtyard_board_edge");
+    }
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

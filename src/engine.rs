@@ -3180,6 +3180,8 @@ impl Engine {
         let mut report = json!({"summary":summary,"moves":moves,
             "courtyards":{"before":old_courtyards,"after":new_courtyards},
             "nets":placement::estimate_delta(&old_nets,&new_nets)});
+        report["placement_findings"] =
+            dry_run::compare_issues(&old_courtyards.issues, &new_courtyards.issues, true)?;
         if let Some(options) = options.trial {
             let before = placement::trial(before, options)?;
             let after = placement::trial(after, options)?;
