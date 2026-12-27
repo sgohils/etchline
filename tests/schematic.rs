@@ -6061,3 +6061,51 @@ fn reviewed_contract_migration_appends_a_revision_and_preserves_the_parent() {
     .unwrap();
     assert_eq!(restored["contracts"], json!([]));
 }
+
+#[test]
+fn reviewed_contract_migration_refuses_a_swapped_board_net_without_publication() {
+    let run = Run::new("contract-migration-projection", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value = serde_json::from_str(include_str!(
+        "fixtures/intent/migration_board_mismatch.json"
+    ))
+    .unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["wrong_net"].clone());
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"revision":2,"view":"electrical_contract_migration"}),
+        )
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[{
+                "op":"apply_electrical_contract_migration",
+                "snapshot_sha256":preview["snapshot_sha256"],"proposals":preview["proposals"]
+            }]}),
+        )
+        .unwrap_err()
+        .to_string();
+    for expected in [
+        "board net mismatch",
+        "root/unit/J1.POS",
+        "sheet-net-1",
+        "other",
+    ] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(fs::read(&path).unwrap(), before);
+    with_project(&path, false, |project| {
+        assert_eq!(project.head(), 2);
+        assert_eq!(
+            project.electrical_contracts_report(2)?["contracts"],
+            json!([])
+        );
+        Ok(())
+    })
+    .unwrap();
+}

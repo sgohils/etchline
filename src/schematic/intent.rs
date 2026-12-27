@@ -56,6 +56,7 @@ impl ApplyElectricalContractMigration {
             return Err("contract migration requires the complete reviewed proposals from the current preview".into());
         }
         let mut candidate = board.clone();
+        let mut migrated = std::collections::BTreeSet::new();
         for proposal in self.proposals {
             let name = proposal["id"]
                 .as_str()
@@ -78,7 +79,38 @@ impl ApplyElectricalContractMigration {
                 template,
             }
             .put(&mut candidate)?;
+            migrated.insert(name.clone());
             SetElectricalContractPorts { id: name, ports }.put(&mut candidate)?;
+        }
+        let report = candidate
+            .schematic
+            .electrical_contracts_report(&candidate, 0)?;
+        for contract in report["contracts"].as_array().into_iter().flatten() {
+            let name = contract["id"]
+                .as_str()
+                .expect("resolved contract identifier");
+            if !migrated.contains(name) {
+                continue;
+            }
+            if let Some(mismatch) = contract["findings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|finding| finding["kind"] == "board_net_mismatch")
+            {
+                return Err(format!(
+                    "contract migration board net mismatch: {} → {}, expected {}, found {}",
+                    mismatch["schematic_path"].as_str().unwrap_or("?"),
+                    mismatch["board_path"].as_str().unwrap_or("?"),
+                    mismatch["expected_board_net"]
+                        .as_str()
+                        .unwrap_or("unassigned"),
+                    mismatch["actual_board_net"]
+                        .as_str()
+                        .unwrap_or("unassigned")
+                )
+                .into());
+            }
         }
         *board = candidate;
         Ok(())
