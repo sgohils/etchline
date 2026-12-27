@@ -5,6 +5,7 @@ pub use bus::{
 };
 mod erc;
 mod intent;
+pub use intent::ApplyElectricalContractMigration;
 pub use intent::SetElectricalContractAliases;
 pub use intent::SetElectricalContractMembership;
 pub use intent::SetElectricalContractOptionalPorts;

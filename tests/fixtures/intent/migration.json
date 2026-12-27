@@ -1,0 +1,8 @@
+{
+  "source":"legacy_annotations.json",
+  "proposals":[{
+    "id":"sensor","template":"sensor","ports":[
+      {"port":"signal","role":"destination","net":"input","source_path":"templates/sensor/ports/signal"}
+    ]
+  }]
+}

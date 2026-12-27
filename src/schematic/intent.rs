@@ -35,6 +35,58 @@ struct PowerBoundary {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ApplyElectricalContractMigration {
+    snapshot_sha256: String,
+    proposals: Vec<Value>,
+}
+
+impl ApplyElectricalContractMigration {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        if self.snapshot_sha256 != crate::project::snapshot_digest(board)? {
+            return Err("contract migration source snapshot changed; preview it again".into());
+        }
+        let preview = board.schematic.electrical_contract_migration();
+        if preview["conflicts"]
+            .as_array()
+            .is_some_and(|conflicts| !conflicts.is_empty())
+        {
+            return Err("contract migration has unresolved declaration conflicts".into());
+        }
+        if self.proposals.is_empty() || json!(self.proposals) != preview["proposals"] {
+            return Err("contract migration requires the complete reviewed proposals from the current preview".into());
+        }
+        let mut candidate = board.clone();
+        for proposal in self.proposals {
+            let name = proposal["id"]
+                .as_str()
+                .expect("preview contract identifier")
+                .to_owned();
+            let template = proposal["template"]
+                .as_str()
+                .expect("preview template identifier")
+                .to_owned();
+            let ports = proposal["ports"]
+                .as_array()
+                .expect("preview ports")
+                .iter()
+                .map(|port| {
+                    serde_json::from_value(json!({"port":port["port"],"role":port["role"]}))
+                })
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            DefineElectricalContract {
+                id: name.clone(),
+                template,
+            }
+            .put(&mut candidate)?;
+            SetElectricalContractPorts { id: name, ports }.put(&mut candidate)?;
+        }
+        *board = candidate;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DefineElectricalContract {
     id: String,
     template: String,

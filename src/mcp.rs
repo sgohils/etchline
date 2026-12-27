@@ -2347,6 +2347,15 @@ fn build_full_tools() -> Value {
         edit("set_electrical_contract_optional_ports",json!({
             "id":name,"instance":text,"ports":{"type":"array","items":name,"uniqueItems":true}
         }), &["id","instance","ports"]),
+        edit("apply_electrical_contract_migration",json!({
+            "snapshot_sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+            "proposals":{"type":"array","minItems":1,"items":object(json!({
+                "id":name,"template":name,"ports":{"type":"array","items":object(json!({
+                    "port":name,"role":{"enum":["source","destination","bidirectional"]},
+                    "net":name,"source_path":text
+                }), &["port","role","net","source_path"])}
+            }), &["id","template","ports"])}
+        }), &["snapshot_sha256","proposals"]),
         edit("define_electrical_contract",json!({"id":name,"template":name}), &["id","template"]),
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({

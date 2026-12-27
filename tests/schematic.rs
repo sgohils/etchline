@@ -6004,3 +6004,60 @@ fn contract_migration_previews_only_explicit_legacy_roles_without_writing() {
     assert_eq!(preview, engine.call("inspect", request).unwrap());
     assert_eq!(fs::read(&path).unwrap(), before);
 }
+
+#[test]
+fn reviewed_contract_migration_appends_a_revision_and_preserves_the_parent() {
+    let run = Run::new("reviewed-contract-migration", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let history: Value =
+        serde_json::from_str(include_str!("fixtures/intent/migration.json")).unwrap();
+    assert_eq!(history["source"], "legacy_annotations.json");
+    apply(
+        &engine,
+        0,
+        serde_json::from_str(include_str!("fixtures/intent/legacy_annotations.json")).unwrap(),
+    );
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"electrical_contract_migration"}),
+        )
+        .unwrap();
+    assert_eq!(preview["proposals"], history["proposals"]);
+    let before = fs::read(&path).unwrap();
+    let mut reviewed = json!({
+        "op":"apply_electrical_contract_migration",
+        "snapshot_sha256":preview["snapshot_sha256"],"proposals":history["proposals"]
+    });
+    reviewed["proposals"][0]["ports"][0]["role"] = json!("source");
+    let rejected = engine
+        .call("apply", json!({"revision":1,"edits":[reviewed]}))
+        .unwrap_err();
+    assert!(rejected.to_string().contains("reviewed proposals"));
+    assert_eq!(fs::read(&path).unwrap(), before);
+    reviewed["proposals"][0]["ports"][0]["role"] = json!("destination");
+    apply(&engine, 1, json!([reviewed]));
+    with_project(&path, false, |project| {
+        assert_eq!(project.head(), 2);
+        let old = project.electrical_contracts_report(1)?;
+        let new = project.electrical_contracts_report(2)?;
+        assert_eq!(old["contracts"], json!([]));
+        assert_eq!(new["contracts"][0]["id"], "sensor");
+        assert_eq!(
+            new["contracts"][0]["boundary_ports"],
+            json!({"signal":"destination"})
+        );
+        assert_eq!(project.board(1)?.nets, project.board(2)?.nets);
+        Ok(())
+    })
+    .unwrap();
+    engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    let restored = with_project(&path, false, |project| {
+        project.electrical_contracts_report(3)
+    })
+    .unwrap();
+    assert_eq!(restored["contracts"], json!([]));
+}
