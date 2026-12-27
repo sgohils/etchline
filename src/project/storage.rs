@@ -250,6 +250,7 @@ impl<'de> Deserialize<'de> for Project {
             head: stored.head,
             revisions,
             checkpoints: stored.checkpoints,
+            electrical_contracts_cache: OnceLock::new(),
             descendants: OnceLock::new(),
             annotations: stored.annotations,
         })

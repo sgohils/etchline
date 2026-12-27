@@ -2213,6 +2213,7 @@ pub struct Project {
     head: u64,
     revisions: Vec<Revision>,
     checkpoints: BTreeMap<String, u64>,
+    electrical_contracts_cache: OnceLock<serde_json::Value>,
     descendants: OnceLock<Vec<Vec<u64>>>,
     annotations: BTreeMap<u64, annotations::Annotation>,
 }
@@ -2239,6 +2240,7 @@ impl Default for Project {
                 board: Arc::new(Board::default()),
             }],
             checkpoints: BTreeMap::new(),
+            electrical_contracts_cache: OnceLock::new(),
             descendants: OnceLock::new(),
             annotations: BTreeMap::new(),
         }
@@ -8844,6 +8846,7 @@ impl Project {
     fn append_snapshot(&mut self, board: Arc<Board>, parent: Option<u64>) {
         self.format = self.resulting_format(&board);
         self.head = self.revisions.len() as u64;
+        self.electrical_contracts_cache = OnceLock::new();
         self.revisions.push(Revision { parent, board });
         if let Some(index) = self.descendants.get_mut() {
             index.push(Vec::new());
@@ -8908,7 +8911,19 @@ impl Project {
     /// Report stable electrical contract IDs and their expanded instance paths.
     pub fn electrical_contracts_report(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
-        board.schematic.electrical_contracts_report(board, revision)
+        if revision != self.head {
+            return board.schematic.electrical_contracts_report(board, revision);
+        }
+        if let Some(report) = self.electrical_contracts_cache.get() {
+            return Ok(report.clone());
+        }
+        let report = board
+            .schematic
+            .electrical_contracts_report(board, revision)?;
+        Ok(self
+            .electrical_contracts_cache
+            .get_or_init(|| report)
+            .clone())
     }
 
     pub fn checkpoints(&self) -> &BTreeMap<String, u64> {
@@ -8976,6 +8991,7 @@ impl Project {
                 board,
             }],
             checkpoints: BTreeMap::new(),
+            electrical_contracts_cache: OnceLock::new(),
             descendants: OnceLock::new(),
             annotations: BTreeMap::new(),
         })
@@ -9060,6 +9076,7 @@ impl Project {
             head: revision_map[&head],
             revisions,
             checkpoints,
+            electrical_contracts_cache: OnceLock::new(),
             descendants: OnceLock::new(),
             annotations,
         };
@@ -9117,6 +9134,7 @@ impl Project {
         let mut selected = self.clone();
         selected.head = revision;
         selected.revisions.truncate(revision as usize + 1);
+        selected.electrical_contracts_cache = OnceLock::new();
         selected.descendants = OnceLock::new();
         selected.checkpoints.retain(|_, saved| *saved <= revision);
         selected.annotations.retain(|saved, _| *saved <= revision);

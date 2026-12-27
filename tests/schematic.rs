@@ -5591,3 +5591,43 @@ fn electrical_contract_revision_delta_reports_added_cleared_and_unchanged_findin
         "root/unit/sense_b"
     );
 }
+
+#[test]
+fn ancestor_mapping_edit_invalidates_warm_contract_report_and_matches_reopened_project() {
+    let run = Run::new("contract-report-invalidation", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/cache_invalidation.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let recomputed = with_project(&path, true, |project| {
+        let before = project.electrical_contracts_report(1)?;
+        assert_eq!(project.electrical_contracts_report(1)?, before);
+        assert_eq!(
+            before["contracts"][0]["interface_bindings"][0]["port_path"],
+            "root/rack/load/vin"
+        );
+        let edit = serde_json::from_value(fixture["change"].clone())?;
+        project.apply(1, |board| {
+            etchline::model::edit(board, edit, etchline::parts::get)
+        })?;
+        let updated = project.electrical_contracts_report(2)?;
+        assert_eq!(
+            updated["contracts"][0]["interface_bindings"][0]["port_path"],
+            "root/rack/load/sense"
+        );
+        assert_eq!(
+            updated["contracts"][0]["findings"][0]["port_path"],
+            "root/rack/load/vin"
+        );
+        assert_eq!(project.electrical_contracts_report(1)?, before);
+        Ok(updated)
+    })
+    .unwrap();
+    assert_eq!(
+        with_project(&path, false, |project| project
+            .electrical_contracts_report(2))
+        .unwrap(),
+        recomputed
+    );
+}
