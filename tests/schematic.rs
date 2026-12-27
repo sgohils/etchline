@@ -5269,3 +5269,26 @@ fn contract_aliases_resolve_across_boundary_without_merging_similar_names() {
     })
     .unwrap();
 }
+
+#[test]
+fn contract_provenance_records_the_declaration_and_full_top_to_leaf_paths() {
+    let run = Run::new("contract-provenance", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/provenance.json")).unwrap();
+    assert_eq!(fixture["source"], "nested_contracts.json");
+    apply(
+        &engine,
+        0,
+        serde_json::from_str(include_str!("fixtures/intent/nested_contracts.json")).unwrap(),
+    );
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    assert_eq!(
+        report["contracts"][0]["resolved_requirements"],
+        fixture["expected"]
+    );
+}

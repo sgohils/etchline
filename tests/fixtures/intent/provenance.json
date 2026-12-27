@@ -1,0 +1,14 @@
+{
+  "source": "nested_contracts.json",
+  "expected": [
+    {"instance_path":"root/unit","port":"intent","role":"destination","inherited":false,"declaration":{
+      "contract_id":"input-intent","template":"wrapper","instance_path":"root/unit","port":"intent"
+    }},
+    {"instance_path":"root/unit/wired","port":"in","role":"destination","inherited":true,"declaration":{
+      "contract_id":"input-intent","template":"wrapper","instance_path":"root/unit","port":"intent"
+    }},
+    {"instance_path":"root/unit/wired/leaf","port":"terminal","role":"destination","inherited":true,"declaration":{
+      "contract_id":"input-intent","template":"wrapper","instance_path":"root/unit","port":"intent"
+    }}
+  ]
+}

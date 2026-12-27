@@ -390,6 +390,11 @@ fn inherit_contract_ports(
     let mut inherited = Vec::new();
     for instance in instance_paths {
         for (port, role) in &contract.required_ports {
+            let role = contract
+                .instance_ports
+                .get(instance)
+                .and_then(|ports| ports.get(port))
+                .unwrap_or(role);
             let origin = format!("{instance}/{port}");
             let mut pending = std::collections::VecDeque::from([(
                 instance.clone(),
@@ -677,6 +682,32 @@ impl Schematic {
                         }
                         result["source_cardinality"] = json!(summaries);
                     }
+                    let mut resolved = Vec::new();
+                    for instance in instance_paths {
+                        for (port, role) in &contract.required_ports {
+                            let effective = contract.instance_ports.get(instance)
+                                .and_then(|ports| ports.get(port)).unwrap_or(role);
+                            resolved.push(json!({
+                                "instance_path":instance,"port":port,"role":effective,"inherited":false,
+                                "declaration":{"contract_id":name,"template":contract.template,
+                                    "instance_path":instance,"port":port},
+                            }));
+                        }
+                    }
+                    if let Some(inherited_rows) = result["inherited_ports"].as_array() {
+                        for row in inherited_rows {
+                            let (path, port) = row["port_path"].as_str().and_then(|path| path.rsplit_once('/'))
+                                .expect("qualified inherited port path");
+                            let (origin, declared_port) = row["origin_port"].as_str().and_then(|path| path.rsplit_once('/'))
+                                .expect("qualified declaration path");
+                            resolved.push(json!({
+                                "instance_path":path,"port":port,"role":row["role"],"inherited":true,
+                                "declaration":{"contract_id":name,"template":contract.template,
+                                    "instance_path":origin,"port":declared_port},
+                            }));
+                        }
+                    }
+                    result["resolved_requirements"] = json!(resolved);
                     result["findings"] = json!(findings);
                 }
                 result
