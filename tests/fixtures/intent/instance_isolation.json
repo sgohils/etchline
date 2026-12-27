@@ -1,0 +1,82 @@
+[
+  {
+    "op": "define_sheet_template",
+    "id": "power",
+    "name": "Power",
+    "ports": [
+      {
+        "name": "out",
+        "net": "pwr",
+        "direction": "output"
+      }
+    ]
+  },
+  {
+    "op": "set_sheet_template_symbols",
+    "id": "power",
+    "symbols": [
+      {
+        "local_ref": "J1",
+        "part": "POWER-2",
+        "library_revision": 1
+      },
+      {
+        "local_ref": "J2",
+        "part": "POWER-2",
+        "library_revision": 1
+      }
+    ]
+  },
+  {
+    "op": "set_sheet_template_pins",
+    "id": "power",
+    "connections": [
+      {
+        "pin": "J1.POS",
+        "net": "pwr"
+      },
+      {
+        "pin": "J2.POS",
+        "net": "pwr"
+      }
+    ]
+  },
+  {
+    "op": "define_electrical_contract",
+    "id": "power-members",
+    "template": "power"
+  },
+  {
+    "op": "set_electrical_contract_ports",
+    "id": "power-members",
+    "ports": [
+      {
+        "port": "out",
+        "role": "source"
+      }
+    ]
+  },
+  {
+    "op": "set_electrical_contract_membership",
+    "id": "power-members",
+    "port": "out",
+    "membership": {
+      "allow": [
+        "J1.POS"
+      ],
+      "forbid": [
+        "J2.POS"
+      ]
+    }
+  },
+  {
+    "op": "instantiate_sheet_template",
+    "path": "root/left",
+    "template": "power"
+  },
+  {
+    "op": "instantiate_sheet_template",
+    "path": "root/right",
+    "template": "power"
+  }
+]

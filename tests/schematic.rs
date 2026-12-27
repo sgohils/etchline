@@ -5275,6 +5275,44 @@ fn contract_boundary_direction_accepts_input_to_output_and_reports_both_reversed
 }
 
 #[test]
+fn identical_local_contract_pins_are_isolated_between_template_instances() {
+    let run = Run::new("intent-instance-isolation", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/instance_isolation.json")).unwrap();
+    apply(&engine, 0, fixture);
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+
+    let contract = &report["contracts"][0];
+    assert_eq!(
+        contract["instance_paths"],
+        json!(["root/left", "root/right"])
+    );
+    assert_eq!(contract["membership"].as_array().unwrap().len(), 2);
+    for (index, instance) in ["root/left", "root/right"].iter().enumerate() {
+        assert_eq!(
+            contract["membership"][index]["net"],
+            format!("{instance}/pwr")
+        );
+        assert_eq!(
+            contract["membership"][index]["allowed_members"],
+            json!([format!("{instance}/J1.POS")])
+        );
+    }
+    assert_eq!(
+        contract["findings"],
+        json!([
+            {"kind":"forbidden_member","port_path":"root/left/out","object_path":"root/left/J2.POS"},
+            {"kind":"forbidden_member","port_path":"root/right/out","object_path":"root/right/J2.POS"}
+        ])
+    );
+}
+
+#[test]
 fn electrical_contract_reports_only_the_forbidden_qualified_member() {
     let run = Run::new("intent-membership", false);
     let path = run.root.join("board.etch");
