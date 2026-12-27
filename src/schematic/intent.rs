@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub(super) struct Contract {
     template: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    expected_sources: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     membership: BTreeMap<String, Membership>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     required_ports: BTreeMap<String, Option<InterfaceRole>>,
@@ -41,6 +43,7 @@ impl DefineElectricalContract {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(Contract {
                     instance_ports: BTreeMap::new(),
+                    expected_sources: BTreeMap::new(),
                     membership: BTreeMap::new(),
                     required_ports: BTreeMap::new(),
                     template: self.template,
@@ -209,6 +212,66 @@ fn membership_evidence(
     evidence
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractSourceCardinality {
+    id: String,
+    port: String,
+    expected_sources: u32,
+}
+
+impl SetElectricalContractSourceCardinality {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let contract = board
+            .schematic
+            .electrical_contracts
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown electrical contract {}", self.id))?;
+        if !contract.required_ports.contains_key(&self.port) {
+            return Err(format!(
+                "source cardinality requires a declared contract port {}",
+                self.port
+            )
+            .into());
+        }
+        contract
+            .expected_sources
+            .insert(self.port, self.expected_sources);
+        Ok(())
+    }
+}
+
+type Drivers<'a> = BTreeMap<&'a str, std::collections::BTreeSet<String>>;
+
+fn drivers_by_net<'a>(
+    board: &Board,
+    pins: &'a [super::ExpandedTemplatePin],
+) -> Result<Drivers<'a>> {
+    let (virtual_board, _) = super::erc::expanded_symbol_board(board)?;
+    let mut drivers = Drivers::new();
+    for pin in pins {
+        let (_, number) = pin
+            .pin
+            .split_once('.')
+            .ok_or("template pin requires REFERENCE.PIN")?;
+        let symbol = super::symbols::get(&virtual_board, &pin.reference)?;
+        let pin_kind = symbol
+            .definition
+            .pins
+            .iter()
+            .find(|candidate| candidate.number == number)
+            .ok_or_else(|| format!("unknown template pin {}", pin.pin))?
+            .kind;
+        if super::erc::drives_net(pin_kind) {
+            drivers
+                .entry(&pin.net)
+                .or_default()
+                .insert(format!("{}/{}", pin.path, pin.pin));
+        }
+    }
+    Ok(drivers)
+}
+
 type Instances<'a> = BTreeMap<String, &'a str>;
 
 fn parent_template_binding<'a>(
@@ -361,6 +424,14 @@ impl Schematic {
                 )
                 .into());
             }
+            for port in contract.expected_sources.keys() {
+                if !contract.required_ports.contains_key(port) {
+                    return Err(format!(
+                        "source cardinality requires a declared contract port {port} on {name}"
+                    )
+                    .into());
+                }
+            }
             for port in contract.required_ports.keys() {
                 if !self.templates[&contract.template].ports.contains_key(port) {
                     return Err(
@@ -418,14 +489,21 @@ impl Schematic {
         } else {
             BTreeMap::new()
         };
-        let pins = if self
-            .electrical_contracts
-            .values()
-            .any(|contract| !contract.membership.is_empty())
-        {
+        let pins = if self.electrical_contracts.values().any(|contract| {
+            !contract.membership.is_empty() || !contract.expected_sources.is_empty()
+        }) {
             self.expanded_template_pins(board)?
         } else {
             Vec::new()
+        };
+        let drivers = if self
+            .electrical_contracts
+            .values()
+            .any(|contract| !contract.expected_sources.is_empty())
+        {
+            drivers_by_net(board, &pins)?
+        } else {
+            Drivers::new()
         };
         let edges = interface_edges(self, &instances);
         let contracts = self
@@ -491,6 +569,25 @@ impl Schematic {
                     if !membership.reports.is_empty() {
                         result["membership"] = json!(membership.reports);
                         findings.extend(membership.findings);
+                    }
+                    if !contract.expected_sources.is_empty() {
+                        let mut summaries = Vec::new();
+                        let template = &self.templates[&contract.template];
+                        let empty = std::collections::BTreeSet::new();
+                        for instance in instance_paths {
+                            for (port, expected) in &contract.expected_sources {
+                                let local_net = format!("{instance}/{}",template.ports[port].net);
+                                let net = canonical_nets.get(&local_net).unwrap_or(&local_net);
+                                let sources = drivers.get(net.as_str()).unwrap_or(&empty);
+                                let port_path = format!("{instance}/{port}");
+                                summaries.push(json!({"port_path":port_path,"expected":expected,"sources":sources}));
+                                if sources.len() != *expected as usize {
+                                    findings.push(json!({"kind":"source_cardinality","port_path":port_path,
+                                        "expected":expected,"actual":sources.len(),"sources":sources}));
+                                }
+                            }
+                        }
+                        result["source_cardinality"] = json!(summaries);
                     }
                     result["findings"] = json!(findings);
                 }

@@ -1,0 +1,21 @@
+{
+  "initial":[
+    {"op":"define_sheet_template","id":"drivers","name":"Drivers","ports":[
+      {"name":"out","net":"data","direction":"output"}
+    ]},
+    {"op":"set_sheet_template_symbols","id":"drivers","symbols":[
+      {"local_ref":"U1","part":"FT232RL","library_revision":1},
+      {"local_ref":"U2","part":"FT232RL","library_revision":1}
+    ]},
+    {"op":"set_sheet_template_pins","id":"drivers","connections":[{"pin":"U1.1","net":"data"}]},
+    {"op":"define_electrical_contract","id":"single-driver","template":"drivers"},
+    {"op":"set_electrical_contract_ports","id":"single-driver","ports":[{"port":"out","role":"source"}]},
+    {"op":"set_electrical_contract_source_cardinality","id":"single-driver","port":"out","expected_sources":1},
+    {"op":"instantiate_sheet_template","path":"root/unit","template":"drivers"}
+  ],
+  "extra_source":[
+    {"op":"set_sheet_template_pins","id":"drivers","connections":[
+      {"pin":"U1.1","net":"data"},{"pin":"U2.1","net":"data"}
+    ]}
+  ]
+}

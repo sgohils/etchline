@@ -5216,3 +5216,33 @@ fn electrical_contract_reports_only_the_forbidden_qualified_member() {
         }])
     );
 }
+
+#[test]
+fn one_source_contract_reports_both_qualified_drivers_when_a_second_connects() {
+    let run = Run::new("intent-source-cardinality", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/cardinality.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let inspect = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let first = inspect(1);
+    assert_eq!(
+        first["contracts"][0]["source_cardinality"][0]["sources"],
+        json!(["root/unit/U1.1"])
+    );
+    assert_eq!(first["contracts"][0]["findings"], json!([]));
+    apply(&engine, 1, fixture["extra_source"].clone());
+    assert_eq!(
+        inspect(2)["contracts"][0]["findings"],
+        json!([{
+            "kind":"source_cardinality","port_path":"root/unit/out","expected":1,"actual":2,
+            "sources":["root/unit/U1.1","root/unit/U2.1"]
+        }])
+    );
+}

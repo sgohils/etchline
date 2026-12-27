@@ -160,15 +160,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 if marked || pin.kind == Kind::NoConnect {
                     issues.push(issue("connected_no_connect", &endpoint));
                 }
-                if matches!(
-                    pin.kind,
-                    Kind::Output
-                        | Kind::Bidirectional
-                        | Kind::OpenDrain
-                        | Kind::PowerOut
-                        | Kind::LevelShiftOutput
-                ) || pin.kind == Kind::TriState
-                {
+                if drives_net(pin.kind) {
                     for net in nets {
                         let driver = if matches!(pin.kind, Kind::PowerIn | Kind::PowerOut) {
                             format!("{}.{pad}", symbol.reference)
@@ -471,7 +463,9 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     }
 }
 
-fn expanded_issues(board: &Board) -> Result<Vec<Value>> {
+type TemplateOrigins = BTreeMap<String, (String, String)>;
+
+pub(super) fn expanded_symbol_board(board: &Board) -> Result<(Board, TemplateOrigins)> {
     use crate::model::PartRef;
     let mut virtual_board = board.clone();
     virtual_board.schematic = super::Schematic::default();
@@ -493,6 +487,11 @@ fn expanded_issues(board: &Board) -> Result<Vec<Value>> {
             },
         );
     }
+    Ok((virtual_board, origins))
+}
+
+fn expanded_issues(board: &Board) -> Result<Vec<Value>> {
+    let (mut virtual_board, origins) = expanded_symbol_board(board)?;
     for pin in board.schematic.expanded_template_pins(board)? {
         virtual_board
             .nets
@@ -645,4 +644,16 @@ pub(super) fn report(
 
 fn issue(code: &str, endpoint: &str) -> Value {
     json!({"code":code,"endpoint":endpoint})
+}
+
+pub(super) fn drives_net(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Output
+            | Kind::Bidirectional
+            | Kind::OpenDrain
+            | Kind::PowerOut
+            | Kind::LevelShiftOutput
+            | Kind::TriState
+    )
 }
