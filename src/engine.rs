@@ -1345,6 +1345,7 @@ impl Engine {
                                 InspectView::RouteShove
                                     | InspectView::RouteViaCandidates
                                     | InspectView::RouteEscape
+                                    | InspectView::RouteRipUp
                             )
                         ))
                     || (route_via_candidates.is_some()
@@ -1615,13 +1616,23 @@ impl Engine {
                             let mut candidate = board.clone();
                             let (unresolved, _, stats) =
                                 router::run(&mut candidate, &selector, options)?;
-                            return Ok(json!({
+                            let mut report = json!({
                                 "revision":revision,
                                 "rip_up_review":{
                                     "command":command,"accounting":stats.rip_up,"trials":stats.trials,
                                     "unresolved":unresolved,"search_budget":options.limits()
                                 }
-                            }));
+                            });
+                            if let Some(request) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "route-rip-up",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteEscape) => {
                             let query = route_escape
