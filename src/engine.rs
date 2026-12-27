@@ -1264,14 +1264,9 @@ impl Engine {
                         "the variant selector requires stencil or assembly inspection".into(),
                     );
                 }
-                if rules_evidence
-                    && (!matches!(view, Some(InspectView::Rules))
-                        || against.is_some()
-                        || topic.is_some())
+                if rules_evidence && (!matches!(view, Some(InspectView::Rules)) || topic.is_some())
                 {
-                    return Err(
-                        "rules_evidence requires rules inspection of one selected revision".into(),
-                    );
+                    return Err("rules_evidence requires rules inspection".into());
                 }
                 if layout_review_evidence
                     && (movement.is_none()
@@ -3226,12 +3221,27 @@ impl Engine {
             .ok_or("review request must be an object")?;
         fields.remove("layout_review_evidence");
         fields.remove("rules_evidence");
-        fields.insert("revision".into(), json!(0));
-        let manifest = json!({"schema_version":1,
-            "source":project.snapshot_identity(revision)?,"replay_revision":0,
+        let against = fields.get("against").and_then(Value::as_u64);
+        let mut snapshot = project.single_revision_snapshot(against.unwrap_or(revision))?;
+        let mut replay_revision = 0;
+        if against.is_some() {
+            let selected = project.board(revision)?;
+            snapshot.apply(0, |board| {
+                *board = selected.clone();
+                Ok(())
+            })?;
+            replay_revision = snapshot.head();
+            fields.insert("against".into(), json!(0));
+        }
+        fields.insert("revision".into(), json!(replay_revision));
+        let mut manifest = json!({"schema_version":1,
+            "source":project.snapshot_identity(revision)?,"replay_revision":replay_revision,
             "snapshot":"project.etch","request":"request.json","report":"review.json",
             "review_sha256":format!("{:x}",Sha256::digest(report.as_bytes()))});
-        let snapshot = project.single_revision_snapshot(revision)?;
+        if let Some(against) = against {
+            manifest["baseline_source"] = project.snapshot_identity(against)?;
+            manifest["replay_baseline"] = json!(0);
+        }
         let members = std::collections::BTreeMap::from([
             (
                 "manifest.json".into(),

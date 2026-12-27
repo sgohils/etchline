@@ -15740,3 +15740,63 @@ fn drc_dependency_inspection_traces_each_reuse_decision_to_inputs_and_results() 
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_dependency_evidence_replays_real_cache_decisions_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-cache-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["move"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let review = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":2,"against":1,
+        "drc_dependencies":fixture["query"],"rules_evidence":true}),
+        )
+        .unwrap();
+    let copied = offline.join("dependency-results.zip");
+    std::fs::copy(review["rules_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 2);
+    assert_eq!(manifest["baseline_source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["against"], manifest["replay_baseline"]);
+    let replay = drc_rules_requested(
+        &Engine::new(source, Some(offline.join("artifacts"))),
+        request,
+    );
+    let expected = &recorded["drc_dependencies"];
+    let actual = &replay["drc_dependencies"];
+    assert_eq!(actual["baseline"]["revision"], manifest["replay_baseline"]);
+    assert_eq!(actual["baseline"]["checks"], expected["baseline"]["checks"]);
+    assert_eq!(actual["current"], expected["current"]);
+    assert_eq!(actual["current"]["edge"]["reused"], true);
+    assert_eq!(actual["current"]["zone"]["reused"], false);
+    assert_eq!(replay["issues"], recorded["issues"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
