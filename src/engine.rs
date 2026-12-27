@@ -2885,6 +2885,7 @@ impl Engine {
                             inner,
                             ratsnest,
                             crate::visual::svg::Overlays {
+                                movement: None,
                                 courtyards: None,
                                 pair: uncoupled_pair.as_deref(),
                                 probe: probe_pad.as_deref(),
@@ -3113,6 +3114,13 @@ impl Engine {
                 None,
                 true,
                 crate::visual::svg::Overlays {
+                    movement: movement.has_measured_coordinates().then(|| {
+                        (
+                            movement.id.as_str(),
+                            board.components[&movement.id].at,
+                            after.components[&movement.id].at,
+                        )
+                    }),
                     courtyards: Some(&courtyards),
                     ..Default::default()
                 },

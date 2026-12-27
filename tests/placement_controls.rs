@@ -3284,3 +3284,56 @@ fn measured_layout_deltas_use_the_selected_frozen_baseline_snapshot() {
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn layout_review_renders_measurement_labels_and_endpoint_markers_at_fixture_coordinates() {
+    let demo = Demo::new("measured-overlay", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "fixtures/layout_edit/measurement_overlay.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let bytes = demo.bytes();
+    let result = session
+        .tool(
+            "inspect",
+            json!({"view":"placement","revision":1,"movement":fixture["movement"]}),
+        )
+        .0;
+    let svg = fs::read_to_string(result["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains(r#"data-measurement="A""#));
+    for (endpoint, point) in [("start", "start_svg"), ("end", "end_svg")] {
+        let expected = format!(
+            r#"data-endpoint="{endpoint}" cx="{}" cy="{}""#,
+            fixture[point][0], fixture[point][1]
+        );
+        assert!(svg.contains(&expected), "{expected}");
+    }
+    assert!(svg.contains(&format!(
+        r#"<text x="{}" y="{}" font-size="0.65" text-anchor="middle">{}</text>"#,
+        fixture["label_svg"][0],
+        fixture["label_svg"][1],
+        fixture["label"].as_str().unwrap()
+    )));
+    let mut legacy = fixture["movement"].clone();
+    legacy["at"] = fixture["movement"]["at"]["value"].clone();
+    let result = session
+        .tool(
+            "inspect",
+            json!({"view":"placement","revision":1,"movement":legacy}),
+        )
+        .0;
+    assert!(
+        !fs::read_to_string(result["svg"].as_str().unwrap())
+            .unwrap()
+            .contains("data-measurement")
+    );
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

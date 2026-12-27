@@ -1,0 +1,4 @@
+{
+  "movement":{"id":"A","at":{"unit":"mm","value":[10,13]},"rotation":0,"side":"top"},
+  "start_svg":[4,5],"end_svg":[10,13],"label_svg":[7,8.65],"label":"10.000 mm"
+}

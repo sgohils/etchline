@@ -202,6 +202,7 @@ pub(crate) fn save_apertures(
 
 #[derive(Default)]
 pub(crate) struct Overlays<'a> {
+    pub(crate) movement: Option<(&'a str, Point, Point)>,
     pub(crate) courtyards: Option<&'a crate::placement::Courtyards<'a>>,
     pub(crate) pair: Option<&'a str>,
     pub(crate) probe: Option<&'a str>,
@@ -240,6 +241,7 @@ pub(crate) fn render_in_frame(
     shared: Option<crate::model::Rect>,
 ) -> Result<String> {
     let Overlays {
+        movement,
         courtyards,
         pair,
         probe,
@@ -486,6 +488,22 @@ pub(crate) fn render_in_frame(
             }
         }
         svg.push_str("</g>\n");
+    }
+    if let Some((reference, start, end)) = movement {
+        let id = escape(reference);
+        let [a, b] = at(start);
+        let [c, d] = at(end);
+        let [x, y] = [(a + c) / 2.0, (b + d) / 2.0 - 0.35];
+        let length = (c - a).hypot(d - b);
+        writeln!(
+            svg,
+            r##"<g data-measurement="{id}" fill="#ffd580">
+<line x1="{a}" y1="{b}" x2="{c}" y2="{d}" stroke="#ffd580" stroke-width="0.12"/>
+<circle data-endpoint="start" cx="{a}" cy="{b}" r="0.18"/>
+<circle data-endpoint="end" cx="{c}" cy="{d}" r="0.18"/>
+<text x="{x}" y="{y}" font-size="0.65" text-anchor="middle">{length:.3} mm</text>
+</g>"##
+        )?;
     }
     if let Some(endpoint) = probe {
         let pad = board.pad(endpoint)?;

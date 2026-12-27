@@ -45,6 +45,10 @@ pub struct Move {
 }
 
 impl Move {
+    pub(crate) fn has_measured_coordinates(&self) -> bool {
+        !matches!(self.at, measured::PointInput::Millimeters(_)) || self.datum.is_some()
+    }
+
     pub(crate) fn anchor_pad(&self) -> Option<&str> {
         match &self.at {
             measured::PointInput::Pivot(pivot) => Some(&pivot.anchor_pad),
