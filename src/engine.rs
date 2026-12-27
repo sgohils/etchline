@@ -3078,7 +3078,12 @@ impl Engine {
             detail["pad_centers_after_um"] = json!(pads);
         }
         if !after.placement_constraints.is_empty() {
-            detail["constraint_conflicts"] = placement::constraints::conflicts(&courtyards.issues);
+            let conflicts =
+                placement::constraints::conflicts_for_component(&courtyards.issues, &movement.id);
+            if !conflicts["smallest_conflict"].is_null() {
+                detail["placement_blocked"] = json!(true);
+            }
+            detail["constraint_conflicts"] = conflicts;
         }
         if let Some(options) = trial {
             detail["trial"] = json!({"before":placement::trial(board, options)?,
@@ -3441,6 +3446,10 @@ impl Engine {
                 }
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));
+                } else if let Some(blocked) =
+                    cause.downcast_ref::<placement::PlacementConstraintBlocked>()
+                {
+                    error.details = Some(json!({"constraint_conflicts":blocked.conflicts}));
                 } else if let Some(cycle) = cause.downcast_ref::<crate::schematic::TemplateCycle>()
                 {
                     error.details = Some(json!({"template_cycle":cycle.0}));

@@ -562,18 +562,38 @@ pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<Vec<String>> {
     Ok(changed)
 }
 
+#[derive(Debug)]
+pub(crate) struct PlacementConstraintBlocked {
+    component: String,
+    pub(crate) conflicts: serde_json::Value,
+}
+
+impl std::fmt::Display for PlacementConstraintBlocked {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            out,
+            "component {} violates a placement constraint",
+            self.component
+        )
+    }
+}
+
+impl std::error::Error for PlacementConstraintBlocked {}
+
 pub(crate) fn validate_keepout_placement(board: &Board, id: &str) -> Result<()> {
-    if courtyards(board).issues.iter().any(|issue| {
+    let result = courtyards(board);
+    if result.issues.iter().any(|issue| {
         issue.code == "courtyard_keepout" && issue.items.first().is_some_and(|item| item == id)
     }) {
         return Err(format!("component {id} courtyard intersects a restricted keepout").into());
     }
-    if courtyards(board)
-        .issues
-        .iter()
-        .any(|issue| constraints::is_hard(issue.code) && issue.items.iter().any(|item| item == id))
-    {
-        return Err(format!("component {id} violates a placement constraint").into());
+    let conflicts = constraints::conflicts_for_component(&result.issues, id);
+    if !conflicts["smallest_conflict"].is_null() {
+        return Err(PlacementConstraintBlocked {
+            component: id.into(),
+            conflicts,
+        }
+        .into());
     }
     Ok(())
 }

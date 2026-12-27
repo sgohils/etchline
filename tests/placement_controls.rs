@@ -3520,3 +3520,41 @@ fn measured_transformation_undo_and_checkpoint_redo_match_fresh_geometry() {
     session.close();
     fresh_session.close();
 }
+
+#[test]
+fn measured_constraint_conflicts_identify_both_rules_and_the_moved_footprint() {
+    let demo = Demo::new("measured-conflict-report", None);
+    let mut session = demo.connect();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/conflict_report.json")).unwrap();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let mut initial = seed["initial"].as_array().unwrap().clone();
+    initial.push(fixture["anchor"].clone());
+    initial.extend(fixture["rules"].as_array().unwrap().iter().cloned());
+    assert_eq!(apply(&mut session, 0, json!(initial))["revision"], 1);
+    let bytes = demo.bytes();
+    let preview = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"view":"placement","revision":1,"movement":fixture["movement"]}),
+            )
+            .0,
+    );
+    assert_eq!(preview["placement_blocked"], true);
+    assert_eq!(
+        preview["constraint_conflicts"]["conflicts"],
+        fixture["conflicts"]
+    );
+    let mut edit = fixture["movement"].clone();
+    edit["op"] = json!("move_component");
+    let error = fail(&mut session, 1, json!([edit]));
+    assert_eq!(error["code"], "invalid_edit");
+    assert_eq!(
+        error["details"]["constraint_conflicts"]["conflicts"],
+        fixture["conflicts"]
+    );
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

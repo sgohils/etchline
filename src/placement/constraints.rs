@@ -472,9 +472,19 @@ pub(crate) fn decoupling_cost(board: &Board) -> serde_json::Value {
 }
 
 pub(crate) fn conflicts(issues: &[Issue]) -> serde_json::Value {
+    report_conflicts(issues.iter())
+}
+
+pub(crate) fn conflicts_for_component(issues: &[Issue], component: &str) -> serde_json::Value {
+    report_conflicts(issues.iter().filter(|issue| {
+        let objects = issue.items.len().saturating_sub(1);
+        issue.items[..objects].iter().any(|item| item == component)
+    }))
+}
+
+fn report_conflicts<'a>(issues: impl Iterator<Item = &'a Issue>) -> serde_json::Value {
     use serde_json::json;
     let mut violations: Vec<_> = issues
-        .iter()
         .filter(|issue| is_hard(issue.code))
         .map(|issue| {
             let excess = issue
