@@ -18700,3 +18700,38 @@ fn pour_shared_void_fixture_round_trips_the_keepout_and_both_native_plane_ids() 
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_shared_void_tracks_the_same_native_keepout_in_both_subtraction_reports() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("shared-void-measurement.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    for name in ["P1", "P2"] {
+        let fill = &report["fills"][name];
+        let rows = fill["keepout_subtractions"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0],
+            json!({"source_id":"shared-void","clearance_um":150,
+            "clipped_area_um2":5290000.0,"clipped_bounds_um":[{"min":[8850,4850],"max":[11150,7150]}]})
+        );
+        assert_eq!(fill["discarded_area_um2"]["other_clipping"], 5290000.0);
+    }
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

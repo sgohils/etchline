@@ -607,12 +607,22 @@ pub struct ClippedThermalSpoke {
     pub blockers: BTreeSet<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct KeepoutSubtraction {
+    source_id: String,
+    clearance_um: i32,
+    clipped_area_um2: f64,
+    clipped_bounds_um: Vec<Rect>,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Fill {
     pub discarded_area_um2: DiscardedArea,
     pub regions: Vec<Region>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub island_retention_decisions: Vec<IslandRetentionDecision>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keepout_subtractions: Vec<KeepoutSubtraction>,
     pub removed_islands: Vec<Island>,
     pub connected_pads: BTreeSet<String>,
     pub thermal_spokes: BTreeMap<String, usize>,
@@ -997,6 +1007,8 @@ impl Fill {
 
         self.island_retention_decisions
             .extend(other.island_retention_decisions);
+
+        self.keepout_subtractions.extend(other.keepout_subtractions);
         self.removed_islands.extend(other.removed_islands);
         self.thermal_spoke_geometry
             .extend(other.thermal_spoke_geometry);
@@ -1571,25 +1583,45 @@ fn compute(
         CopperLayer::Bottom => Some("bottom"),
         CopperLayer::Inner(index) => board.inner_copper_layers.get(index).map(String::as_str),
     };
-    let keepouts = board
-        .keepouts
+    let keepouts = board.keepouts.iter().filter(|(_, keepout)| {
+        layer_name.is_none_or(|name| keepout.includes_layer(name))
+            && keepout
+                .restrictions()
+                .restricts(crate::model::KeepoutClass::Pour)
+    });
+    let mut hard: Vec<_> = board
+        .holes
         .values()
-        .filter(|keepout| {
-            layer_name.is_none_or(|name| keepout.includes_layer(name))
-                && keepout
-                    .restrictions()
-                    .restricts(crate::model::KeepoutClass::Pour)
-        })
-        .flat_map(keepout_paths);
-    let mut hard: Vec<_> = keepouts
-        .chain(
-            board
-                .holes
-                .values()
-                .map(|hole| obstacle(hole_extent(hole), CLEARANCE)),
-        )
-        .map(|path| (None, Obstacle::new(path)))
+        .map(|hole| (None, Obstacle::new(obstacle(hole_extent(hole), CLEARANCE))))
         .collect();
+    for (id, keepout) in keepouts {
+        let paths = keepout_paths(keepout);
+        if paths
+            .iter()
+            .any(|path| overlaps(bounds(path), config.bounds))
+        {
+            let clipped = boolean(domains.iter().flatten(), &paths, OverlayRule::Intersect);
+            let clipped_area_um2 = shape_area(&clipped);
+            if clipped_area_um2 > 0.0 {
+                let mut clipped_bounds_um = clipped
+                    .iter()
+                    .map(|shape| bounds(&shape[0]))
+                    .collect::<Vec<_>>();
+                clipped_bounds_um.sort_by_key(|rect| (rect.min, rect.max));
+                report.keepout_subtractions.push(KeepoutSubtraction {
+                    source_id: id.clone(),
+                    clearance_um: CLEARANCE as i32,
+                    clipped_area_um2,
+                    clipped_bounds_um,
+                });
+            }
+        }
+        hard.extend(paths.into_iter().map(|path| {
+            let mut shape = Obstacle::new(path);
+            shape.source = Some(format!("keepout/{id}"));
+            (None, shape)
+        }));
+    }
     hard.extend(
         items
             .iter()
