@@ -15070,3 +15070,48 @@ fn drc_negative_regional_clearance_preserves_the_previous_quantization_result() 
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_quantization_evidence_replays_signed_error_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("drc-quantized-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let mut query = fixture["query"].clone();
+    query["rules_evidence"] = json!(true);
+    let archive = engine.call("inspect", query).unwrap();
+    let copied = offline.join("quantization-review.zip");
+    std::fs::copy(archive["rules_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let review: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    assert_eq!(manifest["source"]["revision"], fixture["query"]["revision"]);
+    assert_eq!(manifest["source"]["revision"], review["revision"]);
+    assert_eq!(manifest["replay_revision"], request["revision"]);
+    let engine = Engine::new(source, Some(offline.join("artifacts")));
+    let replay = drc_rules_requested(&engine, request);
+    let trace = &replay["regional_clearance"]["quantization"];
+    assert_eq!(trace["rule_id"], fixture["expected"]["rule"]);
+    assert_eq!(trace["authored_mm"], fixture["expected"]["authored_mm"]);
+    assert_eq!(trace["resolved_um"], fixture["expected"]["resolved_um"]);
+    assert_eq!(*trace, review["regional_clearance"]["quantization"]);
+    assert_eq!(replay["regional_clearance"], review["regional_clearance"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
