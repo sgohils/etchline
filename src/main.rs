@@ -58,6 +58,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT --verify | --warn-findings | --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-verify | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --electrical-contracts\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb [--kicad-version legacy|modern] | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger] [--verification-report] [--release]\n\
@@ -968,6 +969,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
                         if format.is_none() =>
                     {
                         format = Some(&option[2..])
+                    }
+                    "--electrical-contracts" if format.is_none() => {
+                        format = Some("electrical_contracts")
                     }
                     "--schematic-hierarchy" if format.is_none() => {
                         format = Some("schematic_hierarchy")

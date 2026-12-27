@@ -1,0 +1,10 @@
+{
+  "source":"schematic_crosscheck.json",
+  "revision":2,
+  "expected_members":["root/unit/J1.POS"],
+  "actual_members":["root/unit/J1.POS","root/unit/J2.POS"],
+  "finding_id":{
+    "contract_id":"power-members","kind":"unexpected_member","object_path":"root/unit/J2.POS",
+    "paths":{"object_path":"root/unit/J2.POS","port_path":"root/unit/out"},"ancestor_contract":null
+  }
+}

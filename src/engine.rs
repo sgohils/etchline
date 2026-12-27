@@ -285,6 +285,8 @@ enum ExportFormat {
     Mask,
     Paste,
     Schematic,
+    #[serde(rename = "electrical_contracts")]
+    ElectricalContracts,
     #[serde(rename = "schematic_hierarchy")]
     SchematicHierarchy,
     #[serde(rename = "schematic_print")]
@@ -2698,6 +2700,14 @@ impl Engine {
                         )?;
                         return Ok(
                             json!({"revision":revision,"zip":crate::native_path::encode(&path),"index":"print.html","pages":pages}),
+                        );
+                    }
+                    if matches!(format, Some(ExportFormat::ElectricalContracts)) {
+                        let path =
+                            self.output_path(&format!("electrical-contracts-r{revision}.json"))?;
+                        project.export_electrical_contracts_report(revision, &path)?;
+                        return Ok(
+                            json!({"revision":revision,"report":crate::native_path::encode(&path)}),
                         );
                     }
                     if matches!(format, Some(ExportFormat::SchematicHierarchy)) {

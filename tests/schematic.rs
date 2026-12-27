@@ -5688,3 +5688,44 @@ fn electrical_contract_mcp_inspection_preserves_revision_and_declaration_paths()
     }
     session.close();
 }
+
+#[test]
+fn cli_exports_connectivity_pin_sets_and_stable_finding_identity() {
+    let run = Run::new("connectivity-contract-export", false);
+    let project = run.root.join("board.etch");
+    let engine = Engine::new(&project, None);
+    let expected: Value =
+        serde_json::from_str(include_str!("fixtures/intent/report.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/schematic_crosscheck.json")).unwrap();
+    assert_eq!(expected["source"], "schematic_crosscheck.json");
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["add_member"].clone());
+    let export = |name| {
+        let output_dir = run.root.join(name);
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("export")
+            .arg(&project)
+            .arg("2")
+            .arg(&output_dir)
+            .arg("--electrical-contracts")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["revision"], expected["revision"]);
+        fs::read(output_dir.join("electrical-contracts-r2.json")).unwrap()
+    };
+    let bytes = export("out");
+    assert_eq!(bytes, export("elsewhere"));
+    let document: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(document["schema_version"], 1);
+    let membership = &document["contracts"][0]["membership"][0];
+    assert_eq!(membership["expected_members"], expected["expected_members"]);
+    assert_eq!(membership["actual_members"], expected["actual_members"]);
+    assert_eq!(document["finding_index"][0]["id"], expected["finding_id"]);
+}

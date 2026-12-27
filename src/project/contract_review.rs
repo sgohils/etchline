@@ -59,6 +59,16 @@ fn findings(report: &Value) -> BTreeMap<FindingIdentity<'_>, &Value> {
     indexed
 }
 
+pub(super) fn export(mut report: Value) -> Value {
+    let index: Vec<_> = findings(&report)
+        .into_iter()
+        .map(|(identity, finding)| json!({"id":identity,"finding":finding}))
+        .collect();
+    report["finding_index"] = json!(index);
+    report["schema_version"] = json!(1);
+    report
+}
+
 pub(super) fn delta(before: &Value, after: &Value) -> Value {
     let before_findings = findings(before);
     let after_findings = findings(after);

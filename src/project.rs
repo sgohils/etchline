@@ -8908,6 +8908,20 @@ impl Project {
         Ok(contract_review::delta(&before, &after))
     }
 
+    /// Export a detached connectivity report for the requested revision.
+    pub fn export_electrical_contracts_report(
+        &self,
+        revision: u64,
+        destination: &Path,
+    ) -> Result<()> {
+        let report = contract_review::export(self.electrical_contracts_report(revision)?);
+        publish_fresh(destination, |output| {
+            serde_json::to_writer_pretty(&mut *output, &report)?;
+            writeln!(output)?;
+            Ok(())
+        })
+    }
+
     /// Report stable electrical contract IDs and their expanded instance paths.
     pub fn electrical_contracts_report(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;

@@ -245,6 +245,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
                 "schematic",
                 "schematic_hierarchy",
                 "schematic_print",
+                "electrical_contracts",
                 "svg",
                 "mask",
                 "paste",
