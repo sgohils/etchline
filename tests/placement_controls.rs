@@ -3238,3 +3238,49 @@ fn measured_length_group_reports_every_member_and_rejects_excess_spread() {
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_layout_deltas_use_the_selected_frozen_baseline_snapshot() {
+    let demo = Demo::new("measured-baseline-delta", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/baseline_delta.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let baseline_id = fixture["baseline"].as_str().unwrap();
+    let revision = etchline::project::with_project(&demo.project(), true, |project| {
+        project.freeze_assembly_snapshot(1, 1, baseline_id)
+    })
+    .unwrap();
+    assert_eq!(revision, 2);
+    assert_eq!(
+        apply(&mut session, 2, fixture["edits"].clone())["revision"],
+        3
+    );
+    let bytes = demo.bytes();
+    let comparison = session
+        .tool(
+            "inspect",
+            json!({"view":"layout_baseline","revision":3,"layout_baseline":baseline_id}),
+        )
+        .0;
+    assert_eq!(comparison["baseline_revision"], 1);
+    assert_eq!(comparison["revision"], 3);
+    assert_eq!(comparison["baseline"], baseline_id);
+    for (component, expected) in fixture["deltas"].as_object().unwrap() {
+        assert_eq!(
+            comparison["footprints"][component]["delta_um"],
+            expected["position"]
+        );
+        assert_eq!(
+            comparison["footprints"][component]["delta_rotation_mdeg"],
+            expected["rotation"]
+        );
+    }
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

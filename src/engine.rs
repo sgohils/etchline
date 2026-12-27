@@ -140,6 +140,7 @@ struct Selected {
     track_point: Option<crate::route_edit::TrackPoint>,
     pair_tuning: Option<router::PairTuningQuery>,
     group_transform: Option<placement::MeasuredGroupTransform>,
+    layout_baseline: Option<String>,
     measured_layout: Option<placement::layout_actions::MeasuredLayoutAction>,
     #[serde(default)]
     preview_route_endpoints: bool,
@@ -246,6 +247,8 @@ enum InspectView {
     Ratsnest,
     #[serde(rename = "placement_trials")]
     PlacementTrials,
+    #[serde(rename = "layout_baseline")]
+    LayoutBaseline,
     #[serde(rename = "measured_layout")]
     MeasuredLayout,
     #[serde(rename = "group_transform")]
@@ -1171,6 +1174,7 @@ impl Engine {
                     track_point,
                     pair_tuning,
                     group_transform,
+                    layout_baseline,
                     measured_layout,
                     preview_route_endpoints,
                     placement_limits,
@@ -1300,6 +1304,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::MeasuredLayout)))
                     || (preview_route_endpoints
                         && (movement.is_none() || !matches!(view, Some(InspectView::Placement))))
+                    || (layout_baseline.is_some()
+                        && !matches!(view, Some(InspectView::LayoutBaseline)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
@@ -1529,6 +1535,12 @@ impl Engine {
                             let options = placement_trials
                                 .ok_or("placement_trials requires group search options")?;
                             return placement::trials::preview(board, revision, &options);
+                        }
+                        Some(InspectView::LayoutBaseline) => {
+                            let id = layout_baseline
+                                .as_deref()
+                                .ok_or("layout_baseline input is required")?;
+                            return project.measured_placement_against_baseline(revision, id);
                         }
                         Some(InspectView::MeasuredLayout) => {
                             let action =

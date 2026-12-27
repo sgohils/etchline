@@ -2542,6 +2542,40 @@ impl Project {
         Ok(self.head())
     }
 
+    pub fn measured_placement_against_baseline(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let baseline = self
+            .frozen_assembly_snapshot(revision, id)?
+            .ok_or("unknown placement baseline")?;
+        let source = self.board(baseline.source_revision)?;
+        if snapshot_digest(source)? != baseline.source_snapshot_sha256 {
+            return Err("frozen placement baseline source no longer matches its identity".into());
+        }
+        let selected = self.board(revision)?;
+        let mut changes = BTreeMap::new();
+        for (component, first) in &source.components {
+            let Some(second) = selected.components.get(component) else {
+                continue;
+            };
+            let delta = std::array::from_fn::<_, 2, _>(|axis| second.at[axis] - first.at[axis]);
+            let angle = (second.pose_rotation_mdeg() - first.pose_rotation_mdeg() + 180_000)
+                .rem_euclid(360_000)
+                - 180_000;
+            if delta != [0, 0] || angle != 0 || first.side != second.side {
+                changes.insert(component,json!({"delta_um":delta,"delta_rotation_mdeg":angle,
+                    "before_um":first.at,"after_um":second.at,"before_side":first.side,"after_side":second.side}));
+            }
+        }
+        Ok(
+            json!({"revision":revision,"baseline":id,"baseline_revision":baseline.source_revision,
+            "baseline_snapshot_sha256":baseline.source_snapshot_sha256,"footprints":changes}),
+        )
+    }
+
     /// Read the stored baseline without rendering a new BOM.
     pub fn frozen_assembly_snapshot(
         &self,

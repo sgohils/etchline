@@ -1,0 +1,8 @@
+{
+  "baseline":"pilot",
+  "edits":[
+    {"op":"move_component","id":"A","at":{"unit":"mm","value":[6,4]},"rotation":{"degrees":-90},"side":"top"},
+    {"op":"move_component","id":"B","at":{"unit":"mm","value":[11,7]},"rotation":15,"side":"top"}
+  ],
+  "deltas":{"A":{"position":[2000,-1000],"rotation":-90000},"B":{"position":[-1000,2000],"rotation":15000}}
+}
