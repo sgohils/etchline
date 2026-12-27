@@ -473,6 +473,46 @@ impl SetElectricalContractInstancePorts {
     }
 }
 
+fn inherited_conflicts(contracts: &[Value]) -> Vec<Value> {
+    let mut by_port = BTreeMap::<(&str, &str), Vec<&Value>>::new();
+    for contract in contracts {
+        for rule in contract["resolved_requirements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let path = rule["instance_path"]
+                .as_str()
+                .expect("resolved instance path");
+            let port = rule["port"].as_str().expect("resolved port");
+            by_port.entry((path, port)).or_default().push(rule);
+        }
+    }
+
+    let mut conflicts = Vec::new();
+    for ((path, port), rules) in by_port {
+        for ancestor in rules.iter().copied().filter(|row| row["inherited"] == true) {
+            for child in rules
+                .iter()
+                .copied()
+                .filter(|row| row["inherited"] == false)
+            {
+                if matches!(
+                    (ancestor["role"].as_str(), child["role"].as_str()),
+                    (Some("source"), Some("destination")) | (Some("destination"), Some("source"))
+                ) {
+                    conflicts.push(json!({
+                        "kind":"inherited_role_conflict","port_path":format!("{path}/{port}"),
+                        "ancestor":ancestor["declaration"],"ancestor_role":ancestor["role"],
+                        "child":child["declaration"],"child_role":child["role"],
+                    }));
+                }
+            }
+        }
+    }
+    conflicts
+}
+
 impl Schematic {
     pub(super) fn union_electrical_aliases(
         &self,
@@ -713,6 +753,7 @@ impl Schematic {
                 result
             })
             .collect::<Vec<_>>();
-        Ok(json!({"revision":revision,"contracts":contracts}))
+        let conflicts = inherited_conflicts(&contracts);
+        Ok(json!({"revision":revision,"contracts":contracts,"conflicts":conflicts}))
     }
 }

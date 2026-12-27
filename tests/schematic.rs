@@ -5292,3 +5292,27 @@ fn contract_provenance_records_the_declaration_and_full_top_to_leaf_paths() {
         fixture["expected"]
     );
 }
+
+#[test]
+fn conflicting_inherited_contract_roles_report_both_source_locations_once() {
+    let run = Run::new("inherited-contract-conflict", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let edits =
+        serde_json::from_str(include_str!("fixtures/intent/inherited_conflict.json")).unwrap();
+    apply(&engine, 0, edits);
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    assert_eq!(
+        report["conflicts"],
+        json!([{
+            "kind":"inherited_role_conflict","port_path":"root/unit/child/out",
+            "ancestor":{"contract_id":"ancestor","template":"wrapper","instance_path":"root/unit","port":"feed"},
+            "ancestor_role":"destination",
+            "child":{"contract_id":"child","template":"cell","instance_path":"root/unit/child","port":"out"},
+            "child_role":"source"
+        }])
+    );
+}
