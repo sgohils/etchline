@@ -1364,7 +1364,25 @@ impl Engine {
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
                         Some(InspectView::ElectricalContracts) => {
-                            return project.electrical_contracts_report(revision);
+                            let mut report = project.electrical_contracts_report(revision)?;
+                            let mut source_paths = std::collections::BTreeSet::new();
+                            if let Some(contracts) = report["contracts"].as_array() {
+                                for contract in contracts {
+                                    if let Some(rows) = contract["resolved_requirements"].as_array()
+                                    {
+                                        for row in rows {
+                                            if let Some(path) =
+                                                row["declaration"]["instance_path"].as_str()
+                                            {
+                                                source_paths.insert(path.to_owned());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            report["requested_revision"] = json!(revision);
+                            report["source_paths"] = json!(source_paths);
+                            return Ok(report);
                         }
                         Some(InspectView::Erc) => Some("erc"),
                         Some(InspectView::Silkscreen) => {

@@ -1,0 +1,15 @@
+{
+  "initial": [
+    {"op":"define_sheet_template","id":"mcp_unit","name":"MCP unit","ports":[{"name":"input","net":"input_net","direction":"input"}]},
+    {"op":"define_electrical_contract","id":"mcp-input","template":"mcp_unit"},
+    {"op":"set_electrical_contract_ports","id":"mcp-input","ports":[{"port":"input","role":"destination"}]},
+    {"op":"instantiate_sheet_template","path":"root/first","template":"mcp_unit"}
+  ],
+  "second_revision": [
+    {"op":"instantiate_sheet_template","path":"root/second","template":"mcp_unit"}
+  ],
+  "expected": [
+    {"revision":1,"source_paths":["root/first"]},
+    {"revision":2,"source_paths":["root/first","root/second"]}
+  ]
+}

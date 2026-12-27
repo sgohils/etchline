@@ -5659,3 +5659,32 @@ fn electrical_contract_cli_summary_counts_instances_and_findings_in_stable_order
         ]})
     );
 }
+
+#[test]
+fn electrical_contract_mcp_inspection_preserves_revision_and_declaration_paths() {
+    let run = Run::new("contract-mcp-provenance", false);
+    let project = run.root.join("board.etch");
+    let artifacts = run.root.join("artifacts");
+    let engine = Engine::new(&project, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/mcp_revisions.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["second_revision"].clone());
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    for expected in fixture["expected"].as_array().unwrap() {
+        let (response, _) = session.tool(
+            "inspect",
+            json!({
+                "view":"electrical_contracts","revision":expected["revision"]
+            }),
+        );
+        assert_eq!(response["requested_revision"], expected["revision"]);
+        assert_eq!(response["source_paths"], expected["source_paths"]);
+        assert_eq!(response["revision"], expected["revision"]);
+        assert_eq!(
+            response["contracts"][0]["resolved_requirements"][0]["declaration"]["instance_path"],
+            expected["source_paths"][0]
+        );
+    }
+    session.close();
+}
