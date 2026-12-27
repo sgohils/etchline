@@ -1026,8 +1026,17 @@ const MAX_INSTANCE_DEPTH: usize = 16;
 const MAX_EXPANDED_INSTANCES: usize = 512;
 const MAX_EXPANDED_SYMBOLS: usize = 4096;
 
+pub(super) struct InstanceExpansion<'a> {
+    pub(super) instances: Vec<(QualifiedSheetPath, &'a str)>,
+    pub(super) visited_instances: usize,
+}
+
 impl super::Schematic {
     pub(super) fn expand_template_instances(&self) -> Result<Vec<(QualifiedSheetPath, &str)>> {
+        Ok(self.expand_template_instances_counted()?.instances)
+    }
+
+    pub(super) fn expand_template_instances_counted(&self) -> Result<InstanceExpansion<'_>> {
         let too_many = || format!("schematic expansion exceeds {MAX_EXPANDED_INSTANCES} instances");
         if self.template_instances.len() > MAX_EXPANDED_INSTANCES {
             return Err(too_many().into());
@@ -1039,7 +1048,9 @@ impl super::Schematic {
             .map(|(path, id)| (path.clone(), id.as_str()))
             .collect();
         let mut expanded = Vec::new();
+        let mut visited_instances = 0;
         while let Some((path, id)) = pending.pop() {
+            visited_instances += 1;
             let template = &self.templates[id];
             if !template.children.is_empty() && path.0.len() == MAX_INSTANCE_DEPTH {
                 let path = String::from(path);
@@ -1064,7 +1075,10 @@ impl super::Schematic {
             }
             expanded.push((path, id));
         }
-        Ok(expanded)
+        Ok(InstanceExpansion {
+            instances: expanded,
+            visited_instances,
+        })
     }
 }
 
@@ -2012,18 +2026,30 @@ impl super::Schematic {
     }
 
     pub fn resolved_template_nets(&self) -> Result<BTreeMap<String, String>> {
-        let nets = self
-            .expanded_template_nets()?
-            .into_iter()
-            .map(|entry| format!("{}/{}", entry.path, entry.local_net))
-            .collect::<Vec<_>>();
+        Ok(self.resolved_template_nets_for(&self.expand_template_instances()?))
+    }
+
+    pub(super) fn resolved_template_nets_for(
+        &self,
+        instances: &[(QualifiedSheetPath, &str)],
+    ) -> BTreeMap<String, String> {
+        let mut nets = Vec::new();
+        for (path, id) in instances {
+            let path = String::from(path.clone());
+            nets.extend(
+                self.templates[*id]
+                    .local_net_names()
+                    .into_iter()
+                    .map(|net| format!("{path}/{net}")),
+            );
+        }
         let mut groups = nets
             .iter()
             .map(|key| (key.clone(), key.clone()))
             .collect::<BTreeMap<_, _>>();
-        for (path, id) in self.expand_template_instances()? {
-            let parent = String::from(path);
-            let template = &self.templates[id];
+        for (path, id) in instances {
+            let parent = String::from(path.clone());
+            let template = &self.templates[*id];
             self.union_electrical_aliases(id, &parent, &mut groups);
             for (name, ports) in &template.child_port_bindings {
                 let child = &self.templates[&template.children[name]];
@@ -2037,13 +2063,12 @@ impl super::Schematic {
                 }
             }
         }
-        Ok(nets
-            .into_iter()
+        nets.into_iter()
             .map(|key| {
                 let root = super::net_root(&mut groups, &key);
                 (key, root)
             })
-            .collect())
+            .collect()
     }
 }
 
@@ -2236,11 +2261,21 @@ impl super::Schematic {
     }
 
     pub fn expanded_template_pins(&self, board: &Board) -> Result<Vec<ExpandedTemplatePin>> {
-        let nets = self.resolved_template_nets()?;
+        let instances = self.expand_template_instances()?;
+        let nets = self.resolved_template_nets_for(&instances);
+        self.expanded_template_pins_for(board, &instances, &nets)
+    }
+
+    pub(super) fn expanded_template_pins_for(
+        &self,
+        board: &Board,
+        instances: &[(QualifiedSheetPath, &str)],
+        nets: &BTreeMap<String, String>,
+    ) -> Result<Vec<ExpandedTemplatePin>> {
         let mut found = Vec::new();
-        for (path, template) in self.expand_template_instances()? {
-            let path = String::from(path);
-            let definition = &self.templates[template];
+        for (path, template) in instances {
+            let path = String::from(path.clone());
+            let definition = &self.templates[*template];
             for (pin, net) in &definition.pin_nets {
                 let (local, pad) = definition.pin_pad(board, pin)?;
                 let reference = self.template_reference(&path, &local).ok_or_else(|| {

@@ -1299,17 +1299,18 @@ impl Schematic {
         board: &Board,
         revision: u64,
     ) -> Result<Value> {
-        let instances: Instances<'_> = self
-            .expand_template_instances()?
-            .into_iter()
-            .map(|(path, template)| (String::from(path), template))
+        let expansion = self.expand_template_instances_counted()?;
+        let instances: Instances<'_> = expansion
+            .instances
+            .iter()
+            .map(|(path, template)| (String::from(path.clone()), *template))
             .collect();
         let mut paths = BTreeMap::<&str, Vec<String>>::new();
         for (path, template) in &instances {
             paths.entry(template).or_default().push(path.clone());
         }
         let canonical_nets = if self.has_electrical_contracts() {
-            self.resolved_template_nets()?
+            self.resolved_template_nets_for(&expansion.instances)
         } else {
             BTreeMap::new()
         };
@@ -1337,7 +1338,7 @@ impl Schematic {
                 || !contract.expected_sources.is_empty()
                 || (self.has_template_projection() && !contract.required_ports.is_empty())
         }) {
-            self.expanded_template_pins(board)?
+            self.expanded_template_pins_for(board, &expansion.instances, &canonical_nets)?
         } else {
             Vec::new()
         };
@@ -1575,6 +1576,7 @@ impl Schematic {
             report["board_paths"] = json!(board_paths);
         }
         report["coverage"] = coverage;
+        report["expansion_metrics"] = json!({"visited_instances":expansion.visited_instances});
         if !recovery_hints.is_empty() {
             report["recovery_hints"] = json!(recovery_hints);
         }

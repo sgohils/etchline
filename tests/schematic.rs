@@ -6289,3 +6289,37 @@ fn footprint_pin_swap_preserves_contract_membership_only_after_board_reprojectio
     assert_eq!(rows[1]["board_path"], "J1.A");
     assert_eq!(rows[1]["actual_board_net"], "sheet-net-2");
 }
+
+#[test]
+fn repeated_nested_contract_blocks_bound_instance_expansion_work() {
+    let run = Run::new("intent-repeated-blocks", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/repeated_blocks.json")).unwrap();
+    apply(&engine, 0, fixture["edits"].clone());
+    let report = with_project(&path, false, |project| {
+        project.electrical_contracts_report(1)
+    })
+    .unwrap();
+    let contract = &report["contracts"][0];
+    let paths = contract["instance_paths"].as_array().unwrap();
+    let count = fixture["instances"].as_u64().unwrap() as usize;
+    assert_eq!(paths.len(), count);
+    assert_eq!(paths[0], "root/rack/slot-000");
+    assert_eq!(paths[count - 1], "root/rack/slot-099");
+    assert_eq!(
+        contract["resolved_requirements"].as_array().unwrap().len(),
+        count
+    );
+    assert_eq!(
+        contract["interface_bindings"].as_array().unwrap().len(),
+        count
+    );
+    assert_eq!(contract["findings"], json!([]));
+    let visited = report["expansion_metrics"]["visited_instances"]
+        .as_u64()
+        .unwrap();
+    assert!(visited <= fixture["visit_ceiling"].as_u64().unwrap());
+    assert_eq!(visited, count as u64 + 1);
+}

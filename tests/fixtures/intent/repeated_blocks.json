@@ -1,0 +1,962 @@
+{
+  "edits": [
+    {
+      "op": "define_sheet_template",
+      "id": "block",
+      "name": "Contract block",
+      "ports": [
+        {
+          "name": "signal",
+          "net": "local",
+          "direction": "input"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "block-contract",
+      "template": "block"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "block-contract",
+      "ports": [
+        {
+          "port": "signal",
+          "role": "destination"
+        }
+      ]
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "rack",
+      "name": "Contract rack",
+      "ports": [
+        {
+          "name": "signal",
+          "net": "shared",
+          "direction": "input"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_children",
+      "id": "rack",
+      "children": [
+        {
+          "name": "slot-000",
+          "template": "block"
+        },
+        {
+          "name": "slot-001",
+          "template": "block"
+        },
+        {
+          "name": "slot-002",
+          "template": "block"
+        },
+        {
+          "name": "slot-003",
+          "template": "block"
+        },
+        {
+          "name": "slot-004",
+          "template": "block"
+        },
+        {
+          "name": "slot-005",
+          "template": "block"
+        },
+        {
+          "name": "slot-006",
+          "template": "block"
+        },
+        {
+          "name": "slot-007",
+          "template": "block"
+        },
+        {
+          "name": "slot-008",
+          "template": "block"
+        },
+        {
+          "name": "slot-009",
+          "template": "block"
+        },
+        {
+          "name": "slot-010",
+          "template": "block"
+        },
+        {
+          "name": "slot-011",
+          "template": "block"
+        },
+        {
+          "name": "slot-012",
+          "template": "block"
+        },
+        {
+          "name": "slot-013",
+          "template": "block"
+        },
+        {
+          "name": "slot-014",
+          "template": "block"
+        },
+        {
+          "name": "slot-015",
+          "template": "block"
+        },
+        {
+          "name": "slot-016",
+          "template": "block"
+        },
+        {
+          "name": "slot-017",
+          "template": "block"
+        },
+        {
+          "name": "slot-018",
+          "template": "block"
+        },
+        {
+          "name": "slot-019",
+          "template": "block"
+        },
+        {
+          "name": "slot-020",
+          "template": "block"
+        },
+        {
+          "name": "slot-021",
+          "template": "block"
+        },
+        {
+          "name": "slot-022",
+          "template": "block"
+        },
+        {
+          "name": "slot-023",
+          "template": "block"
+        },
+        {
+          "name": "slot-024",
+          "template": "block"
+        },
+        {
+          "name": "slot-025",
+          "template": "block"
+        },
+        {
+          "name": "slot-026",
+          "template": "block"
+        },
+        {
+          "name": "slot-027",
+          "template": "block"
+        },
+        {
+          "name": "slot-028",
+          "template": "block"
+        },
+        {
+          "name": "slot-029",
+          "template": "block"
+        },
+        {
+          "name": "slot-030",
+          "template": "block"
+        },
+        {
+          "name": "slot-031",
+          "template": "block"
+        },
+        {
+          "name": "slot-032",
+          "template": "block"
+        },
+        {
+          "name": "slot-033",
+          "template": "block"
+        },
+        {
+          "name": "slot-034",
+          "template": "block"
+        },
+        {
+          "name": "slot-035",
+          "template": "block"
+        },
+        {
+          "name": "slot-036",
+          "template": "block"
+        },
+        {
+          "name": "slot-037",
+          "template": "block"
+        },
+        {
+          "name": "slot-038",
+          "template": "block"
+        },
+        {
+          "name": "slot-039",
+          "template": "block"
+        },
+        {
+          "name": "slot-040",
+          "template": "block"
+        },
+        {
+          "name": "slot-041",
+          "template": "block"
+        },
+        {
+          "name": "slot-042",
+          "template": "block"
+        },
+        {
+          "name": "slot-043",
+          "template": "block"
+        },
+        {
+          "name": "slot-044",
+          "template": "block"
+        },
+        {
+          "name": "slot-045",
+          "template": "block"
+        },
+        {
+          "name": "slot-046",
+          "template": "block"
+        },
+        {
+          "name": "slot-047",
+          "template": "block"
+        },
+        {
+          "name": "slot-048",
+          "template": "block"
+        },
+        {
+          "name": "slot-049",
+          "template": "block"
+        },
+        {
+          "name": "slot-050",
+          "template": "block"
+        },
+        {
+          "name": "slot-051",
+          "template": "block"
+        },
+        {
+          "name": "slot-052",
+          "template": "block"
+        },
+        {
+          "name": "slot-053",
+          "template": "block"
+        },
+        {
+          "name": "slot-054",
+          "template": "block"
+        },
+        {
+          "name": "slot-055",
+          "template": "block"
+        },
+        {
+          "name": "slot-056",
+          "template": "block"
+        },
+        {
+          "name": "slot-057",
+          "template": "block"
+        },
+        {
+          "name": "slot-058",
+          "template": "block"
+        },
+        {
+          "name": "slot-059",
+          "template": "block"
+        },
+        {
+          "name": "slot-060",
+          "template": "block"
+        },
+        {
+          "name": "slot-061",
+          "template": "block"
+        },
+        {
+          "name": "slot-062",
+          "template": "block"
+        },
+        {
+          "name": "slot-063",
+          "template": "block"
+        },
+        {
+          "name": "slot-064",
+          "template": "block"
+        },
+        {
+          "name": "slot-065",
+          "template": "block"
+        },
+        {
+          "name": "slot-066",
+          "template": "block"
+        },
+        {
+          "name": "slot-067",
+          "template": "block"
+        },
+        {
+          "name": "slot-068",
+          "template": "block"
+        },
+        {
+          "name": "slot-069",
+          "template": "block"
+        },
+        {
+          "name": "slot-070",
+          "template": "block"
+        },
+        {
+          "name": "slot-071",
+          "template": "block"
+        },
+        {
+          "name": "slot-072",
+          "template": "block"
+        },
+        {
+          "name": "slot-073",
+          "template": "block"
+        },
+        {
+          "name": "slot-074",
+          "template": "block"
+        },
+        {
+          "name": "slot-075",
+          "template": "block"
+        },
+        {
+          "name": "slot-076",
+          "template": "block"
+        },
+        {
+          "name": "slot-077",
+          "template": "block"
+        },
+        {
+          "name": "slot-078",
+          "template": "block"
+        },
+        {
+          "name": "slot-079",
+          "template": "block"
+        },
+        {
+          "name": "slot-080",
+          "template": "block"
+        },
+        {
+          "name": "slot-081",
+          "template": "block"
+        },
+        {
+          "name": "slot-082",
+          "template": "block"
+        },
+        {
+          "name": "slot-083",
+          "template": "block"
+        },
+        {
+          "name": "slot-084",
+          "template": "block"
+        },
+        {
+          "name": "slot-085",
+          "template": "block"
+        },
+        {
+          "name": "slot-086",
+          "template": "block"
+        },
+        {
+          "name": "slot-087",
+          "template": "block"
+        },
+        {
+          "name": "slot-088",
+          "template": "block"
+        },
+        {
+          "name": "slot-089",
+          "template": "block"
+        },
+        {
+          "name": "slot-090",
+          "template": "block"
+        },
+        {
+          "name": "slot-091",
+          "template": "block"
+        },
+        {
+          "name": "slot-092",
+          "template": "block"
+        },
+        {
+          "name": "slot-093",
+          "template": "block"
+        },
+        {
+          "name": "slot-094",
+          "template": "block"
+        },
+        {
+          "name": "slot-095",
+          "template": "block"
+        },
+        {
+          "name": "slot-096",
+          "template": "block"
+        },
+        {
+          "name": "slot-097",
+          "template": "block"
+        },
+        {
+          "name": "slot-098",
+          "template": "block"
+        },
+        {
+          "name": "slot-099",
+          "template": "block"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_bindings",
+      "id": "rack",
+      "bindings": [
+        {
+          "child": "slot-000",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-001",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-002",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-003",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-004",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-005",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-006",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-007",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-008",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-009",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-010",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-011",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-012",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-013",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-014",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-015",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-016",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-017",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-018",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-019",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-020",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-021",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-022",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-023",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-024",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-025",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-026",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-027",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-028",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-029",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-030",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-031",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-032",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-033",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-034",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-035",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-036",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-037",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-038",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-039",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-040",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-041",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-042",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-043",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-044",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-045",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-046",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-047",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-048",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-049",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-050",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-051",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-052",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-053",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-054",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-055",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-056",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-057",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-058",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-059",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-060",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-061",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-062",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-063",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-064",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-065",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-066",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-067",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-068",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-069",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-070",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-071",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-072",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-073",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-074",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-075",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-076",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-077",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-078",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-079",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-080",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-081",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-082",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-083",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-084",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-085",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-086",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-087",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-088",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-089",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-090",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-091",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-092",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-093",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-094",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-095",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-096",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-097",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-098",
+          "port": "signal",
+          "parent_net": "shared"
+        },
+        {
+          "child": "slot-099",
+          "port": "signal",
+          "parent_net": "shared"
+        }
+      ]
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/rack",
+      "template": "rack"
+    }
+  ],
+  "instances": 100,
+  "visit_ceiling": 101
+}
