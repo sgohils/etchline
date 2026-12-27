@@ -136,3 +136,51 @@ impl Request {
         Ok((json!({"baseline":first,"current":current}), issues))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Engine;
+
+    #[test]
+    fn drc_corrupt_zone_cache_key_refreshes_the_result_without_touching_project() {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/drc/drc_07.json")).unwrap();
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("etchline-zone-key-{}-{unique}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("dependency-cache.etch");
+        let engine = Engine::new(&path, Some(directory.join("reports")));
+        assert_eq!(
+            engine
+                .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+                .unwrap()["revision"],
+            1
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        let project = crate::project::read_snapshot(&path).unwrap();
+        let saved = project.board(1).unwrap();
+        let request: Request = serde_json::from_value(fixture["query"].clone()).unwrap();
+        let mut cache = Cache::default();
+        let (fresh, fresh_issues) = cache.evaluate(saved, &request).unwrap();
+        let (warm, _) = cache.evaluate(saved, &request).unwrap();
+        assert_eq!(warm["zone"]["reused"], true);
+        cache.fills.as_mut().unwrap().key = "0".repeat(64);
+        let (result, issues) = cache.evaluate(saved, &request).unwrap();
+        assert_eq!(result["zone"]["reused"], false);
+        assert_eq!(result["zone"]["result"], fresh["zone"]["result"]);
+        assert_eq!(
+            result["zone"]["inputs_sha256"],
+            fresh["zone"]["inputs_sha256"]
+        );
+        assert_eq!(result["component"]["reused"], true);
+        assert_eq!(result["edge"]["reused"], true);
+        assert_eq!(json!(issues), json!(fresh_issues));
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}
