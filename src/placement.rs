@@ -279,6 +279,17 @@ fn rotated_anchor_origin(
     measured::offset_point(pad_center(placed), shift)
 }
 
+fn fixed_rotation_center_origin(
+    old: &Component,
+    center: Point,
+    rotation: i32,
+    side: Side,
+) -> Result<Point> {
+    let local = ComponentTransform::from_component(old).local_point(center)?;
+    let offset = ComponentTransform::from_mdeg([0, 0], rotation, side).checked_point(local)?;
+    measured::offset_point(center, offset.map(|coordinate| -coordinate))
+}
+
 pub(crate) fn candidate(
     board: &Board,
     movement: &Move,
@@ -289,13 +300,21 @@ pub(crate) fn candidate(
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
     let rotation_mdeg = movement.rotation.canonical()?;
     let at = match (&movement.at, movement.datum.as_deref()) {
+        (measured::PointInput::Center(pivot), None) => {
+            fixed_rotation_center_origin(old, pivot.center()?, rotation_mdeg, movement.side)?
+        }
         (measured::PointInput::Pivot(pivot), None) => {
             rotated_anchor_origin(board, movement, old, &pivot.anchor_pad, rotation_mdeg)?
         }
         (measured::PointInput::Offset(_), None) => {
             measured::offset_point(old.at, movement.at.canonical()?)?
         }
-        (measured::PointInput::Offset(_) | measured::PointInput::Pivot(_), Some(_)) => {
+        (
+            measured::PointInput::Offset(_)
+            | measured::PointInput::Pivot(_)
+            | measured::PointInput::Center(_),
+            Some(_),
+        ) => {
             return Err("relative movement already uses the footprint as its reference".into());
         }
         (_, Some(datum)) => measured::from_assembly_datum(board, datum, movement.at.canonical()?)?,

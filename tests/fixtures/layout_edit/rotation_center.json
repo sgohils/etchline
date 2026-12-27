@@ -1,0 +1,6 @@
+{
+  "edit":{"op":"move_component","id":"A","at":{"rotation_center":{"unit":"mm","value":[4,4]}},"rotation":90,"side":"top"},
+  "center_um":[4000,4000],
+  "origin_um":[3000,4000],
+  "pads_um":{"1":[3000,3050],"2":[3000,4950]}
+}

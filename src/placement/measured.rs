@@ -50,10 +50,23 @@ pub(super) struct PadPivot {
     pub(super) anchor_pad: String,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CenteredRotation {
+    rotation_center: SpecifiedPoint,
+}
+
+impl CenteredRotation {
+    pub(super) fn center(self) -> Result<Point> {
+        PointInput::Specified(self.rotation_center).canonical()
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub(super) enum PointInput {
     Millimeters([f64; 2]),
+    Center(CenteredRotation),
     Pivot(PadPivot),
     Offset(SpecifiedOffset),
     Specified(SpecifiedPoint),
@@ -65,6 +78,7 @@ impl PointInput {
             Self::Millimeters(value) => *value,
             Self::Offset(point) => point.offset.map(|value| point.unit.to_mm(value)),
             Self::Specified(point) => point.value.map(|value| point.unit.to_mm(value)),
+            Self::Center(_) => return Err("rotation center requires a placed footprint".into()),
             Self::Pivot(_) => return Err("pad anchor requires a placed footprint".into()),
         })
     }

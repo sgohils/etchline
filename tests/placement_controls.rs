@@ -2762,3 +2762,33 @@ fn measured_courtyard_preview_reports_the_intersection_area_and_footprints() {
     );
     session.close();
 }
+
+#[test]
+fn measured_rotation_applies_about_the_selected_board_coordinate() {
+    let demo = Demo::new("measured-center", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/rotation_center.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, json!([fixture["edit"]]))["revision"],
+        2
+    );
+    session.close();
+    let history = demo.read();
+    let rotated = &history.board(2).unwrap().components["A"];
+    assert_eq!(json!(rotated.at), fixture["origin_um"]);
+    assert_eq!(rotated.rotation, 90);
+    assert_eq!(
+        json!([rotated.at[0] + 1000, rotated.at[1]]),
+        fixture["center_um"]
+    );
+    for (pin, pad) in &rotated.pads {
+        assert_eq!(json!(pad.a), fixture["pads_um"][pin]);
+    }
+}

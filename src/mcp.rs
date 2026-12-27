@@ -143,7 +143,11 @@ fn build_full_tools() -> Value {
     let measured_offset = object(json!({"unit":unit,"offset":point}), &["unit", "offset"]);
     let pad_anchor = object(json!({"anchor_pad":text}), &["anchor_pad"]);
     let measured_rotation = object(json!({"degrees":{"type":"number"}}), &["degrees"]);
-    let movement = json!({"id":name,"at":{"oneOf":[point,measured_point,measured_offset,pad_anchor]},"datum":name,"rotation":{"oneOf":[component_rotation,measured_rotation]},"side":side});
+    let rotation_center = object(
+        json!({"rotation_center":measured_point}),
+        &["rotation_center"],
+    );
+    let movement = json!({"id":name,"at":{"oneOf":[point,measured_point,measured_offset,pad_anchor,rotation_center]},"datum":name,"rotation":{"oneOf":[component_rotation,measured_rotation]},"side":side});
     let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
     let assembly_metadata = object(
         json!({"manufacturer":text,"manufacturer_part_number":text,
