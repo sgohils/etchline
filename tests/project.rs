@@ -17498,3 +17498,48 @@ fn router_checkpoint_identifies_both_the_failed_net_and_the_rolled_back_route() 
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_checkpoint_review_names_the_blocking_pad_and_rejected_candidate_tracks() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-checkpoint-explanation.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let review = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_checkpoint","route_checkpoint":fixture["route"]}),
+        )
+        .unwrap();
+    assert_eq!(review["revision"], 1);
+    let result = &review["checkpoint_review"];
+    assert_eq!(result["command"], fixture["route"]);
+    assert_eq!(result["status"], "rolled_back");
+    assert_eq!(result["search_budget"]["nodes_per_search"], 120);
+    assert_eq!(result["rollback"]["failed_nets"], json!(["B_BLOCKED"]));
+    assert!(
+        !result["rollback"]["rolled_back"]["A_GOOD"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let failure = &result["unresolved"][0]["connections"][0];
+    assert_eq!(failure["groups"], json!([["B1.1"], ["B2.1"]]));
+    assert!(
+        failure["nearby_objects"]
+            .as_array()
+            .unwrap()
+            .contains(&fixture["expected"]["blocker"])
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

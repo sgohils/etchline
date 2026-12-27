@@ -143,6 +143,7 @@ struct Selected {
     #[serde(default)]
     route_evidence: bool,
     route_via_candidates: Option<router::via_review::Request>,
+    route_checkpoint: Option<String>,
     route_completion: Option<router::completion::Request>,
     route_waypoint: Option<String>,
     route_rip_up: Option<String>,
@@ -253,6 +254,8 @@ enum InspectView {
     Pour,
     #[serde(rename = "route_via_candidates")]
     RouteViaCandidates,
+    #[serde(rename = "route_checkpoint")]
+    RouteCheckpoint,
     #[serde(rename = "route_completion")]
     RouteCompletion,
     #[serde(rename = "route_waypoint")]
@@ -1211,6 +1214,7 @@ impl Engine {
                     priority_swap,
                     route_evidence,
                     route_via_candidates,
+                    route_checkpoint,
                     route_completion,
                     route_waypoint,
                     route_rip_up,
@@ -1360,6 +1364,8 @@ impl Engine {
                         ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
+                    || (route_checkpoint.is_some()
+                        && !matches!(view, Some(InspectView::RouteCheckpoint)))
                     || (route_completion.is_some()
                         && !matches!(view, Some(InspectView::RouteCompletion)))
                     || (route_waypoint.is_some()
@@ -1616,6 +1622,28 @@ impl Engine {
                             return Ok(report);
                         }
 
+                        Some(InspectView::RouteCheckpoint) => {
+                            let command = route_checkpoint
+                                .as_deref()
+                                .ok_or("route_checkpoint requires a route command")?;
+                            let (selector, options) = router::Options::parse(command)?;
+                            if !options.checkpoint {
+                                return Err("route_checkpoint requires --checkpoint".into());
+                            }
+                            let mut candidate = board.clone();
+                            let (unresolved, _, stats) =
+                                router::run(&mut candidate, &selector, options)?;
+                            let status = if unresolved.is_empty() {
+                                "complete"
+                            } else {
+                                "rolled_back"
+                            };
+                            return Ok(
+                                json!({"revision":revision,"checkpoint_review":{"command":command,
+                                "status":status,"rollback":stats.checkpoint_rollback,"unresolved":unresolved,
+                                "search_budget":options.limits()}}),
+                            );
+                        }
                         Some(InspectView::RouteCompletion) => {
                             let request =
                                 route_completion.ok_or("route_completion requires candidates")?;
