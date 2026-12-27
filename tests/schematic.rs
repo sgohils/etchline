@@ -6217,3 +6217,29 @@ fn electrical_contract_coverage_counts_each_resolved_port_once() {
     );
     assert_eq!(coverage["ports"].as_array().unwrap().len(), by_port.len());
 }
+
+#[test]
+fn board_path_trace_resolves_projected_pins_to_their_contract_declarations() {
+    let run = Run::new("contract-board-path-trace", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let trace: Value =
+        serde_json::from_str(include_str!("fixtures/intent/path_trace.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/board_crosscheck.json")).unwrap();
+    assert_eq!(trace["source"], "board_crosscheck.json");
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["wrong_net"].clone());
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"electrical_contracts","revision":2}),
+        )
+        .unwrap();
+    let board_paths = report["board_paths"].as_object().unwrap();
+    assert_eq!(board_paths.len(), 1);
+    assert_eq!(
+        board_paths[trace["pad"].as_str().unwrap()],
+        json!([trace["expected"]])
+    );
+}

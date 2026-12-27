@@ -1,0 +1,10 @@
+{
+  "source":"board_crosscheck.json",
+  "pad":"J1.POS",
+  "expected":{
+    "contract_id":"power-members","port_path":"root/unit/out",
+    "declaration":{"contract_id":"power-members","template":"power","instance_path":"root/unit","port":"out"},
+    "inherited":false,"schematic_path":"root/unit/J1.POS","schematic_net":"root/unit/pwr",
+    "expected_board_net":"sheet-net-1","actual_board_net":"other"
+  }
+}

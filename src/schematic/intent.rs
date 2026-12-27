@@ -946,6 +946,48 @@ fn board_membership_evidence(
     evidence
 }
 
+fn contract_board_paths(contracts: &[Value]) -> BTreeMap<String, Vec<Value>> {
+    let mut declarations: BTreeMap<String, Vec<(&Value, &Value)>> = BTreeMap::new();
+    let mut members: BTreeMap<(&str, &str), &Value> = BTreeMap::new();
+    for contract in contracts {
+        for row in contract["resolved_requirements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let instance = row["instance_path"].as_str().expect("resolved instance");
+            let port = row["port"].as_str().expect("resolved port");
+            declarations
+                .entry(format!("{instance}/{port}"))
+                .or_default()
+                .push((&contract["id"], row));
+        }
+        for member in contract["board_membership"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            let board_path = member["board_path"].as_str().expect("resolved board pad");
+            let port_path = member["port_path"]
+                .as_str()
+                .expect("resolved contract port");
+            members.entry((board_path, port_path)).or_insert(member);
+        }
+    }
+    let mut paths: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for ((board_path, port_path), member) in members {
+        for (contract, requirement) in declarations.get(port_path).into_iter().flatten() {
+            paths.entry(board_path.to_owned()).or_default().push(json!({
+                "contract_id":contract,"port_path":port_path,
+                "declaration":requirement["declaration"],"inherited":requirement["inherited"],
+                "schematic_path":member["schematic_path"],"schematic_net":member["schematic_net"],
+                "expected_board_net":member["expected_board_net"],"actual_board_net":member["actual_board_net"]
+            }));
+        }
+    }
+    paths
+}
+
 fn contract_coverage(contracts: &[Value], conflicts: &[Value]) -> Value {
     let mut counts = BTreeMap::from([
         ("required", 0),
@@ -1525,9 +1567,13 @@ impl Schematic {
             })
             .collect::<Result<Vec<_>>>()?;
         let conflicts = inherited_conflicts(&contracts);
+        let board_paths = contract_board_paths(&contracts);
         let coverage = contract_coverage(&contracts, &conflicts);
         let recovery_hints = contract_recovery_hints(&contracts, &conflicts);
         let mut report = json!({"revision":revision,"contracts":contracts,"conflicts":conflicts});
+        if !board_paths.is_empty() {
+            report["board_paths"] = json!(board_paths);
+        }
         report["coverage"] = coverage;
         if !recovery_hints.is_empty() {
             report["recovery_hints"] = json!(recovery_hints);
