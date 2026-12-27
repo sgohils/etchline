@@ -17035,3 +17035,54 @@ fn router_locked_waypoint_rejection_reports_exact_clk_tracks_and_witness() {
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_locked_waypoint_inspection_connects_the_witness_to_its_layer_and_rule() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("locked-waypoint-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let review = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_waypoint","route_waypoint":fixture["route"]}),
+        )
+        .unwrap();
+    assert_eq!(review["revision"], 1);
+    assert_eq!(review["waypoint_review"]["command"], fixture["route"]);
+    assert_eq!(
+        review["waypoint_review"]["search_budget"]["nodes_per_search"],
+        80
+    );
+    let target = &review["waypoint_review"]["unresolved"][0];
+    assert_eq!(target["net"], fixture["expected"]["net"]);
+    assert_eq!(
+        target["connections"][0]["groups"],
+        json!([["D1.1"], ["D2.1"]])
+    );
+    let blockers = target["locked_waypoint_blockers"].as_array().unwrap();
+    assert_eq!(blockers.len(), 2);
+    for (index, layer) in ["bottom", "top"].into_iter().enumerate() {
+        assert_eq!(
+            blockers[index]["object"],
+            fixture["expected"]["tracks"][index]
+        );
+        assert_eq!(
+            blockers[index]["waypoint_um"],
+            fixture["expected"]["waypoint_um"]
+        );
+        assert_eq!(blockers[index]["layer"], layer);
+        assert_eq!(blockers[index]["minimum_clearance_um"], 150);
+    }
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

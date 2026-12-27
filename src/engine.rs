@@ -143,6 +143,7 @@ struct Selected {
     #[serde(default)]
     route_evidence: bool,
     route_via_candidates: Option<router::via_review::Request>,
+    route_waypoint: Option<String>,
     route_rip_up: Option<String>,
     route_escape: Option<crate::route_edit::escape::ConnectorEscape>,
     route_shove: Option<crate::route_edit::shove::ShoveTrack>,
@@ -251,6 +252,8 @@ enum InspectView {
     Pour,
     #[serde(rename = "route_via_candidates")]
     RouteViaCandidates,
+    #[serde(rename = "route_waypoint")]
+    RouteWaypoint,
     #[serde(rename = "route_rip_up")]
     RouteRipUp,
     #[serde(rename = "route_escape")]
@@ -1205,6 +1208,7 @@ impl Engine {
                     priority_swap,
                     route_evidence,
                     route_via_candidates,
+                    route_waypoint,
                     route_rip_up,
                     route_escape,
                     route_shove,
@@ -1350,6 +1354,8 @@ impl Engine {
                         ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
+                    || (route_waypoint.is_some()
+                        && !matches!(view, Some(InspectView::RouteWaypoint)))
                     || (route_rip_up.is_some() && !matches!(view, Some(InspectView::RouteRipUp)))
                     || (route_escape.is_some() && !matches!(view, Some(InspectView::RouteEscape)))
                     || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
@@ -1602,6 +1608,19 @@ impl Engine {
                             return Ok(report);
                         }
 
+                        Some(InspectView::RouteWaypoint) => {
+                            let command = route_waypoint
+                                .as_deref()
+                                .ok_or("route_waypoint requires a route command")?;
+                            let (selector, options) = router::Options::parse(command)?;
+                            let mut candidate = board.clone();
+                            let (unresolved, _, _) =
+                                router::run(&mut candidate, &selector, options)?;
+                            return Ok(json!({"revision":revision,"waypoint_review":{
+                                "command":command,"unresolved":unresolved,
+                                "search_budget":options.limits()
+                            }}));
+                        }
                         Some(InspectView::RouteRipUp) => {
                             let command = route_rip_up
                                 .as_deref()
