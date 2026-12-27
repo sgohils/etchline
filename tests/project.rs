@@ -16864,3 +16864,38 @@ fn router_rip_up_inspection_exposes_trial_targets_removed_objects_and_rejections
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_rip_up_zero_budget_never_starts_a_removal_trial() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rip-up-zero-budget.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let command = format!("{} --rip-up-attempts 0", fixture["route"].as_str().unwrap());
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":1,"route":command,"dry_run":true}),
+        )
+        .unwrap();
+    assert_eq!(
+        preview["rip_up"],
+        json!({"budget":0,"considered":0,"accepted":0,"rejected":0,"exhausted":true})
+    );
+    assert_eq!(preview["rip_up_trials"], json!([]));
+    assert_eq!(
+        preview["copper"]["tracks"],
+        json!({"added":[],"modified":[],"removed":[]})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
