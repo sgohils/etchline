@@ -1,0 +1,7 @@
+{
+  "source":"board_crosscheck.json",
+  "revision":2,
+  "members":["connectivity.json","manifest.json","project.etch"],
+  "expected_pad":"J1.POS",
+  "expected_finding":"board_net_mismatch"
+}

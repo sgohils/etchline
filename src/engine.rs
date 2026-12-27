@@ -287,6 +287,8 @@ enum ExportFormat {
     Mask,
     Paste,
     Schematic,
+    #[serde(rename = "electrical_contract_evidence")]
+    ElectricalContractEvidence,
     #[serde(rename = "electrical_contracts")]
     ElectricalContracts,
     #[serde(rename = "schematic_hierarchy")]
@@ -2705,6 +2707,16 @@ impl Engine {
                         )?;
                         return Ok(
                             json!({"revision":revision,"zip":crate::native_path::encode(&path),"index":"print.html","pages":pages}),
+                        );
+                    }
+                    if matches!(format, Some(ExportFormat::ElectricalContractEvidence)) {
+                        let path = self.output_path(&format!(
+                            "electrical-contract-evidence-r{revision}.zip"
+                        ))?;
+                        let manifest =
+                            project.export_electrical_contracts_evidence(revision, &path)?;
+                        return Ok(
+                            json!({"revision":revision,"zip":crate::native_path::encode(&path),"manifest":manifest}),
                         );
                     }
                     if matches!(format, Some(ExportFormat::ElectricalContracts)) {

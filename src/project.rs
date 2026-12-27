@@ -8908,6 +8908,36 @@ impl Project {
         Ok(contract_review::delta(&before, &after))
     }
 
+    /// Save the selected board snapshot and a replayable contract report.
+    pub fn export_electrical_contracts_evidence(
+        &self,
+        revision: u64,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let identity = self.snapshot_identity(revision)?;
+        let snapshot = self.single_revision_snapshot(revision)?;
+        let report = contract_review::export(self.electrical_contracts_report(revision)?);
+        let manifest = serde_json::json!({
+            "schema_version":1,"source":identity,"replay_revision":0,
+            "project_member":"project.etch","report_member":"connectivity.json"
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "manifest.json".to_owned(),
+                    serde_json::to_string_pretty(&manifest)?,
+                ),
+                ("project.etch".to_owned(), serde_json::to_string(&snapshot)?),
+                (
+                    "connectivity.json".to_owned(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(manifest)
+    }
+
     /// Export a detached connectivity report for the requested revision.
     pub fn export_electrical_contracts_report(
         &self,

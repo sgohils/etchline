@@ -6323,3 +6323,84 @@ fn repeated_nested_contract_blocks_bound_instance_expansion_work() {
     assert!(visited <= fixture["visit_ceiling"].as_u64().unwrap());
     assert_eq!(visited, count as u64 + 1);
 }
+
+#[test]
+fn electrical_contract_evidence_replays_detached_snapshot_and_revision_identity() {
+    use std::io::Read;
+    let run = Run::new("contract-evidence-replay", false);
+    let path = run.root.join("board.etch");
+    let artifacts = run.root.join("original");
+    let detached = run.root.join("detached");
+    fs::create_dir(&detached).unwrap();
+    let engine = Engine::new(&path, Some(artifacts.clone()));
+    let request: Value =
+        serde_json::from_str(include_str!("fixtures/intent/evidence.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/board_crosscheck.json")).unwrap();
+    assert_eq!(request["source"], "board_crosscheck.json");
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["wrong_net"].clone());
+    let published = engine
+        .call(
+            "export",
+            json!({"format":"electrical_contract_evidence","revision":request["revision"]}),
+        )
+        .unwrap();
+    let archive_path = detached.join("review.zip");
+    fs::copy(
+        artifacts.join("electrical-contract-evidence-r2.zip"),
+        &archive_path,
+    )
+    .unwrap();
+    let mut archive = zip::ZipArchive::new(fs::File::open(archive_path).unwrap()).unwrap();
+    let actual: Vec<_> = archive.file_names().map(str::to_owned).collect();
+    assert_eq!(json!(actual), request["members"]);
+    for name in ["manifest.json", "connectivity.json", "project.etch"] {
+        let mut member = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut member)
+            .unwrap();
+        fs::write(detached.join(name), member).unwrap();
+    }
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(detached.join("manifest.json")).unwrap()).unwrap();
+    let mut report: Value =
+        serde_json::from_slice(&fs::read(detached.join("connectivity.json")).unwrap()).unwrap();
+    assert_eq!(manifest, published["manifest"]);
+    assert_eq!(manifest["source"]["revision"], request["revision"]);
+    assert_eq!(manifest["source"]["parent"], 1);
+    assert_eq!(report["revision"], request["revision"]);
+    assert_eq!(
+        report["finding_index"][0]["finding"]["board_path"],
+        request["expected_pad"]
+    );
+    assert_eq!(
+        report["finding_index"][0]["id"]["kind"],
+        request["expected_finding"]
+    );
+
+    let reopened = detached.join("project.etch");
+    let replay_engine = Engine::new(&reopened, Some(detached.join("replay")));
+    let replay = replay_engine
+        .call(
+            "export",
+            json!({"format":"electrical_contracts","revision":0}),
+        )
+        .unwrap();
+    assert_eq!(replay["revision"], manifest["replay_revision"]);
+    let replay_path = detached.join("replay/electrical-contracts-r0.json");
+    let replay_report: Value = serde_json::from_slice(&fs::read(replay_path).unwrap()).unwrap();
+    report["revision"] = manifest["replay_revision"].clone();
+    assert_eq!(replay_report, report);
+    with_project(&reopened, false, |project| {
+        assert_eq!(project.head(), 0);
+        assert_eq!(
+            project.electrical_contract_migration_preview(0)?["snapshot_sha256"],
+            manifest["source"]["snapshot_id"]
+        );
+        Ok(())
+    })
+    .unwrap();
+}
