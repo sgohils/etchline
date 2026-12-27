@@ -1,0 +1,17 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"footprint","id":"escape-connector","revision":1,"description":"Synthetic connector escape pads","source":"Router fixture",
+      "pads":{"P1":{"at":[0,0],"diameter":0.3},"P2":{"at":[0,0.45],"diameter":0.3}}},
+    {"op":"place","id":"J1","part":"escape-connector","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"signal","pads":["J1.P1"]},
+    {"op":"connect","net":"neighbor","pads":["J1.P2"]},
+    {"op":"rule_region","id":"connector-corridor","polygon":[[4.875,4.875],[7.125,4.875],[7.125,5.225],[4.875,5.225]],
+      "layers":["top"],"net":"signal","minimum_trace_width_mm":0.2}],
+  "request":{"net":"signal","corridor":"connector-corridor","start_pad":"J1.P1","neighbor_pad":"J1.P2",
+    "trace_ids":["escape-a","escape-b"],"points":[[5,5],[6,5],[7,5.1]],"width_mm":0.20},
+  "narrow":{"op":"rule_region","id":"connector-corridor","polygon":[[4.875,4.925],[7.125,4.925],[7.125,5.075],[4.875,5.075]],
+    "layers":["top"],"net":"signal","minimum_trace_width_mm":0.2},
+  "expected":{"width_um":200,"corridor_width_um":350,"narrow_width_um":150,"point_um":[[5000,5000],[6000,5000],[7000,5100]],
+    "neighbor":"J1.P2","minimum_clearance_um":150.0,"gap_um":200.0}
+}

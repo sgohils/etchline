@@ -16482,3 +16482,45 @@ fn router_via_candidates_replay_the_same_geometry_and_rule_from_relocated_eviden
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_connector_escape_fixture_preserves_source_pad_and_corridor_dimensions() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("connector-escape-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let component = fixture["request"]["start_pad"].as_str().unwrap();
+    assert_eq!(
+        json!(board.pad(component).unwrap().a),
+        fixture["expected"]["point_um"][0]
+    );
+    let state = serde_json::to_value(board).unwrap();
+    let region = &state["rule_regions"]["connector-corridor"];
+    assert_eq!(region["net"], fixture["request"]["net"]);
+    assert_eq!(
+        region["minimum_trace_width_um"],
+        fixture["expected"]["width_um"]
+    );
+    let width =
+        region["polygon"][2][1].as_i64().unwrap() - region["polygon"][0][1].as_i64().unwrap();
+    assert_eq!(json!(width), fixture["expected"]["corridor_width_um"]);
+    assert_eq!(
+        board.copper_clearance(Some("signal"), Some("neighbor")),
+        fixture["expected"]["minimum_clearance_um"]
+            .as_f64()
+            .unwrap()
+    );
+    assert!(board.tracks.is_empty());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
