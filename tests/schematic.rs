@@ -6109,3 +6109,31 @@ fn reviewed_contract_migration_refuses_a_swapped_board_net_without_publication()
     })
     .unwrap();
 }
+
+#[test]
+fn electrical_board_exception_waives_only_one_same_net_deviation() {
+    let run = Run::new("scoped-board-exception", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/scoped_exception.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    apply(&engine, 1, fixture["wrong_net"].clone());
+    apply(&engine, 2, fixture["approval"].clone());
+    with_project(&path, false, |project| {
+        let before = project.electrical_contracts_report(2)?;
+        assert_eq!(
+            before["contracts"][0]["findings"].as_array().unwrap().len(),
+            2
+        );
+        let after = project.electrical_contracts_report(3)?;
+        let contract = &after["contracts"][0];
+        assert_eq!(contract["findings"].as_array().unwrap().len(), 1);
+        assert_eq!(contract["findings"][0]["board_path"], "J2.POS");
+        assert_eq!(contract["excepted"].as_array().unwrap().len(), 1);
+        assert_eq!(contract["excepted"][0]["id"], "approved-test");
+        assert_eq!(contract["excepted"][0]["finding"]["board_path"], "J1.POS");
+        Ok(())
+    })
+    .unwrap();
+}

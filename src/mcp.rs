@@ -2356,6 +2356,11 @@ fn build_full_tools() -> Value {
                 }), &["port","role","net","source_path"])}
             }), &["id","template","ports"])}
         }), &["snapshot_sha256","proposals"]),
+        edit("set_electrical_contract_board_exception",json!({
+            "contract":name,"id":name,"reason":text,"target":object(json!({
+                "port_path":text,"schematic_path":text,"board_path":text
+            }), &["port_path","schematic_path","board_path"])
+        }), &["contract","id","reason","target"]),
         edit("define_electrical_contract",json!({"id":name,"template":name}), &["id","template"]),
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({

@@ -1,0 +1,123 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        24,
+        16
+      ]
+    },
+    {
+      "op": "define_sheet_template",
+      "id": "power",
+      "name": "Power",
+      "ports": [
+        {
+          "name": "out",
+          "net": "pwr",
+          "direction": "output"
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_symbols",
+      "id": "power",
+      "symbols": [
+        {
+          "local_ref": "J1",
+          "part": "POWER-2",
+          "library_revision": 1
+        },
+        {
+          "local_ref": "J2",
+          "part": "POWER-2",
+          "library_revision": 1
+        }
+      ]
+    },
+    {
+      "op": "set_sheet_template_pins",
+      "id": "power",
+      "connections": [
+        {
+          "pin": "J1.POS",
+          "net": "pwr"
+        },
+        {
+          "pin": "J2.POS",
+          "net": "pwr"
+        }
+      ]
+    },
+    {
+      "op": "define_electrical_contract",
+      "id": "power-members",
+      "template": "power"
+    },
+    {
+      "op": "set_electrical_contract_ports",
+      "id": "power-members",
+      "ports": [
+        {
+          "port": "out",
+          "role": "source"
+        }
+      ]
+    },
+    {
+      "op": "set_electrical_contract_membership",
+      "id": "power-members",
+      "port": "out",
+      "membership": {
+        "allow": [
+          "J1.POS",
+          "J2.POS"
+        ],
+        "exact": true
+      }
+    },
+    {
+      "op": "instantiate_sheet_template",
+      "path": "root/unit",
+      "template": "power"
+    },
+    {
+      "op": "project_sheet_templates"
+    }
+  ],
+  "wrong_net": [
+    {
+      "op": "disconnect",
+      "net": "sheet-net-1",
+      "pads": [
+        "J1.POS",
+        "J2.POS"
+      ]
+    },
+    {
+      "op": "connect",
+      "net": "other",
+      "pads": [
+        "J1.POS",
+        "J2.POS"
+      ]
+    }
+  ],
+  "approval": [
+    {
+      "op": "set_electrical_contract_board_exception",
+      "contract": "power-members",
+      "id": "approved-test",
+      "reason": "Bench harness deviation approved for this pad.",
+      "target": {
+        "port_path": "root/unit/out",
+        "schematic_path": "root/unit/J1.POS",
+        "board_path": "J1.POS"
+      }
+    }
+  ]
+}

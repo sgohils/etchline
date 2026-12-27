@@ -22,8 +22,95 @@ pub(super) struct Contract {
     instance_ports: BTreeMap<String, BTreeMap<String, Option<InterfaceRole>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     power_boundaries: BTreeMap<String, PowerBoundary>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    board_exceptions: BTreeMap<String, BoardException>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pairs: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BoardExceptionTarget {
+    port_path: String,
+    schematic_path: String,
+    board_path: String,
+}
+
+impl BoardExceptionTarget {
+    fn matches(&self, finding: &Value) -> bool {
+        finding["kind"] == "board_net_mismatch"
+            && finding["port_path"] == self.port_path
+            && finding["schematic_path"] == self.schematic_path
+            && finding["board_path"] == self.board_path
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BoardException {
+    target: BoardExceptionTarget,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetElectricalContractBoardException {
+    contract: String,
+    id: String,
+    target: BoardExceptionTarget,
+    reason: String,
+}
+
+impl SetElectricalContractBoardException {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let reason = self.reason.trim();
+        if reason.is_empty() {
+            return Err("board exception requires an approval reason".into());
+        }
+        let report = board.schematic.electrical_contracts_report(board, 0)?;
+        let contract_report = report["contracts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|contract| contract["id"] == self.contract)
+            .ok_or("unknown electrical contract")?;
+        let exists = contract_report["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(
+                contract_report["excepted"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|row| &row["finding"]),
+            )
+            .any(|finding| self.target.matches(finding));
+        if !exists {
+            return Err("board exception target does not match a current board net finding".into());
+        }
+        let contract = board
+            .schematic
+            .electrical_contracts
+            .get_mut(&self.contract)
+            .expect("known contract");
+        if contract
+            .board_exceptions
+            .iter()
+            .any(|(key, item)| key != &self.id && item.target == self.target)
+        {
+            return Err("board net finding already has an exception".into());
+        }
+        contract.board_exceptions.insert(
+            self.id,
+            BoardException {
+                target: self.target,
+                reason: reason.to_owned(),
+            },
+        );
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -154,6 +241,7 @@ impl DefineElectricalContract {
             Contract {
                 instance_ports: BTreeMap::new(),
                 power_boundaries: BTreeMap::new(),
+                board_exceptions: BTreeMap::new(),
                 pairs: Vec::new(),
                 expected_sources: BTreeMap::new(),
                 aliases: std::collections::BTreeSet::new(),
@@ -1309,6 +1397,19 @@ impl Schematic {
                         }
                     }
                     result["resolved_requirements"] = json!(resolved);
+                    if !contract.board_exceptions.is_empty() {
+                        let mut excepted = Vec::new();
+                        findings.retain(|finding| {
+                            if let Some((key, approval)) = contract.board_exceptions.iter()
+                                .find(|(_, approval)| approval.target.matches(finding))
+                            {
+                                excepted.push(json!({"id":key,"reason":approval.reason,"finding":finding}));
+                                return false;
+                            }
+                            true
+                        });
+                        result["excepted"] = json!(excepted);
+                    }
                     result["findings"] = json!(findings);
                 }
                 Ok(result)
