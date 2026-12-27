@@ -1,0 +1,10 @@
+{
+  "edits":[
+    {"op":"move_component","id":"A","at":{"unit":"mm","value":[4,5]},"rotation":{"degrees":450},"side":"top"},
+    {"op":"move_component","id":"B","at":{"unit":"mm","value":[12,5]},"rotation":{"degrees":-270},"side":"bottom"}
+  ],
+  "cases":[
+    {"id":"A","pad1_um":[4000,4050],"pad2_um":[4000,5950],"side":"top"},
+    {"id":"B","pad1_um":[12000,5950],"pad2_um":[12000,4050],"side":"bottom"}
+  ]
+}

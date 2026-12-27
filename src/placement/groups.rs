@@ -876,7 +876,9 @@ pub(super) fn native_move(
         id: id.into(),
         at: super::measured::PointInput::Millimeters(at.map(|value| f64::from(value) / 1000.0)),
         datum: None,
-        rotation: f64::from(component.pose_rotation_mdeg()) / 1000.0,
+        rotation: super::measured::RotationInput::Legacy(
+            f64::from(component.pose_rotation_mdeg()) / 1000.0,
+        ),
         side: component.side,
     }
 }
@@ -930,8 +932,9 @@ pub(crate) fn rotate(board: &mut Board, id: &str, pivot: [f64; 2], rotation: f64
             let vector = std::array::from_fn(|i| component.at[i] - center[i]);
             let at = transform.checked_point(vector)?;
             let mut move_to = native_move(reference, component, at);
-            move_to.rotation =
-                f64::from((component.pose_rotation_mdeg() + angle).rem_euclid(360_000)) / 1000.0;
+            move_to.rotation = super::measured::RotationInput::Legacy(
+                f64::from((component.pose_rotation_mdeg() + angle).rem_euclid(360_000)) / 1000.0,
+            );
             Ok(move_to)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -949,8 +952,9 @@ pub(crate) fn flip(board: &mut Board, id: &str, pivot_x_mm: f64) -> Result<()> {
                 component,
                 [2 * x - component.at[0], component.at[1]],
             );
-            movement.rotation =
-                f64::from((-component.pose_rotation_mdeg()).rem_euclid(360_000)) / 1000.0;
+            movement.rotation = super::measured::RotationInput::Legacy(
+                f64::from((-component.pose_rotation_mdeg()).rem_euclid(360_000)) / 1000.0,
+            );
             movement.side = component.side.other();
             movement
         })
@@ -1180,7 +1184,7 @@ pub(crate) fn seed_template(
                 crate::model::Edit::PlaceComponent {
                     id: movement.id,
                     at: movement.at.millimeters()?,
-                    rotation: movement.rotation,
+                    rotation: f64::from(movement.rotation.canonical()?) / 1000.0,
                     side: movement.side,
                 },
                 crate::parts::get,

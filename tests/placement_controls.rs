@@ -2536,3 +2536,31 @@ fn measured_rotation_preview_keeps_its_anchor_and_rotates_the_other_pad() {
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn measured_rotation_preserves_native_top_and_bottom_pad_conventions() {
+    let demo = Demo::new("measured-rotation-side", None);
+    let mut session = demo.connect();
+    let input: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/rotation_side.json")).unwrap();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, input["edits"].clone())["revision"],
+        2
+    );
+    session.close();
+    let project = demo.read();
+    let board = project.board(2).unwrap();
+    for case in input["cases"].as_array().unwrap() {
+        let component = &board.components[case["id"].as_str().unwrap()];
+        assert_eq!(component.rotation, 90);
+        assert_eq!(json!(component.side), case["side"]);
+        assert_eq!(json!(component.pads["1"].a), case["pad1_um"]);
+        assert_eq!(json!(component.pads["2"].a), case["pad2_um"]);
+    }
+}

@@ -34,7 +34,7 @@ pub struct Move {
     pub(crate) id: String,
     at: measured::PointInput,
     datum: Option<String>,
-    rotation: f64,
+    rotation: measured::RotationInput,
     side: Side,
 }
 
@@ -263,7 +263,7 @@ pub(crate) fn candidate(
         .components
         .get(&movement.id)
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
-    let rotation_mdeg = crate::pad_geometry::orientation(movement.rotation)?;
+    let rotation_mdeg = movement.rotation.canonical()?;
     let at = match (&movement.at, movement.datum.as_deref()) {
         (measured::PointInput::Pivot(pivot), None) => {
             rotated_anchor_origin(board, movement, old, &pivot.anchor_pad, rotation_mdeg)?

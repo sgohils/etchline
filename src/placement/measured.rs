@@ -109,3 +109,25 @@ pub(super) fn offset_point(origin: Point, delta: Point) -> Result<Point> {
     };
     Ok([one_axis(0)?, one_axis(1)?])
 }
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SpecifiedRotation {
+    degrees: f64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(untagged)]
+pub(super) enum RotationInput {
+    Legacy(f64),
+    Specified(SpecifiedRotation),
+}
+
+impl RotationInput {
+    pub(super) fn canonical(self) -> Result<i32> {
+        match self {
+            Self::Legacy(degrees) => crate::pad_geometry::orientation(degrees),
+            Self::Specified(rotation) => crate::pad_geometry::angle(rotation.degrees),
+        }
+    }
+}
