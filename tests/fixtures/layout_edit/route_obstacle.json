@@ -1,0 +1,8 @@
+{
+  "extra":[
+    {"op":"place","id":"C","part":"land","library_revision":1,"at":[15,15],"rotation":0,"side":"top"},
+    {"op":"connect","net":"other","pads":["C.1"]}
+  ],
+  "movement":{"id":"C","at":{"unit":"mm","value":[15,10]},"rotation":0,"side":"top"},
+  "track":"track/link"
+}

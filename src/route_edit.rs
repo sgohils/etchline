@@ -497,6 +497,43 @@ impl std::fmt::Display for RoutingEditBlocked {
 
 impl std::error::Error for RoutingEditBlocked {}
 
+pub(crate) fn placement_obstacles(
+    before: &Board,
+    after: &[crate::geometry::Issue],
+    component: &str,
+) -> Vec<Value> {
+    let component_prefix = format!("{component}.");
+    let candidates: Vec<_> = after
+        .iter()
+        .filter(|issue| {
+            matches!(issue.code, "short" | "clearance")
+                && issue
+                    .items
+                    .iter()
+                    .any(|item| item.starts_with(&component_prefix))
+                && issue.items.iter().any(|item| item.starts_with("track/"))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let prior: std::collections::BTreeSet<_> = crate::geometry::check(before)
+        .into_iter()
+        .map(|issue| (issue.code, issue.items))
+        .collect();
+    candidates
+        .into_iter()
+        .filter(|issue| !prior.contains(&(issue.code, issue.items.clone())))
+        .flat_map(|issue| {
+            issue
+                .items
+                .iter()
+                .filter(|item| item.starts_with("track/"))
+                .map(move |track| json!({"track":track,"component":component,"issue":issue}))
+        })
+        .collect()
+}
+
 pub(crate) fn routing_edit_check(before: &Board, after: &Board) -> Result<()> {
     let existing: std::collections::BTreeSet<_> = crate::geometry::check(before)
         .into_iter()

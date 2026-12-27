@@ -3004,7 +3004,10 @@ impl Engine {
             .collect();
         let pad_prefix = format!("{}.", movement.id);
         let hole_prefix = format!("hole/{}.hole.", movement.id);
-        let copper_edge: Vec<_> = crate::geometry::check(&after)
+        let issues_after = crate::geometry::check(&after);
+        let route_obstacles =
+            crate::route_edit::placement_obstacles(board, &issues_after, &movement.id);
+        let copper_edge: Vec<_> = issues_after
             .into_iter()
             .filter(|issue| {
                 issue.code == "board_edge"
@@ -3023,6 +3026,9 @@ impl Engine {
                 "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
+        if !route_obstacles.is_empty() {
+            detail["route_obstacles"] = json!(route_obstacles);
+        }
         if preview_route_endpoints {
             detail["route_endpoint_adjustments"] =
                 placement::preview_routed_move(board, &after, &movement.id)?;

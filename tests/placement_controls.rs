@@ -3041,3 +3041,44 @@ fn measured_move_preserves_routed_connectivity_and_records_changed_trace_segment
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_placement_preview_names_the_new_route_obstacle_without_editing_copper() {
+    let demo = Demo::new("measured-route-obstacle", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/trace_endpoint.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/route_obstacle.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, fixture["extra"].clone())["revision"],
+        2
+    );
+    let bytes = demo.bytes();
+    let response = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({"revision":2,"view":"placement",
+        "movement":fixture["movement"]}),
+            )
+            .0,
+    );
+    let rows = response["route_obstacles"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["track"], fixture["track"]);
+    assert_eq!(rows[0]["component"], "C");
+    assert_eq!(rows[0]["issue"]["code"], "short");
+    assert!(
+        rows[0]["issue"]["items"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("C.1"))
+    );
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}
