@@ -2482,6 +2482,19 @@ pub(crate) fn report(
                     .collect::<BTreeMap<_, _>>()
             );
         }
+        let fallback_review = named_fills
+            .iter()
+            .filter_map(|(id, fill)| {
+                let authored = board.pours.get(id)?.thermal_fallback.as_ref()?;
+                Some((
+                    id,
+                    json!({"policy":authored,"decisions":fill.thermal_fallback_decisions}),
+                ))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if !fallback_review.is_empty() {
+            result["thermal_fallback_review"] = json!(fallback_review);
+        }
         if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
             result["contact_paths"] = json!(region_contact_paths(&items, fill));
         }

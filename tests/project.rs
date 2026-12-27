@@ -18989,3 +18989,44 @@ fn pour_edge_thermal_uses_solid_fallback_only_after_an_explicit_pad_disposition(
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_thermal_fallback_inspection_names_the_authored_decision_and_failed_spoke_target() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("thermal-fallback-inspection.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.last_mut().unwrap()["thermal_fallback"] = fixture["policy"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let review = &report["thermal_fallback_review"]["ground"];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(review["policy"], fixture["policy"]);
+    let row = &review["decisions"][0];
+    assert_eq!(row["pad"], "TP1.1");
+    assert_eq!(row["outcome"], "solid_fallback");
+    assert_eq!(row["failed_targets"][0]["pad"], row["pad"]);
+    assert_eq!(
+        row["failed_targets"][0]["blockers"],
+        json!(["pour_boundary"])
+    );
+    assert_eq!(
+        row["failed_targets"][0],
+        report["fills"]["ground"]["clipped_thermal_spokes"][0]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
