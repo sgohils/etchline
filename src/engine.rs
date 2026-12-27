@@ -1330,7 +1330,11 @@ impl Engine {
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
-                    || (route_evidence && !matches!(view, Some(InspectView::RouteShove)))
+                    || (route_evidence
+                        && !matches!(
+                            view,
+                            Some(InspectView::RouteShove | InspectView::RouteViaCandidates)
+                        ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
                     || (route_shove.is_some() && !matches!(view, Some(InspectView::RouteShove)))
@@ -1569,9 +1573,18 @@ impl Engine {
                             let query = route_via_candidates
                                 .as_ref()
                                 .ok_or("route_via_candidates requires a via preview request")?;
-                            return Ok(
-                                json!({"revision":revision,"via_review":query.evaluate(board)?}),
-                            );
+                            let mut report =
+                                json!({"revision":revision,"via_review":query.evaluate(board)?});
+                            if let Some(request) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "route-via",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteShove) => {
                             let query = route_shove
