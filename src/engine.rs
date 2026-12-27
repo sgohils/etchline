@@ -1418,6 +1418,7 @@ impl Engine {
                                 InspectView::Compare
                                     | InspectView::Rules
                                     | InspectView::RouteTranscript
+                                    | InspectView::Pour
                             )
                         ))
                     || (clearance_witness.is_some() && !matches!(view, Some(InspectView::Rules)))
@@ -1621,6 +1622,9 @@ impl Engine {
                                 revision,
                                 &path,
                                 crate::pour::ReportOptions {
+                                    baseline: against
+                                        .map(|base| project.board(base).map(|board| (base, board)))
+                                        .transpose()?,
                                     neck_width_pour,
                                     minimum_region_area_um2,
                                     opening_width_um,

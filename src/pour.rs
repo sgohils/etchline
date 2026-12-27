@@ -2216,7 +2216,8 @@ pub(crate) struct OwnershipQuery {
 
 mod neck_width;
 
-pub(crate) struct ReportOptions {
+pub(crate) struct ReportOptions<'a> {
+    pub baseline: Option<(u64, &'a Board)>,
     pub neck_width_pour: Option<String>,
     pub minimum_region_area_um2: Option<u64>,
     pub opening_width_um: Option<i32>,
@@ -2354,13 +2355,54 @@ fn preview_priority_swap(
     Ok(json!({"swap":[first,second],"pours":changes}))
 }
 
+fn connectivity_delta(
+    baseline_revision: u64,
+    before: &FillSnapshot,
+    after: &FillSnapshot,
+) -> Value {
+    let before = before.named_fills();
+    let after = after.named_fills();
+    let names = before
+        .keys()
+        .chain(after.keys())
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    let regions = |fill: Option<&&Fill>| {
+        fill.map(|fill| {
+            fill.regions
+                .iter()
+                .map(|row| json!({"id":row.id,"contact_ids":row.contact_ids}))
+                .collect::<Vec<_>>()
+        })
+    };
+    let pours = names
+        .into_iter()
+        .filter_map(|name| {
+            let previous = regions(before.get(name));
+            let selected = regions(after.get(name));
+            (previous != selected).then(|| {
+                (
+                    name,
+                    json!({
+                        "before_count":previous.as_ref().map(Vec::len),
+                        "after_count":selected.as_ref().map(Vec::len),
+                        "before":previous,"after":selected,
+                    }),
+                )
+            })
+        })
+        .collect::<BTreeMap<_, _>>();
+    json!({"baseline_revision":baseline_revision,"pours":pours})
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,
     path: &Path,
-    options: ReportOptions,
+    options: ReportOptions<'_>,
 ) -> Result<Value> {
     let ReportOptions {
+        baseline,
         neck_width_pour,
         minimum_region_area_um2,
         opening_width_um,
@@ -2383,6 +2425,11 @@ pub(crate) fn report(
         .transpose()?;
     let fill = snapshot.primary();
 
+    let connectivity_delta = baseline.map(|(baseline_revision, baseline)| {
+        let previous_items = geometry::items(baseline);
+        let previous = FillSnapshot::evaluate(baseline, &previous_items);
+        connectivity_delta(baseline_revision, &previous, &snapshot)
+    });
     let neck_width = neck_width_pour
         .as_deref()
         .map(|id| {
@@ -2509,6 +2556,9 @@ pub(crate) fn report(
             result["ownership"] = ownership;
         }
 
+        if let Some(delta) = &connectivity_delta {
+            result["pour_connectivity_delta"] = delta.clone();
+        }
         if let Some(neck_width) = &neck_width {
             result["neck_width"] = neck_width.clone();
         }

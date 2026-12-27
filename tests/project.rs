@@ -19181,3 +19181,55 @@ fn pour_cutout_delta_fixture_round_trips_the_native_cutout_and_both_ground_regio
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_cutout_move_reconnects_two_native_ground_regions_into_one() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-connectivity-delta.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["moved"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let edited = std::fs::read(&path).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"pour","revision":2,"against":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let summary = &report["pour_connectivity_delta"];
+    assert_eq!(summary["baseline_revision"], 1);
+    assert_eq!(report["revision"], 2);
+    let delta = &summary["pours"]["ground"];
+    assert_eq!(delta["before_count"], 2);
+    assert_eq!(delta["after_count"], 1);
+    let expected = &fixture["expected"];
+    for name in ["before", "after"] {
+        let rows = delta[name].as_array().unwrap();
+        assert_eq!(
+            json!(rows.iter().map(|row| &row["id"]).collect::<Vec<_>>()),
+            expected[format!("{name}_regions")]
+        );
+        assert_eq!(
+            json!(
+                rows.iter()
+                    .map(|row| &row["contact_ids"])
+                    .collect::<Vec<_>>()
+            ),
+            expected[format!("{name}_contacts")]
+        );
+    }
+    assert_eq!(std::fs::read(path).unwrap(), edited);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
