@@ -18784,3 +18784,53 @@ fn pour_shared_void_inspection_connects_both_pour_ids_to_the_authored_rectangle(
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_shared_void_outside_p2_only_keeps_native_source_attribution_for_p1() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("shared-void-original.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let original = std::fs::read(&path).unwrap();
+    let variant_path = workspace.join("shared-void-moved.etch");
+    std::fs::write(&variant_path, &original).unwrap();
+    let variant = Engine::new(&variant_path, None);
+    assert_eq!(
+        variant
+            .call("apply", json!({"revision":1,"edits":[fixture["moved"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let revised = std::fs::read(&variant_path).unwrap();
+    let inspected = variant
+        .call("inspect", json!({"view":"pour","revision":2}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspected["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let ownership = &report["void_ownership"]["shared-void"];
+    assert_eq!(
+        ownership["pours"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["P1"]
+    );
+    assert_eq!(ownership["pours"]["P1"]["clipped_area_um2"], 5290000.0);
+    assert!(report["fills"]["P2"].get("keepout_subtractions").is_none());
+    assert_eq!(
+        report["fills"]["P2"]["discarded_area_um2"]["other_clipping"],
+        0.0
+    );
+    assert_eq!(std::fs::read(variant_path).unwrap(), revised);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
