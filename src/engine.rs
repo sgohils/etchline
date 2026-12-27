@@ -1337,7 +1337,11 @@ impl Engine {
                     || (route_evidence
                         && !matches!(
                             view,
-                            Some(InspectView::RouteShove | InspectView::RouteViaCandidates)
+                            Some(
+                                InspectView::RouteShove
+                                    | InspectView::RouteViaCandidates
+                                    | InspectView::RouteEscape
+                            )
                         ))
                     || (route_via_candidates.is_some()
                         && !matches!(view, Some(InspectView::RouteViaCandidates)))
@@ -1595,9 +1599,18 @@ impl Engine {
                             let query = route_escape
                                 .as_ref()
                                 .ok_or("route_escape requires an escape preview request")?;
-                            return Ok(
-                                json!({"revision":revision,"escape_review":query.preview(board)?}),
-                            );
+                            let mut report =
+                                json!({"revision":revision,"escape_review":query.preview(board)?});
+                            if let Some(request) = replay_request {
+                                report["route_evidence"] = self.publish_review_evidence(
+                                    "connector-escape",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::RouteShove) => {
                             let query = route_shove
