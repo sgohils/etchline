@@ -17691,3 +17691,45 @@ fn router_transcript_fixture_round_trips_endpoints_obstacle_and_replay_limits() 
     assert!(board.tracks.is_empty());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_transcript_seed_replays_ordered_search_candidates_and_connectivity() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-transcript-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let route = format!(
+        "{} --transcript-seed {}",
+        fixture["route"].as_str().unwrap(),
+        fixture["seed"]
+    );
+    let args = json!({"revision":1,"route":route,"dry_run":true});
+    let first = engine.call("apply", args.clone()).unwrap();
+    let replay = engine.call("apply", args).unwrap();
+    let transcript = &first["route_transcript"];
+    assert_eq!(transcript, replay.get("route_transcript").unwrap());
+    assert_eq!(transcript["seed"], fixture["seed"]);
+    let candidates = transcript["candidate_ids"].as_array().unwrap();
+    assert!(candidates.len() > 2);
+    assert!(
+        candidates
+            .iter()
+            .all(|id| id.as_str().unwrap().starts_with("SIGNAL/initial/"))
+    );
+    assert_eq!(transcript["retained_candidates"], candidates.len());
+    assert_eq!(transcript["omitted_candidates"], 0);
+    assert_eq!(transcript["connectivity"]["connections"], 0);
+    assert_eq!(first["unresolved"], json!([]));
+    assert_eq!(first["copper"], replay["copper"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

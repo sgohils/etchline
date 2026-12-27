@@ -11,6 +11,7 @@ mod coupled;
 mod diagnostics;
 mod plan;
 mod trace;
+pub(crate) mod transcript;
 
 pub(crate) use coupled::PairTuningQuery;
 pub(crate) use coupled::uncoupled_intervals;
@@ -490,6 +491,7 @@ struct Budget {
     per_net_rejections: RefCell<BTreeMap<String, RejectionCounts>>,
     frontiers: RefCell<BTreeMap<String, Frontier>>,
     chosen_paths: RefCell<BTreeMap<String, Vec<ChosenPath>>>,
+    transcript_seed: Option<u64>,
     trace: Option<trace::Capture>,
     static_clearance: RefCell<HashMap<StaticProbe, Option<Rejection>>>,
     obstacle_index: Rc<RefCell<ObstacleIndex>>,
@@ -508,6 +510,7 @@ impl Budget {
             per_net_rejections: RefCell::new(BTreeMap::new()),
             frontiers: RefCell::new(BTreeMap::new()),
             chosen_paths: RefCell::new(BTreeMap::new()),
+            transcript_seed: None,
             trace: None,
             static_clearance: RefCell::new(HashMap::new()),
             obstacle_index: Rc::new(RefCell::new(ObstacleIndex::default())),
@@ -520,6 +523,26 @@ impl Budget {
     fn with_obstacle_index(mut self, index: Rc<RefCell<ObstacleIndex>>) -> Self {
         self.obstacle_index = index;
         self
+    }
+
+    fn with_transcript_seed(mut self, seed: Option<u64>) -> Self {
+        self.transcript_seed = seed;
+        self
+    }
+
+    fn tie_break(&self, ([x, y], layer): Node) -> u64 {
+        const MIX_X: u64 = 0x9e3779b185ebca87;
+        const MIX_Y: u64 = 0xc2b2ae3d27d4eb4f;
+        self.transcript_seed.map_or(0, |seed| {
+            let layer = match layer {
+                CopperLayer::Top => 0,
+                CopperLayer::Inner(i) => i as u64 + 1,
+                CopperLayer::Bottom => u64::MAX,
+            };
+            let combined =
+                seed ^ (x as u64).wrapping_mul(MIX_X) ^ (y as u64).wrapping_mul(MIX_Y) ^ layer;
+            combined.wrapping_mul(MIX_Y).rotate_left(23)
+        })
     }
 
     fn with_trace(mut self, trace: Option<trace::Capture>) -> Self {
@@ -905,11 +928,16 @@ impl<'a> Space<'a> {
                 parent: None,
                 last_via: None,
             });
-            queue.insert((cost + heuristic(node.0), cost, node));
+            queue.insert((
+                cost + heuristic(node.0),
+                cost,
+                self.budget.tie_break(node),
+                node,
+            ));
         }
         let mut visited = 0;
         let mut nearest = None;
-        while let Some((priority, cost, node)) = queue.pop_first() {
+        while let Some((priority, cost, _, node)) = queue.pop_first() {
             let index = best.by_node[&node];
             let state = best.state(index);
             debug_assert_eq!(state.cost, cost);
@@ -967,7 +995,12 @@ impl<'a> Space<'a> {
                 if let Some(previous) = previous {
                     // A previously expanded state can reopen with a better label.
                     // Removing its old key is harmless when it is already off the frontier.
-                    queue.remove(&(previous + estimate, previous, next));
+                    queue.remove(&(
+                        previous + estimate,
+                        previous,
+                        self.budget.tie_break(next),
+                        next,
+                    ));
                 }
                 let last_via = via
                     .map(|transition| best.via(transition))
@@ -978,7 +1011,12 @@ impl<'a> Space<'a> {
                     parent: Some(index),
                     last_via,
                 });
-                queue.insert((new_cost + estimate, new_cost, next));
+                queue.insert((
+                    new_cost + estimate,
+                    new_cost,
+                    self.budget.tie_break(next),
+                    next,
+                ));
             };
             for [dx, dy] in DIRECTIONS {
                 let q = [p[0] + dx * step, p[1] + dy * step];

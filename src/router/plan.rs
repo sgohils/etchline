@@ -16,6 +16,7 @@ pub(crate) struct Options {
     pub rip_up_attempts: Option<usize>,
     pub retry: bool,
     pub manual: bool,
+    pub transcript_seed: Option<u64>,
     pub trace_bytes: Option<usize>,
     pub search_stats: bool,
 }
@@ -30,6 +31,7 @@ impl Default for Options {
             rip_up_attempts: None,
             retry: true,
             manual: false,
+            transcript_seed: None,
             trace_bytes: None,
             search_stats: false,
         }
@@ -70,6 +72,14 @@ impl Options {
                     )?);
                 }
                 "--allow-manual" => options.manual = true,
+                "--transcript-seed" => {
+                    options.transcript_seed = Some(
+                        words
+                            .next()
+                            .ok_or("expected --transcript-seed N")?
+                            .parse()?,
+                    );
+                }
                 "--trace-bytes" => {
                     let limit = words.next().ok_or("expected --trace-bytes N")?.parse()?;
                     if !(2..=super::trace::MAX_BYTES).contains(&limit) {
@@ -104,6 +114,10 @@ impl Options {
                 _ => selector.push(word),
             }
         }
+
+        if options.transcript_seed.is_some() && options.trace_bytes.is_none() {
+            return Err("--transcript-seed requires --trace-bytes".into());
+        }
         Ok((selector.join(" "), options))
     }
 
@@ -117,11 +131,15 @@ impl Options {
 
     pub(crate) fn limits(self) -> serde_json::Value {
         let attempts = self.effective_retry_attempts();
-        serde_json::json!({"nodes_per_search":self.nodes,
+        let mut limits = serde_json::json!({"nodes_per_search":self.nodes,
             "searched_pairs_per_connection":SEARCH_PAIRS,
             "retry_trials":attempts,
             "retry_nodes_per_trial":if attempts>0 { RETRY_TRIAL_NODES } else { 0 },
-            "retry_total_nodes":attempts*RETRY_TRIAL_NODES})
+            "retry_total_nodes":attempts*RETRY_TRIAL_NODES});
+        if let Some(seed) = self.transcript_seed {
+            limits["transcript_seed"] = serde_json::json!(seed);
+        }
+        limits
     }
 }
 
@@ -353,6 +371,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
         .collect();
     let dense = nets.len() > 24;
     let budget = Budget::new(options.nodes, usize::MAX, dense)
+        .with_transcript_seed(options.transcript_seed)
         .with_trace(options.trace_bytes.map(super::trace::Trace::capture))
         .with_cleanup_window(options.cleanup_window);
     let obstacle_index = budget.obstacle_index.clone();
@@ -465,6 +484,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             };
             stats.attempted += 1;
             let retry_budget = Budget::new(options.nodes, RETRY_TRIAL_NODES, dense)
+                .with_transcript_seed(options.transcript_seed)
                 .with_trace(stats.trace.clone())
                 .with_obstacle_index(obstacle_index.clone())
                 .with_cleanup_window(options.cleanup_window);
@@ -642,6 +662,7 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
     let nets = pair.nets.iter().cloned().collect::<BTreeSet<_>>();
     let mut candidate = board.clone();
     let budget = Budget::new(options.nodes, usize::MAX, false)
+        .with_transcript_seed(options.transcript_seed)
         .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
     let mut reasons = route_selected(
         &mut candidate,

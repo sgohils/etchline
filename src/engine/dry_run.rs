@@ -87,6 +87,10 @@ impl Engine {
             }
         });
         if let Some((unresolved, retry, budget)) = outcome.unresolved {
+            if let (Some(seed), Some(trace)) = (budget["transcript_seed"].as_u64(), &retry.trace) {
+                report["route_transcript"] =
+                    crate::router::transcript::record(trace, seed, &after)?;
+            }
             if let Some(rollback) = &retry.checkpoint_rollback {
                 report["route_checkpoint_rollback"] = json!(rollback);
             }
