@@ -15499,3 +15499,39 @@ fn drc_clearance_witness_inspection_explains_objects_layer_and_rule() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn drc_clearance_witness_reverses_roles_without_changing_saved_bytes() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("clearance-witness-reversal.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let check = |first: &Value, second: &Value| {
+        drc_rules_requested(
+            &engine,
+            json!({"view":"rules","revision":1,
+        "clearance_witness":{"first":first,"second":second,"layer":fixture["request"]["layer"]}}),
+        )["clearance_witness"]
+            .clone()
+    };
+    let first = &fixture["request"]["first"];
+    let second = &fixture["request"]["second"];
+    let direct = check(first, second);
+    let reversed = check(second, first);
+    assert_eq!(direct["first_um"], reversed["second_um"]);
+    assert_eq!(direct["second_um"], reversed["first_um"]);
+    assert_eq!(direct["first"], reversed["second"]);
+    assert_eq!(direct["second"], reversed["first"]);
+    assert_eq!(direct["rule"], reversed["rule"]);
+    assert_eq!(direct["gap_um"], reversed["gap_um"]);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
