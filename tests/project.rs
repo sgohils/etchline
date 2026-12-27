@@ -18371,3 +18371,63 @@ fn pour_named_exception_retains_one_island_and_removes_the_equal_area_neighbor()
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_named_island_archive_replays_its_area_and_exception_from_a_relocated_snapshot() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("named-island-source.etch"), None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.last_mut().unwrap()["island_retention"] = fixture["retention"].clone();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"pour_evidence":true}),
+        )
+        .unwrap();
+    let copy = offline.join("portable-island-retention.zip");
+    std::fs::copy(result["pour_evidence"].as_str().unwrap(), &copy).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copy).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let source = offline.join("project.etch");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(recorded["revision"], manifest["source"]["revision"]);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let report = &recorded["fills"]["ground"]["island_retention_decisions"];
+    assert_eq!(report[0]["area_um2"], fixture["expected"]["area_um2"]);
+    assert_eq!(
+        report[0]["exception"][0],
+        fixture["expected"]["exception_id"]
+    );
+    assert_eq!(report[0]["retained"], true);
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let replayed: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(replayed["pours_um"], recorded["pours_um"]);
+    assert_eq!(
+        replayed["fills"]["ground"]["island_retention_decisions"],
+        *report
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
