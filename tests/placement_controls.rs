@@ -2834,3 +2834,39 @@ fn measured_pad_alignment_previews_one_axis_without_moving_unselected_footprints
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn measured_footprint_spacing_applies_the_requested_courtyard_edge_gap() {
+    let demo = Demo::new("measured-footprint-spacing", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/footprint_spacing.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, fixture["setup"].clone())["revision"],
+        2
+    );
+    assert_eq!(
+        apply(&mut session, 2, json!([fixture["spacing"]]))["revision"],
+        3
+    );
+    let detail = report::read(
+        session
+            .tool("inspect", json!({"view":"placement","revision":3}))
+            .0,
+    );
+    let bounds = &detail["courtyards"]["bounds"];
+    let gap = bounds["B"]["min"][0].as_i64().unwrap() - bounds["A"]["max"][0].as_i64().unwrap();
+    assert!(gap.abs_diff(3000) <= 10);
+    session.close();
+    let saved = demo.read();
+    let board = saved.board(3).unwrap();
+    assert_eq!(board.components["A"].at, [5000, 5000]);
+    assert_eq!(board.components["B"].at, [10000, 5000]);
+    assert_eq!(board.components["control"].at, [15000, 10000]);
+}

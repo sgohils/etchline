@@ -439,6 +439,11 @@ fn build_full_tools() -> Value {
         }), &["group","step_mm","radius_steps"]),"delta_um":point,"plan_id":text}), &["source_revision","options","delta_um","plan_id"]),
         edit("set_placement_group",json!({"id":name,"members":{"type":"array","uniqueItems":true,
             "maxItems":128,"items":name}}), &["id","members"]),
+        {
+            let length = object(json!({"unit":{"enum":["mm","mil"]},"value":{"type":"number","exclusiveMinimum":0}}), &["unit","value"]);
+            edit("space_footprints",json!({"reference":name,"target":name,"axis":{"enum":["x","y"]},
+                "gap":length,"tolerance":length}), &["reference","target","axis","gap","tolerance"])
+        },
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("set_component_lock",json!({"id":name,"locked":boolean}), &["id","locked"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),

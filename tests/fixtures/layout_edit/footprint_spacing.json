@@ -1,0 +1,8 @@
+{
+  "setup":[
+    {"op":"move_component","id":"B","at":[12,5],"rotation":0,"side":"top"},
+    {"op":"place","id":"control","part":"box","library_revision":1,"at":[15,10],"rotation":0,"side":"top"}
+  ],
+  "spacing":{"op":"space_footprints","reference":"A","target":"B","axis":"x",
+    "gap":{"value":3,"unit":"mm"},"tolerance":{"value":0.01,"unit":"mm"}}
+}

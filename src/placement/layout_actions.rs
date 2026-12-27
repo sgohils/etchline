@@ -75,3 +75,52 @@ impl MeasuredLayoutAction {
         }
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpaceFootprints {
+    reference: String,
+    target: String,
+    axis: Axis,
+    gap: measured::Length,
+    tolerance: measured::Length,
+}
+
+impl SpaceFootprints {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        if self.reference == self.target {
+            return Err("spacing needs different reference and target footprints".into());
+        }
+        let axis = self.axis.index();
+        let gap = self.gap.size()?;
+        let tolerance = self.tolerance.size()?.unsigned_abs();
+        let before = super::courtyards(board);
+        let reference = before
+            .bounds
+            .get(self.reference.as_str())
+            .ok_or("missing reference courtyard")?;
+        let target = before
+            .bounds
+            .get(self.target.as_str())
+            .ok_or("missing target courtyard")?;
+        let mut delta = [0, 0];
+        delta[axis] = reference.max[axis] + gap - target.min[axis];
+        let component = &board.components[&self.target];
+        let origin = measured::offset_point(component.at, delta)?;
+        let movement = groups::native_move(&self.target, component, origin);
+        let mut candidate = board.clone();
+        groups::apply_moves(&mut candidate, &[movement])?;
+        let after = super::courtyards(&candidate);
+        let actual = after.bounds[self.target.as_str()].min[axis]
+            - after.bounds[self.reference.as_str()].max[axis];
+        if actual.abs_diff(gap) > tolerance {
+            return Err(format!(
+                "footprint {} gap {} um differs from requested {} um",
+                self.target, actual, gap
+            )
+            .into());
+        }
+        *board = candidate;
+        Ok(())
+    }
+}

@@ -2045,6 +2045,7 @@ pub enum Edit {
         id: String,
         members: BTreeSet<String>,
     },
+    SpaceFootprints(crate::placement::layout_actions::SpaceFootprints),
     MoveComponent(crate::placement::Move),
     SetComponentLock {
         id: String,
@@ -3831,6 +3832,7 @@ pub(crate) fn edit_with_report(
         Edit::SetPlacementGroup { id, members } => {
             crate::placement::groups::set(board, id, members)?
         }
+        Edit::SpaceFootprints(spacing) => spacing.put(board)?,
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
         Edit::SetComponentLock { id, locked } => {
             if !board.components.contains_key(&id) {
