@@ -3084,6 +3084,15 @@ impl Engine {
             detail["trial"] = json!({"before":placement::trial(board, options)?,
                 "after":placement::trial(&after, options)?, "search_budget":options.limits()});
         }
+        let mut dimensions = movement.dimensions(&after.components[&movement.id]);
+        dimensions["findings"] = json!({
+            "courtyards":courtyards.issues.iter().filter(|issue|
+                issue.items.iter().any(|item| item == &movement.id)).collect::<Vec<_>>(),
+            "copper_edge":detail["copper_edge"],
+            "locked_pad_conflicts":detail["locked_pad_conflicts"],
+            "route_obstacles":route_obstacles
+        });
+        detail["dimensions"] = dimensions;
         let report = self.write_report("move", revision, &serde_json::to_vec(&detail)?)?;
         let mut summary = json!({"revision":revision,"component":movement.id,
             "affected_nets":affected,"issue_count":courtyards.issues.len(),

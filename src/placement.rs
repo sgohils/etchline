@@ -49,6 +49,17 @@ impl Move {
         !matches!(self.at, measured::PointInput::Millimeters(_)) || self.datum.is_some()
     }
 
+    pub(crate) fn dimensions(&self, applied: &crate::model::Component) -> serde_json::Value {
+        let (units, position) = self.at.dimensions();
+        serde_json::json!({
+            "units": {"requested_position":units,"applied_position":"um",
+                "requested_rotation":"deg","applied_rotation":"mdeg"},
+            "datum":self.datum,
+            "requested":{"position":position,"rotation":self.rotation.degrees(),"side":self.side},
+            "applied":{"position":applied.at,"rotation":applied.pose_rotation_mdeg(),"side":applied.side}
+        })
+    }
+
     pub(crate) fn anchor_pad(&self) -> Option<&str> {
         match &self.at {
             measured::PointInput::Pivot(pivot) => Some(&pivot.anchor_pad),

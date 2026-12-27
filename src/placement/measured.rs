@@ -9,6 +9,13 @@ enum Unit {
 }
 
 impl Unit {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Mm => "mm",
+            Self::Mil => "mil",
+        }
+    }
+
     fn to_mm(self, value: f64) -> f64 {
         match self {
             Self::Mm => value,
@@ -77,6 +84,29 @@ pub(super) enum PointInput {
 }
 
 impl PointInput {
+    pub(super) fn dimensions(&self) -> (&'static str, serde_json::Value) {
+        use serde_json::json;
+        match self {
+            Self::Millimeters(value) => ("mm", json!({"mode":"absolute","value":value})),
+            Self::Specified(point) => (
+                point.unit.name(),
+                json!({"mode":"absolute","value":point.value}),
+            ),
+            Self::Offset(offset) => (
+                offset.unit.name(),
+                json!({"mode":"offset","value":offset.offset}),
+            ),
+            Self::Center(center) => (
+                center.rotation_center.unit.name(),
+                json!({"mode":"rotation_center","value":center.rotation_center.value}),
+            ),
+            Self::Pivot(pad) => (
+                "um",
+                json!({"mode":"pad_anchor","anchor_pad":pad.anchor_pad}),
+            ),
+        }
+    }
+
     pub(super) fn millimeters(&self) -> Result<[f64; 2]> {
         Ok(match self {
             Self::Millimeters(value) => *value,
@@ -142,6 +172,13 @@ pub(super) enum RotationInput {
 }
 
 impl RotationInput {
+    pub(super) fn degrees(self) -> f64 {
+        match self {
+            Self::Legacy(degrees) => degrees,
+            Self::Specified(rotation) => rotation.degrees,
+        }
+    }
+
     pub(super) fn canonical(self) -> Result<i32> {
         match self {
             Self::Legacy(degrees) => crate::pad_geometry::orientation(degrees),

@@ -3337,3 +3337,32 @@ fn layout_review_renders_measurement_labels_and_endpoint_markers_at_fixture_coor
     assert_eq!(demo.bytes(), bytes);
     session.close();
 }
+
+#[test]
+fn measured_placement_preview_exports_requested_and_applied_dimensions() {
+    let demo = Demo::new("measured-preview-dimensions", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/preview_report.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    assert_eq!(
+        apply(&mut session, 1, json!([fixture["datum"]]))["revision"],
+        2
+    );
+    let bytes = demo.bytes();
+    let response = session
+        .tool(
+            "inspect",
+            json!({"view":"placement","revision":2,"movement":fixture["movement"]}),
+        )
+        .0;
+    assert!(Path::new(response["report"].as_str().unwrap()).is_file());
+    assert_eq!(report::read(response)["dimensions"], fixture["expected"]);
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}

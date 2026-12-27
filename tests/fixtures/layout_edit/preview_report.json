@@ -1,0 +1,8 @@
+{
+  "datum":{"op":"set_assembly_datum","name":"assembly","at":[10,3],"x_axis_deg":90},
+  "movement":{"id":"A","at":{"value":[100,200],"unit":"mil"},"datum":"assembly","rotation":{"degrees":-12.25},"side":"top"},
+  "expected":{"units":{"requested_position":"mil","applied_position":"um","requested_rotation":"deg","applied_rotation":"mdeg"},
+    "datum":"assembly","requested":{"position":{"mode":"absolute","value":[100.0,200.0]},"rotation":-12.25,"side":"top"},
+    "applied":{"position":[15080,5540],"rotation":347750,"side":"top"},
+    "findings":{"courtyards":[],"copper_edge":[],"locked_pad_conflicts":[],"route_obstacles":[]}}
+}
