@@ -54,7 +54,12 @@ impl Request {
             .iter()
             .map(|(_, _, report)| report)
             .collect::<Vec<_>>();
-        Ok(json!({"net":net,"winner":winner,"candidates":reports}))
+        Ok(json!({
+            "net":net,"winner":winner,"candidates":reports,
+            "ranking_rule":{"sort":["cost_um","candidate_id"],
+                            "cost":"rounded centerline length plus via penalty",
+                            "via_penalty_um":super::VIA_COST}
+        }))
     }
 }
 
@@ -102,10 +107,23 @@ impl Candidate {
             .round() as i64;
         let via_cost_um = via_ids.len() as i64 * i64::from(super::VIA_COST);
         let cost = length_um + via_cost_um;
+        let tracks = track_ids
+            .iter()
+            .map(|id| {
+                let track = &new.tracks[id];
+                json!({"id":id,"layer":track.layer.conductor_name(),
+                "from_um":track.a,"to_um":track.b,"width_um":track.width})
+            })
+            .collect::<Vec<_>>();
+        let vias = via_ids
+            .iter()
+            .map(|id| json!({"id":id,"geometry":new.vias[id]}))
+            .collect::<Vec<_>>();
         Ok((
             cost,
             json!({"id":self.id,"length_um":length_um,"via_count":via_ids.len(),
-            "cost_um":cost,"track_ids":track_ids,"via_ids":via_ids}),
+            "via_cost_um":via_cost_um,"cost_um":cost,"track_ids":track_ids,"via_ids":via_ids,
+            "track_geometry":tracks,"via_geometry":vias}),
         ))
     }
 }

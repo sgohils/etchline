@@ -17285,3 +17285,47 @@ fn router_completion_preview_ranks_twelve_mm_before_fourteen_with_equal_via_coun
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn router_completion_review_traces_rank_and_lengths_to_named_track_geometry() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-completion-explanation.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = std::fs::read(&path).unwrap();
+    let review = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"route_completion","route_completion":fixture["request"]}),
+        )
+        .unwrap();
+    let result = &review["completion_review"];
+    assert_eq!(review["revision"], 1);
+    assert_eq!(result["net"], "DATA");
+    assert_eq!(
+        result["ranking_rule"]["sort"],
+        json!(["cost_um", "candidate_id"])
+    );
+    assert_eq!(result["ranking_rule"]["via_penalty_um"], 2500);
+    let straight = &result["candidates"][0];
+    assert_eq!(
+        straight["track_geometry"],
+        json!([{"id":"straight-1","layer":"top",
+        "from_um":[4000,6000],"to_um":[16000,6000],"width_um":250}])
+    );
+    assert_eq!(straight["via_cost_um"], 0);
+    assert_eq!(
+        result["candidates"][1]["track_ids"],
+        json!(["detour-1", "detour-2", "detour-3"])
+    );
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
