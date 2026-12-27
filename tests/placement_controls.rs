@@ -2698,3 +2698,36 @@ fn measured_component_spacing_distinguishes_the_exact_passing_and_failing_gaps()
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn measured_edge_clearance_reports_the_actual_courtyard_gap() {
+    let demo = Demo::new("measured-edge-clearance", None);
+    let mut session = demo.connect();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/edge_clearance.json")).unwrap();
+    assert_eq!(fixture["source"], "component_spacing.json");
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    for case in fixture["cases"].as_array().unwrap() {
+        let result = report::read(
+            session
+                .tool(
+                    "inspect",
+                    json!({"view":"placement","revision":1,
+            "movement":{"id":"B","at":case["position"],"rotation":0,"side":"top"},
+            "placement_limits":fixture["limits"]}),
+                )
+                .0,
+        );
+        let clearance = &result["placement_limits"]["edge_clearance"];
+        assert_eq!(clearance["inside"], true);
+        assert_eq!(clearance["gap_um"], case["gap_um"]);
+        assert_eq!(clearance["minimum_um"], 1000);
+        assert_eq!(clearance["passed"], case["passed"]);
+    }
+    session.close();
+}

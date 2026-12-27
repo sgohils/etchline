@@ -1,0 +1,8 @@
+{
+  "source":"component_spacing.json",
+  "limits":{"edge_clearance":{"unit":"mm","value":1}},
+  "cases":[
+    {"position":[2,5],"gap_um":1000.0,"passed":true},
+    {"position":[1.6,5],"gap_um":600.0,"passed":false}
+  ]
+}

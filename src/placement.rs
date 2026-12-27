@@ -542,6 +542,22 @@ pub(crate) struct Courtyards<'a> {
     pub issues: Vec<Issue>,
 }
 
+pub(super) fn courtyard_board_profile(board: &Board) -> Option<crate::profile::Profile> {
+    board.outline.map(|outline| {
+        board
+            .profile
+            .clone()
+            .unwrap_or_else(|| crate::profile::Profile {
+                outer_id: "outer".into(),
+                cutout_ids: Vec::new(),
+                outer: crate::pour::polygon::corners(outline).to_vec(),
+                cutouts: Vec::new(),
+                outer_segments: None,
+                cutout_segments: BTreeMap::new(),
+            })
+    })
+}
+
 pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
     use crate::pour::polygon::{boolean, bounds, corners, overlaps};
     use crate::profile::{contains, edges};
@@ -553,19 +569,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
         missing: Vec::new(),
         issues: Vec::new(),
     };
-    let boundary = board.outline.map(|outline| {
-        board
-            .profile
-            .clone()
-            .unwrap_or_else(|| crate::profile::Profile {
-                outer_id: "outer".into(),
-                cutout_ids: Vec::new(),
-                outer: corners(outline).to_vec(),
-                cutouts: Vec::new(),
-                outer_segments: None,
-                cutout_segments: BTreeMap::new(),
-            })
-    });
+    let boundary = courtyard_board_profile(board);
     for (id, component) in &board.components {
         let Ok(part) = board.footprint(
             &component.part,

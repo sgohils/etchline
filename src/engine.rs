@@ -3005,7 +3005,7 @@ impl Engine {
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
         if let Some(limits) = limits {
-            detail["placement_limits"] = limits.check(&courtyards, &movement.id)?;
+            detail["placement_limits"] = limits.check(&after, &courtyards, &movement.id)?;
         }
         if let Some(anchor_pad) = movement.anchor_pad() {
             let component = &after.components[&movement.id];
