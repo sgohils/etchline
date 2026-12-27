@@ -1,0 +1,16 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[14,10]},
+    {"op":"footprint","id":"transcript-pad","revision":1,"description":"Synthetic transcript land","source":"Router fixture",
+      "pads":{"1":{"at":[0,0],"diameter":0.60}}},
+    {"op":"place","id":"S1","part":"transcript-pad","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+    {"op":"place","id":"S2","part":"transcript-pad","library_revision":1,"at":[11,5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"SIGNAL","pads":["S1.1","S2.1"]},
+    {"op":"keepout","id":"transcript-obstacle","min":[6,4.5],"max":[8,5.5]}],
+  "obstacle_variant":{"op":"keepout","id":"transcript-obstacle","min":[6,4.5],"max":[8,6.0],"replace":true},
+  "route":"route SIGNAL --no-retry --search-nodes 800 --trace-bytes 65536",
+  "seed":19,
+  "expected":{"net":"SIGNAL","pads":["S1.1","S2.1"],"obstacle":"transcript-obstacle",
+    "min_um":[6000,4500],"max_um":[8000,5500],"variant_max_um":[8000,6000],
+    "search_nodes":800,"trace_bytes":65536}
+}

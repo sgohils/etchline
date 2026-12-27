@@ -17656,3 +17656,38 @@ fn router_checkpoint_rollback_evidence_retains_both_net_identities_after_relocat
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn router_transcript_fixture_round_trips_endpoints_obstacle_and_replay_limits() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/router/router_08.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("route-transcript-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(json!(board.nets["SIGNAL"]), expected["pads"]);
+    assert_eq!(board.pad("S1.1").unwrap().a, [3000, 5000]);
+    assert_eq!(board.pad("S2.1").unwrap().a, [11000, 5000]);
+    let rect = board.keepouts[expected["obstacle"].as_str().unwrap()]
+        .rectangle()
+        .unwrap();
+    assert_eq!(json!(rect.min), expected["min_um"]);
+    assert_eq!(json!(rect.max), expected["max_um"]);
+    assert_eq!(fixture["seed"], 19);
+    assert_eq!(
+        fixture["route"],
+        "route SIGNAL --no-retry --search-nodes 800 --trace-bytes 65536"
+    );
+    assert!(board.tracks.is_empty());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
