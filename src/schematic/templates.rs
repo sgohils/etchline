@@ -2395,6 +2395,14 @@ struct ProjectedTemplateNet {
 }
 
 impl super::Schematic {
+    pub(super) fn projected_net_name(&self, schematic_net: &str) -> Option<&str> {
+        self.template_projection
+            .as_ref()?
+            .nets
+            .get(schematic_net)
+            .map(|net| net.name.as_str())
+    }
+
     pub(super) fn projected_reference(&self, reference: &str) -> bool {
         self.template_projection
             .as_ref()

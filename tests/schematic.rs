@@ -5471,3 +5471,35 @@ fn exact_contract_preserves_intended_pins_and_reports_unexpected_schematic_membe
         }])
     );
 }
+
+#[test]
+fn board_contract_check_links_wrong_physical_net_to_schematic_pin() {
+    let run = Run::new("physical-contract-crosscheck", false);
+    let path = run.root.join("board.etch");
+    let engine = Engine::new(&path, None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/intent/board_crosscheck.json")).unwrap();
+    apply(&engine, 0, fixture["initial"].clone());
+    let report = |revision| {
+        with_project(&path, false, |project| {
+            project.electrical_contracts_report(revision)
+        })
+        .unwrap()
+    };
+    let before = report(1);
+    assert_eq!(before["contracts"][0]["findings"], json!([]));
+    assert_eq!(
+        before["contracts"][0]["board_membership"][0]["actual_board_net"],
+        "sheet-net-1"
+    );
+    apply(&engine, 1, fixture["wrong_net"].clone());
+    assert_eq!(
+        report(2)["contracts"][0]["findings"],
+        json!([{
+            "kind":"board_net_mismatch","port_path":"root/unit/out","schematic_path":"root/unit/J1.POS",
+            "board_path":"J1.POS","schematic_net":"root/unit/pwr",
+            "expected_board_net":"sheet-net-1","actual_board_net":"other"
+        }])
+    );
+    assert_eq!(report(1), before);
+}

@@ -674,6 +674,51 @@ impl SetElectricalContractInstancePorts {
     }
 }
 
+fn board_membership_evidence(
+    schematic: &Schematic,
+    contract: &Contract,
+    instances: &[String],
+    canonical_nets: &BTreeMap<String, String>,
+    pins: &[super::ExpandedTemplatePin],
+    board_nets: &BTreeMap<String, String>,
+    net_by_pad: &BTreeMap<&str, &str>,
+) -> MembershipEvidence {
+    let template = &schematic.templates[&contract.template];
+    let mut evidence = MembershipEvidence {
+        reports: Vec::new(),
+        findings: Vec::new(),
+    };
+    for instance in instances {
+        for port in contract.required_ports.keys() {
+            let local_net = format!("{instance}/{}", template.ports[port].net);
+            let schematic_net = canonical_nets.get(&local_net).unwrap_or(&local_net);
+            let Some(projected) = schematic.projected_net_name(schematic_net) else {
+                continue;
+            };
+            let expected = board_nets.get(projected).map_or(projected, String::as_str);
+            for pin in pins
+                .iter()
+                .filter(|pin| &pin.path == instance && &pin.net == schematic_net)
+            {
+                let board_path = format!("{}.{}", pin.reference, pin.pad);
+                let actual = net_by_pad.get(board_path.as_str()).copied();
+                let mut row = json!({
+                    "port_path":format!("{instance}/{port}"),
+                    "schematic_path":format!("{instance}/{}", pin.pin),
+                    "board_path":board_path,"schematic_net":schematic_net,
+                    "expected_board_net":expected,"actual_board_net":actual
+                });
+                evidence.reports.push(row.clone());
+                if actual != Some(expected) {
+                    row["kind"] = json!("board_net_mismatch");
+                    evidence.findings.push(row);
+                }
+            }
+        }
+    }
+    evidence
+}
+
 fn inherited_conflicts(contracts: &[Value]) -> Vec<Value> {
     let mut by_port = BTreeMap::<(&str, &str), Vec<&Value>>::new();
     for contract in contracts {
@@ -842,8 +887,29 @@ impl Schematic {
         } else {
             BTreeMap::new()
         };
+        let board_nets = if self.has_template_projection() && self.has_electrical_contracts() {
+            board.resolved_net_names()
+        } else {
+            BTreeMap::new()
+        };
+        let net_by_pad: BTreeMap<_, _> =
+            if self.has_template_projection() && self.has_electrical_contracts() {
+                board
+                    .nets
+                    .iter()
+                    .flat_map(|(net, pads)| {
+                        let identity = board_nets.get(net).unwrap_or(net);
+                        pads.iter()
+                            .map(move |pad| (pad.as_str(), identity.as_str()))
+                    })
+                    .collect()
+            } else {
+                BTreeMap::new()
+            };
         let pins = if self.electrical_contracts.values().any(|contract| {
-            !contract.membership.is_empty() || !contract.expected_sources.is_empty()
+            !contract.membership.is_empty()
+                || !contract.expected_sources.is_empty()
+                || (self.has_template_projection() && !contract.required_ports.is_empty())
         }) {
             self.expanded_template_pins(board)?
         } else {
@@ -1014,6 +1080,12 @@ impl Schematic {
                             }
                         }
                         result["source_cardinality"] = json!(summaries);
+                    }
+                    if self.has_template_projection() {
+                        let checks = board_membership_evidence(self, contract, instance_paths,
+                            &canonical_nets, &pins, &board_nets, &net_by_pad);
+                        result["board_membership"] = json!(checks.reports);
+                        findings.extend(checks.findings);
                     }
                     let mut resolved = Vec::new();
                     for instance in instance_paths {
