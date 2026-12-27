@@ -3726,3 +3726,58 @@ fn measured_clearance_results_record_geometry_units_and_tolerance() {
     }
     session.close();
 }
+
+#[test]
+fn equivalent_units_produce_identical_normalized_measured_review_and_saved_geometry() {
+    let documents = [
+        include_str!("fixtures/layout_edit/unit_mm.json"),
+        include_str!("fixtures/layout_edit/unit_mil.json"),
+    ];
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/component_spacing.json")).unwrap();
+    let mut reports = Vec::new();
+    let mut canonical = Vec::new();
+    for (index, document) in documents.into_iter().enumerate() {
+        let demo = Demo::new(&format!("measured-unit-equality-{index}"), None);
+        let mut session = demo.connect();
+        let fixture: Value = serde_json::from_str(document).unwrap();
+        assert_eq!(
+            apply(&mut session, 0, seed["initial"].clone())["revision"],
+            1
+        );
+        let mut review = report::read(
+            session
+                .tool(
+                    "inspect",
+                    json!({"view":"placement","revision":1,
+            "movement":fixture["movement"],"placement_limits":fixture["limits"]}),
+                )
+                .0,
+        );
+        assert_eq!(
+            review["dimensions"]["applied"]["position"],
+            json!([5080, 5080])
+        );
+        assert_eq!(
+            review["placement_limits"]["edge_clearance"]["minimum_um"],
+            1270
+        );
+        // Keep physical results and findings. These two fields describe the authored input.
+        review["dimensions"]
+            .as_object_mut()
+            .unwrap()
+            .remove("requested");
+        review["dimensions"]["units"]
+            .as_object_mut()
+            .unwrap()
+            .remove("requested_position");
+        reports.push(serde_json::to_vec(&review).unwrap());
+        let mut movement = fixture["movement"].clone();
+        movement["op"] = json!("move_component");
+        assert_eq!(apply(&mut session, 1, json!([movement]))["revision"], 2);
+        canonical.push(serde_json::to_vec(demo.read().board(2).unwrap()).unwrap());
+        session.close();
+    }
+    assert_eq!(reports[0], reports[1]);
+    assert_eq!(canonical[0], canonical[1]);
+}

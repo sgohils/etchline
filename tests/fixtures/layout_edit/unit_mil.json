@@ -1,0 +1,4 @@
+{
+    "movement":{"id":"A","at":{"unit":"mil","value":[200,200]},"rotation":0,"side":"top"},
+    "limits":{"edge_clearance":{"unit":"mil","value":50}}
+}
