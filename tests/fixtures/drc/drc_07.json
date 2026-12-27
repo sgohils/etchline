@@ -1,0 +1,14 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[30,20]},
+    {"op":"footprint","id":"dependency-pad","revision":1,"description":"Synthetic DRC pad","source":"DRC fixture","pads":{"1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"U1","part":"dependency-pad","library_revision":1,"at":[8,7],"rotation":0,"side":"top"},
+    {"op":"place","id":"G1","part":"dependency-pad","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+    {"op":"place","id":"E1","part":"dependency-pad","library_revision":1,"at":[0.5,16],"rotation":0,"side":"top"},
+    {"op":"connect","net":"signal","pads":["U1.1"]},
+    {"op":"connect","net":"ground","pads":["G1.1"]},
+    {"op":"copper_pour","id":"zone","net":"ground","layer":"top","min":[2,2],"max":[15,12],"connection":"solid"}],
+  "move":{"op":"move_component","id":"U1","at":[9,8],"rotation":0,"side":"top"},
+  "query":{"component":"U1","zone":"zone","edge_pad":"E1.1"},
+  "expected":{"before_um":[8000,7000],"after_um":[9000,8000],"edge_um":200.0,"limit_um":250.0,"zone_bounds_um":{"min":[2000,2000],"max":[15000,12000]}}
+}

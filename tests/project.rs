@@ -15588,3 +15588,39 @@ fn drc_clearance_witness_evidence_replays_exact_points_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn drc_dependency_fixture_keeps_the_moved_component_zone_and_distant_edge() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_07.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-dependency-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["move"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let old = project.board(1).unwrap();
+    let new = project.board(2).unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(json!(old.components["U1"].at), expected["before_um"]);
+    assert_eq!(json!(new.components["U1"].at), expected["after_um"]);
+    assert_eq!(old.pad("E1.1").unwrap(), new.pad("E1.1").unwrap());
+    let state = serde_json::to_value(new).unwrap();
+    assert_eq!(state["pours"]["zone"]["bounds"], expected["zone_bounds_um"]);
+    assert_eq!(
+        etchline::model::EDGE,
+        expected["limit_um"].as_f64().unwrap()
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
