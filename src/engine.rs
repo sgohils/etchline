@@ -2976,6 +2976,17 @@ impl Engine {
                 "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
+        if let Some(anchor_pad) = movement.anchor_pad() {
+            let component = &after.components[&movement.id];
+            let pads: std::collections::BTreeMap<_, _> = component
+                .pads
+                .iter()
+                .filter(|(name, _)| !component.mechanical_pads.contains(*name))
+                .map(|(name, pad)| (name, placement::pad_center(pad)))
+                .collect();
+            detail["anchor_pad"] = json!(anchor_pad);
+            detail["pad_centers_after_um"] = json!(pads);
+        }
         if !after.placement_constraints.is_empty() {
             detail["constraint_conflicts"] = placement::constraints::conflicts(&courtyards.issues);
         }

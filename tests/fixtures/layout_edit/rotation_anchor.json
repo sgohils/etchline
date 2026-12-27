@@ -1,0 +1,5 @@
+{
+  "movement":{"id":"A","at":{"anchor_pad":"1"},"rotation":90,"side":"top"},
+  "anchor_point_um":[3050,5000],
+  "second_pad_um":[3050,6900]
+}

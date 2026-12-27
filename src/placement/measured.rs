@@ -44,25 +44,33 @@ pub(super) struct SpecifiedOffset {
     offset: [f64; 2],
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PadPivot {
+    pub(super) anchor_pad: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub(super) enum PointInput {
     Millimeters([f64; 2]),
+    Pivot(PadPivot),
     Offset(SpecifiedOffset),
     Specified(SpecifiedPoint),
 }
 
 impl PointInput {
-    pub(super) fn millimeters(self) -> [f64; 2] {
-        match self {
-            Self::Millimeters(value) => value,
+    pub(super) fn millimeters(&self) -> Result<[f64; 2]> {
+        Ok(match self {
+            Self::Millimeters(value) => *value,
             Self::Offset(point) => point.offset.map(|value| point.unit.to_mm(value)),
             Self::Specified(point) => point.value.map(|value| point.unit.to_mm(value)),
-        }
+            Self::Pivot(_) => return Err("pad anchor requires a placed footprint".into()),
+        })
     }
 
-    pub(super) fn canonical(self) -> Result<Point> {
-        crate::model::point(self.millimeters())
+    pub(super) fn canonical(&self) -> Result<Point> {
+        crate::model::point(self.millimeters()?)
     }
 }
 

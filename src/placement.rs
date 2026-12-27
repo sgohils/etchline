@@ -38,6 +38,15 @@ pub struct Move {
     side: Side,
 }
 
+impl Move {
+    pub(crate) fn anchor_pad(&self) -> Option<&str> {
+        match &self.at {
+            measured::PointInput::Pivot(pivot) => Some(&pivot.anchor_pad),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct LockedMove(pub Vec<DetachedPad>);
 
@@ -211,6 +220,41 @@ fn local_geometry(
     })
 }
 
+pub(crate) fn pad_center(pad: &crate::model::Pad) -> Point {
+    std::array::from_fn(|axis| {
+        ((i64::from(pad.a[axis]) + i64::from(pad.b[axis])).div_euclid(2)) as i32
+    })
+}
+
+fn rotated_anchor_origin(
+    board: &Board,
+    movement: &Move,
+    old: &Component,
+    pad: &str,
+    angle: i32,
+) -> Result<Point> {
+    let placed = board.pad(&format!("{}.{pad}", movement.id))?;
+    let original = ComponentTransform::from_component(old);
+    let rotated = ComponentTransform::from_mdeg([0, 0], angle, movement.side);
+    let endpoints = match old
+        .local_geometry
+        .as_ref()
+        .and_then(|geometry| geometry.pads.get(pad))
+    {
+        Some(local) => [local.a, local.b],
+        None => [
+            original.local_point(placed.a)?,
+            original.local_point(placed.b)?,
+        ],
+    };
+    let a = rotated.checked_point(endpoints[0])?;
+    let b = rotated.checked_point(endpoints[1])?;
+    let shift = std::array::from_fn(|axis| {
+        (-(i64::from(a[axis]) + i64::from(b[axis])).div_euclid(2)) as i32
+    });
+    measured::offset_point(pad_center(placed), shift)
+}
+
 pub(crate) fn candidate(
     board: &Board,
     movement: &Move,
@@ -219,16 +263,20 @@ pub(crate) fn candidate(
         .components
         .get(&movement.id)
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
-    let requested = movement.at.canonical()?;
-    let at = match (movement.at, movement.datum.as_deref()) {
-        (measured::PointInput::Offset(_), None) => measured::offset_point(old.at, requested)?,
-        (measured::PointInput::Offset(_), Some(_)) => {
-            return Err("measured translation already uses the footprint origin".into());
-        }
-        (_, Some(datum)) => measured::from_assembly_datum(board, datum, requested)?,
-        (_, None) => requested,
-    };
     let rotation_mdeg = crate::pad_geometry::orientation(movement.rotation)?;
+    let at = match (&movement.at, movement.datum.as_deref()) {
+        (measured::PointInput::Pivot(pivot), None) => {
+            rotated_anchor_origin(board, movement, old, &pivot.anchor_pad, rotation_mdeg)?
+        }
+        (measured::PointInput::Offset(_), None) => {
+            measured::offset_point(old.at, movement.at.canonical()?)?
+        }
+        (measured::PointInput::Offset(_) | measured::PointInput::Pivot(_), Some(_)) => {
+            return Err("relative movement already uses the footprint as its reference".into());
+        }
+        (_, Some(datum)) => measured::from_assembly_datum(board, datum, movement.at.canonical()?)?,
+        (_, None) => movement.at.canonical()?,
+    };
     let side = movement.side;
     if board.locked_components.contains(&movement.id)
         && (at, rotation_mdeg, side) != (old.at, old.pose_rotation_mdeg(), old.side)

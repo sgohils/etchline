@@ -1179,7 +1179,7 @@ pub(crate) fn seed_template(
                 &mut draft,
                 crate::model::Edit::PlaceComponent {
                     id: movement.id,
-                    at: movement.at.millimeters(),
+                    at: movement.at.millimeters()?,
                     rotation: movement.rotation,
                     side: movement.side,
                 },

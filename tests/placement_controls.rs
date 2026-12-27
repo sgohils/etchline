@@ -2499,3 +2499,40 @@ fn measured_translation_preview_reports_the_new_origin_and_preserves_source_byte
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn measured_rotation_preview_keeps_its_anchor_and_rotates_the_other_pad() {
+    let demo = Demo::new("measured-pad-anchor", None);
+    let mut session = demo.connect();
+    let input: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/rotation_anchor.json")).unwrap();
+    let seed: Value =
+        serde_json::from_str(include_str!("fixtures/layout_edit/units.json")).unwrap();
+    assert_eq!(
+        apply(&mut session, 0, seed["initial"].clone())["revision"],
+        1
+    );
+    let before = demo.bytes();
+    let proposed = report::read(
+        session
+            .tool(
+                "inspect",
+                json!({
+                    "view":"placement","revision":1,"movement":input["movement"]
+                }),
+            )
+            .0,
+    );
+    assert_eq!(proposed["anchor_pad"], "1");
+    assert_eq!(
+        proposed["pad_centers_after_um"]["1"],
+        input["anchor_point_um"]
+    );
+    assert_eq!(
+        proposed["pad_centers_after_um"]["2"],
+        input["second_pad_um"]
+    );
+    assert_eq!(proposed["moves"]["A"]["after"]["rotation"], 90);
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}
