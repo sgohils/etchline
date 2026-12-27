@@ -137,6 +137,7 @@ struct Selected {
     rule_trace: Option<String>,
     rule_via: Option<String>,
     router_grid: Option<crate::router::OccupancyRequest>,
+    neck_width_pour: Option<String>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -1214,6 +1215,7 @@ impl Engine {
                     rule_net,
                     rule_trace,
                     rule_via,
+                    neck_width_pour,
                     router_grid,
                     opening_width_um,
                     ownership,
@@ -1325,6 +1327,7 @@ impl Engine {
                         || sheet.is_some()
                         || net.is_some()
                         || minimum_region_area_um2.is_some()
+                        || neck_width_pour.is_some()
                         || opening_width_um.is_some()
                         || ownership.is_some()
                         || priority_swap.is_some()
@@ -1351,6 +1354,7 @@ impl Engine {
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || ((minimum_region_area_um2.is_some()
+                        || neck_width_pour.is_some()
                         || opening_width_um.is_some()
                         || ownership.is_some()
                         || priority_swap.is_some())
@@ -1617,6 +1621,7 @@ impl Engine {
                                 revision,
                                 &path,
                                 crate::pour::ReportOptions {
+                                    neck_width_pour,
                                     minimum_region_area_um2,
                                     opening_width_um,
                                     ownership,

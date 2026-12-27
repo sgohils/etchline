@@ -2058,7 +2058,10 @@ pub(crate) struct OwnershipQuery {
     layer: String,
 }
 
+mod neck_width;
+
 pub(crate) struct ReportOptions {
+    pub neck_width_pour: Option<String>,
     pub minimum_region_area_um2: Option<u64>,
     pub opening_width_um: Option<i32>,
     pub ownership: Option<OwnershipQuery>,
@@ -2202,6 +2205,7 @@ pub(crate) fn report(
     options: ReportOptions,
 ) -> Result<Value> {
     let ReportOptions {
+        neck_width_pour,
         minimum_region_area_um2,
         opening_width_um,
         ownership,
@@ -2222,6 +2226,18 @@ pub(crate) fn report(
         .map(|ids| preview_priority_swap(board, &snapshot, &items, ids))
         .transpose()?;
     let fill = snapshot.primary();
+
+    let neck_width = neck_width_pour
+        .as_deref()
+        .map(|id| {
+            let pour_fill = snapshot
+                .named_fills()
+                .get(id)
+                .copied()
+                .ok_or("unknown pour for neck width measurement")?;
+            neck_width::measure(pour_fill, id)
+        })
+        .transpose()?;
     let named_fills = snapshot.named_fills();
     let mut clearance_rules = BTreeMap::new();
     if let Some(pour) = board
@@ -2295,6 +2311,10 @@ pub(crate) fn report(
         }
         if let Some(ownership) = ownership {
             result["ownership"] = ownership;
+        }
+
+        if let Some(neck_width) = &neck_width {
+            result["neck_width"] = neck_width.clone();
         }
         if let Some(width) = opening_width_um {
             result["neck_opening"] = preview_opening(&snapshot, &items, width);

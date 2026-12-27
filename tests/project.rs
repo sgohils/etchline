@@ -18467,3 +18467,37 @@ fn pour_neck_fixture_preserves_the_connected_region_and_two_parallel_neck_bounda
     assert_eq!(expected["minimum_width_um"], 5600 - 5000);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn pour_neck_width_reports_the_exact_600_um_cross_cut_on_connected_copper() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/pour/pour_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pour-neck-width.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","revision":1,"neck_width_pour":"ground"}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(
+        report["neck_width"]["minimum_width_um"],
+        expected["minimum_width_um"]
+    );
+    assert_eq!(report["neck_width"]["witness_um"], expected["witness_um"]);
+    assert_eq!(report["neck_width"]["region"], expected["link_id"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
