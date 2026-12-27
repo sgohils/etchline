@@ -1,0 +1,14 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[20,15]},
+    {"op":"footprint","id":"clearance-fixture","revision":1,"description":"Synthetic test contact","source":"DRC fixture",
+      "pads":{"P1":{"at":[0,0],"diameter":0.6}}},
+    {"op":"place","id":"A","part":"clearance-fixture","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+    {"op":"place","id":"B","part":"clearance-fixture","library_revision":1,"at":[5.7,5],"rotation":0,"side":"top"},
+    {"op":"connect","net":"left","pads":["A.P1"]},
+    {"op":"connect","net":"right","pads":["B.P1"]}],
+  "approval":{"id":"original-p1","source_revision":1,"pad":"A.P1","other":"B.P1","reviewer_note":"Approved the original test contact gap"},
+  "replacement":{"op":"set_pad_stack","pad":"A.P1","overrides":[{"layer":"top","land":{"mode":"replace",
+    "geometry":{"a":[5,5],"b":[5,5],"diameter":0.62}}}]},
+  "expected":{"pad":"A.P1","other":"B.P1","diameter_um":600,"original_gap_um":100,"minimum_um":150}
+}

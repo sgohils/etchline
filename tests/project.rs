@@ -15115,3 +15115,54 @@ fn drc_quantization_evidence_replays_signed_error_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn drc_pad_waiver_fixture_retains_source_identity_and_clearance_dimensions() {
+    use serde_json::{Value, json};
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/drc/drc_05.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("drc-pad-waiver-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "tx",
+                json!({"action":"approve_clearance_waiver","revision":1,
+        "waiver":fixture["approval"]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let snapshot = engine
+        .call("tx", json!({"action":"snapshot_identity","revision":1}))
+        .unwrap();
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let expected = &fixture["expected"];
+    let board = saved.board(2).unwrap();
+    let a = board.pad(expected["pad"].as_str().unwrap()).unwrap();
+    let b = board.pad(expected["other"].as_str().unwrap()).unwrap();
+    assert_eq!(json!(a.diameter), expected["diameter_um"]);
+    assert_eq!(
+        json!(b.a[0] - a.a[0] - (a.diameter + b.diameter) / 2),
+        expected["original_gap_um"]
+    );
+    assert_eq!(
+        etchline::model::CLEARANCE,
+        expected["minimum_um"].as_f64().unwrap()
+    );
+    let state = serde_json::to_value(board).unwrap();
+    let stored = &state["drc_waivers"]["clearance"]["original-p1"];
+    assert_eq!(stored["pad"], expected["pad"]);
+    assert_eq!(stored["other"], expected["other"]);
+    assert_eq!(stored["source_revision"], snapshot["revision"]);
+    assert_eq!(stored["source_snapshot_id"], snapshot["snapshot_id"]);
+    assert_eq!(stored["source_pad"]["generation"], 0);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

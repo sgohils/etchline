@@ -1617,6 +1617,11 @@ pub struct Board {
     pub net_classes: BTreeMap<String, crate::rules::NetClass>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) rule_regions: BTreeMap<String, crate::rules::RuleRegion>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::rules::waivers::Waivers::is_empty"
+    )]
+    pub(crate) drc_waivers: crate::rules::waivers::Waivers,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_clearance_overrides: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

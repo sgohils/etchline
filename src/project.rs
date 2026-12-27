@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
 const REGIONAL_CLEARANCE_QUANTIZATION_FORMAT: u32 = 299;
 const REGIONAL_VIA_SPAN_FORMAT: u32 = 298;
 const NET_CLEARANCE_OVERRIDE_FORMAT: u32 = 297;
@@ -672,6 +673,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NET_CLEARANCE_OVERRIDE_FORMAT
             | REGIONAL_VIA_SPAN_FORMAT
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+            | DRC_CLEARANCE_WAIVER_FORMAT
             | QUALIFICATION_FACTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
@@ -703,7 +705,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 297] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 298] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1187,6 +1189,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 297] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            DRC_CLEARANCE_WAIVER_FORMAT,
+            "drc_clearance_waivers",
+            !board.drc_waivers.is_empty(),
         ),
         (
             REGIONAL_CLEARANCE_QUANTIZATION_FORMAT,
@@ -9652,6 +9659,7 @@ impl Project {
                 | NET_CLEARANCE_OVERRIDE_FORMAT
                 | REGIONAL_VIA_SPAN_FORMAT
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+                | DRC_CLEARANCE_WAIVER_FORMAT
                 | QUALIFICATION_FACTORY_FORMAT
         ) {
             let mut error = CallError::new(
@@ -9984,6 +9992,14 @@ impl Project {
                 .any(|entry| entry.board.sourcing_fixture.has_split_orders())
         {
             return Err("split order costing requires Etchline project format 254".into());
+        }
+        if project.format < DRC_CLEARANCE_WAIVER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.drc_waivers.is_empty())
+        {
+            return Err("pad clearance waivers require Etchline project format 300".into());
         }
         if project.format < REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
             && project.revisions.iter().any(|entry| {
@@ -12251,6 +12267,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
             return Err(format!("unknown saved cable approach datum {}", approach.datum).into());
         }
     }
+    board.drc_waivers.validate()?;
     for (net, clearance) in &board.net_clearance_overrides {
         board.require_net(net)?;
         crate::rules::validate_net_clearance(*clearance)?;

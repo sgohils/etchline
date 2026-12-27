@@ -5,6 +5,8 @@ use sha2::Digest;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+pub(crate) mod waivers;
+
 pub const DEFAULT: &str = "default";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

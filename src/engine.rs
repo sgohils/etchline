@@ -380,6 +380,10 @@ enum Transaction {
     Descendants {
         revision: u64,
     },
+    ApproveClearanceWaiver {
+        revision: u64,
+        waiver: crate::rules::waivers::ClearanceApproval,
+    },
     SnapshotIdentity {
         revision: u64,
     },
@@ -2166,6 +2170,10 @@ impl Engine {
                                 return p.conversion_preview(format);
                             }
                             Transaction::History => return Ok(p.history_report()),
+                            Transaction::ApproveClearanceWaiver { revision, waiver } => {
+                                waiver.apply(p, revision)?;
+                                return Ok(json!({"revision":p.head()}));
+                            }
                             Transaction::SnapshotIdentity { revision } => {
                                 return p.snapshot_identity(revision);
                             }
