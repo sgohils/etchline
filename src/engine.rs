@@ -140,6 +140,8 @@ struct Selected {
     rule_trace: Option<String>,
     rule_via: Option<String>,
     router_grid: Option<crate::router::OccupancyRequest>,
+    #[serde(default)]
+    instruction_evidence: bool,
     gerber_replay: Option<crate::pour::reader_parity::Request>,
     neck_width_pour: Option<String>,
     opening_width_um: Option<i32>,
@@ -1193,6 +1195,7 @@ impl Engine {
                 let replay_request = (input["layout_review_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
+                    || input["instruction_evidence"] == true
                     || input["pour_evidence"] == true
                     || input["route_evidence"] == true)
                     .then(|| input.clone());
@@ -1224,6 +1227,7 @@ impl Engine {
                     rule_net,
                     rule_trace,
                     rule_via,
+                    instruction_evidence,
                     gerber_replay,
                     neck_width_pour,
                     router_grid,
@@ -1403,6 +1407,8 @@ impl Engine {
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
+                    || (instruction_evidence
+                        && !matches!(view, Some(InspectView::FabricationInstructions)))
                     || (pour_evidence && !matches!(view, Some(InspectView::Pour)))
                     || (route_evidence
                         && !matches!(
@@ -2225,6 +2231,17 @@ impl Engine {
                         Some(InspectView::FabricationInstructions) => {
                             let mut report = crate::fab::instructions::review(board, revision);
                             report["source"] = project.snapshot_identity(revision)?;
+                            if instruction_evidence {
+                                let request = replay_request
+                                    .ok_or("instruction evidence request was not retained")?;
+                                report["instruction_evidence"] = self.publish_review_evidence(
+                                    "fabrication-instructions",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::FabricationBundle) => {
@@ -3583,6 +3600,7 @@ impl Engine {
             .as_object_mut()
             .ok_or("review request must be an object")?;
         fields.remove("layout_review_evidence");
+        fields.remove("instruction_evidence");
         fields.remove("pour_evidence");
         fields.remove("route_evidence");
         fields.remove("rules_evidence");

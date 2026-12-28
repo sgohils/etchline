@@ -2672,6 +2672,7 @@ fn build_full_tools() -> Value {
             "fabrication_evidence":{"type":"boolean","description":"Package the observed fabrication bundle and selected project revision for local replay."},
             "frame_attestation":object(json!({"datum":name,"pad":text,"placement":name}),
                 &["datum","pad","placement"]),
+            "instruction_evidence":{"type":"boolean","description":"Archive the reviewed fabrication instructions and native outline for local replay."},
             "neck_width_pour":name,
             "pour_evidence":{"type":"boolean","description":"Export the resolved pour report with a portable native snapshot and replay request."},
             "route_evidence":boolean,
