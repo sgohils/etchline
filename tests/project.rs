@@ -25288,3 +25288,33 @@ fn interchange_board_netlist_inspection_traces_physical_measurement_source_file_
     assert_eq!(row["declared"]["source_nets"], json!([]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_declaring_the_missing_contact_on_another_net_changes_only_its_finding() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("board-netlist-mismatch.etch");
+    let source = root.join("interchange_07.net");
+    interchange_crosscheck_fixture(&path, &source);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let before = interchange_netlist_crosscheck(&engine, &source);
+    assert_eq!(before["findings"][0]["kind"], "missing");
+    let changed = INTERCHANGE_CROSSCHECK_SOURCE.replace(
+        "(node (ref \"U1\") (pin \"1\"))",
+        "(node (ref \"U1\") (pin \"1\")) (node (ref \"U1\") (pin \"3\"))",
+    );
+    assert_ne!(changed, INTERCHANGE_CROSSCHECK_SOURCE);
+    std::fs::write(&source, changed).unwrap();
+    let after = interchange_netlist_crosscheck(&engine, &source);
+    assert_eq!(after["findings"].as_array().unwrap().len(), 1);
+    let row = &after["findings"][0];
+    assert_eq!(row["kind"], "mismatched");
+    assert_eq!(row["endpoint"], "U1.3");
+    assert_eq!(row["physical"], before["findings"][0]["physical"]);
+    assert_eq!(row["declared"]["net"], "DATA");
+    assert_eq!(row["declared"]["source_nets"], json!(["DATA"]));
+    assert_eq!(before["board_source"], after["board_source"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
