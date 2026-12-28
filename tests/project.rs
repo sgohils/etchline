@@ -22479,3 +22479,36 @@ fn library_pin_alias_upgrade_preserves_two_net_memberships_and_pad_ids() {
     assert_eq!(after.pad("J2.GND").unwrap().diameter, 1600);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pin_alias_inspection_explains_both_native_ids_and_the_preserved_nets() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (_, project, _) = library_pin_alias_fixture(&workspace, false);
+    let saved = std::fs::read(&project).unwrap();
+    let report = Engine::new(&project, None)
+        .call(
+            "inspect",
+            json!({
+                "view":"pin_remap","revision":1,"pin_remap_preview":{"reference":"J2",
+                    "candidate_revision":2,"pad_remap":{"VCC":"VDD","GND":"GND"}}
+            }),
+        )
+        .unwrap();
+    let rows = report["mappings"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["current_pad_id"], "J2.GND");
+    assert_eq!(rows[0]["candidate_pad_id"], "J2.GND");
+    assert_eq!(rows[0]["nets"], json!(["RETURN"]));
+    assert_eq!(rows[1]["current_pad_id"], "J2.VCC");
+    assert_eq!(rows[1]["candidate_pad_id"], "J2.VDD");
+    assert_eq!(rows[1]["nets"], json!(["VCC_RAIL"]));
+    assert_eq!(rows[1]["current_um"], rows[1]["candidate_um"]);
+    assert_eq!(
+        rows[1]["rule"],
+        "mapped_target_cannot_combine_distinct_nets"
+    );
+    assert_eq!(rows[1]["candidate_diameter_um"], 1600);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

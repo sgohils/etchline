@@ -4574,13 +4574,16 @@ fn preview_pin_remap(board: &Board, revision: u64, request: &PinRemapPreview) ->
     let mut target_nets: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
         std::collections::BTreeMap::new();
     let mut mappings = Vec::new();
+    let transform = crate::model::ComponentTransform::from_component(component);
     for (old, new) in &request.pad_remap {
-        if !component.pads.contains_key(old) {
-            return Err(format!("pin remap references unknown current contact {old}").into());
-        }
-        if !candidate.pads.contains_key(new) {
-            return Err(format!("pin remap references unknown candidate contact {new}").into());
-        }
+        let current = component
+            .pads
+            .get(old)
+            .ok_or_else(|| format!("pin remap references unknown current contact {old}"))?;
+        let target = candidate
+            .pads
+            .get(new)
+            .ok_or_else(|| format!("pin remap references unknown candidate contact {new}"))?;
         let old_endpoint = format!("{}.{}", request.reference, old);
         let nets: Vec<_> = board
             .nets
@@ -4592,7 +4595,13 @@ fn preview_pin_remap(board: &Board, revision: u64, request: &PinRemapPreview) ->
         for net in &nets {
             target_nets.entry(new).or_default().insert(net);
         }
-        mappings.push(json!({"current_contact":old,"candidate_contact":new,"nets":nets}));
+        mappings.push(
+            json!({"current_contact":old,"candidate_contact":new,"nets":nets,
+            "current_pad_id":old_endpoint,"candidate_pad_id":format!("{}.{new}",request.reference),
+            "current_um":current.a,"candidate_um":transform.checked_point(target.a)?,
+            "current_diameter_um":current.diameter,"candidate_diameter_um":target.diameter,
+            "rule":"mapped_target_cannot_combine_distinct_nets"}),
+        );
     }
     if let Some((contact, nets)) = target_nets.iter().find(|(_, nets)| nets.len() > 1) {
         return Err(format!(
