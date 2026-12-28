@@ -22655,3 +22655,45 @@ fn library_duplicate_part_fixture_round_trips_two_sources_under_one_immutable_ke
     assert_eq!(project.board(1).unwrap().components["J1"].pads.len(), 2);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_duplicate_part_import_reports_both_source_records_and_refuses_overwrite() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, project, local, incoming) = library_pack_conflict_fixture(&workspace);
+    let saved = std::fs::read(&project).unwrap();
+    let stored = std::fs::read(&local).unwrap();
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![local.clone()])
+        .unwrap();
+    let review = engine
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":incoming,"preview":true}),
+        )
+        .unwrap();
+    assert_eq!(review["added"], 0);
+    assert_eq!(review["plan"]["part_conflicts"], json!([fixture["key"]]));
+    let conflict = &review["part_conflict_details"][0];
+    assert_eq!(conflict["key"], fixture["key"]);
+    for source in ["local", "incoming"] {
+        assert_eq!(
+            conflict[source]["sources"],
+            json!([fixture[source]["source"]])
+        );
+        assert_eq!(
+            conflict[source]["pad_count"],
+            fixture[source]["expected_pads"]
+        );
+    }
+    let rejected = engine
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":incoming}),
+        )
+        .unwrap_err();
+    assert!(rejected.to_string().contains("revision conflict"));
+    assert_eq!(std::fs::read(local).unwrap(), stored);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

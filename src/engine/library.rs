@@ -314,15 +314,36 @@ impl Engine {
                     .map(|part| part.key.clone())
                     .collect();
                 if preview {
-                    let plan = Catalog::open(destination)?.check_pack(&incoming);
+                    let local = Catalog::open(destination)?;
+                    let plan = local.check_pack(&incoming);
                     let added = if plan.part_conflicts.is_empty() && plan.model_conflicts.is_empty()
                     {
                         plan.insert.len()
                     } else {
                         0
                     };
-                    return Ok(json!({"catalog":catalog,"count":count,"parts":parts,
-                        "preview":true,"added":added,"plan":plan}));
+                    let mut report = json!({"catalog":catalog,"count":count,"parts":parts,
+                        "preview":true,"added":added,"plan":plan});
+                    if !plan.part_conflicts.is_empty() {
+                        let row = |part: &Part| {
+                            json!({
+                                "footprint_source":part.footprint.source,
+                                "sources":part.metadata.sources,
+                                "pad_count":part.footprint.pads.len()
+                            })
+                        };
+                        let mut conflicts = Vec::new();
+                        for key in &plan.part_conflicts {
+                            let known = local.get(key).ok_or("missing local conflict record")?;
+                            let proposed = incoming
+                                .get(key)
+                                .ok_or("missing incoming conflict record")?;
+                            conflicts.push(json!({"key":key,
+                                "local":row(known),"incoming":row(proposed)}));
+                        }
+                        report["part_conflict_details"] = json!(conflicts);
+                    }
+                    return Ok(report);
                 }
                 let added = Catalog::commit(destination, incoming)?;
                 Ok(
