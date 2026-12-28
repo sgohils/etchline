@@ -52,9 +52,18 @@ pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<
             "delta_um":delta,"displacement_um":displacement,"changed":a!=b}),
         );
     }
+    let mirrored = before.side != after.side;
+    let handedness = if mirrored { "mirrored" } else { "same" };
+    let findings = if mirrored {
+        vec![json!({"code":"footprint_handedness_changed",
+            "before_side":before.side,"after_side":after.side})]
+    } else {
+        Vec::new()
+    };
     Ok(
         json!({"revision":revision,"before":request.before,"after":request.after,
-        "frame":"component_local","outcome":if equal {"equal"} else {"changed"},"pads":pads,
+        "frame":"component_local","outcome":if equal && !mirrored {"equal"} else {"changed"},
+        "handedness":handedness,"findings":findings,"pads":pads,
         "rule":"inverse_native_component_transform",
         "source_poses":{
             "before":{"part":before.part,"library_revision":before.library_revision,

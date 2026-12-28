@@ -24562,3 +24562,36 @@ fn interchange_local_geometry_inspection_explains_exact_pad_ids_and_inverse_plac
     assert_eq!(pad["displacement_um"], 250);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_local_geometry_reports_mirrored_handedness_even_when_local_contacts_match() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("local-frame-mirror.etch");
+    interchange_local_frame_fixture(&path);
+    let before = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"interchange_local_geometry","revision":1,
+        "interchange_local_geometry":{"before":"U1","after":"U4"}}),
+        )
+        .unwrap();
+    assert_eq!(report["handedness"], "mirrored");
+    assert_eq!(report["outcome"], "changed");
+    assert_eq!(
+        report["findings"],
+        json!([{"code":"footprint_handedness_changed",
+        "before_side":"top","after_side":"bottom"}])
+    );
+    assert!(
+        report["pads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["changed"] == false)
+    );
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
