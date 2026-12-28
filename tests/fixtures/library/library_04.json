@@ -1,0 +1,129 @@
+{
+  "key": {
+    "namespace": "local",
+    "part": "review-connector",
+    "revision": 1
+  },
+  "local": {
+    "initial": [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          25,
+          16
+        ]
+      },
+      {
+        "op": "footprint",
+        "id": "review-connector",
+        "revision": 1,
+        "description": "Synthetic local part drawing",
+        "source": "local-drawing.pdf",
+        "pads": {
+          "1": {
+            "at": [
+              0,
+              0
+            ],
+            "diameter": 1.1,
+            "drill": 0.5
+          },
+          "2": {
+            "at": [
+              2.0,
+              0
+            ],
+            "diameter": 1.1,
+            "drill": 0.5
+          }
+        }
+      },
+      {
+        "op": "place",
+        "id": "J1",
+        "part": "review-connector",
+        "library_revision": 1,
+        "at": [
+          8,
+          5
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    "source": {
+      "document": "local-drawing.pdf",
+      "revision": "A"
+    },
+    "expected_pads": 2
+  },
+  "incoming": {
+    "initial": [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          25,
+          16
+        ]
+      },
+      {
+        "op": "footprint",
+        "id": "review-connector",
+        "revision": 1,
+        "description": "Synthetic incoming part drawing",
+        "source": "incoming-drawing.pdf",
+        "pads": {
+          "1": {
+            "at": [
+              0,
+              0
+            ],
+            "diameter": 1.1,
+            "drill": 0.5
+          },
+          "2": {
+            "at": [
+              2.0,
+              0
+            ],
+            "diameter": 1.1,
+            "drill": 0.5
+          },
+          "3": {
+            "at": [
+              4.0,
+              0
+            ],
+            "diameter": 1.1,
+            "drill": 0.5
+          }
+        }
+      },
+      {
+        "op": "place",
+        "id": "J1",
+        "part": "review-connector",
+        "library_revision": 1,
+        "at": [
+          8,
+          5
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    "source": {
+      "document": "incoming-drawing.pdf",
+      "revision": "A"
+    },
+    "expected_pads": 3
+  }
+}

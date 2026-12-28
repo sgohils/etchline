@@ -22586,3 +22586,72 @@ fn library_pin_alias_evidence_replays_saved_net_memberships_without_the_catalog_
     assert_eq!(inspected["mappings"][1]["nets"], json!(["VCC_RAIL"]));
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn library_pack_conflict_fixture(
+    workspace: &std::path::Path,
+) -> (
+    serde_json::Value,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_04.json")).unwrap();
+    let source = |name: &str| {
+        let project = workspace.join(format!("{name}.etch"));
+        let catalog = workspace.join(format!("{name}.catalog.json"));
+        let engine = Engine::new(&project, None)
+            .with_catalogs(vec![catalog.clone()])
+            .unwrap();
+        let record = &fixture[name];
+        engine
+            .call("apply", json!({"revision":0,"edits":record["initial"]}))
+            .unwrap();
+        engine
+            .call(
+                "library",
+                json!({"action":"publish","catalog":0,"revision":1,
+            "component":"J1","key":fixture["key"],"metadata":{"package":"Connector",
+                "sources":[record["source"]],"verification":"source_checked"}}),
+            )
+            .unwrap();
+        (engine, project, catalog)
+    };
+    let (_, local_project, local_catalog) = source("local");
+    let (incoming, _, _) = source("incoming");
+    let pack = workspace.join("incoming.pack.zip");
+    incoming
+        .call(
+            "library",
+            json!({"action":"export_pack","catalog":0,
+        "path":pack,"parts":[fixture["key"]]}),
+        )
+        .unwrap();
+    (fixture, local_project, local_catalog, pack)
+}
+
+#[test]
+fn library_duplicate_part_fixture_round_trips_two_sources_under_one_immutable_key() {
+    use etchline::library::Catalog;
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, project, local, pack) = library_pack_conflict_fixture(&workspace);
+    let local_catalog = Catalog::open(&local).unwrap();
+    let incoming = Catalog::read_pack(&pack).unwrap();
+    for (role, catalog) in [("local", &local_catalog), ("incoming", &incoming)] {
+        let record = &catalog.parts()[0];
+        assert_eq!(json!(record.key), fixture["key"]);
+        assert_eq!(
+            record.footprint.pads.len(),
+            fixture[role]["expected_pads"].as_u64().unwrap() as usize
+        );
+        assert_eq!(json!(record.metadata.sources[0]), fixture[role]["source"]);
+        assert_eq!(record.footprint.pads["1"].diameter, 1100);
+        assert_eq!(record.footprint.pads["1"].drill, Some(500));
+    }
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(project).unwrap()).unwrap();
+    assert_eq!(project.board(1).unwrap().components["J1"].pads.len(), 2);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
