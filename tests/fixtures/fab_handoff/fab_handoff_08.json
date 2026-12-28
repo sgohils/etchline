@@ -1,0 +1,76 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        -5,
+        2
+      ],
+      "max": [
+        20,
+        20
+      ]
+    },
+    {
+      "op": "hole",
+      "id": "mount-a",
+      "at": [
+        8,
+        13
+      ],
+      "diameter": 1.2
+    },
+    {
+      "op": "hole",
+      "id": "mount-b",
+      "at": [
+        11,
+        14
+      ],
+      "diameter": 0.8
+    },
+    {
+      "op": "place",
+      "id": "R8",
+      "part": "R-0805",
+      "library_revision": 1,
+      "at": [
+        5,
+        8
+      ],
+      "side": "top",
+      "rotation": 0
+    }
+  ],
+  "expected": {
+    "outline_min_um": [
+      -5000,
+      2000
+    ],
+    "outline_max_um": [
+      20000,
+      20000
+    ],
+    "holes": {
+      "mount-a": {
+        "at_um": [
+          8000,
+          13000
+        ],
+        "diameter_um": 1200
+      },
+      "mount-b": {
+        "at_um": [
+          11000,
+          14000
+        ],
+        "diameter_um": 800
+      }
+    },
+    "native_limit_um": 200000,
+    "resistor_um": [
+      5000,
+      8000
+    ]
+  }
+}

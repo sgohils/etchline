@@ -21589,3 +21589,58 @@ fn fab_handoff_staging_evidence_reopens_with_the_same_verified_publication_recei
     assert_eq!(rerun["fabrication_publication"]["status"], "verified");
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn fab_handoff_cross_root_fixture_round_trips_native_dimensions_ids_and_limits() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_08.json")).unwrap();
+    let left_root = cli_path_workspace();
+    let right_root = cli_path_workspace();
+    assert_ne!(left_root, right_root);
+    let paths = [
+        left_root.join("fab_handoff_08.etch"),
+        right_root.join("fab_handoff_08.etch"),
+    ];
+    let mut projects = Vec::new();
+    for path in &paths {
+        let engine = Engine::new(path, None);
+        let applied = engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap();
+        assert_eq!(applied["revision"], 1);
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let board = project.board(1).unwrap();
+        let expected = &fixture["expected"];
+        let outline = board
+            .outline
+            .as_ref()
+            .expect("fixture outline is persisted");
+        assert_eq!(json!(outline.min), expected["outline_min_um"]);
+        assert_eq!(json!(outline.max), expected["outline_max_um"]);
+        assert_eq!(expected["native_limit_um"], etchline::model::LIMIT);
+        for coordinate in outline.min.into_iter().chain(outline.max) {
+            assert!(coordinate.abs() <= etchline::model::LIMIT);
+        }
+        assert_eq!(json!(board.components["R8"].at), expected["resistor_um"]);
+        for id in ["mount-a", "mount-b"] {
+            let (stored_id, hole) = board
+                .holes
+                .iter()
+                .find(|(stored_id, _)| stored_id.as_str() == id)
+                .unwrap();
+            assert_eq!(stored_id, id);
+            assert_eq!(json!(hole.at), expected["holes"][id]["at_um"]);
+            assert_eq!(json!(hole.diameter), expected["holes"][id]["diameter_um"]);
+        }
+        projects.push(std::fs::read(path).unwrap());
+    }
+    assert_eq!(
+        projects[0], projects[1],
+        "same native input must persist identically across roots"
+    );
+    for root in [left_root, right_root] {
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
