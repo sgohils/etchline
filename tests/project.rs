@@ -23757,3 +23757,63 @@ fn library_batch_rollback_evidence_replays_rejection_and_unapplied_first_upgrade
     assert_eq!(std::fs::read(replay).unwrap(), replay_bytes);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn interchange_capability_fixture(
+    root: &std::path::Path,
+) -> (serde_json::Value, std::path::PathBuf, std::path::PathBuf) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/interchange/interchange_01.json")).unwrap();
+    let path = root.join("interchange.etch");
+    let source = root.join("unsupported-union.kicad_mod");
+    std::fs::write(&source, fixture["union_source"].as_str().unwrap()).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    (fixture, path, source)
+}
+
+#[test]
+fn interchange_capability_fixture_round_trips_supported_native_geometry_and_records_unsupported_union()
+ {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let (fixture, path, source) = interchange_capability_fixture(&root);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let arc = &board.tracks["curve"];
+    assert_eq!(json!(arc.arc.as_ref().unwrap().mid), expected["arc_mid_um"]);
+    assert_eq!(json!(arc.width), expected["width_um"]);
+    let slot = board.holes["fixture-slot"].slot.unwrap();
+    assert_eq!(json!(slot.length), expected["slot_length_um"]);
+    assert_eq!(json!(slot.width), expected["slot_width_um"]);
+    let ground = &board.pours["ground"];
+    assert_eq!(ground.net, "GND");
+    assert_eq!(json!(ground.bounds.min), expected["zone_min_um"]);
+    assert_eq!(json!(ground.bounds.max), expected["zone_max_um"]);
+    let preview = Engine::new(path, None)
+        .call(
+            "import",
+            json!({"format":"kicad","revision":1,
+        "path":source,"preview":true}),
+        )
+        .unwrap();
+    let full = if let Some(report) = preview["report"].as_str() {
+        serde_json::from_slice::<Value>(&std::fs::read(report).unwrap()).unwrap()
+    } else {
+        preview
+    };
+    assert_eq!(full["ready"], false);
+    assert!(
+        full["preview"]["unsupported_geometry"]
+            .to_string()
+            .contains("unions and other primitive types are unsupported")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -1,0 +1,98 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        32,
+        22
+      ]
+    },
+    {
+      "op": "place",
+      "id": "R1",
+      "part": "R-0805",
+      "library_revision": 1,
+      "at": [
+        6,
+        6
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "connect",
+      "net": "GND",
+      "pads": [
+        "R1.1"
+      ]
+    },
+    {
+      "op": "arc_track",
+      "id": "curve",
+      "net": "GND",
+      "side": "top",
+      "from": [
+        12,
+        6
+      ],
+      "mid": [
+        14,
+        8
+      ],
+      "to": [
+        16,
+        6
+      ],
+      "width": 0.25
+    },
+    {
+      "op": "board_slot",
+      "id": "fixture-slot",
+      "slot": {
+        "center": [
+          23,
+          15
+        ],
+        "width": 2,
+        "length": 6
+      }
+    },
+    {
+      "op": "copper_pour",
+      "id": "ground",
+      "net": "GND",
+      "layer": "top",
+      "min": [
+        2,
+        2
+      ],
+      "max": [
+        9,
+        10
+      ],
+      "connection": "solid"
+    }
+  ],
+  "union_source": "(footprint \"INTERCHANGE-UNION\"\n  (layer \"F.Cu\") (attr smd)\n  (pad \"A\" smd custom (at 0 0) (size 4 2) (layers \"F.Cu\")\n    (options (anchor none))\n    (primitives\n      (gr_poly (pts (xy -2 -1) (xy 0 -1) (xy 0 1) (xy -2 1)) (width 0) (fill yes))\n      (gr_poly (pts (xy 0 -1) (xy 2 -1) (xy 2 1) (xy 0 1)) (width 0) (fill yes)))))\n",
+  "expected": {
+    "arc_mid_um": [
+      14000,
+      8000
+    ],
+    "width_um": 250,
+    "slot_width_um": 2000,
+    "slot_length_um": 6000,
+    "zone_min_um": [
+      2000,
+      2000
+    ],
+    "zone_max_um": [
+      9000,
+      10000
+    ]
+  }
+}
