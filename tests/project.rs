@@ -21866,3 +21866,57 @@ fn fab_handoff_cross_root_evidence_replays_exact_parity_from_two_local_archive_i
     assert_eq!(replay["exact_member_parity"], true);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn library_numeric_upgrade_fixture(path: &std::path::Path, include_newest: bool) -> String {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_01.json")).unwrap();
+    let edits: Vec<_> = fixture["initial"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|edit| {
+            include_newest || edit["op"] != "footprint" || edit["revision"] != fixture["newest"]
+        })
+        .collect();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture["part"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn library_numeric_revision_fixture_round_trips_catalog_footprints() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("numeric-source.etch");
+    let part = library_numeric_upgrade_fixture(&path, true);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let stored = &board.custom[&part];
+    assert_eq!(stored.keys().copied().collect::<Vec<_>>(), [2, 10, 11]);
+    let current = &board.components["J2"];
+    assert_eq!(current.library_revision, 10);
+    assert_eq!(current.part, part);
+    assert_eq!(current.at, [5000, 8000]);
+    assert_eq!(stored[&10].pads["TX"].diameter, 1600);
+    assert_eq!(stored[&11].pads["TX"].diameter, 1700);
+    assert_eq!(stored[&2].pads["TX"].diameter, 1500);
+    for footprint in stored.values() {
+        assert_eq!(
+            footprint
+                .pads
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["GND", "RX", "TX"]
+        );
+        assert_eq!(json!(footprint.pads["GND"].a), json!([0, 5080]));
+        assert_eq!(footprint.pads["GND"].drill, Some(900));
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
