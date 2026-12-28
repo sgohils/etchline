@@ -2736,6 +2736,8 @@ fn build_full_tools() -> Value {
     });
     selected["properties"]["verify_fabrication_publication"] = json!({"type":"boolean",
         "description":"Verify this fabrication archive against the receipt in its publication directory."});
+    selected["properties"]["fabrication_comparison_evidence"] = json!({"type":"boolean",
+        "description":"Archive both compared fabrication bundles and their recorded outcome for offline replay."});
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

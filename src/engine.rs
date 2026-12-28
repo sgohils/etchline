@@ -115,6 +115,8 @@ struct Selected {
     #[serde(default)]
     fabrication_evidence: bool,
     #[serde(default)]
+    fabrication_comparison_evidence: bool,
+    #[serde(default)]
     verify_fabrication_publication: bool,
     frame_attestation: Option<crate::fab::assurance::FrameAttestation>,
     fabrication_review_receipt: Option<crate::fab::assurance::FabricationReviewReceipt>,
@@ -1219,6 +1221,7 @@ impl Engine {
                 let Selected {
                     revision,
                     fabrication_evidence,
+                    fabrication_comparison_evidence,
                     verify_fabrication_publication,
                     frame_attestation,
                     fabrication_review_receipt,
@@ -1329,9 +1332,21 @@ impl Engine {
                     } else {
                         None
                     };
+                    if fabrication_comparison_evidence && other_bundle.is_none() {
+                        return Err("fabrication comparison evidence requires two archives".into());
+                    }
                     if let Some(other) = other_bundle.as_deref() {
                         if revision.is_some() {
                             return Err("compare a fabrication bundle to another bundle or a project revision".into());
+                        }
+                        if fabrication_comparison_evidence {
+                            let left = crate::fab::assurance::read_archive_bytes(path)?;
+                            let right = crate::fab::assurance::read_archive_bytes(other)?;
+                            let mut report =
+                                crate::fab::assurance::compare_bundle_bytes(&left, &right)?;
+                            report["fabrication_comparison_evidence"] =
+                                self.publish_fabrication_comparison_evidence(left, right, &report)?;
+                            return Ok(report);
                         }
                         return crate::fab::assurance::compare_bundles(path, other);
                     }
@@ -1382,6 +1397,7 @@ impl Engine {
                     || fabrication_review_receipt.is_some()
                     || fabrication_evidence
                     || verify_fabrication_publication
+                    || fabrication_comparison_evidence
                 {
                     return Err("bundle path requires fabrication_bundle inspection".into());
                 }
@@ -3622,6 +3638,35 @@ impl Engine {
             summary["svg"] = json!(svg);
         }
         Ok(summary)
+    }
+
+    fn publish_fabrication_comparison_evidence(
+        &self,
+        left: Vec<u8>,
+        right: Vec<u8>,
+        report: &Value,
+    ) -> Result<Value> {
+        let request =
+            json!({"view":"fabrication_bundle","bundle":"left.zip","other_bundle":"right.zip"});
+        let report_bytes = serde_json::to_vec_pretty(report)?;
+        let manifest = json!({"schema_version":1,"sources":report["source_packages"],
+        "members":{
+            "left.zip":format!("{:x}",Sha256::digest(&left)),
+            "right.zip":format!("{:x}",Sha256::digest(&right)),
+            "review.json":format!("{:x}",Sha256::digest(&report_bytes))
+        }});
+        let manifest = serde_json::to_vec_pretty(&manifest)?;
+        let digest = Sha256::digest(&manifest);
+        let path = self.output_path(&format!("fabrication-comparison-{digest:x}.zip"))?;
+        let members = std::collections::BTreeMap::from([
+            ("manifest.json".into(), manifest),
+            ("left.zip".into(), left),
+            ("right.zip".into(), right),
+            ("request.json".into(), serde_json::to_vec_pretty(&request)?),
+            ("review.json".into(), report_bytes),
+        ]);
+        crate::fab::publish_binary_archive(&path, &members)?;
+        Ok(crate::native_path::encode(&path))
     }
 
     fn publish_fabrication_evidence(

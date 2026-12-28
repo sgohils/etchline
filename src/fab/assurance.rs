@@ -1064,6 +1064,16 @@ fn roles(bundle: &BundleContents) -> Result<Roles<'_>> {
 pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
     let left = BundleContents::read(left)?;
     let right = BundleContents::read(right)?;
+    compare_loaded(&left, &right)
+}
+
+pub(crate) fn compare_bundle_bytes(left: &[u8], right: &[u8]) -> Result<Value> {
+    let left = BundleContents::from_archive(left, MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES)?;
+    let right = BundleContents::from_archive(right, MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES)?;
+    compare_loaded(&left, &right)
+}
+
+fn compare_loaded(left: &BundleContents, right: &BundleContents) -> Result<Value> {
     let member_names: BTreeSet<_> = left.entries.keys().chain(right.entries.keys()).collect();
     let member_checksums: Vec<_> = member_names
         .into_iter()
@@ -1083,8 +1093,8 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
         .get(MANIFEST)
         .map(|bytes| member_digest(bytes));
     let manifest_changed = manifest_left != manifest_right;
-    let a = roles(&left)?;
-    let b = roles(&right)?;
+    let a = roles(left)?;
+    let b = roles(right)?;
     let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
     let mut drill_tools = Vec::new();
     let mut copper = Vec::new();

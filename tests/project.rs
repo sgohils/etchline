@@ -21803,3 +21803,66 @@ fn fab_handoff_cross_root_boundary_names_only_the_changed_member_and_preserves_b
     std::fs::remove_dir_all(left).unwrap();
     std::fs::remove_dir_all(right).unwrap();
 }
+
+#[test]
+fn fab_handoff_cross_root_evidence_replays_exact_parity_from_two_local_archive_identities() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let left = cli_path_workspace();
+    let right = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let left_project = left.join("portable-left.etch");
+    let (left_zip, right_zip) =
+        fab_handoff_cross_root_pair(&left_project, &right.join("portable-right.etch"));
+    let result = Engine::new(left_project, None)
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle","bundle":left_zip,"other_bundle":right_zip,
+                "fabrication_comparison_evidence":true
+            }),
+        )
+        .unwrap();
+    let copied = offline.join("fabrication-parity.zip");
+    std::fs::copy(
+        result["fabrication_comparison_evidence"].as_str().unwrap(),
+        &copied,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(left).unwrap();
+    std::fs::remove_dir_all(right).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    for key in ["bundle", "other_bundle"] {
+        let name = request[key].as_str().unwrap().to_owned();
+        let path = offline.join(&name);
+        let bytes = member(&name);
+        assert_eq!(
+            manifest["members"][&name],
+            format!("{:x}", Sha256::digest(&bytes))
+        );
+        std::fs::write(&path, bytes).unwrap();
+        request[key] = json!(path);
+    }
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["sources"], recorded["source_packages"]);
+    assert_eq!(manifest["sources"]["left"]["revision"], 1);
+    assert_eq!(manifest["sources"]["right"]["revision"], 1);
+    let replay = Engine::new(offline.join("archive-only.etch"), None)
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(replay, recorded);
+    assert_eq!(replay["exact_member_parity"], true);
+    std::fs::remove_dir_all(offline).unwrap();
+}
