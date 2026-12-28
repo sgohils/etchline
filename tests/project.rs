@@ -25318,3 +25318,61 @@ fn interchange_declaring_the_missing_contact_on_another_net_changes_only_its_fin
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_board_netlist_evidence_replays_both_inputs_and_the_missing_member() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("board-netlist-proof.etch");
+    let source = root.join("interchange_07.net");
+    interchange_crosscheck_fixture(&path, &source);
+    let engine = Engine::new(&path, None);
+    let proof = engine
+        .call(
+            "inspect",
+            json!({"view":"interchange_netlist_crosscheck","revision":1,
+        "interchange_netlist_crosscheck":{"path":source,"evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("netlist-proof.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let input = member("declared.net");
+    assert_eq!(manifest["source"], proof["board_source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(
+        manifest["local_input"]["sha256"],
+        format!("{:x}", Sha256::digest(&input))
+    );
+    assert_eq!(
+        request["interchange_netlist_crosscheck"]["source_file"],
+        "interchange_07.net"
+    );
+    let source = offline.join("declaration.net");
+    std::fs::write(&source, input).unwrap();
+    let replay = offline.join("board.etch");
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    request["interchange_netlist_crosscheck"]["path"] = json!(source);
+    let replay_bytes = std::fs::read(&replay).unwrap();
+    let result = Engine::new(&replay, None).call("inspect", request).unwrap();
+    assert_eq!(
+        result["board_source"]["snapshot_id"],
+        proof["board_source"]["snapshot_id"]
+    );
+    assert_eq!(result["findings"], original["findings"]);
+    assert_eq!(result["findings"][0]["endpoint"], "U1.3");
+    assert_eq!(std::fs::read(replay).unwrap(), replay_bytes);
+    std::fs::remove_dir_all(offline).unwrap();
+}

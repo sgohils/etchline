@@ -11,6 +11,9 @@ use std::{
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     pub(crate) path: PathBuf,
+    pub(crate) source_file: Option<String>,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<Value> {
@@ -55,7 +58,17 @@ pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<
             _ => continue,
         };
         let pad = board.pad(endpoint).ok();
-        let source_file = request.path.file_name().and_then(|name| name.to_str());
+        let source_file = request
+            .source_file
+            .as_deref()
+            .or_else(|| request.path.file_name().and_then(|name| name.to_str()))
+            .filter(|name| {
+                !name.is_empty()
+                    && !matches!(*name, "." | "..")
+                    && !name
+                        .chars()
+                        .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
+            });
         let source_nets = plan
             .preview
             .net_aliases

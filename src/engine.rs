@@ -2409,6 +2409,27 @@ impl Engine {
                             let mut result =
                                 crate::import::crosscheck::report(board, revision, &request)?;
                             result["board_source"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let source = std::fs::read(&request.path)?;
+                                if result["source_sha256"]
+                                    != format!("{:x}", Sha256::digest(&source))
+                                {
+                                    return Err("netlist source changed after cross-check".into());
+                                }
+                                let source_file = request.source_file.as_deref().or_else(|| {
+                                    request.path.file_name().and_then(|name| name.to_str())
+                                });
+                                let request = json!({"view":"interchange_netlist_crosscheck",
+                                    "interchange_netlist_crosscheck":{"path":"declared.net","source_file":source_file}});
+                                result["evidence"] = self.publish_review_evidence_with_source(
+                                    "board-netlist-crosscheck",
+                                    project,
+                                    revision,
+                                    request,
+                                    serde_json::to_string_pretty(&result)?,
+                                    Some(("declared.net", source)),
+                                )?;
+                            }
                             return Ok(result);
                         }
                         Some(InspectView::InterchangeBoardImport) => {
