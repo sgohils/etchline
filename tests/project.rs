@@ -25054,3 +25054,52 @@ fn interchange_net_remap_inspection_explains_source_geometry_and_blocking_decisi
     assert_eq!(report["preview"]["connectivity"]["matches"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_separate_remap_destinations_preserve_both_source_terminal_groups_and_saved_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_06.kicad_pcb");
+    let path = root.join("remap-separate.etch");
+    std::fs::write(&source, INTERCHANGE_REMAP_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "import",
+            json!({"format":"kicad_pcb","revision":0,"path":source}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let options = json!({"net_aliases":{"DATA_A":"LOCAL_A","DATA_B":"LOCAL_B"}});
+    let report=interchange_read_import_report(engine.call("inspect",json!({
+        "view":"interchange_board_import","revision":0,"interchange_board_import":{"path":source,"options":options}
+    })).unwrap());
+    assert_eq!(report["ready"], true);
+    assert!(report["preview"]["net_alias_conflicts"].is_null());
+    assert_eq!(report["preview"]["connectivity"]["matches"], true);
+    assert_eq!(
+        report["preview"]["conversion_manifest"]["nets"],
+        json!([
+            {"logical_label":"DATA_A","native_id":"LOCAL_A","contacts":["U1.1","U2.1"]},
+            {"logical_label":"DATA_B","native_id":"LOCAL_B","contacts":["U1.2","U2.2"]}
+        ])
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    let applied = root.join("clean-remap.etch");
+    assert_eq!(
+        Engine::new(&applied, None)
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,
+        "path":source,"options":options})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let imported: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(applied).unwrap()).unwrap();
+    let board = imported.board(1).unwrap();
+    assert_eq!(json!(board.nets["LOCAL_A"]), json!(["U1.1", "U2.1"]));
+    assert_eq!(json!(board.nets["LOCAL_B"]), json!(["U1.2", "U2.2"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
