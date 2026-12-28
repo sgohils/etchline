@@ -25680,3 +25680,39 @@ fn mechanical_mating_sweep_fixture_round_trips_boxes_limits_and_native_paths() {
     assert_eq!(board["assembly_datums"]["origin"], json!([0, 0]));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn inspect_mechanical_cases(engine: &Engine, revision: u64) -> serde_json::Value {
+    use serde_json::json;
+    let result = engine
+        .call("inspect", json!({"view":"mechanical","revision":revision}))
+        .unwrap();
+    serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn connector_sweep_checks_the_continuous_motion_and_finds_the_first_wall_contact() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("connector-sweep.etch");
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_01.json")).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let report = inspect_mechanical_cases(&engine, 1);
+    let paths = report["connector_sweeps"].as_array().unwrap();
+    assert_eq!(paths.len(), 2);
+    let blocked = paths.iter().find(|row| row["status"] == "blocked").unwrap();
+    let clear = paths.iter().find(|row| row["status"] == "clear").unwrap();
+    assert_eq!(blocked["travel_um"].as_f64(), Some(8000.0));
+    assert_eq!(blocked["hit"]["obstacle"], "C2");
+    assert_eq!(blocked["hit"]["travel_um"].as_f64(), Some(5000.0));
+    assert_eq!(blocked["hit"]["segment_index"], 0);
+    assert_eq!(clear["travel_um"].as_f64(), Some(8000.0));
+    assert!(clear["hit"].is_null());
+    std::fs::remove_dir_all(workspace).unwrap();
+}

@@ -465,37 +465,42 @@ impl MatingClearanceEdit {
     }
 }
 
+pub(crate) fn enclosure_board_bounds(board: &Board, envelope: &EnclosureEnvelope) -> [[i32; 3]; 2] {
+    let origin = board.assembly_datums[&envelope.datum];
+    let rotation = board
+        .assembly_datum_x_axes_deg
+        .get(&envelope.datum)
+        .copied()
+        .unwrap_or(0);
+    let mut points = Vec::with_capacity(8);
+    for x in [envelope.min_um[0], envelope.max_um[0]] {
+        for y in [envelope.min_um[1], envelope.max_um[1]] {
+            for z in [envelope.min_um[2], envelope.max_um[2]] {
+                let [x, y] = match rotation {
+                    0 => [x, y],
+                    90 => [-y, x],
+                    180 => [-x, -y],
+                    270 => [y, -x],
+                    _ => unreachable!("saved datum axes are validated"),
+                };
+                points.push([origin[0] + x, origin[1] + y, z]);
+            }
+        }
+    }
+    let min_um: [i32; 3] =
+        std::array::from_fn(|axis| points.iter().map(|point| point[axis]).min().unwrap());
+    let max_um: [i32; 3] =
+        std::array::from_fn(|axis| points.iter().map(|point| point[axis]).max().unwrap());
+    [min_um, max_um]
+}
+
 pub(crate) fn enclosure_report(board: &Board) -> serde_json::Value {
     let envelopes = board
         .mechanical
         .enclosure_envelopes
         .iter()
         .map(|(name, envelope)| {
-            let origin = board.assembly_datums[&envelope.datum];
-            let rotation = board
-                .assembly_datum_x_axes_deg
-                .get(&envelope.datum)
-                .copied()
-                .unwrap_or(0);
-            let mut points = Vec::with_capacity(8);
-            for x in [envelope.min_um[0], envelope.max_um[0]] {
-                for y in [envelope.min_um[1], envelope.max_um[1]] {
-                    for z in [envelope.min_um[2], envelope.max_um[2]] {
-                        let [x, y] = match rotation {
-                            0 => [x, y],
-                            90 => [-y, x],
-                            180 => [-x, -y],
-                            270 => [y, -x],
-                            _ => unreachable!("saved datum axes are validated"),
-                        };
-                        points.push([origin[0] + x, origin[1] + y, z]);
-                    }
-                }
-            }
-            let min_um: [i32; 3] =
-                std::array::from_fn(|axis| points.iter().map(|point| point[axis]).min().unwrap());
-            let max_um: [i32; 3] =
-                std::array::from_fn(|axis| points.iter().map(|point| point[axis]).max().unwrap());
+            let [min_um,max_um]=enclosure_board_bounds(board,envelope);
             serde_json::json!({"id":name,"datum":envelope.datum,"enabled":envelope.enabled,
             "local_min_um":envelope.min_um,"local_max_um":envelope.max_um,"board_min_um":min_um,"board_max_um":max_um})
         })

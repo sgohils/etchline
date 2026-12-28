@@ -628,6 +628,105 @@ fn cable_approach_report(board: &Board, components: &BTreeMap<String, ComponentE
     json!(approaches)
 }
 
+fn first_contact(moving: Bounds, obstacle: Bounds, from: [f64; 3], to: [f64; 3]) -> Option<f64> {
+    let mut enter = 0.0_f64;
+    let mut exit = 1.0_f64;
+    for axis in 0..3 {
+        let a = moving.min_um[axis] + from[axis];
+        let b = moving.max_um[axis] + from[axis];
+        let delta = to[axis] - from[axis];
+        let min = obstacle.min_um[axis];
+        let max = obstacle.max_um[axis];
+        if delta == 0.0 {
+            if b < min || a > max {
+                return None;
+            }
+        } else {
+            let edge1 = (min - b) / delta;
+            let edge2 = (max - a) / delta;
+            enter = enter.max(edge1.min(edge2));
+            exit = exit.min(edge1.max(edge2));
+        }
+        if enter > exit {
+            return None;
+        }
+    }
+    Some(enter)
+}
+
+fn connector_sweeps(board: &Board, clearances: &BTreeMap<&str, Bounds>) -> Vec<Value> {
+    let walls = board
+        .mechanical
+        .enclosure_envelopes
+        .iter()
+        .filter(|(_, wall)| wall.enabled)
+        .map(|(id, wall)| {
+            let [min, max] = crate::mechanical::enclosure_board_bounds(board, wall);
+            (
+                id,
+                Bounds {
+                    min_um: min.map(f64::from),
+                    max_um: max.map(f64::from),
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    board
+        .mechanical
+        .mating_approaches
+        .iter()
+        .filter_map(|(id, path)| {
+            let base = *clearances.get(path.clearance.as_str())?;
+            let volume = &board.mechanical.mating_clearances[&path.clearance];
+            let owner = &board.components[&volume.component];
+            let transform = crate::model::ComponentTransform::from_component(owner);
+            let direction = if owner.side == Side::Top { 1.0 } else { -1.0 };
+            let origin = transform.point([0, 0]);
+            let mut shifts = path
+                .offsets_um
+                .iter()
+                .map(|[x, y, z]| {
+                    let xy = transform.point([*x, *y]);
+                    [
+                        f64::from(xy[0] - origin[0]),
+                        f64::from(xy[1] - origin[1]),
+                        f64::from(*z) * direction,
+                    ]
+                })
+                .collect::<Vec<_>>();
+            if shifts.len() == 1 {
+                shifts.push(shifts[0]);
+            }
+            let mut hit = None;
+            let mut distance = 0.0;
+            for (index, step) in shifts.windows(2).enumerate() {
+                let [from, to] = [step[0], step[1]];
+                let length = (0..3)
+                    .map(|axis| (to[axis] - from[axis]).powi(2))
+                    .sum::<f64>()
+                    .sqrt();
+                if hit.is_none() {
+                    let contact = walls
+                        .iter()
+                        .filter_map(|(wall, bounds)| {
+                            first_contact(base, *bounds, from, to).map(|fraction| (*wall, fraction))
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(b.0)));
+                    if let Some((wall, fraction)) = contact {
+                        hit = Some(json!({"obstacle":wall,"segment_index":index,
+                        "travel_um":distance+length*fraction}));
+                    }
+                }
+                distance += length;
+            }
+            Some(
+                json!({"path":id,"clearance":path.clearance,"component":volume.component,
+            "status":if hit.is_some() {"blocked"} else {"clear"},"travel_um":distance,"hit":hit}),
+            )
+        })
+        .collect()
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>) -> Result<Value> {
     let selected = crate::fab::assembly::Variant::select(board, variant)?;
     let mut selected_board = board.clone();
@@ -702,6 +801,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         "insertion_approach_blocks":insertion_approach_blocks,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
+        "connector_sweeps":connector_sweeps(board,&clearances),
         "mating_clearances":clearances,
         "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
         "cable_approaches":cable_approach_report(board, components),
