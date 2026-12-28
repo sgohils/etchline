@@ -620,6 +620,91 @@ mod tests {
     }
 
     #[test]
+    fn fabrication_publication_rejects_corrupt_staged_zip_without_replacing_approved_package() {
+        use crate::engine::Engine;
+        use serde_json::json;
+
+        let parent = std::env::temp_dir().join(format!(
+            "etchline-fab-corrupt-stage-{}-{}",
+            std::process::id(),
+            NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&parent).unwrap();
+        let path = parent.join("native.etch");
+        let engine = Engine::new(&path, Some(parent.join("rendered")));
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/fab_handoff/fab_handoff_07.json"
+        ))
+        .unwrap();
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap();
+        let destination = parent.join("approved");
+        let first = engine
+            .call(
+                "export",
+                json!({"format":"fab","revision":1,
+            "publish_directory":destination}),
+            )
+            .unwrap();
+        let approved_path = Path::new(first["zip"].as_str().unwrap());
+        let approved_zip = fs::read(approved_path).unwrap();
+        let approved_receipt = fs::read(destination.join(MANIFEST_NAME)).unwrap();
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"outline","min":[0,0],"max":[19,12]}
+                ]}),
+            )
+            .unwrap();
+        let saved = fs::read(&path).unwrap();
+        let candidate = engine
+            .call("export", json!({"format":"fab","revision":2}))
+            .unwrap();
+        let candidate_path = Path::new(candidate["zip"].as_str().unwrap());
+        let mut stage = Stage::create(&parent).unwrap();
+        let working = stage.root.as_deref().unwrap().join("next");
+        fs::create_dir(&working).unwrap();
+        let staged_archive = working.join(candidate_path.file_name().unwrap());
+        fs::copy(candidate_path, &staged_archive).unwrap();
+        write_manifest(&working, Some(2), None, &BTreeSet::new()).unwrap();
+        assert_eq!(verify_manifest(&working).unwrap().source_revision, Some(2));
+        fs::write(
+            &staged_archive,
+            b"archive changed after staging the receipt",
+        )
+        .unwrap();
+
+        let error = install(&mut stage, &working, &destination, true).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<CallError>().unwrap().code(),
+            tool_codes::PUBLICATION_VERIFICATION
+        );
+        assert_eq!(
+            verify_manifest(&destination).unwrap().source_revision,
+            Some(1)
+        );
+        assert_eq!(fs::read(approved_path).unwrap(), approved_zip);
+        assert_eq!(
+            fs::read(destination.join(MANIFEST_NAME)).unwrap(),
+            approved_receipt
+        );
+        assert_eq!(
+            crate::fab::assurance::inspect(approved_path).unwrap()["source_revision"],
+            1
+        );
+        assert!(
+            !destination
+                .join(candidate_path.file_name().unwrap())
+                .exists()
+        );
+        assert_eq!(fs::read(path).unwrap(), saved);
+        drop(stage);
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
     fn failed_writer_never_exposes_the_staged_directory() {
         let parent = std::env::temp_dir().join(format!(
             "etchline-staged-test-{}-{}",
