@@ -22223,3 +22223,74 @@ fn library_scoped_upgrade_only_changes_u2_eligibility_between_saved_variants() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_scoped_upgrade_evidence_replays_variant_and_exact_local_inputs_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("scoped-upgrade-evidence.etch");
+    library_scoped_upgrade_fixture(&path);
+    let report=Engine::new(&path,None).call("inspect",json!({
+        "view":"footprint_upgrade","revision":1,"variant":"prototype",
+        "footprint_upgrade_preview":{"part":"QFN-32","candidate_revision":4},"footprint_upgrade_evidence":true
+    })).unwrap();
+    let copied = offline.join("variant-upgrade-proof.zip");
+    std::fs::copy(
+        report["footprint_upgrade_evidence"].as_str().unwrap(),
+        &copied,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut evidence = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        evidence
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["variant"], "prototype");
+    assert_eq!(
+        request["footprint_upgrade_preview"],
+        json!({"part":"QFN-32","candidate_revision":4})
+    );
+    let relocated = offline.join("project.etch");
+    std::fs::write(&relocated, member("project.etch")).unwrap();
+    let replayed = Engine::new(relocated, None)
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(replayed["available_revisions"], json!([3, 4]));
+    assert_eq!(replayed["current_revisions"], json!([3]));
+    assert_eq!(replayed["excluded_instances"][0]["reference"], "U2");
+    assert_eq!(
+        replayed["excluded_instances"][0]["decision"],
+        "dnp_in_selected_variant"
+    );
+    assert_eq!(
+        replayed["excluded_instances"][0]["source_revision"],
+        manifest["replay_revision"]
+    );
+    assert_eq!(replayed["instance_count"], 2);
+    for index in 0..2 {
+        for field in ["reference", "candidate_revision", "changed_geometry"] {
+            assert_eq!(
+                replayed["instances"][index][field],
+                recorded["instances"][index][field]
+            );
+        }
+        assert_eq!(
+            replayed["instances"][index]["eligibility"]["source_revision"],
+            manifest["replay_revision"]
+        );
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}
