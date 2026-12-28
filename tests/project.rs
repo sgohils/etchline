@@ -24395,3 +24395,63 @@ fn interchange_property_ledger_reports_an_unsupported_style_as_lost_and_preserve
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_property_retention_evidence_replays_all_property_rows_after_relocation() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let source = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (path, _) = interchange_retention_round_trip(&source, INTERCHANGE_PROPERTY_SOURCE);
+    let input = source.join("interchange_03.kicad_mod");
+    let engine = Engine::new(&path, None);
+    let evidence = engine
+        .call(
+            "import",
+            json!({"format":"kicad","revision":1,"path":input,"preview":true,
+        "options":{"id":"property-retention-replay"},"evidence":true}),
+        )
+        .unwrap();
+    let zip = offline.join("property-retention-proof.zip");
+    std::fs::copy(evidence["evidence"].as_str().unwrap(), &zip).unwrap();
+    std::fs::remove_dir_all(source).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut output = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut output)
+            .unwrap();
+        output
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let local_source = offline.join("asset.kicad_mod");
+    let local_project = offline.join("project.etch");
+    let native_asset = member("asset.kicad_mod");
+    assert_eq!(
+        manifest["local_input"]["sha256"],
+        format!("{:x}", Sha256::digest(&native_asset))
+    );
+    std::fs::write(&local_source, native_asset).unwrap();
+    std::fs::write(&local_project, member("project.etch")).unwrap();
+    request["path"] = json!(local_source);
+    let rerun = Engine::new(local_project, None)
+        .call("import", request)
+        .unwrap();
+    let replayed: Value = if let Some(path) = rerun["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    } else {
+        rerun
+    };
+    let ledger = &replayed["preview"]["property_retention"];
+    assert_eq!(ledger, &original["preview"]["property_retention"]);
+    assert_eq!(ledger["reference"]["value"], "R17");
+    assert_eq!(ledger["value"]["status"], "preserved");
+    assert_eq!(ledger["text_style"]["status"], "normalized");
+    std::fs::remove_dir_all(offline).unwrap();
+}
