@@ -4278,10 +4278,13 @@ impl Engine {
                     plan.check_mappings(board);
                     let rejected_loss=plan.rejected_losses();
                     if !plan.preview.ready() || !rejected_loss.is_empty() {
-                        let mut error = CallError::new(
-                            tool_codes::IMPORT_BLOCKED,
-                            "Review the report and correct the asset.",
-                        )
+                        let (code, message) = if plan.preview.net_alias_conflicts.is_empty() {
+                            (tool_codes::IMPORT_BLOCKED, "Review the report and correct the asset.")
+                        } else {
+                            (tool_codes::INVALID_IMPORT, plan.preview.errors.last()
+                                .map_or("KiCad net aliases conflict",String::as_str))
+                        };
+                        let mut error = CallError::new(code, message)
                         .at(field)
                         .at_revision(revision);
                         let mut report =

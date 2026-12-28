@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Nets {
     ids: BTreeMap<u32, String>,
     aliases: BTreeMap<String, String>,
+    conflicts: BTreeMap<String, Vec<String>>,
 }
 
 impl Nets {
@@ -51,7 +52,8 @@ impl Nets {
             }
         }
         names.remove("");
-        let mut aliases = native_names(names, BTreeSet::new());
+        let original = native_names(names, BTreeSet::new());
+        let mut aliases = original.clone();
         for (source, native) in requested_aliases {
             if !aliases.contains_key(source) {
                 return Err(format!("net alias names unknown source net {source:?}").into());
@@ -59,16 +61,26 @@ impl Nets {
             id(native).map_err(|error| format!("net alias for {source:?}: {error}"))?;
             aliases.insert(source.clone(), native.clone());
         }
-        let mut native_sources = BTreeMap::new();
+        let mut native_sources = BTreeMap::<String, Vec<String>>::new();
         for (source, native) in &aliases {
-            if let Some(previous) = native_sources.insert(native, source) {
-                return Err(format!(
-                    "net aliases for {previous:?} and {source:?} both resolve to {native:?}"
-                )
-                .into());
-            }
+            native_sources
+                .entry(native.clone())
+                .or_default()
+                .push(source.clone());
         }
-        Ok(Self { ids, aliases })
+        native_sources.retain(|_, sources| sources.len() > 1);
+        if !native_sources.is_empty() {
+            aliases = original;
+        }
+        Ok(Self {
+            ids,
+            aliases,
+            conflicts: native_sources,
+        })
+    }
+
+    pub(super) fn conflicts(&self) -> &BTreeMap<String, Vec<String>> {
+        &self.conflicts
     }
 
     pub(super) fn get(&self, node: &Expr) -> Result<Option<&str>> {

@@ -2839,7 +2839,7 @@ fn build_full_tools() -> Value {
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad_pcb"},"path":text,"preview":boolean,"evidence":boolean,
-                    "options":object(json!({"identity_source":text,"reject_loss":reject_loss,"maximum_rounding_error_um":{"type":"number","minimum":0,"maximum":0.5},"model_roots":{"type":"array","maxItems":16,
+                    "options":object(json!({"identity_source":text,"net_aliases":{"type":"object","additionalProperties":name},"reject_loss":reject_loss,"maximum_rounding_error_um":{"type":"number","minimum":0,"maximum":0.5},"model_roots":{"type":"array","maxItems":16,
                         "items":object(json!({"alias":name,"path":{"type":"string","minLength":1}}),&["alias","path"])}}),&[])}),
                     &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},"evidence":boolean,

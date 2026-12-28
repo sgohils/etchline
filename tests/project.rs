@@ -24977,3 +24977,41 @@ fn interchange_remap_fixture_round_trips_native_pad_ids_dimensions_and_two_net_g
     assert_eq!(json!(board.nets["DATA_B"]), json!(["U1.2", "U2.2"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn interchange_read_import_report(reply: serde_json::Value) -> serde_json::Value {
+    if let Some(file) = reply["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    } else {
+        reply
+    }
+}
+
+#[test]
+fn interchange_net_remap_evaluation_reports_both_sources_and_stable_pad_groups() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_06.kicad_pcb");
+    let path = root.join("net-remap.etch");
+    std::fs::write(&source, INTERCHANGE_REMAP_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = json!({"format":"kicad_pcb","revision":0,"path":source,
+        "options":{"net_aliases":{"DATA_A":"SHARED","DATA_B":"SHARED"}}});
+    let mut preview = request.clone();
+    preview["preview"] = json!(true);
+    let report = interchange_read_import_report(engine.call("import", preview).unwrap());
+    assert_eq!(report["ready"], false);
+    let conflicts = report["preview"]["net_alias_conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["destination_net"], "SHARED");
+    assert_eq!(
+        conflicts[0]["sources"],
+        json!([
+            {"source_net":"DATA_A","stable_pad_ids":["U1.1","U2.1"]},
+            {"source_net":"DATA_B","stable_pad_ids":["U1.2","U2.2"]}
+        ])
+    );
+    let error = engine.call("import", request).unwrap_err();
+    assert!(error.to_string().contains("both resolve to") && error.to_string().contains("SHARED"));
+    assert!(!path.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}

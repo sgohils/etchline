@@ -401,6 +401,18 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
         }
         preview.connectivity = Some(connectivity);
     }
+    let net_conflicts =
+        nets.conflicts()
+            .iter()
+            .map(|(destination, sources)| {
+                let sources=sources.iter().map(|source| {
+            let original=&preview.net_aliases[source];
+            json!({"source_net":source,"stable_pad_ids":preview.source_graph.get(original)
+                .cloned().unwrap_or_default()})
+        }).collect::<Vec<_>>();
+                (destination, sources)
+            })
+            .collect::<Vec<_>>();
     let nets = preview
         .net_aliases
         .iter()
@@ -409,6 +421,19 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                 "contacts":board.nets.get(native_id).cloned().unwrap_or_default()})
         })
         .collect::<Vec<_>>();
+    for (destination, sources) in net_conflicts {
+        preview.errors.push(format!(
+            "net aliases for {} both resolve to {destination:?}",
+            sources
+                .iter()
+                .map(|row| format!("{:?}", row["source_net"].as_str().expect("source net")))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        preview
+            .net_alias_conflicts
+            .push(json!({"destination_net":destination,"sources":sources}));
+    }
     preview.conversion_manifest = Some(json!({
         "format":1,
         "source_format":"kicad_pcb",
