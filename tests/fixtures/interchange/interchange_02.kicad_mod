@@ -1,0 +1,19 @@
+(footprint "Source-Loc-Connector"
+  (version 20240108)
+  (generator etchline_fixture)
+  (layer "F.Cu")
+  (descr "Footprint source location fixture")
+  (attr through_hole)
+  (pad "1" thru_hole circle (at 0 0) (size 1.5 1.5) (drill 0.8) (layers "*.Cu" "*.Mask"))
+  (pad "2" thru_hole circle (at 2.54 0) (size 1.5 1.5) (drill 0.8) (layers "*.Cu" "*.Mask"))
+
+
+
+
+
+
+
+
+
+  (fp_vendor_curve (start 0 -1) (end 2 -1) (layer "F.SilkS"))
+)

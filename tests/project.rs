@@ -23967,3 +23967,47 @@ fn interchange_capability_evidence_replays_supported_native_geometry_and_the_loc
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const INTERCHANGE_SOURCE_LOCATION: &str =
+    include_str!("fixtures/interchange/interchange_02.kicad_mod");
+
+#[test]
+fn interchange_source_location_fixture_round_trips_the_supported_footprint_dimensions() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("round-trip-location.etch");
+    let valid = workspace.join("supported-controls.kicad_mod");
+    assert_eq!(
+        INTERCHANGE_SOURCE_LOCATION
+            .lines()
+            .position(|line| line.contains("fp_vendor_curve")),
+        Some(17)
+    );
+    let supported: Vec<_> = INTERCHANGE_SOURCE_LOCATION
+        .lines()
+        .filter(|line| !line.contains("fp_vendor_curve"))
+        .collect();
+    std::fs::write(&valid, supported.join("\n")).unwrap();
+    let engine = Engine::new(&project, None);
+    let result = engine
+        .call(
+            "import",
+            json!({"format":"kicad","revision":0,"path":valid,
+        "options":{"source":"interchange_02.kicad_mod"}}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 1);
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(project).unwrap()).unwrap();
+    let shape = &reopened.board(1).unwrap().custom["Source-Loc-Connector"][&1];
+    assert_eq!(
+        shape.pads.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["1", "2"]
+    );
+    assert_eq!(shape.pads["1"].a, [0, 0]);
+    assert_eq!(shape.pads["2"].a, [2540, 0]);
+    assert_eq!(shape.pads["2"].diameter, 1500);
+    assert_eq!(shape.pads["2"].drill, Some(800));
+    assert_eq!(shape.source, "interchange_02.kicad_mod");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
