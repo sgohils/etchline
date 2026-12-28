@@ -23536,3 +23536,78 @@ fn library_pack_sync_evidence_replays_both_exact_pack_inputs_after_relocation() 
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn library_rollback_fixture(
+    workspace: &std::path::Path,
+) -> (serde_json::Value, std::path::PathBuf, std::path::PathBuf) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_08.json")).unwrap();
+    let catalog = workspace.join("rollback-catalog.json");
+    for entry in fixture["parts"].as_array().unwrap() {
+        let key = &entry["key"];
+        let project = workspace.join(format!(
+            "{}-{}.etch",
+            key["part"].as_str().unwrap(),
+            key["revision"]
+        ));
+        let publisher = Engine::new(project, None)
+            .with_catalogs(vec![catalog.clone()])
+            .unwrap();
+        publisher
+            .call("apply", json!({"revision":0,"edits":entry["edits"]}))
+            .unwrap();
+        publisher
+            .call(
+                "library",
+                json!({"action":"publish","catalog":0,"revision":1,
+            "component":"J1","key":key,"metadata":{"package":"Rollback witness"}}),
+            )
+            .unwrap();
+    }
+    let project = workspace.join("rollback-design.etch");
+    let design = Engine::new(&project, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    design.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"use_part","part":"rollback:first","library_revision":1,"catalog":0},
+        {"op":"use_part","part":"rollback:second","library_revision":1,"catalog":0},
+        {"op":"use_part","part":"rollback:first","library_revision":2,"catalog":0},
+        {"op":"use_part","part":"rollback:second","library_revision":2,"catalog":0},
+        {"op":"place","id":"J2","part":"rollback:first","library_revision":1,"at":[5,6],"side":"top","rotation":0},
+        {"op":"place","id":"J3","part":"rollback:second","library_revision":1,"at":[12,6],"side":"top","rotation":0},
+        {"op":"set_component_lock","id":"J3","locked":true}
+    ]})).unwrap();
+    (fixture, project, catalog)
+}
+
+#[test]
+fn library_rollback_fixture_round_trips_both_pins_and_the_second_component_lock() {
+    use etchline::library::{Catalog, Key};
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, path, catalog) = library_rollback_fixture(&workspace);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    assert_eq!(project.head(), 1);
+    assert_eq!(board.components["J2"].library_revision, 1);
+    assert_eq!(board.components["J3"].library_revision, 1);
+    assert_eq!(board.pad("J2.1").unwrap().diameter, 600);
+    assert_eq!(board.pad("J3.1").unwrap().diameter, 600);
+    let opened = Catalog::open(&catalog).unwrap();
+    assert_eq!(opened.parts().len(), 4);
+    for entry in fixture["parts"].as_array().unwrap() {
+        let key: Key = serde_json::from_value(entry["key"].clone()).unwrap();
+        let part = opened.get(&key).unwrap();
+        assert_eq!(
+            json!(part.footprint.pads["1"].diameter),
+            entry["diameter_um"]
+        );
+        assert_eq!(part.footprint.pads["1"].a, [0, 0]);
+    }
+    assert!(board.locked_components.contains("J3"));
+    assert!(!board.locked_components.contains("J2"));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
