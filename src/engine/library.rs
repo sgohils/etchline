@@ -66,6 +66,7 @@ pub(super) enum Request {
         after: PathBuf,
         before_revision: u32,
         after_revision: u32,
+        project_revision: Option<u64>,
     },
     EvaluateFork {
         catalog: usize,
@@ -373,15 +374,40 @@ impl Engine {
                 after,
                 before_revision,
                 after_revision,
+                project_revision,
             } => {
                 if before_revision >= after_revision || before_revision == 0 {
                     return Err("pack sync requires positive, increasing revisions".into());
                 }
                 let baseline = Catalog::read_pack(&before)?;
                 let candidate = Catalog::read_pack(&after)?;
-                let differences = catalog_sync_changes(&baseline, &candidate)?;
+                let mut differences = catalog_sync_changes(&baseline, &candidate)?;
+                let mut application = Vec::new();
+                let project = project_revision
+                    .map(|_| read_snapshot(&self.project))
+                    .transpose()?;
+                let board = project
+                    .as_ref()
+                    .zip(project_revision)
+                    .map(|(project, revision)| project.board(revision))
+                    .transpose()?;
+                for row in &mut differences {
+                    let mut pinned = Vec::new();
+                    if let Some(board) = board
+                        && !row["before"].is_null()
+                    {
+                        let key: Key = serde_json::from_value(row["before"].clone())?;
+                        pinned = board.library_consumers(&key)?;
+                    }
+                    if pinned.is_empty() {
+                        application.push(row["package"].clone());
+                    }
+                    row["eligible"] = json!(pinned.is_empty());
+                    row["pinned_consumers"] = json!(pinned);
+                }
                 Ok(
                     json!({"before_revision":before_revision,"after_revision":after_revision,
+                    "project_revision":project_revision,"apply_set":application,
                     "differences":differences}),
                 )
             }

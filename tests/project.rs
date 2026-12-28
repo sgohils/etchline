@@ -23449,3 +23449,34 @@ fn library_pack_sync_inspection_identifies_measured_geometry_and_both_package_re
     assert!(report["differences"][2]["after_inputs"].is_null());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pack_sync_pinned_geometry_stays_out_of_the_apply_set_without_mutation() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (_, project, [before, after]) = library_pack_sync_fixture(&workspace);
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![workspace.join("before.json")])
+        .unwrap();
+    engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"use_part","part":"sync:changed","library_revision":4,"catalog":0},
+        {"op":"place","id":"U9","part":"sync:changed","library_revision":4,"at":[7,9],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let saved = std::fs::read(&project).unwrap();
+    let report = engine
+        .call(
+            "library",
+            json!({"action":"preview_pack_sync","before":before,"after":after,
+        "before_revision":4,"after_revision":6,"project_revision":2}),
+        )
+        .unwrap();
+    assert_eq!(report["project_revision"], 2);
+    assert_eq!(report["apply_set"], json!(["sync:added", "sync:removed"]));
+    let changed = &report["differences"][1];
+    assert_eq!(changed["package"], "sync:changed");
+    assert_eq!(changed["eligible"], false);
+    assert_eq!(changed["pinned_consumers"][0]["reference"], "U9");
+    assert_eq!(changed["before"]["revision"], 4);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
