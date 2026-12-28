@@ -24293,3 +24293,34 @@ fn interchange_property_fixture_round_trips_pad_numbers_courtyard_and_text_style
     assert!(exported.contains("(size 1 1) (thickness 0.15)"));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_footprint_property_retention_ledger_matches_the_native_export() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let (path, rendered) =
+        interchange_retention_round_trip(&workspace, INTERCHANGE_PROPERTY_SOURCE);
+    assert!(rendered.contains("fp_text reference \"R17\""));
+    assert!(rendered.contains("fp_text value \"47k RETENTION\""));
+    let source = workspace.join("interchange_03.kicad_mod");
+    let result = Engine::new(&path, None)
+        .call(
+            "import",
+            json!({"format":"kicad","revision":0,"path":source,"preview":true}),
+        )
+        .unwrap();
+    let report: Value = if let Some(report) = result["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap()
+    } else {
+        result
+    };
+    let ledger = &report["preview"]["property_retention"];
+    for property in ["reference", "value", "pad_numbers", "courtyard"] {
+        assert_eq!(ledger[property]["status"], "preserved");
+    }
+    assert_eq!(ledger["reference"]["value"], "R17");
+    assert_eq!(ledger["value"]["value"], "47k RETENTION");
+    assert_eq!(ledger["text_style"]["status"], "normalized");
+    assert_eq!(ledger["text_style"]["canonical_stroke_mm"], 0.15);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

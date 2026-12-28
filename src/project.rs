@@ -313,6 +313,7 @@ const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
 const FABRICATION_INSTRUCTIONS_FORMAT: u32 = 303;
+const KICAD_FOOTPRINT_PROPERTIES_FORMAT: u32 = 304;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -676,6 +677,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NET_CLEARANCE_OVERRIDE_FORMAT
             | REGIONAL_VIA_SPAN_FORMAT
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+            | KICAD_FOOTPRINT_PROPERTIES_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -711,7 +713,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 301] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 302] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1200,6 +1202,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 301] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            KICAD_FOOTPRINT_PROPERTIES_FORMAT,
+            "kicad_footprint_properties",
+            board.has_kicad_footprint_properties(),
         ),
         (
             POUR_THERMAL_FALLBACK_FORMAT,
@@ -9691,6 +9698,7 @@ impl Project {
                 | NET_CLEARANCE_OVERRIDE_FORMAT
                 | REGIONAL_VIA_SPAN_FORMAT
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+                | KICAD_FOOTPRINT_PROPERTIES_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10029,6 +10037,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < KICAD_FOOTPRINT_PROPERTIES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.has_kicad_footprint_properties())
+        {
+            return Err("KiCad footprint properties require Etchline project format 304".into());
+        }
         if project.format < FABRICATION_INSTRUCTIONS_FORMAT
             && project
                 .revisions

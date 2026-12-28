@@ -371,7 +371,22 @@ pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
         quoted(name)
     );
     writeln!(out, "    (descr {})", quoted(&footprint.description))?;
-    reference(&mut out, "REF**", Side::Top)?;
+    reference(
+        &mut out,
+        footprint
+            .geometry
+            .kicad_reference
+            .as_deref()
+            .unwrap_or("REF**"),
+        Side::Top,
+    )?;
+    if let Some(value) = &footprint.geometry.kicad_value {
+        writeln!(
+            out,
+            "    (fp_text value {} (at 0 0) (layer \"F.Fab\") hide (effects (font (size 1 1) (thickness 0.15))))",
+            quoted(value)
+        )?;
+    }
     attr(&mut out, footprint.assembly)?;
     for (label, spec) in &footprint.pads {
         let label = footprint.geometry.pad_numbers.get(label).unwrap_or(label);

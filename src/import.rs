@@ -324,6 +324,8 @@ pub(crate) struct Preview {
     pub unsupported_primitives: Vec<UnsupportedPrimitive>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unsupported_primitive_source: Option<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub property_retention: std::collections::BTreeMap<&'static str, Value>,
     pub errors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub omissions: Vec<String>,

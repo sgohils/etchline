@@ -716,6 +716,60 @@ fn pad_property(node: &Expr) -> Result<Option<&str>> {
     }
 }
 
+fn retain_library_properties(
+    footprint: &mut Footprint,
+    preview: &mut Preview,
+    nodes: &[Expr],
+) -> Result<()> {
+    let mut styled = false;
+    for node in nodes {
+        let Some(tag @ ("fp_text" | "property")) = node.tag() else {
+            continue;
+        };
+        let fields = node.list()?;
+        let kind = match (tag, atom(fields, 1)?) {
+            ("fp_text", "reference") | ("property", "Reference") => "reference",
+            ("fp_text", "value") | ("property", "Value") => "value",
+            _ => continue,
+        };
+        let text = atom(fields, 2)?;
+        let slot = if kind == "reference" {
+            &mut footprint.geometry.kicad_reference
+        } else {
+            &mut footprint.geometry.kicad_value
+        };
+        if kind != "reference" || text != "REF**" {
+            *slot = Some(text.into());
+        }
+        preview
+            .property_retention
+            .insert(kind, json!({"status":"preserved","value":text}));
+        styled |= node.field("effects").is_some();
+    }
+    if !preview.property_retention.is_empty() {
+        if !footprint.geometry.pad_numbers.is_empty() {
+            preview.property_retention.insert(
+                "pad_numbers",
+                json!({"status":"preserved",
+                "values":footprint.geometry.pad_numbers}),
+            );
+        }
+        if footprint.geometry.courtyard.is_some() || !footprint.geometry.courtyards.is_empty() {
+            preview
+                .property_retention
+                .insert("courtyard", json!({"status":"preserved"}));
+        }
+        if styled {
+            preview.property_retention.insert(
+                "text_style",
+                json!({"status":"normalized",
+                "canonical_size_mm":[1.0,1.0],"canonical_stroke_mm":0.15}),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn parse_footprint(
     root: &Expr,
     path: &std::path::Path,
@@ -1089,6 +1143,9 @@ fn parse_footprint(
         review["courtyard_contours_um"] = json!(footprint.geometry.courtyards);
     } else if footprint.geometry.courtyard.is_none() {
         preview.omissions.push("no footprint courtyard data".into());
+    }
+    if board_apertures.is_none() {
+        retain_library_properties(&mut footprint, &mut preview, nodes)?;
     }
     preview.objects.insert(0, review);
     Ok(Plan {

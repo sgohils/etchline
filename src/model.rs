@@ -521,6 +521,10 @@ pub struct Body {
 pub struct FootprintGeometry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kicad_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicad_reference: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicad_value: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hole_numbers: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -562,6 +566,8 @@ pub struct FootprintGeometry {
 impl FootprintGeometry {
     fn is_empty(&self) -> bool {
         self.kicad_name.is_none()
+            && self.kicad_reference.is_none()
+            && self.kicad_value.is_none()
             && self.hole_numbers.is_empty()
             && self.mechanical_pads.is_empty()
             && self.pad_numbers.is_empty()
@@ -2634,6 +2640,21 @@ impl Board {
 
     pub(crate) fn library_part(&self, part: &str, revision: u32) -> Option<&crate::library::Part> {
         self.library.get(part)?.get(&revision)
+    }
+
+    pub(crate) fn has_kicad_footprint_properties(&self) -> bool {
+        self.custom
+            .values()
+            .flat_map(|family| family.values())
+            .chain(
+                self.library
+                    .values()
+                    .flat_map(|family| family.values().map(|part| &part.footprint)),
+            )
+            .any(|footprint| {
+                footprint.geometry.kicad_reference.is_some()
+                    || footprint.geometry.kicad_value.is_some()
+            })
     }
 
     pub(crate) fn local_footprint(&self, part: &str, revision: u32) -> Option<&Footprint> {
