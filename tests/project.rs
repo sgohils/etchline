@@ -20279,3 +20279,63 @@ fn fab_handoff_drill_role_review_maps_diameter_and_plating_to_the_native_source_
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_swapped_manifest_roles_report_both_drills_against_unchanged_native_geometry() {
+    use serde_json::{Value, json};
+    use std::io::{Read, Write};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-drill-swap.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let before = std::fs::read(&path).unwrap();
+    let generated = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let mut original =
+        zip::ZipArchive::new(std::fs::File::open(generated["zip"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let altered = workspace.join("swapped-drill-roles.zip");
+    let mut output = zip::ZipWriter::new(std::fs::File::create(&altered).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for index in 0..original.len() {
+        let mut member = original.by_index(index).unwrap();
+        let name = member.name().to_owned();
+        let mut bytes = Vec::new();
+        member.read_to_end(&mut bytes).unwrap();
+        if name == "manifest.json" {
+            let mut manifest: Value = serde_json::from_slice(&bytes).unwrap();
+            manifest["drill_roles"]["plated.drl"]["role"] = json!("NPTH");
+            manifest["drill_roles"]["non-plated.drl"]["role"] = json!("PTH");
+            bytes = serde_json::to_vec_pretty(&manifest).unwrap();
+        }
+        output.start_file(name, options).unwrap();
+        output.write_all(&bytes).unwrap();
+    }
+    output.finish().unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":altered}),
+        )
+        .unwrap();
+    let review = &result["drill_role_review"];
+    assert_eq!(review["matches"], false);
+    let rows = review["members"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["matches"], false);
+        assert_ne!(row["observed"]["role"], row["declared"]["role"]);
+        assert_eq!(row["observed"]["tools"], row["declared"]["tools"]);
+        assert_eq!(row["native_sources"].as_array().unwrap().len(), 1);
+    }
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
