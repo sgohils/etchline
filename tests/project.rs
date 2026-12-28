@@ -24081,3 +24081,56 @@ fn interchange_unsupported_primitive_inspection_explains_the_file_layer_rule_and
     assert_eq!(second["geometry_um"]["drill"], 800);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_moving_the_unsupported_primitive_changes_only_its_location_and_asset_digest() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("source-location-boundary.etch");
+    let source = workspace.join("interchange_02.kicad_mod");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[25,15]}]}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&project).unwrap();
+    std::fs::write(&source, INTERCHANGE_SOURCE_LOCATION).unwrap();
+    let mut before = interchange_primitive_preview(&engine, &source, 1);
+    let shifted = INTERCHANGE_SOURCE_LOCATION.replacen(
+        "\n  (fp_vendor_curve",
+        "\n\n\n\n  (fp_vendor_curve",
+        1,
+    );
+    std::fs::write(&source, &shifted).unwrap();
+    let mut after = interchange_primitive_preview(&engine, &source, 1);
+    assert_ne!(
+        before["preview"]["source_sha256"],
+        after["preview"]["source_sha256"]
+    );
+    let old = &before["preview"]["unsupported_primitives"][0];
+    let new = &after["preview"]["unsupported_primitives"][0];
+    assert_eq!(old["source_line"], 18);
+    assert_eq!(new["source_line"], 21);
+    for index in 0..2 {
+        assert_eq!(
+            new["source_byte_range"][index].as_u64().unwrap(),
+            old["source_byte_range"][index].as_u64().unwrap() + 3
+        );
+    }
+    for report in [&mut before, &mut after] {
+        report["preview"]
+            .as_object_mut()
+            .unwrap()
+            .remove("source_sha256");
+        let diagnostic = report["preview"]["unsupported_primitives"][0]
+            .as_object_mut()
+            .unwrap();
+        diagnostic.remove("source_line");
+        diagnostic.remove("source_byte_range");
+    }
+    assert_eq!(before, after);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
