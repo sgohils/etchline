@@ -1,0 +1,13 @@
+{
+  "initial":[
+    {"op":"outline","min":[2,-7],"max":[12,3]},
+    {"op":"set_assembly_datum","name":"fab-lower-left","at":[2,3],"x_axis_deg":0},
+    {"op":"footprint","id":"frame-pin","revision":1,"description":"Synthetic frame alignment witness","source":"Fabrication handoff fixture",
+     "pads":{"1":{"at":[0,0],"diameter":1.50,"drill":0.80}}},
+    {"op":"place","id":"J1","part":"frame-pin","library_revision":1,"at":[6,-1],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["J1.1"]},
+    {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[8,-2],"rotation":0,"side":"top"}],
+  "request":{"datum":"fab-lower-left","pad":"J1.1","placement":"R1"},
+  "expected":{"origin_um":[2000,3000],"component":"J1","pad":"J1.1","native_um":[6000,-1000],
+     "plot_um":[4000,4000],"placement_native_um":[8000,-2000],"placement_plot_um":[6000,5000],"drill_um":800,"drill_shift_um":[250,0]}
+}

@@ -19900,3 +19900,43 @@ fn pour_gerber_parity_evidence_replays_the_bounding_extent_from_a_relocated_arch
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn fab_handoff_coordinate_frame_fixture_round_trips_the_datum_pad_and_drill_dimensions() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-handoff-frame-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let datum = fixture["request"]["datum"].as_str().unwrap();
+    let stored = serde_json::to_value(board).unwrap();
+    assert_eq!(stored["assembly_datum"], datum);
+    assert_eq!(stored["assembly_datums"][datum], expected["origin_um"]);
+    let pad = board.pad(expected["pad"].as_str().unwrap()).unwrap();
+    assert_eq!(json!(pad.a), expected["native_um"]);
+    assert_eq!(pad.a, pad.b);
+    assert_eq!(json!(pad.drill), expected["drill_um"]);
+    let frame = etchline::fab::Frame::new(board.outline);
+    assert_eq!(json!(frame.origin), expected["origin_um"]);
+    assert_eq!(json!(frame.point(pad.a)), expected["plot_um"]);
+    assert_eq!(
+        json!(board.components["R1"].at),
+        expected["placement_native_um"]
+    );
+    assert_eq!(
+        json!(frame.point(board.components["R1"].at)),
+        expected["placement_plot_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
