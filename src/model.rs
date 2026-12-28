@@ -1562,6 +1562,8 @@ pub struct Board {
     pub(crate) physical_stackup: Option<crate::stackup::Stackup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::Profile>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) fabrication_instructions: BTreeMap<String, crate::fab::instructions::Instruction>,
     #[serde(default, skip_serializing_if = "crate::mechanical::Rules::is_empty")]
     pub(crate) mechanical: crate::mechanical::Rules,
     pub keepouts: BTreeMap<String, Keepout>,
@@ -1890,6 +1892,7 @@ pub struct PadInput {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    SetFabricationInstruction(crate::fab::instructions::InstructionEdit),
     SetHeightRegion(crate::mechanical::HeightRegionEdit),
     SetMatingClearance(crate::mechanical::MatingClearanceEdit),
     SetEnclosureEnvelope(crate::mechanical::EnclosureEnvelopeEdit),
@@ -2917,6 +2920,7 @@ pub(crate) fn edit_with_report(
                 return Err(format!("unknown mating clearance {id}").into());
             }
         }
+        Edit::SetFabricationInstruction(instruction) => instruction.put(board)?,
         Edit::SetHeightRegion(region) => region.put(board)?,
         Edit::RemoveHeightRegion { id } => {
             if board.mechanical.height_regions.remove(&id).is_none() {

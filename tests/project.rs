@@ -20422,3 +20422,47 @@ fn fab_handoff_instruction_fixture_round_trips_the_native_outline_edge_not_its_o
     assert_eq!(fixture["note"]["edge_id"], expected["edge_id"]);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_instruction_resolves_edge_2_to_the_selected_native_revision() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-instruction-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[fixture["note"]]}))
+            .unwrap()["revision"],
+        2
+    );
+    let checked = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_instructions","revision":2}),
+        )
+        .unwrap();
+    assert_eq!(checked["revision"], 2);
+    let note = &checked["instructions"]["edge-deburr"];
+    assert_eq!(note["status"], "resolved");
+    assert_eq!(note["edge_id"], fixture["expected"]["edge_id"]);
+    assert_eq!(note["instruction"], fixture["note"]["instruction"]);
+    assert_eq!(note["edge"]["revision"], 2);
+    assert_eq!(note["edge"]["from_um"], fixture["expected"]["from_um"]);
+    assert_eq!(note["edge"]["to_um"], fixture["expected"]["to_um"]);
+    let older = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_instructions","revision":1}),
+        )
+        .unwrap();
+    assert_eq!(older["instructions"], json!({}));
+    std::fs::remove_dir_all(workspace).unwrap();
+}

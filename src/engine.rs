@@ -317,6 +317,8 @@ enum InspectView {
     Stencil,
     #[serde(rename = "stencil_compare")]
     StencilCompare,
+    #[serde(rename = "fabrication_instructions")]
+    FabricationInstructions,
     #[serde(rename = "fabrication_bundle")]
     FabricationBundle,
     Panel,
@@ -2218,6 +2220,10 @@ impl Engine {
                                 result["paste_volume"] = stencil.paste_volume(thickness);
                             }
                             return Ok(result);
+                        }
+
+                        Some(InspectView::FabricationInstructions) => {
+                            return Ok(crate::fab::instructions::review(board, revision));
                         }
                         Some(InspectView::FabricationBundle) => {
                             unreachable!("handled without opening a project")

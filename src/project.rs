@@ -312,6 +312,7 @@ const LIFECYCLE_RECALL_FORMAT: u32 = 290;
 const QUALIFICATION_REPLAY_FORMAT: u32 = 291;
 const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
+const FABRICATION_INSTRUCTIONS_FORMAT: u32 = 303;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -675,6 +676,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NET_CLEARANCE_OVERRIDE_FORMAT
             | REGIONAL_VIA_SPAN_FORMAT
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+            | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
             | DRC_CLEARANCE_WAIVER_FORMAT
@@ -709,7 +711,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 300] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 301] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1193,6 +1195,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 300] {
             SEARCH_REFERENCE_INDEX_FORMAT,
             "search_reference_indexes",
             board.project_search.has_indexes(),
+        ),
+        (
+            FABRICATION_INSTRUCTIONS_FORMAT,
+            "fabrication_instructions",
+            !board.fabrication_instructions.is_empty(),
         ),
         (
             POUR_THERMAL_FALLBACK_FORMAT,
@@ -9673,6 +9680,7 @@ impl Project {
                 | NET_CLEARANCE_OVERRIDE_FORMAT
                 | REGIONAL_VIA_SPAN_FORMAT
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
+                | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
                 | DRC_CLEARANCE_WAIVER_FORMAT
@@ -10010,6 +10018,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < FABRICATION_INSTRUCTIONS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.fabrication_instructions.is_empty())
+        {
+            return Err("fabrication instructions require Etchline project format 303".into());
+        }
         if project.format < POUR_THERMAL_FALLBACK_FORMAT
             && project
                 .revisions
@@ -12275,6 +12291,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         stackup.validate(board)?;
     }
     board.imported_models.validate(board)?;
+    crate::fab::instructions::validate_saved(board)?;
     board.mechanical.validate()?;
     for approach in board.mechanical.mating_approaches.values() {
         if !board

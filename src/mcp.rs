@@ -2515,6 +2515,9 @@ fn build_full_tools() -> Value {
                 "items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}}),
             &["id","clearance","offsets_mm"]),
         edit("remove_mating_clearance",json!({"id":name}),&["id"]),
+        edit("set_fabrication_instruction",json!({"id":name,"edge_id":name,"from":point,"to":point,
+            "instruction":{"type":"string","minLength":1,"maxLength":2000}}),
+            &["id","edge_id","from","to","instruction"]),
         edit("set_height_region",json!({"id":name,"side":side,"min":point,"max":point,"max_height_mm":dimension}),
             &["id","side","min","max","max_height_mm"]),
         edit("set_enclosure_envelope",json!({"id":name,"datum":name,"enabled":{"type":"boolean","default":true},
@@ -2621,7 +2624,7 @@ fn build_full_tools() -> Value {
     );
     let selected = object(
         json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"relative_reports":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":10,"items":text},"alternative_profile":{"enum":["prototype"]},"stackup_against":revision,"plane_continuity":object(json!({"pour":name,"layer":name,"net":name,"terminals":{"type":"array","minItems":2,"uniqueItems":true,"items":name}}), &["pour","layer","net","terminals"]),"signoff_checks":{"type":"array","items":{"type":"object","properties":{"name":text,"status":{"enum":["pending","accepted","superseded"]},"evidence_path":text},"required":["name","status","evidence_path"],"additionalProperties":false}},"requests":{"type":"array","minItems":1,"maxItems":crate::engine::MAX_BATCH_INSPECTIONS,"items":{"type":"object","properties":{"view":{"enum":["stackup","net_membership"]},"net":name,"key":text},"required":["view"]}},
-            "view":{"enum":["batch","net_membership","board","components","drc_findings","schematic","electrical_contracts","electrical_contract_migration","sheet_templates","erc","silkscreen","rules","pour","route_via_candidates","route_transcript","route_checkpoint","route_completion","route_waypoint","route_rip_up","route_escape","route_shove","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","group_transform","measured_layout","layout_baseline","footprint_upgrade","footprint_paint_compare","pin_remap","footprint_drawing","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","plane_continuity","reference_overlay","dfm","dfm_compare","mechanical","operations","capability_diff","schema_change_summary","signoff"]},
+            "view":{"enum":["batch","net_membership","board","components","drc_findings","schematic","electrical_contracts","electrical_contract_migration","sheet_templates","erc","silkscreen","rules","pour","route_via_candidates","route_transcript","route_checkpoint","route_completion","route_waypoint","route_rip_up","route_escape","route_shove","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","group_transform","measured_layout","layout_baseline","footprint_upgrade","footprint_paint_compare","pin_remap","footprint_drawing","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","fabrication_instructions","panel","stackup","plane_continuity","reference_overlay","dfm","dfm_compare","mechanical","operations","capability_diff","schema_change_summary","signoff"]},
             "sheet":name,"harness":name,
             "layout_baseline":name,
             "measured_layout":{"oneOf":[

@@ -14,6 +14,7 @@ pub mod assembly;
 pub(crate) mod assurance;
 pub mod drill;
 pub mod gerber;
+pub(crate) mod instructions;
 pub mod panel;
 pub mod signoff;
 
