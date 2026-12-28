@@ -189,6 +189,8 @@ struct Selected {
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
     footprint_review_profile: Option<crate::library::review::Profile>,
     #[serde(default)]
+    footprint_review_evidence: bool,
+    #[serde(default)]
     footprint_upgrade_evidence: bool,
     footprint_paint_comparison: Option<FootprintPaintComparison>,
     pin_remap_preview: Option<PinRemapPreview>,
@@ -1222,6 +1224,7 @@ impl Engine {
                 }
                 let replay_request = (input["layout_review_evidence"] == true
                     || input["footprint_upgrade_evidence"] == true
+                    || input["footprint_review_evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -1297,6 +1300,7 @@ impl Engine {
                     mating_connector_preview,
                     footprint_upgrade_preview,
                     footprint_review_profile,
+                    footprint_review_evidence,
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
                     pin_remap_preview,
@@ -1569,6 +1573,7 @@ impl Engine {
                     || (preview_symbol_role.is_some() && !matches!(view, Some(InspectView::Erc)))
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
+                    || (footprint_review_evidence && footprint_review_profile.is_none())
                     || (footprint_review_profile.is_some()
                         && !matches!(view, Some(InspectView::FootprintReview)))
                     || (footprint_upgrade_evidence && footprint_upgrade_preview.is_none())
@@ -2350,7 +2355,21 @@ impl Engine {
                         Some(InspectView::FootprintReview) => {
                             let profile = footprint_review_profile
                                 .ok_or("footprint review requires footprint_review_profile")?;
-                            return crate::library::review::footprints(board, revision, &profile);
+                            let mut report =
+                                crate::library::review::footprints(board, revision, &profile)?;
+                            if footprint_review_evidence {
+                                let request = replay_request
+                                    .ok_or("footprint review evidence request was not retained")?;
+                                report["footprint_review_evidence"] = self
+                                    .publish_review_evidence(
+                                        "footprint-review",
+                                        project,
+                                        revision,
+                                        request,
+                                        serde_json::to_string_pretty(&report)?,
+                                    )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::FabricationInstructions) => {
                             let mut report = crate::fab::instructions::review(board, revision);
@@ -3801,6 +3820,7 @@ impl Engine {
         fields.remove("layout_review_evidence");
         fields.remove("instruction_evidence");
         fields.remove("footprint_upgrade_evidence");
+        fields.remove("footprint_review_evidence");
         fields.remove("pin_remap_evidence");
         fields.remove("pour_evidence");
         fields.remove("route_evidence");

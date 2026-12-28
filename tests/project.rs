@@ -23252,3 +23252,55 @@ fn library_disabling_courtyard_review_leaves_the_pin_name_finding_and_project_in
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_footprint_review_evidence_replays_both_named_checks_and_native_measurements() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("footprint-review-evidence.etch");
+    let fixture = library_footprint_review_fixture(&path);
+    let report=Engine::new(&path,None).call("inspect",json!({
+        "view":"footprint_review","revision":1,"footprint_review_profile":fixture["profile"],
+        "footprint_review_evidence":true
+    })).unwrap();
+    let copied = offline.join("footprint-review-proof.zip");
+    std::fs::copy(
+        report["footprint_review_evidence"].as_str().unwrap(),
+        &copied,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut evidence = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        evidence
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["footprint_review_profile"], fixture["profile"]);
+    let replay = offline.join("project.etch");
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    let reviewed = Engine::new(replay, None).call("inspect", request).unwrap();
+    assert_eq!(reviewed["finding_count"], 2);
+    for reference in ["A1", "B1"] {
+        let row = &reviewed["footprints"][reference];
+        assert_eq!(
+            row["source"]["project_revision"],
+            manifest["replay_revision"]
+        );
+        for field in ["part", "library_revision", "measurements", "findings"] {
+            assert_eq!(row[field], original["footprints"][reference][field]);
+        }
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

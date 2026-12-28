@@ -2751,6 +2751,8 @@ fn build_full_tools() -> Value {
         json!({"require_courtyard":boolean,"require_pin_names":boolean}),
         &["require_courtyard", "require_pin_names"],
     );
+    selected["properties"]["footprint_review_evidence"] = json!({"type":"boolean",
+        "description":"Archive the selected footprint review profile and its native inputs for replay."});
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
