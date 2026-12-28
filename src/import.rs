@@ -216,6 +216,7 @@ impl Format {
                 .push(json!({"kind":"board_variant_selection",
                 "selected":selected,"unused_variants":unused}));
         }
+        plan.preview.locate_unsupported_primitives(&text);
         plan.preview.source_sha256 = Some(source_sha256);
         plan.expected_source_sha256 = expected_source_sha256;
         if let Some(sidecar_path) = net_alias_sidecar {
@@ -314,6 +315,8 @@ pub(crate) struct Preview {
     pub objects: Vec<Value>,
     pub missing_mappings: Vec<String>,
     pub unsupported_geometry: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unsupported_primitives: Vec<UnsupportedPrimitive>,
     pub errors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub omissions: Vec<String>,
@@ -375,7 +378,54 @@ pub(crate) struct Plan {
     pub expected_source_sha256: Option<String>,
 }
 
+#[derive(Serialize)]
+pub(crate) struct UnsupportedPrimitive {
+    parent_footprint: String,
+    primitive: String,
+    source_byte_range: [usize; 2],
+    source_line: usize,
+    source_column: usize,
+}
+
 impl Preview {
+    pub(crate) fn unsupported_primitive(
+        &mut self,
+        parent_footprint: &str,
+        primitive: &str,
+        range: Option<std::ops::Range<usize>>,
+    ) {
+        if let Some(range) = range {
+            self.unsupported_primitives.push(UnsupportedPrimitive {
+                parent_footprint: parent_footprint.into(),
+                primitive: primitive.into(),
+                source_byte_range: [range.start, range.end],
+                source_line: 0,
+                source_column: 0,
+            });
+        }
+    }
+
+    fn locate_unsupported_primitives(&mut self, source: &str) {
+        self.unsupported_primitives
+            .sort_by_key(|entry| entry.source_byte_range);
+        let mut characters = source.char_indices().peekable();
+        let (mut line, mut column) = (1, 1);
+        for entry in &mut self.unsupported_primitives {
+            while let Some((_, character)) =
+                characters.next_if(|(offset, _)| *offset < entry.source_byte_range[0])
+            {
+                if character == '\n' {
+                    line += 1;
+                    column = 1;
+                } else {
+                    column += 1;
+                }
+            }
+            entry.source_line = line;
+            entry.source_column = column;
+        }
+    }
+
     pub(crate) fn omit_syntax(
         &mut self,
         parent: &str,

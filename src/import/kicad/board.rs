@@ -1462,6 +1462,9 @@ fn component(
         approximation["reference"] = json!(reference);
         preview.objects.push(approximation);
     }
+    preview
+        .unsupported_primitives
+        .extend(parsed.preview.unsupported_primitives);
     for mut mapping in parsed.preview.endpoint_aliases {
         mapping["reference"] = json!(reference);
         if let Some(pin) = mapping["native_pin"].as_str() {

@@ -24011,3 +24011,39 @@ fn interchange_source_location_fixture_round_trips_the_supported_footprint_dimen
     assert_eq!(shape.source, "interchange_02.kicad_mod");
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn interchange_primitive_preview(
+    engine: &Engine,
+    path: &std::path::Path,
+    revision: u64,
+) -> serde_json::Value {
+    use serde_json::json;
+    let summary = engine
+        .call(
+            "import",
+            json!({"format":"kicad","revision":revision,"path":path,
+        "options":{"source":"interchange_02.kicad_mod"},"preview":true}),
+        )
+        .unwrap();
+    if let Some(report) = summary["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap()
+    } else {
+        summary
+    }
+}
+
+#[test]
+fn interchange_unknown_footprint_primitive_reports_its_exact_parent_line_and_column() {
+    let workspace = cli_path_workspace();
+    let source = workspace.join("interchange_02.kicad_mod");
+    std::fs::write(&source, INTERCHANGE_SOURCE_LOCATION).unwrap();
+    let engine = Engine::new(workspace.join("location.etch"), None);
+    let report = interchange_primitive_preview(&engine, &source, 0);
+    assert_eq!(report["ready"], false);
+    let diagnostic = &report["preview"]["unsupported_primitives"][0];
+    assert_eq!(diagnostic["parent_footprint"], "Source-Loc-Connector");
+    assert_eq!(diagnostic["primitive"], "fp_vendor_curve");
+    assert_eq!(diagnostic["source_line"], 18);
+    assert_eq!(diagnostic["source_column"], 3);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
