@@ -20964,3 +20964,49 @@ fn fab_handoff_missing_top_copper_reports_required_role_and_keeps_drill_data() {
     assert_eq!(drill["tools"][0]["diameter_mm"], 0.8);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_package_role_inspection_traces_missing_layer_and_native_drill_sources() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("fab-package-role-review.etch");
+    let (fixture, source) = fab_handoff_package_role_fixture(&project);
+    let saved = std::fs::read(&project).unwrap();
+    let top = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let copied = workspace.join("missing-review-layer.zip");
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &copied, |name, bytes| {
+        (name != top).then_some(bytes)
+    });
+    let report = Engine::new(&project, None)
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":copied,"revision":1}),
+        )
+        .unwrap();
+    let issue = &report["gerber_functions"]["issues"][0];
+    assert_eq!(issue["source_revision"], 1);
+    assert_eq!(
+        issue["rule"],
+        "declared_copper_layer_requires_an_archive_member"
+    );
+    assert_eq!(issue["layer"], json!({"name":"top","index":1,"file":top}));
+    assert_eq!(report["project_revision"], 1);
+    assert_eq!(
+        report["board_dimensions"]["designed_outline"]["size_um"],
+        json!([16000, 12000])
+    );
+    let drills = report["drill_role_review"]["members"].as_array().unwrap();
+    for name in ["plated", "non_plated"] {
+        let expected = &fixture["expected"][name];
+        let drill = drills
+            .iter()
+            .find(|row| row["file"] == expected["file"])
+            .unwrap();
+        assert_eq!(drill["observed"]["plating"], name);
+        let native = &drill["native_sources"][0];
+        assert_eq!(native["id"], expected["id"]);
+        assert_eq!(native["diameter_um"], expected["diameter_um"]);
+    }
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

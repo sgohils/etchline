@@ -179,8 +179,23 @@ impl BundleContents {
                         .as_array()
                         .is_some_and(|layers| layers.iter().any(|layer| layer["file"] == name)))
             {
+                let layer = self.manifest["copper_layers"]
+                    .as_array()
+                    .and_then(|layers| layers.iter().find(|layer| layer["file"] == name))
+                    .cloned()
+                    .or_else(|| {
+                        let (side, index) = match name {
+                            "copper-top.gbr" => ("top", 1),
+                            "copper-bottom.gbr" => ("bottom", 2),
+                            _ => return None,
+                        };
+                        Some(json!({"name":side,"index":index,"file":name}))
+                    });
                 issues.push(json!({"file":name,"expected":function,
-                    "code":"required_copper_member_missing"}));
+                    "code":"required_copper_member_missing",
+                    "rule":"declared_copper_layer_requires_an_archive_member",
+                    "layer":layer,
+                    "source_revision":self.manifest["source_revision"]}));
             }
             if let Some(bytes) = self.entries.get(name) {
                 let text = std::str::from_utf8(bytes)?;
