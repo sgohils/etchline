@@ -24208,3 +24208,88 @@ fn interchange_source_location_evidence_replays_the_original_unsupported_primiti
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const INTERCHANGE_PROPERTY_SOURCE: &str =
+    include_str!("fixtures/interchange/interchange_03.kicad_mod");
+
+fn interchange_retention_round_trip(
+    root: &std::path::Path,
+    source: &str,
+) -> (std::path::PathBuf, String) {
+    use serde_json::json;
+    use std::io::Read;
+    let path = root.join("property-retention.etch");
+    let input = root.join("interchange_03.kicad_mod");
+    std::fs::write(&input, source).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad","revision":0,"path":input,
+        "options":{"source":"interchange_03.kicad_mod"}})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let exported = engine
+        .call("export", json!({"format":"kicad_footprints","revision":1}))
+        .unwrap();
+    let mut archive =
+        zip::ZipArchive::new(std::fs::File::open(exported["zip"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let name = archive
+        .file_names()
+        .find(|name| name.ends_with(".kicad_mod"))
+        .unwrap()
+        .to_owned();
+    let mut text = String::new();
+    archive
+        .by_name(&name)
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    (path, text)
+}
+
+#[test]
+fn interchange_property_fixture_round_trips_pad_numbers_courtyard_and_text_style_control() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (project, exported) =
+        interchange_retention_round_trip(&workspace, INTERCHANGE_PROPERTY_SOURCE);
+    let target = workspace.join("round-trip.kicad_mod");
+    let reopened = workspace.join("round-trip.etch");
+    std::fs::write(&target, &exported).unwrap();
+    let engine = Engine::new(&reopened, None);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad","revision":0,"path":target})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    for saved in [project, reopened] {
+        let parsed: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(saved).unwrap()).unwrap();
+        let board = parsed.board(1).unwrap();
+        let footprint = board.custom.values().next().unwrap().get(&1).unwrap();
+        assert_eq!(
+            json!(footprint.geometry.pad_numbers),
+            json!({"1":"1","2":"2"})
+        );
+        assert_eq!(footprint.pads["1"].a, [-1000, 0]);
+        assert_eq!(footprint.pads["2"].a, [1000, 0]);
+        let courtyard = &footprint.geometry.courtyards[&etchline::model::Side::Top];
+        let corners: std::collections::BTreeSet<_> = courtyard.iter().flatten().copied().collect();
+        assert_eq!(
+            corners,
+            [[-2000, -1000], [-2000, 1000], [2000, -1000], [2000, 1000]].into()
+        );
+    }
+    assert!(INTERCHANGE_PROPERTY_SOURCE.contains("(size 1.1 1.1)"));
+    assert!(exported.contains("(size 1 1) (thickness 0.15)"));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
