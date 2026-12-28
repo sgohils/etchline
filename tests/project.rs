@@ -21374,3 +21374,45 @@ fn fab_handoff_review_receipt_evidence_replays_the_original_binding_after_reloca
     assert_eq!(replay["fabrication_review_receipt"]["state"], "stale");
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn fab_handoff_publication_fixture(path: &std::path::Path) -> serde_json::Value {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_07.json")).unwrap();
+    let applied = Engine::new(path, None)
+        .call(
+            "apply",
+            serde_json::json!({"revision":0,"edits":fixture["initial"]}),
+        )
+        .unwrap();
+    assert_eq!(applied["revision"], fixture["expected"]["revision"]);
+    fixture
+}
+
+#[test]
+fn fab_handoff_staging_fixture_round_trips_every_native_publication_input() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-staging-input.etch");
+    let fixture = fab_handoff_publication_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let reopened: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        reopened.head(),
+        fixture["expected"]["revision"].as_u64().unwrap()
+    );
+    let board = reopened.board(reopened.head()).unwrap();
+    let outline = board.outline.unwrap();
+    assert_eq!(outline.min, [0, 0]);
+    assert_eq!(json!(outline.max), fixture["expected"]["outline_um"]);
+    assert_eq!(
+        json!(board.components["R7"].at),
+        fixture["expected"]["r7_um"]
+    );
+    assert!(
+        board
+            .pad(fixture["expected"]["pad"].as_str().unwrap())
+            .is_ok()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

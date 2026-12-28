@@ -1,0 +1,16 @@
+{
+  "initial": [
+    {"op":"outline","min":[0,0],"max":[18,12]},
+    {"op":"place","id":"R7","part":"R-0805","library_revision":1,"at":[6,5],"rotation":0,"side":"top"}
+  ],
+  "failed_parent": "unavailable-parent",
+  "destination": "approved-fabrication",
+  "expected": {
+    "revision": 1,
+    "outline_um": [18000,12000],
+    "r7_um": [6000,5000],
+    "pad": "R7.1",
+    "zip": "board-r1-fab.zip",
+    "receipt": "publication-manifest.json"
+  }
+}
