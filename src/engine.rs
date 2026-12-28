@@ -228,7 +228,7 @@ struct MatingConnectorPreview {
 #[serde(deny_unknown_fields)]
 struct FootprintUpgradePreview {
     part: String,
-    candidate_revision: u32,
+    candidate_revision: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -4683,12 +4683,48 @@ fn preview_footprint_upgrade(
     revision: u64,
     request: &FootprintUpgradePreview,
 ) -> Result<Value> {
+    let available_revisions: std::collections::BTreeSet<_> = board
+        .custom
+        .get(&request.part)
+        .into_iter()
+        .flat_map(|family| family.keys().copied())
+        .chain(
+            board
+                .library
+                .get(&request.part)
+                .into_iter()
+                .flat_map(|family| family.keys().copied()),
+        )
+        .collect();
+    let current_revisions: std::collections::BTreeSet<_> = board
+        .components
+        .values()
+        .filter(|component| component.part == request.part)
+        .map(|component| component.library_revision)
+        .collect();
+    let candidate_revision = request.candidate_revision.or_else(|| {
+        available_revisions.last().copied().filter(|candidate| {
+            current_revisions
+                .last()
+                .is_some_and(|current| candidate > current)
+        })
+    });
+    let Some(candidate_revision) = candidate_revision else {
+        if current_revisions.is_empty() {
+            return Err(format!("no placed instances use footprint {}", request.part).into());
+        }
+        return Ok(
+            json!({"revision":revision,"part":request.part,"candidate_revision":null,
+            "available_revisions":available_revisions,"current_revisions":current_revisions,
+            "instance_count":0,"instances":[],"project_modified":false}),
+        );
+    };
     let candidate = board
-        .local_footprint(&request.part, request.candidate_revision)
+        .local_footprint(&request.part, candidate_revision)
         .ok_or_else(|| {
             format!(
                 "unknown saved footprint {}@{}",
-                request.part, request.candidate_revision
+                request.part, candidate_revision
             )
         })?;
     let mut instances = Vec::new();
@@ -4696,7 +4732,7 @@ fn preview_footprint_upgrade(
         if component.part != request.part {
             continue;
         }
-        if component.library_revision == request.candidate_revision {
+        if component.library_revision == candidate_revision {
             return Err(
                 format!("component {reference} already uses candidate footprint revision").into(),
             );
@@ -4786,7 +4822,7 @@ fn preview_footprint_upgrade(
         instances.push(json!({
             "reference":reference,
             "current_revision":component.library_revision,
-            "candidate_revision":request.candidate_revision,
+            "candidate_revision":candidate_revision,
             "side":component.side,
             "rotation_mdeg":component.pose_rotation_mdeg(),
             "changed_contacts":changed_contacts,
@@ -4801,7 +4837,8 @@ fn preview_footprint_upgrade(
         return Err(format!("no placed instances use footprint {}", request.part).into());
     }
     Ok(
-        json!({"revision":revision,"part":request.part,"candidate_revision":request.candidate_revision,
+        json!({"revision":revision,"part":request.part,"candidate_revision":candidate_revision,
+        "available_revisions":available_revisions,"current_revisions":current_revisions,
         "instance_count":instances.len(),"instances":instances,"project_modified":false}),
     )
 }

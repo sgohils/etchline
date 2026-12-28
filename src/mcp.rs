@@ -2662,7 +2662,7 @@ fn build_full_tools() -> Value {
             "preview_symbol_role":object(json!({"reference":name,"pin":name,"role":{"enum":["unknown","passive","input","output","bidirectional","open_drain","tri_state","tri_state_disabled","level_shift_input","level_shift_output","pull_up","pull_down","enable_input","power_in","power_out","no_connect"]}}), &["reference","pin","role"]),
             "mating_connector_preview":object(json!({"source_instance":name,"destination_instance":name,
                 "required_contacts":{"type":"array","items":name}}), &["source_instance","destination_instance"]),
-            "footprint_upgrade_preview":object(json!({"part":name,"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","candidate_revision"]),
+            "footprint_upgrade_preview":object(json!({"part":name,"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part"]),
             "footprint_paint_comparison":object(json!({"part":name,"base_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","base_revision","candidate_revision"]),
             "pin_remap_preview":object(json!({"reference":name,"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"pad_remap":{"type":"object","minProperties":1,"additionalProperties":name}}), &["reference","candidate_revision","pad_remap"]),
             "footprint_drawing":object(json!({"part":name,"revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","revision"]),

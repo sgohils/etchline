@@ -21920,3 +21920,34 @@ fn library_numeric_revision_fixture_round_trips_catalog_footprints() {
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_upgrade_preview_defaults_to_highest_numeric_newer_revision() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("numeric-default.etch");
+    let part = library_numeric_upgrade_fixture(&path, true);
+    let engine = Engine::new(&path, None);
+    let automatic = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade","revision":1,
+        "footprint_upgrade_preview":{"part":part}}),
+        )
+        .unwrap();
+    assert_eq!(automatic["available_revisions"], json!([2, 10, 11]));
+    assert_eq!(automatic["current_revisions"], json!([10]));
+    assert_eq!(automatic["candidate_revision"], 11);
+    assert_eq!(automatic["instances"][0]["reference"], "J2");
+    assert_eq!(automatic["instances"][0]["current_revision"], 10);
+    let explicit = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade","revision":1,
+        "footprint_upgrade_preview":{"part":part,"candidate_revision":2}}),
+        )
+        .unwrap();
+    assert_eq!(explicit["candidate_revision"], 2);
+    assert_eq!(explicit["instances"][0]["current_revision"], 10);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
