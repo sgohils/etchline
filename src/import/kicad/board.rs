@@ -430,9 +430,21 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
-        preview
-            .net_alias_conflicts
-            .push(json!({"destination_net":destination,"sources":sources}));
+        let pads = sources
+            .iter()
+            .flat_map(|row| row["stable_pad_ids"].as_array().into_iter().flatten())
+            .filter_map(|value| {
+                let id = value.as_str()?;
+                let pad = board.pad(id).ok()?;
+                Some(
+                    json!({"pad_id":id,"center_um":crate::placement::pad_center(pad),
+                "diameter_um":pad.diameter}),
+                )
+            })
+            .collect::<Vec<_>>();
+        preview.net_alias_conflicts.push(json!({"destination_net":destination,"sources":sources,
+            "pads":pads,"source_file":source_file,"rule":"distinct_source_nets_require_distinct_destinations",
+            "decision":"blocked"}));
     }
     preview.conversion_manifest = Some(json!({
         "format":1,

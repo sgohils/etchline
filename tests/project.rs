@@ -25015,3 +25015,42 @@ fn interchange_net_remap_evaluation_reports_both_sources_and_stable_pad_groups()
     assert!(!path.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_net_remap_inspection_explains_source_geometry_and_blocking_decision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_06.kicad_pcb");
+    let path = root.join("net-remap-review.etch");
+    std::fs::write(&source, INTERCHANGE_REMAP_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "import",
+            json!({"format":"kicad_pcb","revision":0,"path":source}),
+        )
+        .unwrap();
+    let report=interchange_read_import_report(engine.call("inspect",json!({
+        "view":"interchange_board_import","revision":0,"interchange_board_import":{"path":source,
+        "options":{"net_aliases":{"DATA_A":"SHARED","DATA_B":"SHARED"}}}
+    })).unwrap());
+    assert_eq!(report["ready"], false);
+    let conflict = &report["preview"]["net_alias_conflicts"][0];
+    assert_eq!(conflict["source_file"], "interchange_06.kicad_pcb");
+    assert_eq!(
+        conflict["rule"],
+        "distinct_source_nets_require_distinct_destinations"
+    );
+    assert_eq!(conflict["decision"], "blocked");
+    assert_eq!(
+        conflict["pads"],
+        json!([
+            {"pad_id":"U1.1","center_um":[6000,6000],"diameter_um":1200},
+            {"pad_id":"U2.1","center_um":[6000,12000],"diameter_um":1200},
+            {"pad_id":"U1.2","center_um":[9000,6000],"diameter_um":800},
+            {"pad_id":"U2.2","center_um":[9000,12000],"diameter_um":800}
+        ])
+    );
+    assert_eq!(report["preview"]["connectivity"]["matches"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}
