@@ -22697,3 +22697,34 @@ fn library_duplicate_part_import_reports_both_source_records_and_refuses_overwri
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_duplicate_part_import_inspection_explains_key_and_measured_contact_difference() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, project, local, incoming) = library_pack_conflict_fixture(&workspace);
+    let engine = Engine::new(project, None)
+        .with_catalogs(vec![local])
+        .unwrap();
+    let review = engine
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":incoming,"preview":true}),
+        )
+        .unwrap();
+    let conflict = &review["part_conflict_details"][0];
+    assert_eq!(conflict["key"], fixture["key"]);
+    assert_eq!(conflict["rule"], "immutable_key_requires_identical_content");
+    assert_eq!(conflict["local"]["pad_count"], 2);
+    assert_eq!(conflict["incoming"]["pad_count"], 3);
+    assert!(conflict["local"]["pads"].get("3").is_none());
+    assert_eq!(
+        conflict["incoming"]["pads"]["3"],
+        json!({"at_um":[4000,0],"diameter_um":1100,"drill_um":500})
+    );
+    assert_ne!(
+        conflict["local"]["record_sha256"],
+        conflict["incoming"]["record_sha256"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

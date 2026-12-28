@@ -325,12 +325,18 @@ impl Engine {
                     let mut report = json!({"catalog":catalog,"count":count,"parts":parts,
                         "preview":true,"added":added,"plan":plan});
                     if !plan.part_conflicts.is_empty() {
-                        let row = |part: &Part| {
-                            json!({
+                        let row = |part: &Part| -> Result<Value> {
+                            use sha2::{Digest, Sha256};
+                            let pads: std::collections::BTreeMap<_,_> = part.footprint.pads.iter()
+                                .map(|(id, geometry)| (id, json!({
+                                    "at_um":geometry.a,"diameter_um":geometry.diameter,"drill_um":geometry.drill
+                                }))).collect();
+                            Ok(json!({
                                 "footprint_source":part.footprint.source,
                                 "sources":part.metadata.sources,
-                                "pad_count":part.footprint.pads.len()
-                            })
+                                "record_sha256":format!("{:x}",Sha256::digest(serde_json::to_vec(part)?)),
+                                "pad_count":pads.len(),"pads":pads
+                            }))
                         };
                         let mut conflicts = Vec::new();
                         for key in &plan.part_conflicts {
@@ -338,8 +344,10 @@ impl Engine {
                             let proposed = incoming
                                 .get(key)
                                 .ok_or("missing incoming conflict record")?;
-                            conflicts.push(json!({"key":key,
-                                "local":row(known),"incoming":row(proposed)}));
+                            conflicts.push(
+                                json!({"key":key,"rule":"immutable_key_requires_identical_content",
+                                "local":row(known)?,"incoming":row(proposed)?}),
+                            );
                         }
                         report["part_conflict_details"] = json!(conflicts);
                     }
