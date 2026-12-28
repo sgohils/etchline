@@ -20031,3 +20031,65 @@ fn fab_handoff_coordinate_review_links_each_normalized_member_location_to_the_na
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_shifted_drill_member_disagrees_with_the_shared_copper_and_placement_frame() {
+    use serde_json::{Value, json};
+    use std::io::{Read, Write};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-handoff-shifted-drill.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let bundle = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let source = std::fs::File::open(bundle["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(source).unwrap();
+    let mutated = workspace.join("shifted-drill.zip");
+    let mut output = zip::ZipWriter::new(std::fs::File::create(&mutated).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    let mut changed = false;
+    for index in 0..archive.len() {
+        let mut member = archive.by_index(index).unwrap();
+        let name = member.name().to_owned();
+        let mut bytes = Vec::new();
+        member.read_to_end(&mut bytes).unwrap();
+        if name == "plated.drl" {
+            let text = String::from_utf8(bytes).unwrap();
+            assert_eq!(text.matches("X4.000Y4.000").count(), 1);
+            bytes = text.replace("X4.000Y4.000", "X4.250Y4.000").into_bytes();
+            changed = true;
+        }
+        output.start_file(name, options).unwrap();
+        output.write_all(&bytes).unwrap();
+    }
+    output.finish().unwrap();
+    assert!(changed);
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":mutated,
+        "frame_attestation":fixture["request"]}),
+        )
+        .unwrap();
+    let frame = &report["frame_attestation"];
+    assert_eq!(frame["datum_matches"], true);
+    assert_eq!(frame["matches"], false);
+    assert_eq!(frame["members"]["drill"]["matches"], false);
+    assert_eq!(
+        frame["members"]["drill"]["offset_um"],
+        fixture["expected"]["drill_shift_um"]
+    );
+    assert_eq!(frame["members"]["copper"]["matches"], true);
+    assert_eq!(frame["members"]["placement"]["matches"], true);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
