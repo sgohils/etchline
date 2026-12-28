@@ -111,9 +111,18 @@ fn member(archive: &mut ZipArchive<Cursor<&[u8]>>, path: &str, limit: usize) -> 
 
 impl Catalog {
     pub fn read_pack(path: &Path) -> Result<Self> {
+        Self::capture_pack(path).map(|(pack, _)| pack)
+    }
+
+    pub(crate) fn capture_pack(path: &Path) -> Result<(Self, Vec<u8>)> {
         let bytes = read_limited(File::open(path)?, MAX_BYTES)?;
-        let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice()))?;
-        check_directory(&bytes, &mut zip)?;
+        let pack = Self::read_pack_bytes(&bytes)?;
+        Ok((pack, bytes))
+    }
+
+    fn read_pack_bytes(bytes: &[u8]) -> Result<Self> {
+        let mut zip = ZipArchive::new(Cursor::new(bytes))?;
+        check_directory(bytes, &mut zip)?;
         let manifest: Manifest =
             serde_json::from_slice(&member(&mut zip, MANIFEST, MANIFEST_LIMIT)?)?;
         if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1..=6) {

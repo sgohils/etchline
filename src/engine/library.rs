@@ -71,6 +71,8 @@ pub(super) enum Request {
         path: PathBuf,
         keep_local: Option<KeepLocalPart>,
         #[serde(default)]
+        review_evidence: bool,
+        #[serde(default)]
         preview: bool,
     },
     ExportPack {
@@ -312,13 +314,17 @@ impl Engine {
                 catalog,
                 path,
                 keep_local,
+                review_evidence,
                 preview,
             } => {
+                if review_evidence && !preview {
+                    return Err("library import review evidence requires preview".into());
+                }
                 if keep_local.is_some() && !preview {
                     return Err("keep_local records a read-only import review decision".into());
                 }
                 let destination = self.catalog_path(catalog)?;
-                let incoming = Catalog::read_pack(&path)?;
+                let (incoming, incoming_bytes) = Catalog::capture_pack(&path)?;
                 let count = incoming.parts().len();
                 let parts: Vec<_> = incoming
                     .parts()
@@ -381,6 +387,10 @@ impl Engine {
                         }
                         report["decision"] = json!({"selected":"local","retained":choice});
                     }
+                    if review_evidence {
+                        report["review_evidence"] =
+                            self.publish_library_import_evidence(&local, incoming_bytes, &report)?;
+                    }
                     return Ok(report);
                 }
                 let added = Catalog::commit(destination, incoming)?;
@@ -400,6 +410,49 @@ impl Engine {
                 Ok(json!({"pack":path,"count":parts.len(),"bytes":bytes,"preview":preview}))
             }
         }
+    }
+
+    fn publish_library_import_evidence(
+        &self,
+        local: &Catalog,
+        incoming: Vec<u8>,
+        report: &Value,
+    ) -> Result<Value> {
+        use sha2::{Digest, Sha256};
+        let project = read_snapshot(&self.project)?;
+        let revision = project.head();
+        let snapshot = project.single_revision_snapshot(revision)?;
+        let local_catalog = local.evidence_snapshot()?;
+        let mut request =
+            json!({"action":"import_pack","catalog":0,"path":"incoming.zip","preview":true});
+        if let Some(decision) = report.get("decision") {
+            request["keep_local"] = decision["retained"].clone();
+        }
+        let request = serde_json::to_vec_pretty(&request)?;
+        let outcome = serde_json::to_vec_pretty(report)?;
+        let manifest = json!({
+            "schema_version":1,"source":project.snapshot_identity(revision)?,
+            "snapshot":"project.etch","catalog":"local.catalog.json","pack":"incoming.zip",
+            "request":"request.json","report":"review.json",
+            "source_catalog_index":report["catalog"],
+            "catalog_sha256":format!("{:x}",Sha256::digest(&local_catalog)),
+            "pack_sha256":format!("{:x}",Sha256::digest(&incoming)),
+            "request_sha256":format!("{:x}",Sha256::digest(&request)),
+            "report_sha256":format!("{:x}",Sha256::digest(&outcome))
+        });
+        let manifest = serde_json::to_vec_pretty(&manifest)?;
+        let digest = Sha256::digest(&manifest);
+        let path = self.output_path(&format!("library-import-review-{digest:x}.zip"))?;
+        let files = std::collections::BTreeMap::from([
+            ("manifest.json".into(), manifest),
+            ("project.etch".into(), serde_json::to_vec(&snapshot)?),
+            ("local.catalog.json".into(), local_catalog),
+            ("incoming.zip".into(), incoming),
+            ("request.json".into(), request),
+            ("review.json".into(), outcome),
+        ]);
+        crate::fab::publish_binary_archive(&path, &files)?;
+        Ok(crate::native_path::encode(&path))
     }
 
     pub(super) fn upgrade_part(&self, board: &mut Board, request: UpgradePart) -> Result<()> {

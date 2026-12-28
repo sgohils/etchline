@@ -85,6 +85,12 @@ impl Catalog {
         Ok(catalog)
     }
 
+    pub(crate) fn evidence_snapshot(&self) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(
+            &serde_json::json!({"version":self.format_version(),"catalog":self}),
+        )?)
+    }
+
     pub fn parts(&self) -> &[Part] {
         &self.parts
     }

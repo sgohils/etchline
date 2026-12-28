@@ -22769,3 +22769,70 @@ fn library_duplicate_part_review_keeps_local_and_preserves_incoming_evidence_and
     assert_eq!(std::fs::read(local).unwrap(), saved_library);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_duplicate_part_evidence_replays_both_source_records_and_local_choice_after_relocation() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (fixture, project, local, incoming) = library_pack_conflict_fixture(&workspace);
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![local])
+        .unwrap();
+    let mut request = json!({"action":"import_pack","catalog":0,"path":incoming,"preview":true});
+    let baseline = engine.call("library", request.clone()).unwrap();
+    let conflict = &baseline["part_conflict_details"][0];
+    request["keep_local"] = json!({"key":fixture["key"],"local_sha256": conflict["local"]["record_sha256"],
+        "incoming_sha256":conflict["incoming"]["record_sha256"]});
+    request["review_evidence"] = json!(true);
+    let evidence = engine.call("library", request).unwrap();
+    let copied = offline.join("portable-library-import.zip");
+    std::fs::copy(evidence["review_evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    let project = offline.join("project.etch");
+    std::fs::write(&project, member("project.etch")).unwrap();
+    let catalog = offline.join("local.catalog.json");
+    let catalog_bytes = member("local.catalog.json");
+    assert_eq!(
+        manifest["catalog_sha256"],
+        format!("{:x}", Sha256::digest(&catalog_bytes))
+    );
+    std::fs::write(&catalog, &catalog_bytes).unwrap();
+    let incoming = offline.join("incoming.zip");
+    let pack_bytes = member("incoming.zip");
+    assert_eq!(
+        manifest["pack_sha256"],
+        format!("{:x}", Sha256::digest(&pack_bytes))
+    );
+    std::fs::write(&incoming, pack_bytes).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(request["path"], manifest["pack"]);
+    request["path"] = json!(incoming);
+    let source_catalog = Engine::new(project, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    let replay = source_catalog.call("library", request).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(replay, recorded);
+    assert_eq!(replay["decision"]["selected"], "local");
+    assert_eq!(
+        replay["part_conflict_details"][0]["incoming"]["pad_count"],
+        3
+    );
+    assert_eq!(std::fs::read(catalog).unwrap(), catalog_bytes);
+    std::fs::remove_dir_all(offline).unwrap();
+}
