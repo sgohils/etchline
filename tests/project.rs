@@ -22190,3 +22190,36 @@ fn library_scoped_upgrade_inspection_explains_variant_eligibility_and_measured_c
     assert_eq!(excluded["eligible"], false);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_scoped_upgrade_only_changes_u2_eligibility_between_saved_variants() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("variant-scope-boundary.etch");
+    library_scoped_upgrade_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let inspect = |variant| {
+        engine
+            .call(
+                "inspect",
+                json!({"view":"footprint_upgrade","revision":1,
+        "variant":variant,"footprint_upgrade_preview":{"part":"QFN-32","candidate_revision":4}}),
+            )
+            .unwrap()
+    };
+    let prototype = inspect("prototype");
+    let production = inspect("production");
+    assert_eq!(prototype["excluded_instances"][0]["reference"], "U2");
+    assert_eq!(production["excluded_instances"], json!([]));
+    let all = production["instances"].as_array().unwrap();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[1]["reference"], "U2");
+    assert_eq!(all[1]["eligibility"]["eligible"], true);
+    assert_eq!(all[1]["changed_geometry"][0]["pad"], "U2.1");
+    assert_eq!(prototype["instances"][0], all[0]);
+    assert_eq!(prototype["instances"][1], all[2]);
+    assert_eq!(inspect("prototype"), prototype);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
