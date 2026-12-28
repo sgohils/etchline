@@ -23195,3 +23195,33 @@ fn library_footprint_review_profile_distinguishes_complete_and_incomplete_footpr
     assert_eq!(failures[1]["pads"], json!(["1"]));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_profile_footprint_inspection_names_failed_checks_and_measured_inputs() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("footprint-profile-provenance.etch");
+    let fixture = library_footprint_review_fixture(&path);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"footprint_review","revision":1,
+        "footprint_review_profile":fixture["profile"]}),
+        )
+        .unwrap();
+    let good = &report["footprints"]["A1"];
+    assert_eq!(
+        good["measurements"]["courtyard"]["bounds_um"],
+        json!({"min":[-1000,-1000],"max":[1000,1000]})
+    );
+    assert_eq!(good["measurements"]["pin_names"]["1"], json!(["SIGNAL"]));
+    let bad = &report["footprints"]["B1"];
+    assert_eq!(bad["source"]["project_revision"], 1);
+    assert_eq!(bad["library_revision"], 1);
+    assert_eq!(bad["measurements"]["pad_diameters_um"]["1"], 600);
+    assert_eq!(bad["findings"][0]["path"], "footprints/B1/courtyard");
+    assert_eq!(bad["findings"][0]["rule"], "require_courtyard");
+    assert_eq!(bad["findings"][1]["path"], "footprints/B1/pin_names");
+    assert_eq!(bad["findings"][1]["rule"], "require_pin_names");
+    std::fs::remove_dir_all(workspace).unwrap();
+}

@@ -33,17 +33,31 @@ pub(crate) fn footprints(board: &Board, revision: u64, profile: &Profile) -> Res
             .collect();
         let mut findings = Vec::new();
         if profile.require_courtyard && !courtyard {
-            findings.push(json!({"code":"missing_courtyard"}));
+            findings.push(
+                json!({"code":"missing_courtyard","rule":"require_courtyard",
+                "path":format!("footprints/{reference}/courtyard")}),
+            );
         }
         if profile.require_pin_names && !missing.is_empty() {
-            findings.push(json!({"code":"missing_pin_names","pads":missing}));
+            findings.push(
+                json!({"code":"missing_pin_names","rule":"require_pin_names","pads":missing,
+                "path":format!("footprints/{reference}/pin_names")}),
+            );
         }
         failures += findings.len();
+        let sizes: BTreeMap<_, _> = component
+            .pads
+            .iter()
+            .map(|(pad, geometry)| (pad, geometry.diameter))
+            .collect();
         results.insert(
             reference,
-            json!({"part":component.part,
-            "library_revision":component.library_revision,
-            "passes":findings.is_empty(),"findings":findings}),
+            json!({"part":component.part,"library_revision":component.library_revision,
+                "source":{"document":footprint.source,"project_revision":revision},
+                "measurements":{"pad_diameters_um":sizes,
+                    "courtyard":{"present":courtyard,"bounds_um":footprint.geometry.courtyard},
+                    "pin_names":labels},
+                "passes":findings.is_empty(),"findings":findings}),
         );
     }
     Ok(json!({"revision":revision,"profile":profile,
