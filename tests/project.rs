@@ -24758,3 +24758,55 @@ fn interchange_identity_evaluation_keeps_both_native_ids_after_source_reordering
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_identity_inspection_traces_source_uuid_to_native_route_measurement() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_05.kicad_pcb");
+    let path = root.join("identity-inspection.etch");
+    std::fs::write(&source, INTERCHANGE_IDENTITY_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"interchange_board_import","revision":0,
+        "interchange_board_import":{"path":source}}),
+        )
+        .unwrap();
+    let preview = if let Some(report) = preview["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap()
+    } else {
+        preview
+    };
+    let expected = interchange_identity_preview(&engine, &source, 0);
+    assert_eq!(
+        preview["preview"]["source_identities"],
+        expected["preview"]["source_identities"]
+    );
+    let row = &preview["preview"]["source_identities"][0];
+    assert_eq!(row["source_file"], "interchange_05.kicad_pcb");
+    assert_eq!(row["source_uuid"], "02000000-0000-4000-8000-000000000001");
+    assert_eq!(row["rule"], "source_file_and_uuid");
+    assert_eq!(row["geometry"]["width_um"], 250);
+    assert_eq!(row["geometry"]["length_um"].as_f64(), Some(7000.0));
+    assert_eq!(row["geometry"]["start_um"], json!([3000, 4000]));
+    let local = row["local_id"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("track/")
+        .unwrap();
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(project.board(1).unwrap().tracks[local].a, [3000, 4000]);
+    std::fs::remove_dir_all(root).unwrap();
+}

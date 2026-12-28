@@ -188,8 +188,16 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                     };
                     let local_id = routed(&mut board, &nets, node, &name, board_tenting)?;
                     if let Some(uuid) = uuid {
+                        let measurement = if let Some(track) = board.tracks.get(&name) {
+                            json!({"start_um":track.a,"end_um":track.b,"width_um":track.width,
+                                "length_um":track.centerline_length_um(),"net":track.net})
+                        } else {
+                            let via = &board.vias[&name];
+                            json!({"at_um":via.at,"diameter_um":via.diameter,"drill_um":via.drill,"net":via.net})
+                        };
                         preview.source_identities.push(json!({"source_uuid":uuid,
-                            "source_file":source_file,"local_id":local_id}));
+                            "source_file":source_file,"local_id":local_id,
+                            "rule":"source_file_and_uuid","geometry":measurement}));
                     }
                     Ok(())
                 })()

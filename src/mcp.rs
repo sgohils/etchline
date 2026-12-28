@@ -2771,6 +2771,12 @@ fn build_full_tools() -> Value {
         json!({"before":name,"after":name,"evidence":boolean}),
         &["before", "after"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("interchange_board_import"));
+    selected["properties"]["interchange_board_import"] =
+        object(json!({"path":text,"options":{"type":"object"}}), &["path"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

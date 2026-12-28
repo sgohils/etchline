@@ -103,6 +103,13 @@ struct AssetImport {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct InterchangeBoardImport {
+    path: PathBuf,
+    options: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct NativeImport {
     revision: u64,
     footprint: Value,
@@ -192,6 +199,7 @@ struct Selected {
     footprint_review_profile: Option<crate::library::review::Profile>,
     interchange_capabilities: Option<crate::import::capabilities::Request>,
     interchange_local_geometry: Option<crate::import::local_geometry::Request>,
+    interchange_board_import: Option<InterchangeBoardImport>,
     #[serde(default)]
     footprint_review_evidence: bool,
     #[serde(default)]
@@ -346,6 +354,8 @@ enum InspectView {
     InterchangeCapabilities,
     #[serde(rename = "interchange_local_geometry")]
     InterchangeLocalGeometry,
+    #[serde(rename = "interchange_board_import")]
+    InterchangeBoardImport,
     #[serde(rename = "footprint_review")]
     FootprintReview,
     #[serde(rename = "fabrication_bundle")]
@@ -1322,6 +1332,7 @@ impl Engine {
                     footprint_review_profile,
                     interchange_capabilities,
                     interchange_local_geometry,
+                    interchange_board_import,
                     footprint_review_evidence,
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
@@ -1596,6 +1607,8 @@ impl Engine {
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
                     || (footprint_review_evidence && footprint_review_profile.is_none())
+                    || (interchange_board_import.is_some()
+                        && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
                         && !matches!(view, Some(InspectView::InterchangeLocalGeometry)))
                     || (interchange_capabilities.is_some()
@@ -2378,6 +2391,18 @@ impl Engine {
                             return Ok(result);
                         }
 
+                        Some(InspectView::InterchangeBoardImport) => {
+                            let request = interchange_board_import.ok_or(
+                                "board import inspection requires interchange_board_import",
+                            )?;
+                            return self.import_asset(
+                                revision,
+                                AssetFormat::KicadPcb,
+                                &request.path,
+                                request.options,
+                                true,
+                            );
+                        }
                         Some(InspectView::InterchangeLocalGeometry) => {
                             let request = interchange_local_geometry.ok_or(
                                 "local geometry inspection requires interchange_local_geometry",
