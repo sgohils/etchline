@@ -23917,3 +23917,53 @@ fn interchange_footprint_only_profile_lists_board_zones_outside_scope_without_mu
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_capability_evidence_replays_supported_native_geometry_and_the_local_union_input() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (_, path, source) = interchange_capability_fixture(&root);
+    let preview=Engine::new(path,None).call("inspect",json!({
+        "view":"interchange_capabilities","revision":1,
+        "interchange_capabilities":{"profile":"whole_board","local_footprint":source,"evidence":true}
+    })).unwrap();
+    let copied = offline.join("interchange-capability-proof.zip");
+    std::fs::copy(preview["evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut result = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut result).unwrap();
+        result
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    let name = manifest["local_input"]["member"].as_str().unwrap();
+    assert_eq!(request["interchange_capabilities"]["local_footprint"], name);
+    let relocated = offline.join(name);
+    let source = member(name);
+    assert_eq!(
+        manifest["local_input"]["sha256"],
+        format!("{:x}", Sha256::digest(&source))
+    );
+    std::fs::write(&relocated, source).unwrap();
+    request["interchange_capabilities"]["local_footprint"] = json!(relocated);
+    let project = offline.join("project.etch");
+    std::fs::write(&project, member("project.etch")).unwrap();
+    let rerun = Engine::new(project, None).call("inspect", request).unwrap();
+    for key in [
+        "supported",
+        "outside_scope",
+        "unsupported",
+        "rules",
+        "objects",
+    ] {
+        assert_eq!(rerun[key], recorded[key]);
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

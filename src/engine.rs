@@ -1228,6 +1228,7 @@ impl Engine {
                 let replay_request = (input["layout_review_evidence"] == true
                     || input["footprint_upgrade_evidence"] == true
                     || input["footprint_review_evidence"] == true
+                    || input["interchange_capabilities"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2362,7 +2363,45 @@ impl Engine {
                             let request = interchange_capabilities.ok_or(
                                 "interchange inspection requires interchange_capabilities",
                             )?;
-                            return crate::import::capabilities::report(board, revision, &request);
+                            let mut report =
+                                crate::import::capabilities::report(board, revision, &request)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("interchange evidence request was not retained")?;
+                                let options = replay["interchange_capabilities"]
+                                    .as_object_mut()
+                                    .ok_or("interchange evidence requires capability options")?;
+                                options.remove("evidence");
+                                let source = request
+                                    .local_footprint
+                                    .as_deref()
+                                    .map(|path| -> Result<_> {
+                                        let bytes = std::fs::read(path)?;
+                                        if report["unsupported"][0]["source_sha256"]
+                                            != format!("{:x}", Sha256::digest(&bytes))
+                                        {
+                                            return Err(
+                                                "interchange source changed after inspection"
+                                                    .into(),
+                                            );
+                                        }
+                                        options.insert(
+                                            "local_footprint".into(),
+                                            json!("source.kicad_mod"),
+                                        );
+                                        Ok(("source.kicad_mod", bytes))
+                                    })
+                                    .transpose()?;
+                                report["evidence"] = self.publish_review_evidence_with_source(
+                                    "interchange-capability",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                    source,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::FootprintReview) => {
                             let profile = footprint_review_profile
@@ -3823,8 +3862,20 @@ impl Engine {
         kind: &str,
         project: &crate::project::Project,
         revision: u64,
+        request: Value,
+        report: String,
+    ) -> Result<Value> {
+        self.publish_review_evidence_with_source(kind, project, revision, request, report, None)
+    }
+
+    fn publish_review_evidence_with_source(
+        &self,
+        kind: &str,
+        project: &crate::project::Project,
+        revision: u64,
         mut request: Value,
         report: String,
+        source: Option<(&str, Vec<u8>)>,
     ) -> Result<Value> {
         let fields = request
             .as_object_mut()
@@ -3866,6 +3917,10 @@ impl Engine {
             "source":project.snapshot_identity(revision)?,"replay_revision":replay_revision,
             "snapshot":"project.etch","request":"request.json","report":"review.json",
             "review_sha256":format!("{:x}",Sha256::digest(report.as_bytes()))});
+        if let Some((name, bytes)) = &source {
+            manifest["local_input"] = json!({"member":name,
+                "sha256":format!("{:x}",Sha256::digest(bytes))});
+        }
         if let Some(revisions) = revision_map {
             manifest["source_to_replay_revisions"] = json!(revisions);
         }
@@ -3887,7 +3942,16 @@ impl Engine {
         ]);
         let digest = Sha256::digest(serde_json::to_vec(&members)?);
         let destination = self.output_path(&format!("{kind}-r{revision}-{digest:x}.zip"))?;
-        crate::fab::publish_archive(&destination, &members)?;
+        if let Some((name, bytes)) = source {
+            let mut binary: std::collections::BTreeMap<_, _> = members
+                .into_iter()
+                .map(|(name, contents)| (name, contents.into_bytes()))
+                .collect();
+            binary.insert(name.into(), bytes);
+            crate::fab::publish_binary_archive(&destination, &binary)?;
+        } else {
+            crate::fab::publish_archive(&destination, &members)?;
+        }
         Ok(crate::native_path::encode(&destination))
     }
 

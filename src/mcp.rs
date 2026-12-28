@@ -2759,7 +2759,7 @@ fn build_full_tools() -> Value {
         .push(json!("interchange_capabilities"));
     selected["properties"]["interchange_capabilities"] = object(
         json!({
-            "profile":{"enum":["whole_board","footprint_only"]},"local_footprint":text
+            "profile":{"enum":["whole_board","footprint_only"]},"local_footprint":text,"evidence":boolean
         }),
         &["profile"],
     );

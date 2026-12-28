@@ -14,7 +14,9 @@ enum Profile {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     profile: Profile,
-    local_footprint: Option<PathBuf>,
+    pub(crate) local_footprint: Option<PathBuf>,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<Value> {
