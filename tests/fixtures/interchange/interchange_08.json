@@ -1,0 +1,20 @@
+{
+  "byte_offset": 317,
+  "line": 10,
+  "column": 1,
+  "outline_max_um": [
+    24000,
+    18000
+  ],
+  "track_id": "KiCadCopper1",
+  "track_start_um": [
+    3000,
+    4000
+  ],
+  "track_end_um": [
+    7000,
+    4000
+  ],
+  "width_um": 200,
+  "thickness_um": 1600
+}

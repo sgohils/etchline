@@ -25376,3 +25376,57 @@ fn interchange_board_netlist_evidence_replays_both_inputs_and_the_missing_member
     assert_eq!(std::fs::read(replay).unwrap(), replay_bytes);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const INTERCHANGE_RECOVERY_SOURCE: &str =
+    include_str!("fixtures/interchange/interchange_08.kicad_pcb");
+
+fn interchange_recovery_fixture(
+    path: &std::path::Path,
+    source: &std::path::Path,
+) -> serde_json::Value {
+    std::fs::write(
+        path,
+        serde_json::to_vec(&etchline::project::Project::default()).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(source, INTERCHANGE_RECOVERY_SOURCE).unwrap();
+    serde_json::from_str(include_str!("fixtures/interchange/interchange_08.json")).unwrap()
+}
+
+#[test]
+fn interchange_import_recovery_fixture_retains_native_repair_geometry_and_exact_input_byte() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("repaired-import.etch");
+    let source = root.join("interchange_08.kicad_pcb");
+    let expected = interchange_recovery_fixture(&path, &source);
+    let mut corrected = std::fs::read(&source).unwrap();
+    let offset = expected["byte_offset"].as_u64().unwrap() as usize;
+    assert_eq!(corrected.remove(offset), b')');
+    assert!(offset > INTERCHANGE_RECOVERY_SOURCE.chars().count() - 2);
+    std::fs::write(&source, corrected).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = reopened.board(1).unwrap();
+    let track = &board.tracks[expected["track_id"].as_str().unwrap()];
+    assert_eq!(
+        json!(board.outline.unwrap().max),
+        expected["outline_max_um"]
+    );
+    assert_eq!(json!(board.thickness_um()), expected["thickness_um"]);
+    assert_eq!(json!(track.a), expected["track_start_um"]);
+    assert_eq!(json!(track.b), expected["track_end_um"]);
+    assert_eq!(json!(track.width), expected["width_um"]);
+    assert_eq!(track.net, "SIGNAL");
+    std::fs::remove_dir_all(root).unwrap();
+}
