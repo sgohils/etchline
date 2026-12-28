@@ -21644,3 +21644,74 @@ fn fab_handoff_cross_root_fixture_round_trips_native_dimensions_ids_and_limits()
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+fn fab_handoff_cross_root_pair(
+    left: &std::path::Path,
+    right: &std::path::Path,
+) -> (String, String) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_08.json")).unwrap();
+    let publish = |path| {
+        let engine = Engine::new(path, None);
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap();
+        let exported = engine
+            .call(
+                "export",
+                json!({"format":"fab","revision":1,"member_digests":true}),
+            )
+            .unwrap();
+        exported["zip"].as_str().unwrap().to_owned()
+    };
+    (publish(left), publish(right))
+}
+
+#[test]
+fn fab_handoff_cross_root_bundle_evaluation_reports_exact_member_parity() {
+    use serde_json::json;
+    let left_root = cli_path_workspace();
+    let right_root = cli_path_workspace();
+    assert_ne!(left_root, right_root);
+    let left_project = left_root.join("fab_handoff_08.etch");
+    let right_project = right_root.join("fab_handoff_08.etch");
+    let (left_bundle, right_bundle) = fab_handoff_cross_root_pair(&left_project, &right_project);
+    assert_ne!(left_bundle, right_bundle);
+    let report = Engine::new(&left_project, None)
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle", "bundle":left_bundle, "other_bundle":right_bundle
+            }),
+        )
+        .unwrap();
+    assert_eq!(report["exact_member_parity"], true);
+    assert_eq!(report["matches"], true);
+    let mut left = zip::ZipArchive::new(std::fs::File::open(left_bundle).unwrap()).unwrap();
+    let mut right = zip::ZipArchive::new(std::fs::File::open(right_bundle).unwrap()).unwrap();
+    let mut names: Vec<_> = left.file_names().map(str::to_owned).collect();
+    names.sort_unstable();
+    let rows = report["member_checksums"].as_array().unwrap();
+    assert_eq!(rows.len(), names.len());
+    for (row, name) in rows.iter().zip(&names) {
+        use std::io::Read;
+        assert_eq!(row["member"], name.as_str());
+        assert_eq!(row["changed"], false);
+        let mut left_bytes = Vec::new();
+        let mut right_bytes = Vec::new();
+        left.by_name(name)
+            .unwrap()
+            .read_to_end(&mut left_bytes)
+            .unwrap();
+        right
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut right_bytes)
+            .unwrap();
+        assert_eq!(left_bytes, right_bytes);
+    }
+    for root in [left_root, right_root] {
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

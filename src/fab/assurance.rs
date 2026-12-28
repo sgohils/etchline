@@ -1137,8 +1137,14 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
         }
     }
     let physical_matches = copper.is_empty() && drill_tools.is_empty();
+    let exact_member_parity = left.entries.len() == right.entries.len()
+        && left.entries.keys().eq(right.entries.keys())
+        && member_checksums
+            .iter()
+            .all(|check| check["changed"] == false);
     Ok(json!({
         "matches":differences.is_empty(),
+        "exact_member_parity":exact_member_parity,
         "differences":differences,
         "copper_geometry":copper,
         "drill_tools":drill_tools,
