@@ -19980,3 +19980,54 @@ fn fab_handoff_coordinate_attestation_reads_all_three_published_members_in_the_d
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_coordinate_review_links_each_normalized_member_location_to_the_native_anchor() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-handoff-frame-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let archive = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let review = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":archive["zip"],
+        "frame_attestation":fixture["request"]}),
+        )
+        .unwrap();
+    assert_eq!(review["project_revision"], 1);
+    let frame = &review["frame_attestation"];
+    assert_eq!(frame["measurement"], "native_lower_left_frame");
+    assert_eq!(frame["axis_rotation_deg"], 0);
+    assert_eq!(frame["origin_um"], frame["outline_frame_origin_um"]);
+    let members = &frame["members"];
+    for (role, file, id) in [
+        ("copper", "copper-top.gbr", "J1.1"),
+        ("drill", "plated.drl", "J1.1"),
+        ("placement", "placement.csv", "R1"),
+    ] {
+        assert_eq!(members[role]["native_id"], id);
+        assert_eq!(members[role]["file"], file);
+        assert_eq!(
+            members[role]["native_um"],
+            fixture["expected"][if role == "placement" {
+                "placement_native_um"
+            } else {
+                "native_um"
+            }]
+        );
+        assert_eq!(members[role]["offset_um"], json!([0, 0]));
+        assert_eq!(members[role]["matches"], true);
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

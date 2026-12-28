@@ -458,12 +458,27 @@ fn attest_frame(
     Ok(
         json!({"datum":request.datum,"origin_um":datum,"outline_frame_origin_um":frame.origin,
         "datum_matches":datum_matches,"matches":matches,"pad":request.pad,"component":component_id,"placement":request.placement,
+        "measurement":"native_lower_left_frame","axis_rotation_deg":angle,
         "members":{
-            "copper":{"file":file,"expected_um":expected_copper,"actual_um":copper},
-            "drill":{"file":drill_file,"expected_um":expected_drill,"actual_um":drill},
-            "placement":{"file":placement_file,"expected_um":expected_placement,"actual_um":placement}
+            "copper":frame_member(file,&request.pad,pad.a,Some(expected_copper),copper),
+            "drill":frame_member(drill_file,&request.pad,drill_at,Some(expected_drill),drill),
+            "placement":frame_member(placement_file,&request.placement,board.components[&request.placement].at,expected_placement,placement)
         }}),
     )
+}
+
+fn frame_member(
+    file: &str,
+    id: &str,
+    native: crate::model::Point,
+    expected: Option<[i64; 2]>,
+    actual: Option<[i64; 2]>,
+) -> Value {
+    let delta = expected
+        .zip(actual)
+        .map(|(expected, actual)| [actual[0] - expected[0], actual[1] - expected[1]]);
+    json!({"file":file,"native_id":id,"native_um":native,"expected_um":expected,"actual_um":actual,
+        "offset_um":delta,"matches":expected.is_some() && expected==actual})
 }
 
 fn observed_member_point(
