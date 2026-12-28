@@ -25103,3 +25103,73 @@ fn interchange_separate_remap_destinations_preserve_both_source_terminal_groups_
     assert_eq!(json!(board.nets["LOCAL_B"]), json!(["U1.2", "U2.2"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_net_remap_evidence_replays_conflict_and_terminal_groups_after_relocation() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let source = root.join("interchange_06.kicad_pcb");
+    let path = root.join("remap-proof.etch");
+    std::fs::write(&source, INTERCHANGE_REMAP_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "import",
+            json!({"format":"kicad_pcb","revision":0,"path":source}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let proof=engine.call("import",json!({"format":"kicad_pcb","revision":0,"path":source,
+        "preview":true,"evidence":true,"options":{"net_aliases":{"DATA_A":"SHARED","DATA_B":"SHARED"}}})).unwrap();
+    assert_eq!(proof["ready"], false);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    let relocated = offline.join("remap-review.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &relocated).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(relocated).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let input = member("asset.kicad_pcb");
+    assert_eq!(manifest["source"]["revision"], 0);
+    assert_eq!(
+        manifest["local_input"]["sha256"],
+        format!("{:x}", Sha256::digest(&input))
+    );
+    assert_eq!(
+        request["options"]["net_aliases"],
+        json!({"DATA_A":"SHARED","DATA_B":"SHARED"})
+    );
+    let source = offline.join("asset.kicad_pcb");
+    let replay = offline.join("replay.etch");
+    std::fs::write(&source, input).unwrap();
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    request["path"] = json!(source);
+    let output =
+        interchange_read_import_report(Engine::new(replay, None).call("import", request).unwrap());
+    assert_eq!(output["ready"], false);
+    assert_eq!(
+        output["preview"]["net_alias_conflicts"],
+        original["preview"]["net_alias_conflicts"]
+    );
+    assert_eq!(
+        output["preview"]["conversion_manifest"],
+        original["preview"]["conversion_manifest"]
+    );
+    assert_eq!(
+        output["preview"]["net_alias_conflicts"][0]["sources"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
