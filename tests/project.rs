@@ -20339,3 +20339,58 @@ fn fab_handoff_swapped_manifest_roles_report_both_drills_against_unchanged_nativ
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_drill_role_archive_replays_plating_diameters_and_source_ids_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("fab-drill-evidence-source.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let generated = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let report=engine.call("inspect",json!({"view":"fabrication_bundle","revision":1,"bundle":generated["zip"],"fabrication_evidence":true})).unwrap();
+    let copied = offline.join("portable-drill-roles.zip");
+    std::fs::copy(report["fabrication_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["bundle"], "fabrication.zip");
+    let source = offline.join("project.etch");
+    let binary = offline.join("fabrication.zip");
+    std::fs::write(&source, member("project.etch")).unwrap();
+    std::fs::write(&binary, member("fabrication.zip")).unwrap();
+    request["bundle"] = json!(binary);
+    let replay = Engine::new(source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(replay["drill_role_review"], original["drill_role_review"]);
+    assert_eq!(replay["drill_role_review"]["matches"], true);
+    let roles = replay["drill_role_review"]["members"].as_array().unwrap();
+    assert_eq!(roles.len(), 2);
+    assert_eq!(roles[0]["native_sources"][0]["diameter_um"], 1200);
+    assert_eq!(roles[1]["native_sources"][0]["diameter_um"], 800);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
