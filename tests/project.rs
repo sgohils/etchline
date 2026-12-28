@@ -24943,3 +24943,37 @@ fn interchange_identity_evidence_replays_same_uuid_map_from_relocated_board_inpu
     assert_ne!(digests[0], digests[1]);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const INTERCHANGE_REMAP_SOURCE: &str =
+    include_str!("fixtures/interchange/interchange_06.kicad_pcb");
+
+#[test]
+fn interchange_remap_fixture_round_trips_native_pad_ids_dimensions_and_two_net_groups() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_06.kicad_pcb");
+    let path = root.join("remap-native.etch");
+    std::fs::write(&source, INTERCHANGE_REMAP_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = saved.board(1).unwrap();
+    assert_eq!(board.outline.unwrap().max, [30000, 20000]);
+    assert_eq!(board.thickness_um(), 1600);
+    assert_eq!(board.pad("U1.1").unwrap().a, [6000, 6000]);
+    assert_eq!(board.pad("U2.2").unwrap().a, [9000, 12000]);
+    assert_eq!(board.pad("U1.1").unwrap().diameter, 1200);
+    assert_eq!(board.pad("U2.2").unwrap().diameter, 800);
+    assert_eq!(json!(board.nets["DATA_A"]), json!(["U1.1", "U2.1"]));
+    assert_eq!(json!(board.nets["DATA_B"]), json!(["U1.2", "U2.2"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
