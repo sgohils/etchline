@@ -25498,3 +25498,65 @@ fn interchange_import_recovery_inspection_explains_offending_token_source_and_ru
     assert_eq!(diagnostic["decision"], "blocked_before_revision_publish");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_repair_at_reported_byte_preserves_failed_input_and_publishes_one_new_revision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("failed-import-retry.etch");
+    let source = root.join("interchange_08.kicad_pcb");
+    interchange_recovery_fixture(&path, &source);
+    let original = std::fs::read(&path).unwrap();
+    let malformed = std::fs::read(&source).unwrap();
+    let engine = Engine::new(&path, None);
+    assert!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source})
+            )
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let report = interchange_identity_preview(&engine, &source, 0);
+    let range = report["preview"]["syntax_error"]["source_byte_range"]
+        .as_array()
+        .unwrap();
+    let start = range[0].as_u64().unwrap() as usize;
+    let end = range[1].as_u64().unwrap() as usize;
+    assert_eq!(&malformed[start..end], b")");
+    let mut corrected = malformed.clone();
+    corrected.drain(start..end);
+    let repair = root.join("interchange_08-corrected.kicad_pcb");
+    std::fs::write(&repair, corrected).unwrap();
+    assert_eq!(
+        interchange_identity_preview(&engine, &repair, 0)["ready"],
+        true
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":repair})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(project.head(), 1);
+    assert_eq!(
+        project.board(0).unwrap(),
+        &etchline::model::Board::default()
+    );
+    assert!(
+        project
+            .board(1)
+            .unwrap()
+            .tracks
+            .contains_key("KiCadCopper1")
+    );
+    assert_eq!(std::fs::read(source).unwrap(), malformed);
+    std::fs::remove_dir_all(root).unwrap();
+}
