@@ -23848,3 +23848,51 @@ fn interchange_capability_evaluation_reports_supported_and_unsupported_geometry_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_capability_inspection_explains_native_ids_dimensions_and_union_rule() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let (fixture, path, source) = interchange_capability_fixture(&root);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"interchange_capabilities","revision":1,
+        "interchange_capabilities":{"profile":"whole_board","local_footprint":source}}),
+        )
+        .unwrap();
+    let expected = &fixture["expected"];
+    assert_eq!(
+        report["objects"]["arcs"]["curve"]["mid_um"],
+        expected["arc_mid_um"]
+    );
+    assert_eq!(
+        report["objects"]["arcs"]["curve"]["width_um"],
+        expected["width_um"]
+    );
+    assert_eq!(
+        report["objects"]["slots"]["fixture-slot"]["width"],
+        expected["slot_width_um"]
+    );
+    assert_eq!(
+        report["objects"]["slots"]["fixture-slot"]["length"],
+        expected["slot_length_um"]
+    );
+    assert_eq!(
+        report["objects"]["zones"]["ground"]["bounds_um"]["min"],
+        expected["zone_min_um"]
+    );
+    assert_eq!(report["objects"]["zones"]["ground"]["net"], "GND");
+    assert_eq!(
+        report["rules"]["custom_pad_anchor_union"],
+        "only_single_polygon_pad_primitive"
+    );
+    assert_eq!(
+        report["unsupported"][0]["source_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

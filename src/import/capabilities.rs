@@ -29,8 +29,35 @@ pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<
         unsupported[0]["inputs"] = json!(plan.preview.unsupported_geometry);
         unsupported[0]["source_sha256"] = json!(plan.preview.source_sha256);
     }
-    Ok(
-        json!({"revision":revision,"format":"kicad","profile":request.profile,
-        "supported":supported,"outside_scope":outside_scope,"unsupported":unsupported}),
-    )
+    let mut report = json!({"revision":revision,"format":"kicad","profile":request.profile,
+        "supported":supported,"outside_scope":outside_scope,"unsupported":unsupported,
+        "rules":{"arc":"native_circular_geometry","slot":"native_mechanical_slot",
+            "zone":"board_copper_zones","custom_pad_anchor_union":"only_single_polygon_pad_primitive"}});
+    if matches!(request.profile, Profile::WholeBoard) {
+        let arcs: std::collections::BTreeMap<_, _> = board
+            .tracks
+            .iter()
+            .filter_map(|(id, track)| {
+                track.arc.as_ref().map(|arc| {
+                    (
+                        id,
+                        json!({"start_um":track.a,"mid_um":arc.mid,
+                "end_um":track.b,"width_um":track.width,"net":track.net}),
+                    )
+                })
+            })
+            .collect();
+        let slots: std::collections::BTreeMap<_, _> = board
+            .holes
+            .iter()
+            .filter_map(|(id, hole)| hole.slot.as_ref().map(|slot| (id, slot)))
+            .collect();
+        let zones: std::collections::BTreeMap<_, _> = board
+            .pours
+            .iter()
+            .map(|(id, pour)| (id, json!({"net":pour.net,"bounds_um":pour.bounds})))
+            .collect();
+        report["objects"] = json!({"arcs":arcs,"slots":slots,"zones":zones});
+    }
+    Ok(report)
 }
