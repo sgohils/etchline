@@ -20630,6 +20630,44 @@ fn fab_handoff_instruction_evidence_replays_the_resolved_edge_from_a_relocated_s
 }
 
 #[test]
+fn fab_handoff_review_receipt_fixture_round_trips_native_dimensions_ids_and_limits() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_06.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-review-receipt-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    let outline = board.outline.as_ref().expect("fixture outline is retained");
+    assert_eq!(json!(outline.min), expected["outline_um"]["min"]);
+    assert_eq!(json!(outline.max), expected["outline_um"]["max"]);
+    let pad = board
+        .pad(expected["plated"]["id"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(json!(pad.a), expected["plated"]["native_um"]);
+    assert_eq!(json!(pad.drill), expected["plated"]["diameter_um"]);
+    let (hole_id, hole) = board
+        .holes
+        .iter()
+        .find(|(id, _)| id.as_str() == expected["non_plated"]["id"].as_str().unwrap())
+        .expect("native non-plated hole is retained");
+    assert_eq!(hole_id, expected["non_plated"]["id"].as_str().unwrap());
+    assert_eq!(json!(hole.at), expected["non_plated"]["native_um"]);
+    assert_eq!(json!(hole.diameter), expected["non_plated"]["diameter_um"]);
+    assert_eq!(project.head(), 1);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn fab_handoff_package_role_fixture_round_trips_native_dimensions_and_object_ids() {
     use serde_json::{Value, json};
     let fixture: Value =

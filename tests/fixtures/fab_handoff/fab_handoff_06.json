@@ -1,0 +1,99 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        16,
+        12
+      ]
+    },
+    {
+      "op": "footprint",
+      "id": "fab-receipt-witness",
+      "revision": 1,
+      "description": "Synthetic fabrication review receipt witness",
+      "source": "Fabrication handoff fixture",
+      "pads": {
+        "1": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 1.5,
+          "drill": 0.8
+        }
+      }
+    },
+    {
+      "op": "place",
+      "id": "J1",
+      "part": "fab-receipt-witness",
+      "library_revision": 1,
+      "at": [
+        5,
+        6
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "connect",
+      "net": "GND",
+      "pads": [
+        "J1.1"
+      ]
+    },
+    {
+      "op": "hole",
+      "id": "mount-N1",
+      "at": [
+        11,
+        5
+      ],
+      "diameter": 1.2
+    }
+  ],
+  "expected": {
+    "outline_um": {
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        16000,
+        12000
+      ]
+    },
+    "plated": {
+      "id": "J1.1",
+      "file": "plated.drl",
+      "diameter_um": 800,
+      "native_um": [
+        5000,
+        6000
+      ]
+    },
+    "non_plated": {
+      "id": "mount-N1",
+      "file": "non-plated.drl",
+      "diameter_um": 1200,
+      "native_um": [
+        11000,
+        5000
+      ]
+    },
+    "top_copper": {
+      "file": "copper-top.gbr",
+      "function": "Copper,L1,Top"
+    },
+    "receipt": {
+      "decision": "accepted",
+      "member_map_excludes": "manifest.json",
+      "manifest_digest_is_separate": true
+    }
+  }
+}
