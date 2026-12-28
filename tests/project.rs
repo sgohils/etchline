@@ -22159,3 +22159,34 @@ fn library_upgrade_preview_limits_impacts_to_populated_instances_of_the_selected
     assert_eq!(report["project_modified"], false);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_scoped_upgrade_inspection_explains_variant_eligibility_and_measured_contacts() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("scoped-explanation.etch");
+    let fixture = library_scoped_upgrade_fixture(&path);
+    let report=Engine::new(&path,None).call("inspect",json!({"view":"footprint_upgrade","revision":1,
+        "variant":"prototype","footprint_upgrade_preview":{"part":"QFN-32","candidate_revision":4}})).unwrap();
+    for instance in report["instances"].as_array().unwrap() {
+        assert_eq!(
+            instance["eligibility"],
+            json!({"eligible":true,"source_revision":1,"rule":"populated_in_selected_variant"})
+        );
+        let reference = instance["reference"].as_str().unwrap();
+        assert_eq!(
+            instance["origin_um"],
+            fixture["expected"]["origins_um"][reference]
+        );
+        assert_eq!(instance["changed_contacts"], json!(["1"]));
+        let changed = &instance["changed_geometry"][0];
+        assert_eq!(changed["pad"], format!("{reference}.1"));
+        assert_eq!(changed["current"]["diameter_um"], 300);
+        assert_eq!(changed["candidate"]["diameter_um"], 340);
+    }
+    let excluded = &report["excluded_instances"][0];
+    assert_eq!(excluded["reference"], "U2");
+    assert_eq!(excluded["source_revision"], 1);
+    assert_eq!(excluded["eligible"], false);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

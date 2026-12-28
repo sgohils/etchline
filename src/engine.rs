@@ -4720,7 +4720,7 @@ fn preview_footprint_upgrade(
         .iter()
         .map(|(reference, component)| {
             json!({"reference":reference,"current_revision":component.library_revision,
-            "decision":"dnp_in_selected_variant"})
+            "decision":"dnp_in_selected_variant","source_revision":revision,"eligible":false})
         })
         .collect();
     let available_revisions: std::collections::BTreeSet<_> = board
@@ -4866,6 +4866,9 @@ fn preview_footprint_upgrade(
             "candidate_revision":candidate_revision,
             "side":component.side,
             "rotation_mdeg":component.pose_rotation_mdeg(),
+            "origin_um":component.at,
+            "eligibility":{"eligible":true,"source_revision":revision,
+                "rule":if variant.is_some() {"populated_in_selected_variant"} else {"placed_instance"}},
             "changed_contacts":changed_contacts,
             "candidate_contacts":candidate_contacts,
             "changed_geometry":changed_contacts.iter().map(|contact| {
