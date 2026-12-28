@@ -20093,3 +20093,72 @@ fn fab_handoff_shifted_drill_member_disagrees_with_the_shared_copper_and_placeme
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_shared_frame_evidence_relocates_the_exact_bundle_and_native_revision() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let engine = Engine::new(workspace.join("fab-frame-original.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let archive = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":archive["zip"],
+        "frame_attestation":fixture["request"],"fabrication_evidence":true}),
+        )
+        .unwrap();
+    let copied = offline.join("portable-fabrication-frame.zip");
+    std::fs::copy(result["fabrication_evidence"].as_str().unwrap(), &copied).unwrap();
+    let mut zipped = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        zipped
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let binary = member("fabrication.zip");
+    assert_eq!(
+        binary,
+        std::fs::read(archive["zip"].as_str().unwrap()).unwrap()
+    );
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    assert_eq!(
+        manifest["fabrication_sha256"],
+        format!("{:x}", Sha256::digest(&binary))
+    );
+    assert_eq!(manifest["source"]["revision"], 1);
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(request["bundle"], "fabrication.zip");
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let replay_bundle = offline.join("fabrication.zip");
+    let replay_source = offline.join("project.etch");
+    std::fs::write(&replay_bundle, binary).unwrap();
+    std::fs::write(&replay_source, member("project.etch")).unwrap();
+    request["bundle"] = json!(replay_bundle);
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let replay = Engine::new(replay_source, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(recorded["project_revision"], 1);
+    assert_eq!(replay["project_revision"], 0);
+    assert_eq!(replay["frame_attestation"], recorded["frame_attestation"]);
+    assert_eq!(replay["frame_attestation"]["matches"], true);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

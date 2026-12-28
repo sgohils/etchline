@@ -112,6 +112,8 @@ struct NativeImport {
 #[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
+    #[serde(default)]
+    fabrication_evidence: bool,
     frame_attestation: Option<crate::fab::assurance::FrameAttestation>,
     other_bundle: Option<PathBuf>,
     bundle: Option<PathBuf>,
@@ -1188,11 +1190,13 @@ impl Engine {
                 }
                 let replay_request = (input["layout_review_evidence"] == true
                     || input["rules_evidence"] == true
+                    || input["fabrication_evidence"] == true
                     || input["pour_evidence"] == true
                     || input["route_evidence"] == true)
                     .then(|| input.clone());
                 let Selected {
                     revision,
+                    fabrication_evidence,
                     frame_attestation,
                     other_bundle,
                     bundle,
@@ -1278,6 +1282,9 @@ impl Engine {
                     {
                         return Err("frame attestation requires one fabrication bundle and a native project revision".into());
                     }
+                    if fabrication_evidence && (revision.is_none() || other_bundle.is_some()) {
+                        return Err("fabrication evidence requires one archive and a native project revision".into());
+                    }
                     let path = bundle
                         .as_deref()
                         .ok_or("fabrication bundle inspection requires a ZIP path")?;
@@ -1289,16 +1296,37 @@ impl Engine {
                     }
                     if let Some(revision) = revision {
                         return with_project(&self.project, false, |project| {
-                            crate::fab::assurance::inspect_against(
-                                path,
-                                crate::fab::Snapshot::select(project, Some(revision))?,
-                                frame_attestation,
-                            )
+                            let snapshot = crate::fab::Snapshot::select(project, Some(revision))?;
+                            if fabrication_evidence {
+                                let request = replay_request
+                                    .ok_or("fabrication evidence request was not retained")?;
+                                let bytes = crate::fab::assurance::read_archive_bytes(path)?;
+                                let mut result = crate::fab::assurance::inspect_bytes_against(
+                                    &bytes,
+                                    snapshot,
+                                    frame_attestation,
+                                )?;
+                                result["fabrication_evidence"] = self
+                                    .publish_fabrication_evidence(
+                                        project, revision, request, &result, bytes,
+                                    )?;
+                                Ok(result)
+                            } else {
+                                crate::fab::assurance::inspect_against(
+                                    path,
+                                    snapshot,
+                                    frame_attestation,
+                                )
+                            }
                         });
                     }
                     return crate::fab::assurance::inspect(path);
                 }
-                if bundle.is_some() || other_bundle.is_some() || frame_attestation.is_some() {
+                if bundle.is_some()
+                    || other_bundle.is_some()
+                    || frame_attestation.is_some()
+                    || fabrication_evidence
+                {
                     return Err("bundle path requires fabrication_bundle inspection".into());
                 }
                 if panel.is_some() && !matches!(view, Some(InspectView::Panel)) {
@@ -3496,6 +3524,43 @@ impl Engine {
             summary["svg"] = json!(svg);
         }
         Ok(summary)
+    }
+
+    fn publish_fabrication_evidence(
+        &self,
+        project: &crate::project::Project,
+        revision: u64,
+        mut request: Value,
+        report: &Value,
+        archive: Vec<u8>,
+    ) -> Result<Value> {
+        let snapshot = project.single_revision_snapshot(revision)?;
+        let fields = request
+            .as_object_mut()
+            .ok_or("fabrication evidence request must be an object")?;
+        fields.remove("fabrication_evidence");
+        fields.insert("revision".into(), json!(0));
+        fields.insert("bundle".into(), json!("fabrication.zip"));
+        let request = serde_json::to_vec_pretty(&request)?;
+        let report = serde_json::to_vec_pretty(report)?;
+        let manifest = json!({"schema_version":1,"source":project.snapshot_identity(revision)?,"replay_revision":0,
+            "snapshot":"project.etch","request":"request.json","report":"review.json","fabrication_archive":"fabrication.zip",
+            "fabrication_sha256":format!("{:x}",Sha256::digest(&archive)),
+            "request_sha256":format!("{:x}",Sha256::digest(&request)),
+            "report_sha256":format!("{:x}",Sha256::digest(&report))});
+        let manifest = serde_json::to_vec_pretty(&manifest)?;
+        let digest = Sha256::digest(&manifest);
+        let members = std::collections::BTreeMap::from([
+            ("manifest.json".into(), manifest),
+            ("project.etch".into(), serde_json::to_vec(&snapshot)?),
+            ("request.json".into(), request),
+            ("review.json".into(), report),
+            ("fabrication.zip".into(), archive),
+        ]);
+        let destination =
+            self.output_path(&format!("fabrication-evidence-r{revision}-{digest:x}.zip"))?;
+        crate::fab::publish_binary_archive(&destination, &members)?;
+        Ok(crate::native_path::encode(&destination))
     }
 
     fn publish_review_evidence(

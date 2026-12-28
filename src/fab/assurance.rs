@@ -25,15 +25,17 @@ impl BundleContents {
         max_entry_bytes: usize,
         max_expanded_bytes: usize,
     ) -> Result<Self> {
-        let mut archive = Vec::new();
-        File::open(path)?
-            .take(64 * 1024 * 1024 + 1)
-            .read_to_end(&mut archive)?;
-        if archive.len() > 64 * 1024 * 1024 {
-            return Err("fabrication archive exceeds 64 MiB".into());
-        }
-        let mut zip = zip::ZipArchive::new(Cursor::new(&archive))?;
-        validate_directory(&archive, zip.len())?;
+        let archive = read_archive_bytes(path)?;
+        Self::from_archive(&archive, max_entry_bytes, max_expanded_bytes)
+    }
+
+    fn from_archive(
+        archive: &[u8],
+        max_entry_bytes: usize,
+        max_expanded_bytes: usize,
+    ) -> Result<Self> {
+        let mut zip = zip::ZipArchive::new(Cursor::new(archive))?;
+        validate_directory(archive, zip.len())?;
         if zip.len() > MAX_ENTRIES {
             return Err("fabrication archive has too many members".into());
         }
@@ -304,6 +306,26 @@ pub(super) fn member_digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+pub(crate) fn read_archive_bytes(path: &Path) -> Result<Vec<u8>> {
+    let mut archive = Vec::new();
+    File::open(path)?
+        .take(64 * 1024 * 1024 + 1)
+        .read_to_end(&mut archive)?;
+    if archive.len() > 64 * 1024 * 1024 {
+        return Err("fabrication archive exceeds 64 MiB".into());
+    }
+    Ok(archive)
+}
+
+pub(crate) fn inspect_bytes_against(
+    archive: &[u8],
+    snapshot: super::Snapshot<'_>,
+    frame_attestation: Option<FrameAttestation>,
+) -> Result<Value> {
+    let archive = BundleContents::from_archive(archive, MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES)?;
+    inspect_loaded(archive, snapshot, frame_attestation)
+}
+
 pub(crate) fn inspect(path: &Path) -> Result<Value> {
     BundleContents::read(path)?.report()
 }
@@ -322,6 +344,14 @@ pub(crate) fn inspect_against(
     frame_attestation: Option<FrameAttestation>,
 ) -> Result<Value> {
     let archive = BundleContents::read(path)?;
+    inspect_loaded(archive, snapshot, frame_attestation)
+}
+
+fn inspect_loaded(
+    archive: BundleContents,
+    snapshot: super::Snapshot<'_>,
+    frame_attestation: Option<FrameAttestation>,
+) -> Result<Value> {
     let revision = snapshot.revision;
     let options = super::Options {
         variant: archive.manifest["assembly"]["variant"].as_str(),

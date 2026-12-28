@@ -693,6 +693,10 @@ pub(crate) fn publish_fresh_archive(path: &Path, files: &BTreeMap<String, String
     publish_fresh(path, |out| write_archive(out, files))
 }
 
+pub(crate) fn publish_binary_archive(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+    publish_atomic(path, |out| write_archive(out, files))
+}
+
 pub(crate) fn publish_fresh_binary_archive(
     path: &Path,
     files: &BTreeMap<String, Vec<u8>>,
