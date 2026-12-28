@@ -1,0 +1,250 @@
+{
+  "part": {
+    "namespace": "etchline-ref",
+    "part": "LIBRARY-03"
+  },
+  "revisions": [
+    {
+      "key": {
+        "namespace": "etchline-ref",
+        "part": "LIBRARY-03",
+        "revision": 1
+      },
+      "edits": [
+        {
+          "op": "outline",
+          "min": [
+            0,
+            0
+          ],
+          "max": [
+            30,
+            20
+          ]
+        },
+        {
+          "op": "footprint",
+          "id": "LIBRARY-03",
+          "revision": 1,
+          "description": "Two terminal power and return fixture",
+          "source": "Etchline pin alias migration fixture; 2.54 mm terminal spacing",
+          "assembly": "wire_termination",
+          "pads": {
+            "VCC": {
+              "at": [
+                0,
+                0
+              ],
+              "diameter": 1.6,
+              "drill": 0.9
+            },
+            "GND": {
+              "at": [
+                0,
+                2.54
+              ],
+              "diameter": 1.6,
+              "drill": 0.9
+            }
+          }
+        },
+        {
+          "op": "place",
+          "id": "J2",
+          "part": "LIBRARY-03",
+          "library_revision": 1,
+          "at": [
+            5,
+            8
+          ],
+          "rotation": 0,
+          "side": "top"
+        },
+        {
+          "op": "define_symbol",
+          "id": "J2",
+          "name": "Alias migration fixture",
+          "pins": [
+            {
+              "number": "VCC",
+              "label": "VCC",
+              "pad": "VCC",
+              "at": [
+                -48,
+                0
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "GND",
+              "label": "GND",
+              "pad": "GND",
+              "at": [
+                -48,
+                24
+              ],
+              "kind": "passive"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": {
+        "namespace": "etchline-ref",
+        "part": "LIBRARY-03",
+        "revision": 2
+      },
+      "edits": [
+        {
+          "op": "outline",
+          "min": [
+            0,
+            0
+          ],
+          "max": [
+            30,
+            20
+          ]
+        },
+        {
+          "op": "footprint",
+          "id": "LIBRARY-03",
+          "revision": 2,
+          "description": "Two terminal power and return fixture",
+          "source": "Etchline pin alias migration fixture; 2.54 mm terminal spacing",
+          "assembly": "wire_termination",
+          "pads": {
+            "VDD": {
+              "at": [
+                0,
+                0
+              ],
+              "diameter": 1.6,
+              "drill": 0.9
+            },
+            "GND": {
+              "at": [
+                0,
+                2.54
+              ],
+              "diameter": 1.6,
+              "drill": 0.9
+            }
+          }
+        },
+        {
+          "op": "place",
+          "id": "J2",
+          "part": "LIBRARY-03",
+          "library_revision": 2,
+          "at": [
+            5,
+            8
+          ],
+          "rotation": 0,
+          "side": "top"
+        },
+        {
+          "op": "define_symbol",
+          "id": "J2",
+          "name": "Alias migration fixture",
+          "pins": [
+            {
+              "number": "VDD",
+              "label": "VDD",
+              "pad": "VDD",
+              "at": [
+                -48,
+                0
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "GND",
+              "label": "GND",
+              "pad": "GND",
+              "at": [
+                -48,
+                24
+              ],
+              "kind": "passive"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "package": "LIBRARY-03",
+    "electrical": {
+      "terminals": "two passive terminals",
+      "pitch": "2.54 mm"
+    },
+    "verification": "source_checked",
+    "sources": [
+      {
+        "document": "fixtures/library/library_03.json",
+        "revision": "fixture-1"
+      }
+    ]
+  },
+  "expected": {
+    "outline_um": [
+      [
+        0,
+        0
+      ],
+      [
+        30000,
+        20000
+      ]
+    ],
+    "terminals": {
+      "VCC": {
+        "label": "VCC",
+        "pad_id": "VCC",
+        "center_um": [
+          0,
+          0
+        ]
+      },
+      "VDD": {
+        "label": "VDD",
+        "pad_id": "VDD",
+        "center_um": [
+          0,
+          0
+        ]
+      },
+      "GND": {
+        "label": "GND",
+        "pad_id": "GND",
+        "center_um": [
+          0,
+          2540
+        ]
+      }
+    },
+    "pad_diameter_um": 1600,
+    "drill_um": 900,
+    "mapping": [
+      {
+        "from": "VCC",
+        "to": "VDD"
+      },
+      {
+        "from": "GND",
+        "to": "GND"
+      }
+    ],
+    "future_ambiguity_example": {
+      "from": "VCC",
+      "to": null,
+      "candidates": [
+        "VDD",
+        "VDD_AUX"
+      ]
+    }
+  }
+}

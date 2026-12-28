@@ -22294,3 +22294,95 @@ fn library_scoped_upgrade_evidence_replays_variant_and_exact_local_inputs_after_
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn library_pin_alias_fixture_round_trips_native_dimensions_labels_and_pad_ids() {
+    use etchline::library::{Catalog, Key};
+    use serde_json::{Value, json};
+
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let mut published = Vec::new();
+    for revision in fixture["revisions"].as_array().unwrap() {
+        let path = workspace.join(format!(
+            "library-03-source-{}.etch",
+            revision["key"]["revision"]
+        ));
+        let catalog_path = workspace.join("library-03-catalog.json");
+        let engine = Engine::new(&path, None)
+            .with_catalogs(vec![catalog_path.clone()])
+            .unwrap();
+        engine
+            .call("apply", json!({"revision":0,"edits":revision["edits"]}))
+            .unwrap();
+        engine
+            .call(
+                "library",
+                json!({
+                    "action":"publish", "catalog":0, "revision":1, "component":"J2",
+                    "key":revision["key"], "metadata":fixture["metadata"]
+                }),
+            )
+            .unwrap();
+        published.push(catalog_path);
+    }
+    let catalog = Catalog::open(&published[0]).unwrap();
+    for revision in fixture["revisions"].as_array().unwrap() {
+        let key: Key = serde_json::from_value(revision["key"].clone()).unwrap();
+        let part = catalog.get(&key).unwrap();
+        let expected = &fixture["expected"];
+        assert_eq!(part.footprint.id, "LIBRARY-03");
+        assert_eq!(part.footprint.revision, key.revision);
+        assert_eq!(
+            part.footprint.pads.keys().cloned().collect::<Vec<_>>(),
+            if key.revision == 1 {
+                vec!["GND".to_owned(), "VCC".to_owned()]
+            } else {
+                vec!["GND".to_owned(), "VDD".to_owned()]
+            }
+        );
+        for pad_id in part.footprint.pads.keys() {
+            let pad = &part.footprint.pads[pad_id];
+            assert_eq!(json!(pad.a), expected["terminals"][pad_id]["center_um"]);
+            assert_eq!(
+                pad.diameter,
+                expected["pad_diameter_um"].as_i64().unwrap() as i32
+            );
+            assert_eq!(
+                pad.drill,
+                Some(expected["drill_um"].as_i64().unwrap() as i32)
+            );
+        }
+        let encoded = serde_json::to_value(part).unwrap();
+        let mut labels: Vec<_> = encoded["symbol"]["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pin| pin["label"].as_str().unwrap())
+            .collect();
+        labels.sort_unstable();
+        assert_eq!(
+            labels,
+            if key.revision == 1 {
+                vec!["GND", "VCC"]
+            } else {
+                vec!["GND", "VDD"]
+            }
+        );
+    }
+    let source: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(workspace.join("library-03-source-1.etch")).unwrap())
+            .unwrap();
+    let outline = source
+        .board(source.head())
+        .unwrap()
+        .outline
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        json!([outline.min, outline.max]),
+        fixture["expected"]["outline_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
