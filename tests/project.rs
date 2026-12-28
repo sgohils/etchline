@@ -20737,3 +20737,44 @@ fn fab_handoff_assembly_inspection_explains_authored_dnp_and_its_snapshot() {
     assert_eq!(before, std::fs::read(path).unwrap());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_assembly_revision_eight_restores_only_r4_and_preserves_project_bytes() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("prototype-restored.etch");
+    fab_handoff_assembly_prototype_fixture(&path, 8);
+    let before = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let inspected = |revision| {
+        engine
+            .call(
+                "inspect",
+                json!({"view":"assembly","revision":revision,"variant":"prototype"}),
+            )
+            .unwrap()["variant_population_provenance"]["rows"]
+            .clone()
+    };
+    let old = inspected(7);
+    let new = inspected(8);
+    let changed: Vec<_> = new
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter_map(|(reference, row)| {
+            (old.get(reference) != Some(row)).then_some(reference.as_str())
+        })
+        .collect();
+    assert_eq!(changed, ["R4"]);
+    assert_eq!(
+        old.as_object().unwrap().len(),
+        new.as_object().unwrap().len()
+    );
+    assert_eq!(old["R4"]["decision"], "explicit_dnp");
+    assert_eq!(new["R4"]["populate"], true);
+    assert_eq!(new["R4"]["decision"], "explicit_populated");
+    assert_eq!(new["R4"]["source_revision"], 8);
+    assert_eq!(old, inspected(7));
+    assert_eq!(before, std::fs::read(path).unwrap());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
