@@ -23225,3 +23225,30 @@ fn library_profile_footprint_inspection_names_failed_checks_and_measured_inputs(
     assert_eq!(bad["findings"][1]["rule"], "require_pin_names");
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_disabling_courtyard_review_leaves_the_pin_name_finding_and_project_intact() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("footprint-profile-boundary.etch");
+    let fixture = library_footprint_review_fixture(&path);
+    let before = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let mut request = json!({"view":"footprint_review","revision":1,"footprint_review_profile":fixture["profile"]});
+    let all = engine.call("inspect", request.clone()).unwrap();
+    request["footprint_review_profile"]["require_courtyard"] = json!(false);
+    let reduced = engine.call("inspect", request).unwrap();
+    assert_eq!(all["finding_count"], 2);
+    assert_eq!(reduced["finding_count"], 1);
+    assert_eq!(
+        reduced["footprints"]["B1"]["findings"],
+        json!([all["footprints"]["B1"]["findings"][1]])
+    );
+    assert_eq!(
+        reduced["footprints"]["B1"]["measurements"],
+        all["footprints"]["B1"]["measurements"]
+    );
+    assert_eq!(reduced["footprints"]["A1"], all["footprints"]["A1"]);
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
