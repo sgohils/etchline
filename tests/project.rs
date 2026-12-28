@@ -20194,3 +20194,45 @@ fn fab_handoff_drill_fixture_round_trips_distinct_plated_and_nonplated_diameters
     assert!(bundle.files()[mechanical["file"].as_str().unwrap()].contains("T01C1.200"));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_drill_manifest_distinguishes_plated_800_um_and_nonplated_1200_um_members() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let engine = Engine::new(workspace.join("fab-drill-handoff.etch"), None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let archive = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":archive["zip"]}),
+        )
+        .unwrap();
+    let review = &result["drill_role_review"];
+    assert_eq!(review["matches"], true);
+    let members = review["members"].as_array().unwrap();
+    assert_eq!(members.len(), 2);
+    for (plating, role) in [("plated", "PTH"), ("non_plated", "NPTH")] {
+        let expected = &fixture["expected"][plating];
+        let row = members
+            .iter()
+            .find(|row| row["file"] == expected["file"])
+            .unwrap();
+        assert_eq!(row["declared"], row["observed"]);
+        assert_eq!(
+            row["observed"],
+            json!({"plating":plating,"role":role,"layers":[1,2],
+            "tools":[{"diameter_um":expected["diameter_um"],"hits":1}]})
+        );
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

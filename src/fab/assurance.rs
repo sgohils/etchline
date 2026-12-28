@@ -248,6 +248,34 @@ impl BundleContents {
         )
     }
 
+    fn drill_role_review(&self) -> Result<Value> {
+        let Some(declared) = self.manifest.get("drill_roles") else {
+            return Ok(json!({"present":false}));
+        };
+        let declared = declared
+            .as_object()
+            .ok_or("fabrication drill roles must be keyed by member filename")?;
+        let names = declared
+            .keys()
+            .chain(self.entries.keys().filter(|name| name.ends_with(".drl")))
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>();
+        let mut matches = true;
+        let mut members = Vec::new();
+        for name in names {
+            let expected = declared.get(name);
+            let observed = self
+                .entries
+                .get(name)
+                .map(|bytes| drill_member_inventory(std::str::from_utf8(bytes)?))
+                .transpose()?;
+            let member_matches = expected.is_some() && expected == observed.as_ref();
+            matches &= member_matches;
+            members.push(json!({"file":name,"declared":expected,"observed":observed,"matches":member_matches}));
+        }
+        Ok(json!({"present":true,"matches":matches,"members":members}))
+    }
+
     fn report(&self) -> Result<Value> {
         let mut layers = Vec::new();
         let mut drills = Vec::new();
@@ -266,7 +294,7 @@ impl BundleContents {
             }
         }
         Ok(
-            json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],"board_sha256":self.manifest["board_sha256"],
+            json!({"drill_role_review":self.drill_role_review()?,"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],"board_sha256":self.manifest["board_sha256"],
             "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"gerber_functions":self.gerber_functions()?,"profile_closure":self.profile_closure()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
@@ -606,6 +634,33 @@ fn compare_coordinate_frames(
             "offset_plot_units":translation,"expected_points":a.len(),"actual_points":b.len()}));
     }
     Ok(json!({"matches":issues.is_empty(),"units":"gerber_4_6_mm","issues":issues}))
+}
+
+pub(super) fn drill_member_inventory(text: &str) -> Result<Value> {
+    let mut functions = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("; #@! TF.FileFunction,"));
+    let function = functions
+        .next()
+        .ok_or("drill member lacks a declared file function")?;
+    let fields = function.split(',').collect::<Vec<_>>();
+    let [plating, from, to, role] = fields.as_slice() else {
+        return Err("invalid drill member file function".into());
+    };
+    if functions.next().is_some() {
+        return Err("drill member declares more than one file function".into());
+    }
+    let plating = match *plating {
+        "Plated" => "plated",
+        "NonPlated" => "non_plated",
+        _ => return Err("unknown drill member plating".into()),
+    };
+    let tools = drill_counts(text)?
+        .into_iter()
+        .map(|(diameter, hits)| json!({"diameter_um":diameter,"hits":hits}))
+        .collect::<Vec<_>>();
+    let layers = [from.parse::<usize>()?, to.parse::<usize>()?];
+    Ok(json!({"plating":plating,"layers":layers,"role":role,"tools":tools}))
 }
 
 fn drill_counts(text: &str) -> Result<BTreeMap<i32, usize>> {

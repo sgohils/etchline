@@ -563,6 +563,16 @@ impl Bundle {
         if layer_count > 2 {
             manifest["copper_layers"] = json!(copper_layers);
         }
+        let drill_roles = files
+            .iter()
+            .filter(|(name, _)| name.ends_with(".drl"))
+            .map(|(name, contents)| {
+                assurance::drill_member_inventory(contents).map(|role| (name, role))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
+        if !drill_roles.is_empty() {
+            manifest["drill_roles"] = json!(drill_roles);
+        }
         if !partial_drills.is_empty() {
             manifest["partial_drills"] = json!(partial_drills);
         }
