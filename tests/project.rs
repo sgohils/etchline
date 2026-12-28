@@ -21314,3 +21314,63 @@ fn fab_handoff_renaming_a_declared_role_stales_a_receipt_without_changing_member
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_review_receipt_evidence_replays_the_original_binding_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let project = workspace.join("fab-receipt-evidence.etch");
+    let (fixture, source, receipt) = fab_handoff_receipt_fixture(&project);
+    let removed = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let incomplete = workspace.join("receipt-missing-member.zip");
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &incomplete, |name, bytes| {
+        (name != removed).then_some(bytes)
+    });
+    let engine = Engine::new(project, None);
+    let result = engine
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle","bundle":incomplete,"revision":1,
+                "fabrication_review_receipt":receipt,"fabrication_evidence":true
+            }),
+        )
+        .unwrap();
+    let copied = offline.join("receipt-evidence.zip");
+    std::fs::copy(result["fabrication_evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut evidence = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        evidence
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["fabrication_review_receipt"], receipt);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let source = offline.join(manifest["snapshot"].as_str().unwrap());
+    let bundle = offline.join(request["bundle"].as_str().unwrap());
+    std::fs::write(&source, member("project.etch")).unwrap();
+    std::fs::write(&bundle, member("fabrication.zip")).unwrap();
+    request["bundle"] = json!(bundle);
+    let replay = Engine::new(&source, None).call("inspect", request).unwrap();
+    assert_eq!(
+        replay["fabrication_review_receipt"],
+        original["fabrication_review_receipt"]
+    );
+    assert_eq!(
+        replay["fabrication_review_receipt"]["members"]["removed"],
+        json!([removed])
+    );
+    assert_eq!(replay["fabrication_review_receipt"]["state"], "stale");
+    std::fs::remove_dir_all(offline).unwrap();
+}
