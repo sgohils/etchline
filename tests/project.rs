@@ -25173,3 +25173,57 @@ fn interchange_net_remap_evidence_replays_conflict_and_terminal_groups_after_rel
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const INTERCHANGE_CROSSCHECK_SOURCE: &str = include_str!("fixtures/interchange/interchange_07.net");
+
+fn interchange_crosscheck_fixture(path: &std::path::Path, source: &std::path::Path) {
+    use serde_json::{Value, json};
+    let edits: Value =
+        serde_json::from_str(include_str!("fixtures/interchange/interchange_07.json")).unwrap();
+    std::fs::write(source, INTERCHANGE_CROSSCHECK_SOURCE).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+}
+
+#[test]
+fn interchange_board_netlist_fixture_round_trips_three_pads_and_two_declared_terminals() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("board-netlist.etch");
+    let source = root.join("interchange_07.net");
+    interchange_crosscheck_fixture(&path, &source);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    assert_eq!(board.outline.unwrap().max, [30000, 20000]);
+    for (id, x, net) in [
+        ("1", 6000, "DATA"),
+        ("2", 8000, "GND"),
+        ("3", 10000, "RESET_N"),
+    ] {
+        let endpoint = format!("U1.{id}");
+        let pad = board.pad(&endpoint).unwrap();
+        assert_eq!(pad.a, [x, 8000]);
+        assert_eq!(pad.diameter, 800);
+        assert!(board.nets[net].contains(&endpoint));
+    }
+    let report = interchange_read_import_report(
+        Engine::new(path, None)
+            .call(
+                "import",
+                json!({
+                    "format":"kicad_netlist","revision":1,"path":source,"preview":true
+                }),
+            )
+            .unwrap(),
+    );
+    let nets = report["preview"]["objects"].as_array().unwrap();
+    assert_eq!(nets.len(), 2);
+    assert_eq!(nets[0]["pins"], json!(["U1.1"]));
+    assert_eq!(nets[1]["pins"], json!(["U1.2"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
