@@ -24652,3 +24652,40 @@ fn interchange_local_geometry_evidence_replays_rotation_displacement_and_handedn
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const INTERCHANGE_IDENTITY_SOURCE: &str =
+    include_str!("fixtures/interchange/interchange_05.kicad_pcb");
+
+#[test]
+fn interchange_identity_fixture_round_trips_native_copper_dimensions_and_limits() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_05.kicad_pcb");
+    let project = root.join("interchange-identity.etch");
+    std::fs::write(&source, INTERCHANGE_IDENTITY_SOURCE).unwrap();
+    let imported = Engine::new(&project, None)
+        .call(
+            "import",
+            json!({"format":"kicad_pcb",
+        "revision":0,"path":source}),
+        )
+        .unwrap();
+    assert_eq!(imported["revision"], 1);
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(project).unwrap()).unwrap();
+    let board = reopened.board(1).unwrap();
+    assert_eq!(board.outline.unwrap().max, [30000, 20000]);
+    assert_eq!(board.thickness_um(), 1600);
+    let mut tracks: Vec<_> = board.tracks.iter().collect();
+    tracks.sort_by_key(|(_, track)| track.a);
+    assert_eq!(tracks.len(), 2);
+    for ((id, track), (width, a, b)) in tracks.into_iter().zip([
+        (250, [3000, 4000], [10000, 4000]),
+        (300, [10000, 4000], [16000, 4000]),
+    ]) {
+        assert!(id.starts_with("KiCadCopper"));
+        assert_eq!((track.width, track.a, track.b), (width, a, b));
+        assert_eq!(track.net, "LINE");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
