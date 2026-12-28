@@ -25227,3 +25227,32 @@ fn interchange_board_netlist_fixture_round_trips_three_pads_and_two_declared_ter
     assert_eq!(nets[1]["pins"], json!(["U1.2"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn interchange_netlist_crosscheck(engine: &Engine, path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"interchange_netlist_crosscheck","revision":1,
+        "interchange_netlist_crosscheck":{"path":path}}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn interchange_board_netlist_crosscheck_evaluates_only_the_missing_u1_pin() {
+    let root = cli_path_workspace();
+    let path = root.join("board-netlist-crosscheck.etch");
+    let source = root.join("interchange_07.net");
+    interchange_crosscheck_fixture(&path, &source);
+    let report = interchange_netlist_crosscheck(&Engine::new(path, None), &source);
+    assert_eq!(report["matches"], false);
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["endpoint"], "U1.3");
+    assert_eq!(findings[0]["kind"], "missing");
+    assert_eq!(findings[0]["physical"]["net"], "RESET_N");
+    assert_eq!(findings[0]["physical"]["pad"], "U1.3");
+    assert!(findings[0]["declared"]["net"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

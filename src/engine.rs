@@ -200,6 +200,7 @@ struct Selected {
     interchange_capabilities: Option<crate::import::capabilities::Request>,
     interchange_local_geometry: Option<crate::import::local_geometry::Request>,
     interchange_board_import: Option<InterchangeBoardImport>,
+    interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
     #[serde(default)]
     footprint_review_evidence: bool,
     #[serde(default)]
@@ -356,6 +357,8 @@ enum InspectView {
     InterchangeLocalGeometry,
     #[serde(rename = "interchange_board_import")]
     InterchangeBoardImport,
+    #[serde(rename = "interchange_netlist_crosscheck")]
+    InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
     FootprintReview,
     #[serde(rename = "fabrication_bundle")]
@@ -1338,6 +1341,7 @@ impl Engine {
                     interchange_capabilities,
                     interchange_local_geometry,
                     interchange_board_import,
+                    interchange_netlist_crosscheck,
                     footprint_review_evidence,
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
@@ -1612,6 +1616,8 @@ impl Engine {
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
                     || (footprint_review_evidence && footprint_review_profile.is_none())
+                    || (interchange_netlist_crosscheck.is_some()
+                        && !matches!(view, Some(InspectView::InterchangeNetlistCrosscheck)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2396,6 +2402,12 @@ impl Engine {
                             return Ok(result);
                         }
 
+                        Some(InspectView::InterchangeNetlistCrosscheck) => {
+                            let request = interchange_netlist_crosscheck.ok_or(
+                                "netlist cross-check requires interchange_netlist_crosscheck",
+                            )?;
+                            return crate::import::crosscheck::report(board, revision, &request);
+                        }
                         Some(InspectView::InterchangeBoardImport) => {
                             let request = interchange_board_import.ok_or(
                                 "board import inspection requires interchange_board_import",
