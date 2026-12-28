@@ -956,18 +956,29 @@ impl Engine {
             .transpose()?
             .unwrap_or_default();
         let destination = self.publication_destination(directory)?;
-        crate::workspace::publication::publish(&destination, &members, replace, |stage| {
-            let mut engine = self.clone();
-            engine.artifacts = stage.to_owned();
-            let mut output = engine.call("export", input)?;
-            if let Some(revision) = output["revision"].as_u64()
-                && let Ok(snapshot) = read_snapshot(&engine.project)
-                && let Ok(board) = snapshot.board(revision)
-            {
-                output["publication_board_sha256"] = json!(crate::project::snapshot_digest(board)?);
-            }
-            Ok(output)
-        })
+        let fabrication = input["format"] == "fab";
+        let mut output =
+            crate::workspace::publication::publish(&destination, &members, replace, |stage| {
+                let mut engine = self.clone();
+                engine.artifacts = stage.to_owned();
+                let mut output = engine.call("export", input)?;
+                if let Some(revision) = output["revision"].as_u64()
+                    && let Ok(snapshot) = read_snapshot(&engine.project)
+                    && let Ok(board) = snapshot.board(revision)
+                {
+                    output["publication_board_sha256"] =
+                        json!(crate::project::snapshot_digest(board)?);
+                }
+                Ok(output)
+            })?;
+        if fabrication && let Some(archive) = output.get("zip") {
+            output["fabrication_publication"] = json!({
+                "status":"published",
+                "archive":archive,
+                "success_receipt":output["publication_manifest"]
+            });
+        }
+        Ok(output)
     }
 
     fn publication_destination(&self, directory: &Path) -> Result<PathBuf> {

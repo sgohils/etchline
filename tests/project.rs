@@ -21416,3 +21416,51 @@ fn fab_handoff_staging_fixture_round_trips_every_native_publication_input() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_failed_staging_leaves_no_receipt_and_valid_retry_publishes_both_files() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-staging-retry.etch");
+    let fixture = fab_handoff_publication_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let unavailable = workspace.join(fixture["failed_parent"].as_str().unwrap());
+    std::fs::write(&unavailable, b"ordinary file blocks directory creation").unwrap();
+    let destination = unavailable.join(fixture["destination"].as_str().unwrap());
+    let file = fixture["expected"]["zip"].as_str().unwrap();
+    let receipt_name = fixture["expected"]["receipt"].as_str().unwrap();
+    let publish = |destination: &std::path::Path| {
+        engine.call(
+            "export",
+            json!({"format":"fab","revision":1,"publish_directory":destination}),
+        )
+    };
+    assert!(publish(&destination).is_err());
+    assert!(!destination.join(file).exists());
+    assert!(!destination.join(receipt_name).exists());
+    assert_eq!(
+        std::fs::read(&unavailable).unwrap(),
+        b"ordinary file blocks directory creation"
+    );
+    let result = publish(&workspace.join(fixture["destination"].as_str().unwrap())).unwrap();
+    let publication = &result["fabrication_publication"];
+    assert_eq!(publication["status"], "published");
+    assert_eq!(publication["archive"], result["zip"]);
+    let zip_path = std::path::Path::new(publication["archive"].as_str().unwrap());
+    let receipt = std::path::Path::new(publication["success_receipt"].as_str().unwrap());
+    assert_eq!(zip_path.file_name().unwrap(), file);
+    assert_eq!(receipt.file_name().unwrap(), receipt_name);
+    assert_eq!(result["check_status"], "pass");
+    let bytes = std::fs::read(zip_path).unwrap();
+    let recorded: Value = serde_json::from_slice(&std::fs::read(receipt).unwrap()).unwrap();
+    assert_eq!(recorded["source_revision"], 1);
+    assert_eq!(recorded["members"][file]["bytes"], bytes.len());
+    assert_eq!(
+        recorded["members"][file]["sha256"],
+        format!("{:x}", Sha256::digest(bytes))
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
