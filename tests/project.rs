@@ -21264,3 +21264,53 @@ fn fab_handoff_review_receipt_inspection_explains_an_exact_missing_member() {
     assert_eq!(report["inventory"]["missing"], json!([missing]));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn fab_handoff_replace_required_role(
+    original: &str,
+    copied: &std::path::Path,
+    required: &str,
+    renamed: &str,
+) {
+    use serde_json::{Value, json};
+    fab_handoff_copy_bundle_with_edit(original.as_ref(), copied, |name, bytes| {
+        if name != "manifest.json" {
+            return Some(bytes);
+        }
+        let mut manifest: Value = serde_json::from_slice(&bytes).unwrap();
+        let slot = manifest["files"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|declared| **declared == required)
+            .unwrap();
+        *slot = json!(renamed);
+        Some(serde_json::to_vec_pretty(&manifest).unwrap())
+    });
+}
+
+#[test]
+fn fab_handoff_renaming_a_declared_role_stales_a_receipt_without_changing_member_bytes() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("fab-receipt-role-rename.etch");
+    let (fixture, source, receipt) = fab_handoff_receipt_fixture(&project);
+    let saved = std::fs::read(&project).unwrap();
+    let required = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let renamed = "renamed-required-copper.gbr";
+    let copied = workspace.join("role-renamed.zip");
+    fab_handoff_replace_required_role(&source, &copied, required, renamed);
+    let report = Engine::new(&project, None).call("inspect", json!({
+        "view":"fabrication_bundle","bundle":copied,"revision":1,"fabrication_review_receipt":receipt
+    })).unwrap();
+    let reason = &report["fabrication_review_receipt"];
+    assert_eq!(reason["state"], "stale");
+    assert_eq!(reason["stale_reasons"], json!(["declared_roles_changed"]));
+    assert_eq!(reason["members"]["matches"], true);
+    assert_eq!(reason["members"]["actual"], receipt["members"]);
+    assert_eq!(reason["manifest_sha256"]["matches"], false);
+    assert_eq!(reason["declared_roles"]["matches"], false);
+    assert_eq!(report["inventory"]["missing"], json!([renamed]));
+    assert_eq!(report["inventory"]["unexpected"], json!([required]));
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
