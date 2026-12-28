@@ -187,6 +187,8 @@ struct Selected {
     preview_symbol_role: Option<SymbolRolePreview>,
     mating_connector_preview: Option<MatingConnectorPreview>,
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
+    #[serde(default)]
+    footprint_upgrade_evidence: bool,
     footprint_paint_comparison: Option<FootprintPaintComparison>,
     pin_remap_preview: Option<PinRemapPreview>,
     footprint_drawing: Option<FootprintDrawingRequest>,
@@ -1211,6 +1213,7 @@ impl Engine {
                     return self.inspect_page(args(input)?);
                 }
                 let replay_request = (input["layout_review_evidence"] == true
+                    || input["footprint_upgrade_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
                     || input["instruction_evidence"] == true
@@ -1284,6 +1287,7 @@ impl Engine {
                     preview_symbol_role,
                     mating_connector_preview,
                     footprint_upgrade_preview,
+                    footprint_upgrade_evidence,
                     footprint_paint_comparison,
                     pin_remap_preview,
                     footprint_drawing,
@@ -1551,6 +1555,7 @@ impl Engine {
                     || (preview_symbol_role.is_some() && !matches!(view, Some(InspectView::Erc)))
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
+                    || (footprint_upgrade_evidence && footprint_upgrade_preview.is_none())
                     || (footprint_upgrade_preview.is_some()
                         && !matches!(view, Some(InspectView::FootprintUpgrade)))
                     || (footprint_paint_comparison.is_some()
@@ -1602,7 +1607,19 @@ impl Engine {
                         return Ok(json!({"revision":revision,"mating_connector_preview":detail}));
                     }
                     if let Some(preview) = footprint_upgrade_preview {
-                        return preview_footprint_upgrade(board, revision, &preview);
+                        let mut report = preview_footprint_upgrade(board, revision, &preview)?;
+                        if footprint_upgrade_evidence {
+                            let request = replay_request
+                                .ok_or("upgrade evidence request was not retained")?;
+                            report["footprint_upgrade_evidence"] = self.publish_review_evidence(
+                                "footprint-upgrade",
+                                project,
+                                revision,
+                                request,
+                                serde_json::to_string_pretty(&report)?,
+                            )?;
+                        }
+                        return Ok(report);
                     }
                     if let Some(comparison) = footprint_paint_comparison {
                         return compare_footprint_paint(board, revision, &comparison);
@@ -3744,6 +3761,7 @@ impl Engine {
             .ok_or("review request must be an object")?;
         fields.remove("layout_review_evidence");
         fields.remove("instruction_evidence");
+        fields.remove("footprint_upgrade_evidence");
         fields.remove("pour_evidence");
         fields.remove("route_evidence");
         fields.remove("rules_evidence");

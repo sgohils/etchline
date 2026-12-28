@@ -22007,3 +22007,69 @@ fn library_numeric_upgrade_without_revision_eleven_never_selects_older_revision_
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_numeric_revision_evidence_replays_the_same_saved_candidate_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let source = workspace.join("footprint-upgrade-evidence.etch");
+    let part = library_numeric_upgrade_fixture(&source, true);
+    let engine = Engine::new(&source, None);
+    let report = engine
+        .call(
+            "inspect",
+            json!({
+                "view":"footprint_upgrade","revision":1,
+                "footprint_upgrade_preview":{"part":part},"footprint_upgrade_evidence":true
+            }),
+        )
+        .unwrap();
+    let copied = offline.join("portable-footprint-upgrade.zip");
+    std::fs::copy(
+        report["footprint_upgrade_evidence"].as_str().unwrap(),
+        &copied,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut evidence = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        evidence
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["footprint_upgrade_preview"]["part"], part);
+    assert!(request.get("footprint_upgrade_evidence").is_none());
+    let project = offline.join("project.etch");
+    std::fs::write(&project, member("project.etch")).unwrap();
+    let replay = Engine::new(&project, None)
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(original["candidate_revision"], 11);
+    assert_eq!(replay["candidate_revision"], 11);
+    assert_eq!(replay["available_revisions"], json!([2, 10, 11]));
+    assert_eq!(replay["instance_count"], original["instance_count"]);
+    for field in [
+        "reference",
+        "current_revision",
+        "candidate_revision",
+        "candidate_contacts",
+        "changed_geometry",
+    ] {
+        assert_eq!(
+            replay["instances"][0][field],
+            original["instances"][0][field]
+        );
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}
