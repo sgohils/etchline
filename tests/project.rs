@@ -22728,3 +22728,44 @@ fn library_duplicate_part_import_inspection_explains_key_and_measured_contact_di
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_duplicate_part_review_keeps_local_and_preserves_incoming_evidence_and_saved_bytes() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, project, local, incoming) = library_pack_conflict_fixture(&workspace);
+    let saved_project = std::fs::read(&project).unwrap();
+    let saved_library = std::fs::read(&local).unwrap();
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![local.clone()])
+        .unwrap();
+    let mut request = json!({"action":"import_pack","catalog":0,"path":incoming,"preview":true});
+    let original = engine.call("library", request.clone()).unwrap();
+    let conflict = &original["part_conflict_details"][0];
+    let choice = json!({"key":fixture["key"],"local_sha256":conflict["local"]["record_sha256"],
+        "incoming_sha256":conflict["incoming"]["record_sha256"]});
+    request["keep_local"] = choice.clone();
+    let reviewed = engine.call("library", request.clone()).unwrap();
+    assert_eq!(
+        reviewed["decision"],
+        json!({"selected":"local","retained":choice})
+    );
+    assert_eq!(
+        reviewed["part_conflict_details"],
+        original["part_conflict_details"]
+    );
+    assert_eq!(
+        reviewed["part_conflict_details"][0]["incoming"]["pad_count"],
+        3
+    );
+    request["keep_local"]["incoming_sha256"] = json!(conflict["local"]["record_sha256"]);
+    let stale = engine.call("library", request).unwrap_err();
+    assert!(
+        stale
+            .to_string()
+            .contains("current reviewed record identities")
+    );
+    assert_eq!(std::fs::read(project).unwrap(), saved_project);
+    assert_eq!(std::fs::read(local).unwrap(), saved_library);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

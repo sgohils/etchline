@@ -6,6 +6,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct KeepLocalPart {
+    key: Key,
+    local_sha256: String,
+    incoming_sha256: String,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Request {
@@ -61,6 +69,7 @@ pub(super) enum Request {
     ImportPack {
         catalog: usize,
         path: PathBuf,
+        keep_local: Option<KeepLocalPart>,
         #[serde(default)]
         preview: bool,
     },
@@ -302,8 +311,12 @@ impl Engine {
             Request::ImportPack {
                 catalog,
                 path,
+                keep_local,
                 preview,
             } => {
+                if keep_local.is_some() && !preview {
+                    return Err("keep_local records a read-only import review decision".into());
+                }
                 let destination = self.catalog_path(catalog)?;
                 let incoming = Catalog::read_pack(&path)?;
                 let count = incoming.parts().len();
@@ -350,6 +363,23 @@ impl Engine {
                             );
                         }
                         report["part_conflict_details"] = json!(conflicts);
+                    }
+                    if let Some(choice) = keep_local {
+                        let key = json!(choice.key);
+                        let row = report["part_conflict_details"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find(|row| row["key"] == key)
+                            .ok_or("keep_local requires a currently conflicting part key")?;
+                        if row["local"]["record_sha256"] != choice.local_sha256
+                            || row["incoming"]["record_sha256"] != choice.incoming_sha256
+                        {
+                            return Err(
+                                "keep_local requires the current reviewed record identities".into(),
+                            );
+                        }
+                        report["decision"] = json!({"selected":"local","retained":choice});
                     }
                     return Ok(report);
                 }
