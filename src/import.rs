@@ -17,6 +17,8 @@ pub(crate) struct InvalidSyntax {
     error: sexpr::ParseError,
     pub source_sha256: String,
     source_file: Option<String>,
+    source_bytes: usize,
+    token: Option<char>,
 }
 
 impl InvalidSyntax {
@@ -24,6 +26,14 @@ impl InvalidSyntax {
         let mut result = json!(self.error);
         result["source_file"] = json!(self.source_file);
         result["source_sha256"] = json!(self.source_sha256);
+        result["source_bytes"] = json!(self.source_bytes);
+        result["token"] = json!(self.token);
+        result["source_byte_range"] = json!([
+            self.error.byte_offset,
+            self.error.byte_offset + self.token.map_or(0, char::len_utf8)
+        ]);
+        result["rule"] = json!("one_complete_kicad_sexpression");
+        result["decision"] = json!("blocked_before_revision_publish");
         result
     }
 }
@@ -243,6 +253,10 @@ impl Format {
         };
         let mut plan = prepared.map_err(|error| match error.downcast::<sexpr::ParseError>() {
             Ok(error) => Box::new(InvalidSyntax {
+                token: text
+                    .get(error.byte_offset..)
+                    .and_then(|input| input.chars().next()),
+                source_bytes: text.len(),
                 error: *error,
                 source_file: identity_source,
                 source_sha256: source_sha256.clone(),

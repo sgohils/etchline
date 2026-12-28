@@ -123,7 +123,7 @@ impl Expr {
 #[derive(Debug, serde::Serialize)]
 pub(super) struct ParseError {
     message: String,
-    byte_offset: usize,
+    pub(super) byte_offset: usize,
     line: usize,
     column: usize,
 }

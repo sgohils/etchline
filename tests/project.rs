@@ -25461,3 +25461,40 @@ fn interchange_failed_import_reports_the_original_utf8_byte_offset_and_preserves
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_import_recovery_inspection_explains_offending_token_source_and_rule() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("failed-import-review.etch");
+    let source = root.join("interchange_08.kicad_pcb");
+    let expected = interchange_recovery_fixture(&path, &source);
+    let engine = Engine::new(&path, None);
+    let report = interchange_read_import_report(
+        engine
+            .call(
+                "inspect",
+                json!({"view":"interchange_board_import",
+        "revision":0,"interchange_board_import":{"path":source}}),
+            )
+            .unwrap(),
+    );
+    assert_eq!(report["ready"], false);
+    let diagnostic = &report["preview"]["syntax_error"];
+    let offset = expected["byte_offset"].as_u64().unwrap();
+    assert_eq!(diagnostic["source_file"], "interchange_08.kicad_pcb");
+    assert_eq!(
+        diagnostic["source_sha256"],
+        format!("{:x}", Sha256::digest(INTERCHANGE_RECOVERY_SOURCE))
+    );
+    assert_eq!(
+        diagnostic["source_bytes"],
+        INTERCHANGE_RECOVERY_SOURCE.len()
+    );
+    assert_eq!(diagnostic["source_byte_range"], json!([offset, offset + 1]));
+    assert_eq!(diagnostic["token"], ")");
+    assert_eq!(diagnostic["rule"], "one_complete_kicad_sexpression");
+    assert_eq!(diagnostic["decision"], "blocked_before_revision_publish");
+    std::fs::remove_dir_all(root).unwrap();
+}
