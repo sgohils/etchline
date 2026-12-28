@@ -2734,6 +2734,8 @@ fn build_full_tools() -> Value {
             "manifest_sha256":{"type":"string"},"members":{"type":"object","additionalProperties":{"type":"string"}},
             "declared_roles":{"type":"array","items":{"type":"string"},"uniqueItems":true}}
     });
+    selected["properties"]["verify_fabrication_publication"] = json!({"type":"boolean",
+        "description":"Verify this fabrication archive against the receipt in its publication directory."});
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

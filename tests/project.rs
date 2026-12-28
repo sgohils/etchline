@@ -21464,3 +21464,44 @@ fn fab_handoff_failed_staging_leaves_no_receipt_and_valid_retry_publishes_both_f
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_staging_inspection_explains_the_verified_publication_receipt() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-staging-review.etch");
+    let fixture = fab_handoff_publication_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let published = engine
+        .call(
+            "export",
+            json!({"format":"fab","revision":1,
+        "publish_directory":workspace.join(fixture["destination"].as_str().unwrap())}),
+        )
+        .unwrap();
+    let reviewed = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,
+        "bundle":published["zip"],"verify_fabrication_publication":true}),
+        )
+        .unwrap();
+    let evidence = &reviewed["fabrication_publication"];
+    assert_eq!(evidence["status"], "verified");
+    assert_eq!(evidence["file"], fixture["expected"]["zip"]);
+    assert_eq!(evidence["receipt"], fixture["expected"]["receipt"]);
+    assert_eq!(evidence["source_revision"], 1);
+    assert_eq!(
+        evidence["source_board_sha256"],
+        reviewed["board_provenance"]["expected"]
+    );
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(published["publication_manifest"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let name = evidence["file"].as_str().unwrap();
+    assert_eq!(evidence["member"], manifest["members"][name]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

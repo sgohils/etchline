@@ -114,6 +114,8 @@ struct Selected {
     revision: Option<u64>,
     #[serde(default)]
     fabrication_evidence: bool,
+    #[serde(default)]
+    verify_fabrication_publication: bool,
     frame_attestation: Option<crate::fab::assurance::FrameAttestation>,
     fabrication_review_receipt: Option<crate::fab::assurance::FabricationReviewReceipt>,
     other_bundle: Option<PathBuf>,
@@ -1217,6 +1219,7 @@ impl Engine {
                 let Selected {
                     revision,
                     fabrication_evidence,
+                    verify_fabrication_publication,
                     frame_attestation,
                     fabrication_review_receipt,
                     other_bundle,
@@ -1316,6 +1319,16 @@ impl Engine {
                     let path = bundle
                         .as_deref()
                         .ok_or("fabrication bundle inspection requires a ZIP path")?;
+                    let receipt = if verify_fabrication_publication {
+                        if other_bundle.is_some() {
+                            return Err(
+                                "publication verification requires one fabrication archive".into(),
+                            );
+                        }
+                        Some(crate::workspace::publication::inspect_member(path)?)
+                    } else {
+                        None
+                    };
                     if let Some(other) = other_bundle.as_deref() {
                         if revision.is_some() {
                             return Err("compare a fabrication bundle to another bundle or a project revision".into());
@@ -1335,28 +1348,40 @@ impl Engine {
                                     frame_attestation,
                                     fabrication_review_receipt,
                                 )?;
+                                if let Some(receipt) = receipt {
+                                    result["fabrication_publication"] = receipt;
+                                }
                                 result["fabrication_evidence"] = self
                                     .publish_fabrication_evidence(
                                         project, revision, request, &result, bytes,
                                     )?;
                                 Ok(result)
                             } else {
-                                crate::fab::assurance::inspect_against(
+                                let mut result = crate::fab::assurance::inspect_against(
                                     path,
                                     snapshot,
                                     frame_attestation,
                                     fabrication_review_receipt,
-                                )
+                                )?;
+                                if let Some(receipt) = receipt {
+                                    result["fabrication_publication"] = receipt;
+                                }
+                                Ok(result)
                             }
                         });
                     }
-                    return crate::fab::assurance::inspect(path);
+                    let mut result = crate::fab::assurance::inspect(path)?;
+                    if let Some(receipt) = receipt {
+                        result["fabrication_publication"] = receipt;
+                    }
+                    return Ok(result);
                 }
                 if bundle.is_some()
                     || other_bundle.is_some()
                     || frame_attestation.is_some()
                     || fabrication_review_receipt.is_some()
                     || fabrication_evidence
+                    || verify_fabrication_publication
                 {
                     return Err("bundle path requires fabrication_bundle inspection".into());
                 }

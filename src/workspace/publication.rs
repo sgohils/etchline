@@ -110,6 +110,30 @@ fn collect_members(stage: &Path, verify: bool) -> Result<BTreeMap<String, Member
     Ok(members)
 }
 
+pub(crate) fn inspect_member(path: &Path) -> Result<Value> {
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("publication member must have a UTF-8 filename")?;
+    let manifest = verify_manifest(directory)?;
+    let member = manifest
+        .members
+        .get(name)
+        .ok_or("archive is not listed in its publication receipt")?;
+    Ok(serde_json::json!({
+        "status":"verified",
+        "file":name,
+        "receipt":MANIFEST_NAME,
+        "source_revision":manifest.source_revision,
+        "source_board_sha256":manifest.board_sha256,
+        "member":member
+    }))
+}
+
 fn write_manifest(
     stage: &Path,
     source_revision: Option<u64>,
