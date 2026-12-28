@@ -23674,3 +23674,38 @@ fn library_batch_dry_run_explains_both_package_keys_and_the_blocking_component_l
     assert_eq!(std::fs::read(project).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_rollback_recovery_applies_both_parts_in_one_revision_after_unlock() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, project, catalog) = library_rollback_fixture(&workspace);
+    let before = std::fs::read(&project).unwrap();
+    let catalog_before = std::fs::read(&catalog).unwrap();
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    let request = json!({"revision":1,"edits":[{"op":"set_component_lock","id":"J3","locked":false},fixture["edit"]]});
+    let mut preview = request.clone();
+    preview["dry_run"] = json!(true);
+    engine.call("apply", preview).unwrap();
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    assert_eq!(engine.call("apply", request).unwrap()["revision"], 2);
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
+    for reference in ["J2", "J3"] {
+        assert_eq!(
+            saved.board(1).unwrap().components[reference].library_revision,
+            1
+        );
+        assert_eq!(
+            saved.board(2).unwrap().components[reference].library_revision,
+            2
+        );
+        let pad = format!("{reference}.1");
+        assert_eq!(saved.board(1).unwrap().pad(&pad).unwrap().diameter, 600);
+        assert_eq!(saved.board(2).unwrap().pad(&pad).unwrap().diameter, 700);
+    }
+    assert_eq!(std::fs::read(catalog).unwrap(), catalog_before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
