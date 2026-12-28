@@ -25430,3 +25430,34 @@ fn interchange_import_recovery_fixture_retains_native_repair_geometry_and_exact_
     assert_eq!(track.net, "SIGNAL");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_failed_import_reports_the_original_utf8_byte_offset_and_preserves_project() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("malformed-import.etch");
+    let source = root.join("interchange_08.kicad_pcb");
+    let expected = interchange_recovery_fixture(&path, &source);
+    let original = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = json!({"format":"kicad_pcb","revision":0,"path":source});
+    let error = engine.call("import", request).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("unexpected closing KiCad parenthesis")
+    );
+    let typed =
+        serde_json::to_value(error.downcast_ref::<etchline::error::CallError>().unwrap()).unwrap();
+    assert_eq!(typed["code"], "invalid_import");
+    assert_eq!(typed["current_revision"], 0);
+    let syntax = &typed["details"]["syntax_error"];
+    assert_eq!(syntax["byte_offset"], expected["byte_offset"]);
+    assert_eq!(syntax["line"], expected["line"]);
+    assert_eq!(syntax["column"], expected["column"]);
+    let report = interchange_identity_preview(&engine, &source, 0);
+    assert_eq!(report["ready"], false);
+    assert_eq!(report["preview"]["syntax_error"], *syntax);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}

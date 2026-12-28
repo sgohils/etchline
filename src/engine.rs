@@ -4307,7 +4307,11 @@ impl Engine {
                     } else {
                         tool_codes::INVALID_IMPORT
                     };
-                    CallError::new(code, error).at(field).at_revision(revision)
+                    let mut failure = CallError::new(code, &error).at(field).at_revision(revision);
+                    if let Some(syntax) = error.downcast_ref::<crate::import::InvalidSyntax>() {
+                        failure.details = Some(json!({"syntax_error":syntax.details()}));
+                    }
+                    failure
                 };
                 let omissions = project.apply(revision, |board| {
                     let mut plan = prepare(board).map_err(invalid)?;
@@ -4371,6 +4375,10 @@ impl Engine {
             Err(error) => (crate::import::Preview::default(), Err(error)),
         };
         if let Err(error) = validation {
+            if let Some(syntax) = error.downcast_ref::<crate::import::InvalidSyntax>() {
+                report.syntax_error = Some(syntax.details());
+                report.source_sha256 = Some(syntax.source_sha256.clone());
+            }
             report.errors.push(error.to_string());
         }
         let ready = report.ready();

@@ -12,6 +12,30 @@ mod netlist;
 mod outline;
 mod sexpr;
 
+#[derive(Debug)]
+pub(crate) struct InvalidSyntax {
+    error: sexpr::ParseError,
+    pub source_sha256: String,
+    source_file: Option<String>,
+}
+
+impl InvalidSyntax {
+    pub(crate) fn details(&self) -> Value {
+        let mut result = json!(self.error);
+        result["source_file"] = json!(self.source_file);
+        result["source_sha256"] = json!(self.source_sha256);
+        result
+    }
+}
+
+impl std::fmt::Display for InvalidSyntax {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(formatter)
+    }
+}
+
+impl std::error::Error for InvalidSyntax {}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Format {
@@ -194,7 +218,12 @@ impl Format {
         } else {
             None
         };
-        let mut plan = match self {
+        let identity_source = options
+            .as_ref()
+            .and_then(|input| input["identity_source"].as_str())
+            .or_else(|| path.file_name().and_then(|name| name.to_str()))
+            .map(str::to_owned);
+        let prepared = match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::KicadNetlist if options.is_none() => {
                 kicad::netlist::parse(&text, board.nets.keys().cloned().collect())
@@ -211,7 +240,15 @@ impl Format {
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
-        }?;
+        };
+        let mut plan = prepared.map_err(|error| match error.downcast::<sexpr::ParseError>() {
+            Ok(error) => Box::new(InvalidSyntax {
+                error: *error,
+                source_file: identity_source,
+                source_sha256: source_sha256.clone(),
+            }) as Box<dyn std::error::Error>,
+            Err(error) => error,
+        })?;
         if let Some((selected, unused)) = selected_variant {
             plan.preview
                 .objects
@@ -329,6 +366,8 @@ pub(crate) struct Preview {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub property_retention: std::collections::BTreeMap<&'static str, Value>,
     pub errors: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub syntax_error: Option<Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub omissions: Vec<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]

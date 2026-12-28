@@ -120,12 +120,37 @@ impl Expr {
     }
 }
 
-pub(super) fn render_error(input: &str, offset: usize, message: &str) -> String {
-    let offset = offset.min(input.len());
-    let prefix = &input[..input.floor_char_boundary(offset)];
+#[derive(Debug, serde::Serialize)]
+pub(super) struct ParseError {
+    message: String,
+    byte_offset: usize,
+    line: usize,
+    column: usize,
+}
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{} at line {}, column {} (byte offset {})",
+            self.message, self.line, self.column, self.byte_offset
+        )
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+fn render_error(input: &str, offset: usize, message: &str) -> ParseError {
+    let byte_offset = offset.min(input.len());
+    let prefix = &input[..input.floor_char_boundary(byte_offset)];
     let line = prefix.bytes().filter(|&byte| byte == b'\n').count() + 1;
     let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-    format!("{message} at line {line}, column {column}")
+    ParseError {
+        message: message.to_owned(),
+        byte_offset,
+        line,
+        column,
+    }
 }
 
 const MAX_NESTING: usize = 63;
@@ -253,8 +278,8 @@ mod tests {
         let source = "(root\r\n (child\n  ))";
         let offset = source.rfind("))").unwrap() + 1;
         assert_eq!(
-            render_error(source, offset, "unexpected token"),
-            "unexpected token at line 3, column 4"
+            render_error(source, offset, "unexpected token").to_string(),
+            format!("unexpected token at line 3, column 4 (byte offset {offset})")
         );
     }
 
