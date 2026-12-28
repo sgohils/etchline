@@ -21010,3 +21010,41 @@ fn fab_handoff_package_role_inspection_traces_missing_layer_and_native_drill_sou
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_restoring_empty_top_copper_fails_semantic_review_without_writing_the_project() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("fab-empty-copper.etch");
+    let (fixture, source) = fab_handoff_package_role_fixture(&project);
+    let before = std::fs::read(&project).unwrap();
+    let top = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let copied = workspace.join("replaced-with-empty-top-copper.zip");
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &copied, |name, bytes| {
+        if name == top {
+            // Correct file function and coordinate format, with no drawing operations.
+            Some(b"%FSLAX46Y46*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%\nM02*\n".to_vec())
+        } else {
+            Some(bytes)
+        }
+    });
+    let report = Engine::new(&project, None)
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":copied,"revision":1}),
+        )
+        .unwrap();
+    assert_eq!(report["inventory"]["matches"], true);
+    assert_eq!(report["gerber_functions"]["matches"], false);
+    let issues = report["gerber_functions"]["issues"].as_array().unwrap();
+    let issue = issues
+        .iter()
+        .find(|issue| issue["code"] == "required_copper_member_empty")
+        .unwrap();
+    assert_eq!(issue["file"], top);
+    assert_eq!(issue["source_revision"], 1);
+    assert_eq!(issue["observed_operations"], 0);
+    assert!(issue["expected_operations"].as_u64().unwrap() > 0);
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

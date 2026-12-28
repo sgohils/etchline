@@ -451,6 +451,35 @@ fn inspect_loaded(
     report["board_provenance"] = json!({"expected":digest,"actual":archive.manifest["board_sha256"],
         "matches":archive.manifest["board_sha256"].as_str().map(|actual|actual==digest)});
     report["project_revision"] = json!(revision);
+    let mut empty_copper = Vec::new();
+    for features in expected.gerber_feature_inventory() {
+        let name = &features.file;
+        if !name.starts_with("copper-") {
+            continue;
+        }
+        let Some(member) = archive.entries.get(name) else {
+            continue;
+        };
+        let observed = super::inventory_gerber(name, std::str::from_utf8(member)?);
+        let expected_operations = features.strokes + features.flashes;
+        let observed_operations = observed.strokes + observed.flashes;
+        if expected_operations > 0 && observed_operations == 0 {
+            empty_copper.push(json!({"file":name,
+                "code":"required_copper_member_empty",
+                "observed_operations":observed_operations,
+                "expected_operations":expected_operations,
+                "source_revision":revision}));
+        }
+    }
+    if !empty_copper.is_empty() {
+        let check = &mut report["gerber_functions"];
+        check["matches"] = json!(false);
+        check["issues"]
+            .as_array_mut()
+            .expect("constructed Gerber issue list")
+            .extend(empty_copper);
+    }
+
     report["plated_drill_counts"] = compare_plated_drills(&archive, expected.files())?;
     report["slot_endpoints"] = compare_slots(&archive, expected.files())?;
     if stencil_requested {
