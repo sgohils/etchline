@@ -432,6 +432,7 @@ fn inspect_loaded(
     if let Some(request) = frame_attestation {
         report["frame_attestation"] = attest_frame(board, &archive, expected.files(), request)?;
     }
+    explain_native_drills(board, &archive, &mut report["drill_role_review"])?;
     report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
     Ok(report)
 }
@@ -557,18 +558,102 @@ fn observed_member_point(
 
 fn read_round_drills(text: &str) -> Result<Vec<[i64; 2]>> {
     text.lines()
-        .filter_map(|line| line.strip_prefix('X'))
-        .filter(|line| !line.contains("G85"))
-        .map(|line| {
-            let (x, y) = line
-                .split_once('Y')
-                .ok_or("invalid round drill coordinate")?;
-            Ok([
-                i64::from(crate::model::um(x.parse()?)?),
-                i64::from(crate::model::um(y.parse()?)?),
-            ])
-        })
+        .map(round_drill_position)
+        .filter_map(|result| result.transpose())
         .collect()
+}
+
+fn round_drill_position(line: &str) -> Result<Option<[i64; 2]>> {
+    let Some(data) = line.strip_prefix('X').filter(|data| !data.contains("G85")) else {
+        return Ok(None);
+    };
+    let (x, y) = data
+        .split_once('Y')
+        .ok_or("invalid round drill coordinate")?;
+    Ok(Some([
+        i64::from(crate::model::um(x.parse()?)?),
+        i64::from(crate::model::um(y.parse()?)?),
+    ]))
+}
+
+fn round_drill_witnesses(source: &str) -> Result<BTreeSet<(i32, [i64; 2])>> {
+    let mut tools = BTreeMap::new();
+    let mut active = None;
+    let mut hits = BTreeSet::new();
+    for line in source.lines() {
+        if let Some(tool) = line.strip_prefix('T') {
+            if let Some((number, diameter)) = tool.split_once('C') {
+                tools.insert(number, crate::model::size(diameter.parse()?)?);
+            } else {
+                active = Some(*tools.get(tool).ok_or("undefined drill witness tool")?);
+            }
+        } else if let Some(point) = round_drill_position(line)? {
+            hits.insert((
+                active.ok_or("round drill witness precedes its tool")?,
+                point,
+            ));
+        }
+    }
+    Ok(hits)
+}
+
+fn explain_native_drills(
+    board: &crate::model::Board,
+    archive: &BundleContents,
+    review: &mut Value,
+) -> Result<()> {
+    let Some(members) = review["members"].as_array_mut() else {
+        return Ok(());
+    };
+    let frame = super::Frame::new(board.outline);
+    let mut records = Vec::new();
+    for (reference, component) in &board.components {
+        for (pin, pad) in &component.pads {
+            if let Some(diameter) = pad.drill.filter(|_| pad.a == pad.b && pad.slot.is_none()) {
+                let [x, y] = pad.drill_offset.unwrap_or([0, 0]);
+                records.push((
+                    "PTH",
+                    format!("{reference}.{pin}"),
+                    diameter,
+                    [pad.a[0] + x, pad.a[1] + y],
+                ));
+            }
+        }
+    }
+    records.extend(
+        board
+            .vias
+            .iter()
+            .filter(|(_, via)| via.span.is_none())
+            .map(|(id, via)| ("PTH", format!("via/{id}"), via.drill, via.at)),
+    );
+    records.extend(
+        board
+            .holes
+            .iter()
+            .filter(|(_, hole)| hole.slot.is_none())
+            .map(|(id, hole)| ("NPTH", id.clone(), hole.diameter, hole.center())),
+    );
+    for row in members {
+        let (Some(file), Some(role)) = (row["file"].as_str(), row["observed"]["role"].as_str())
+        else {
+            continue;
+        };
+        let program = std::str::from_utf8(&archive.entries[file])?;
+        let hits = round_drill_witnesses(program)?;
+        let resolved = records
+            .iter()
+            .filter(|(expected, _, diameter, at)| {
+                *expected == role && hits.contains(&(*diameter, frame.point(*at)))
+            })
+            .map(|(_, id, diameter, native)| {
+                json!({"id":id,"diameter_um":diameter,
+                "native_um":native,"plot_um":frame.point(*native)})
+            })
+            .collect::<Vec<_>>();
+        row["native_sources"] = json!(resolved);
+    }
+    Ok(())
 }
 
 fn read_placement_point(text: &str, reference: &str) -> Result<Option<[i64; 2]>> {

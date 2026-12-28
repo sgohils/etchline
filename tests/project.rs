@@ -20236,3 +20236,46 @@ fn fab_handoff_drill_manifest_distinguishes_plated_800_um_and_nonplated_1200_um_
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_drill_role_review_maps_diameter_and_plating_to_the_native_source_ids() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-drill-role-review.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let archive = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":archive["zip"]}),
+        )
+        .unwrap();
+    let members = report["drill_role_review"]["members"].as_array().unwrap();
+    assert_eq!(report["project_revision"], 1);
+    for role in ["plated", "non_plated"] {
+        let expected = &fixture["expected"][role];
+        let member = members
+            .iter()
+            .find(|row| row["file"] == expected["file"])
+            .unwrap();
+        let sources = member["native_sources"].as_array().unwrap();
+        assert_eq!(member["observed"]["plating"], role);
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0]["id"], expected["id"]);
+        assert_eq!(sources[0]["diameter_um"], expected["diameter_um"]);
+        assert_eq!(sources[0]["native_um"], expected["native_um"]);
+    }
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
