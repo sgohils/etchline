@@ -11,6 +11,8 @@ pub(crate) struct FabricationReviewReceipt {
     decision: super::signoff::DecisionStatus,
     manifest_sha256: String,
     members: BTreeMap<String, String>,
+    #[serde(default)]
+    declared_roles: Option<BTreeSet<String>>,
 }
 
 const MANIFEST: &str = "manifest.json";
@@ -346,7 +348,48 @@ fn review_receipt_report(archive: &BundleContents, receipt: FabricationReviewRec
         .collect();
     let manifest_matches = receipt.manifest_sha256 == actual_manifest_sha256;
     let members_match = receipt.members == actual_members;
-    let state = if manifest_matches && members_match {
+    let missing_members: Vec<_> = receipt
+        .members
+        .keys()
+        .filter(|name| !actual_members.contains_key(*name))
+        .collect();
+    let added_members: Vec<_> = actual_members
+        .keys()
+        .filter(|name| !receipt.members.contains_key(*name))
+        .collect();
+    let changed_members: Vec<_> = receipt
+        .members
+        .iter()
+        .filter_map(|(name, digest)| {
+            actual_members
+                .get(name)
+                .is_some_and(|actual| actual != digest)
+                .then_some(name)
+        })
+        .collect();
+    let declared: BTreeSet<_> = archive.manifest["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let roles_changed = receipt.declared_roles.as_ref().map(|expected| {
+        !expected
+            .iter()
+            .map(String::as_str)
+            .eq(declared.iter().copied())
+    });
+    let mut stale_reasons = Vec::new();
+    if roles_changed == Some(true) {
+        stale_reasons.push("declared_roles_changed");
+    }
+    if !members_match {
+        stale_reasons.push("archive_members_changed");
+    }
+    if !manifest_matches && roles_changed != Some(true) {
+        stale_reasons.push("manifest_changed");
+    }
+    let state = if manifest_matches && members_match && roles_changed != Some(true) {
         "current"
     } else {
         "stale"
@@ -354,9 +397,14 @@ fn review_receipt_report(archive: &BundleContents, receipt: FabricationReviewRec
     json!({
         "decision":receipt.decision,
         "state":state,
+        "source_revision":archive.manifest["source_revision"],
+        "stale_reasons":stale_reasons,
+        "declared_roles":{"expected":receipt.declared_roles,"actual":declared,
+            "matches":roles_changed.map(|changed| !changed)},
         "manifest_sha256":{"expected":receipt.manifest_sha256,
             "actual":actual_manifest_sha256,"matches":manifest_matches},
-        "members":{"expected":receipt.members,"actual":actual_members,"matches":members_match}
+        "members":{"expected":receipt.members,"actual":actual_members,"matches":members_match,
+            "removed":missing_members,"added":added_members,"changed":changed_members}
     })
 }
 

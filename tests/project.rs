@@ -21188,7 +21188,7 @@ fn fab_handoff_receipt_fixture(
     let receipt = json!({
         "decision":fixture["expected"]["receipt"]["decision"],
         "manifest_sha256":format!("{:x}", Sha256::digest(&manifest)),
-        "members":data["member_sha256"]
+        "members":data["member_sha256"],"declared_roles":data["files"]
     });
     assert!(
         receipt["members"]
@@ -21235,5 +21235,32 @@ fn fab_handoff_review_receipt_tracks_exact_manifest_and_actual_archive_membershi
     assert_eq!(review["manifest_sha256"]["matches"], true);
     assert_eq!(review["members"]["matches"], false);
     assert_eq!(review["members"]["actual"].get(missing), None);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
+fn fab_handoff_review_receipt_inspection_explains_an_exact_missing_member() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("receipt-missing-explanation.etch");
+    let (fixture, source, receipt) = fab_handoff_receipt_fixture(&project);
+    let missing = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let copied = workspace.join("missing-member-explanation.zip");
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &copied, |name, bytes| {
+        (name != missing).then_some(bytes)
+    });
+    let report = Engine::new(&project, None).call("inspect", json!({
+        "view":"fabrication_bundle","bundle":copied,"revision":1,"fabrication_review_receipt":receipt
+    })).unwrap();
+    let reason = &report["fabrication_review_receipt"];
+    assert_eq!(reason["source_revision"], 1);
+    assert_eq!(reason["state"], "stale");
+    assert_eq!(reason["members"]["removed"], json!([missing]));
+    assert_eq!(reason["members"]["added"], json!([]));
+    assert_eq!(reason["members"]["changed"], json!([]));
+    assert_eq!(reason["manifest_sha256"]["matches"], true);
+    assert_eq!(reason["declared_roles"]["matches"], true);
+    assert_eq!(reason["stale_reasons"], json!(["archive_members_changed"]));
+    assert_eq!(report["inventory"]["missing"], json!([missing]));
     std::fs::remove_dir_all(workspace).unwrap();
 }

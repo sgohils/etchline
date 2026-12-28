@@ -2731,7 +2731,8 @@ fn build_full_tools() -> Value {
         "description":"Bind a local fabrication review decision to this observed member set and manifest.",
         "required":["decision","manifest_sha256","members"],
         "properties":{"decision":{"enum":["pending","accepted","superseded"]},
-            "manifest_sha256":{"type":"string"},"members":{"type":"object","additionalProperties":{"type":"string"}}}
+            "manifest_sha256":{"type":"string"},"members":{"type":"object","additionalProperties":{"type":"string"}},
+            "declared_roles":{"type":"array","items":{"type":"string"},"uniqueItems":true}}
     });
     let mut find = object(
         json!({"query":text,
