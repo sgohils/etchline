@@ -5,6 +5,14 @@ use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::Path;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FabricationReviewReceipt {
+    decision: super::signoff::DecisionStatus,
+    manifest_sha256: String,
+    members: BTreeMap<String, String>,
+}
+
 const MANIFEST: &str = "manifest.json";
 const MAX_EXPANDED_BYTES: usize = 128 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 32 * 1024 * 1024;
@@ -328,6 +336,30 @@ impl BundleContents {
     }
 }
 
+fn review_receipt_report(archive: &BundleContents, receipt: FabricationReviewReceipt) -> Value {
+    let actual_manifest_sha256 = member_digest(&archive.entries[MANIFEST]);
+    let actual_members: BTreeMap<_, _> = archive
+        .entries
+        .iter()
+        .filter(|(name, _)| name.as_str() != MANIFEST)
+        .map(|(name, bytes)| (name.clone(), member_digest(bytes)))
+        .collect();
+    let manifest_matches = receipt.manifest_sha256 == actual_manifest_sha256;
+    let members_match = receipt.members == actual_members;
+    let state = if manifest_matches && members_match {
+        "current"
+    } else {
+        "stale"
+    };
+    json!({
+        "decision":receipt.decision,
+        "state":state,
+        "manifest_sha256":{"expected":receipt.manifest_sha256,
+            "actual":actual_manifest_sha256,"matches":manifest_matches},
+        "members":{"expected":receipt.members,"actual":actual_members,"matches":members_match}
+    })
+}
+
 fn validate_directory(bytes: &[u8], entries: usize) -> Result<()> {
     let eocd = bytes
         .len()
@@ -377,9 +409,10 @@ pub(crate) fn inspect_bytes_against(
     archive: &[u8],
     snapshot: super::Snapshot<'_>,
     frame_attestation: Option<FrameAttestation>,
+    receipt: Option<FabricationReviewReceipt>,
 ) -> Result<Value> {
     let archive = BundleContents::from_archive(archive, MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES)?;
-    inspect_loaded(archive, snapshot, frame_attestation)
+    inspect_loaded(archive, snapshot, frame_attestation, receipt)
 }
 
 pub(crate) fn inspect(path: &Path) -> Result<Value> {
@@ -398,15 +431,17 @@ pub(crate) fn inspect_against(
     path: &Path,
     snapshot: super::Snapshot<'_>,
     frame_attestation: Option<FrameAttestation>,
+    receipt: Option<FabricationReviewReceipt>,
 ) -> Result<Value> {
     let archive = BundleContents::read(path)?;
-    inspect_loaded(archive, snapshot, frame_attestation)
+    inspect_loaded(archive, snapshot, frame_attestation, receipt)
 }
 
 fn inspect_loaded(
     archive: BundleContents,
     snapshot: super::Snapshot<'_>,
     frame_attestation: Option<FrameAttestation>,
+    receipt: Option<FabricationReviewReceipt>,
 ) -> Result<Value> {
     let revision = snapshot.revision;
     let options = super::Options {
@@ -491,6 +526,9 @@ fn inspect_loaded(
     }
     explain_native_drills(board, &archive, &mut report["drill_role_review"])?;
     report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
+    if let Some(receipt) = receipt {
+        report["fabrication_review_receipt"] = review_receipt_report(&archive, receipt);
+    }
     Ok(report)
 }
 

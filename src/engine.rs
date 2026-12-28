@@ -115,6 +115,7 @@ struct Selected {
     #[serde(default)]
     fabrication_evidence: bool,
     frame_attestation: Option<crate::fab::assurance::FrameAttestation>,
+    fabrication_review_receipt: Option<crate::fab::assurance::FabricationReviewReceipt>,
     other_bundle: Option<PathBuf>,
     bundle: Option<PathBuf>,
     panel: Option<crate::fab::panel::Input>,
@@ -1206,6 +1207,7 @@ impl Engine {
                     revision,
                     fabrication_evidence,
                     frame_attestation,
+                    fabrication_review_receipt,
                     other_bundle,
                     bundle,
                     panel,
@@ -1292,6 +1294,11 @@ impl Engine {
                     {
                         return Err("frame attestation requires one fabrication bundle and a native project revision".into());
                     }
+                    if fabrication_review_receipt.is_some()
+                        && (revision.is_none() || other_bundle.is_some())
+                    {
+                        return Err("fabrication review receipt requires one bundle and a source project revision".into());
+                    }
                     if fabrication_evidence && (revision.is_none() || other_bundle.is_some()) {
                         return Err("fabrication evidence requires one archive and a native project revision".into());
                     }
@@ -1315,6 +1322,7 @@ impl Engine {
                                     &bytes,
                                     snapshot,
                                     frame_attestation,
+                                    fabrication_review_receipt,
                                 )?;
                                 result["fabrication_evidence"] = self
                                     .publish_fabrication_evidence(
@@ -1326,6 +1334,7 @@ impl Engine {
                                     path,
                                     snapshot,
                                     frame_attestation,
+                                    fabrication_review_receipt,
                                 )
                             }
                         });
@@ -1335,6 +1344,7 @@ impl Engine {
                 if bundle.is_some()
                     || other_bundle.is_some()
                     || frame_attestation.is_some()
+                    || fabrication_review_receipt.is_some()
                     || fabrication_evidence
                 {
                     return Err("bundle path requires fabrication_bundle inspection".into());

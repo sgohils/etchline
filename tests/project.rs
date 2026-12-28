@@ -21157,3 +21157,83 @@ fn fab_handoff_required_role_evidence_replays_the_missing_layer_and_retained_dri
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn fab_handoff_receipt_fixture(
+    path: &std::path::Path,
+) -> (serde_json::Value, String, serde_json::Value) {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_06.json")).unwrap();
+    let engine = Engine::new(path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"fab","revision":1,"member_digests":true}),
+        )
+        .unwrap();
+    let source = result["zip"].as_str().unwrap().to_owned();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&source).unwrap()).unwrap();
+    let mut manifest = Vec::new();
+    archive
+        .by_name("manifest.json")
+        .unwrap()
+        .read_to_end(&mut manifest)
+        .unwrap();
+    let data: Value = serde_json::from_slice(&manifest).unwrap();
+    let receipt = json!({
+        "decision":fixture["expected"]["receipt"]["decision"],
+        "manifest_sha256":format!("{:x}", Sha256::digest(&manifest)),
+        "members":data["member_sha256"]
+    });
+    assert!(
+        receipt["members"]
+            .as_object()
+            .is_some_and(|members| !members.is_empty())
+    );
+    (fixture, source, receipt)
+}
+
+#[test]
+fn fab_handoff_review_receipt_tracks_exact_manifest_and_actual_archive_membership() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("fab-review-receipt.etch");
+    let (fixture, source, receipt) = fab_handoff_receipt_fixture(&project);
+    let engine = Engine::new(&project, None);
+    let current = engine
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle", "bundle":source, "revision":1,
+                "fabrication_review_receipt":receipt
+            }),
+        )
+        .unwrap();
+    assert_eq!(current["fabrication_review_receipt"]["state"], "current");
+    let copied = workspace.join("receipt-missing-member.zip");
+    let missing = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &copied, |name, bytes| {
+        (name != missing).then_some(bytes)
+    });
+    let report = engine
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle", "bundle":copied, "revision":1,
+                "fabrication_review_receipt":receipt
+            }),
+        )
+        .unwrap();
+    let review = &report["fabrication_review_receipt"];
+    assert_eq!(review["decision"], "accepted");
+    assert_eq!(review["state"], "stale");
+    assert_eq!(review["manifest_sha256"]["matches"], true);
+    assert_eq!(review["members"]["matches"], false);
+    assert_eq!(review["members"]["actual"].get(missing), None);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
