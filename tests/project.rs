@@ -21757,3 +21757,49 @@ fn fab_handoff_cross_root_inspection_explains_source_revisions_and_named_member_
     std::fs::remove_dir_all(left).unwrap();
     std::fs::remove_dir_all(right).unwrap();
 }
+
+#[test]
+fn fab_handoff_cross_root_boundary_names_only_the_changed_member_and_preserves_both_projects() {
+    use serde_json::json;
+    let left = cli_path_workspace();
+    let right = cli_path_workspace();
+    let project = left.join("boundary-left.etch");
+    let other = right.join("boundary-right.etch");
+    let (left_zip, right_zip) = fab_handoff_cross_root_pair(&project, &other);
+    let before = std::fs::read(&project).unwrap();
+    let other_before = std::fs::read(&other).unwrap();
+    let replaced = right.join("changed-member.zip");
+    let changed_file = "outline.gbr";
+    fab_handoff_copy_bundle_with_edit(right_zip.as_ref(), &replaced, |name, mut bytes| {
+        if name == changed_file {
+            bytes.extend_from_slice(b"\n");
+        }
+        Some(bytes)
+    });
+    let report = Engine::new(&project, None)
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle","bundle":left_zip,"other_bundle":replaced
+            }),
+        )
+        .unwrap();
+    let changed: Vec<_> = report["member_checksums"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["changed"] == true)
+        .collect();
+    assert_eq!(report["exact_member_parity"], false);
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0]["member"], changed_file);
+    assert_ne!(changed[0]["left"], changed[0]["right"]);
+    assert_eq!(report["manifest_checksums"]["changed"], false);
+    let encoded = serde_json::to_string(&report).unwrap();
+    assert!(!encoded.contains(left.to_str().unwrap()));
+    assert!(!encoded.contains(right.to_str().unwrap()));
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    assert_eq!(std::fs::read(other).unwrap(), other_before);
+    std::fs::remove_dir_all(left).unwrap();
+    std::fs::remove_dir_all(right).unwrap();
+}
