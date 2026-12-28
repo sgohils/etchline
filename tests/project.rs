@@ -20513,3 +20513,59 @@ fn fab_handoff_instruction_review_traces_the_physical_line_target_and_revision_i
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_removed_outline_edge_leaves_the_instruction_unresolved_without_retargeting() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-instruction-original.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.push(fixture["note"].clone());
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let original = std::fs::read(&path).unwrap();
+    let variant_path = workspace.join("fab-instruction-without-edge.etch");
+    std::fs::write(&variant_path, &original).unwrap();
+    let variant = Engine::new(&variant_path, None);
+    assert_eq!(
+        variant
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["without_edge"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&variant_path).unwrap();
+    let before = variant
+        .call(
+            "inspect",
+            json!({"view":"fabrication_instructions","revision":1}),
+        )
+        .unwrap();
+    let after = variant
+        .call(
+            "inspect",
+            json!({"view":"fabrication_instructions","revision":2}),
+        )
+        .unwrap();
+    let old = &before["instructions"]["edge-deburr"];
+    let new = &after["instructions"]["edge-deburr"];
+    assert_eq!(old["status"], "resolved");
+    assert_eq!(old["edge"]["revision"], 1);
+    assert_eq!(new["status"], "unresolved");
+    assert!(new["edge"].is_null());
+    for field in ["edge_id", "instruction", "target"] {
+        assert_eq!(new[field], old[field]);
+    }
+    assert_eq!(std::fs::read(variant_path).unwrap(), saved);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
