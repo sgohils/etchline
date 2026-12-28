@@ -96,6 +96,8 @@ struct AssetImport {
     path: PathBuf,
     options: Option<Value>,
     #[serde(default)]
+    evidence: bool,
+    #[serde(default)]
     preview: bool,
 }
 
@@ -1193,7 +1195,17 @@ impl Engine {
                     path,
                     options,
                     preview,
-                }) => self.import_asset(revision, format, &path, options, preview),
+                    evidence,
+                }) => {
+                    if evidence {
+                        if !preview || !matches!(&format, AssetFormat::Kicad) {
+                            return Err("import evidence requires a KiCad footprint preview".into());
+                        }
+                        self.import_footprint_evidence(revision, &path, options)
+                    } else {
+                        self.import_asset(revision, format, &path, options, preview)
+                    }
+                }
             },
             "inspect" => {
                 let mut input = input;
@@ -4080,6 +4092,48 @@ impl Engine {
         Ok(
             json!({"revision":revision,"object_count":items.len(),"locked_count":locked,"report":crate::native_path::encode(&report)}),
         )
+    }
+
+    fn import_footprint_evidence(
+        &self,
+        revision: u64,
+        path: &Path,
+        options: Option<Value>,
+    ) -> Result<Value> {
+        let mut options = options.unwrap_or_else(|| json!({}));
+        let fields = options
+            .as_object_mut()
+            .ok_or("import evidence options must be an object")?;
+        fields
+            .entry("source")
+            .or_insert_with(|| json!("asset.kicad_mod"));
+        let mut result = self.import_asset(
+            revision,
+            AssetFormat::Kicad,
+            path,
+            Some(options.clone()),
+            true,
+        )?;
+        let report: Value = match result["report"].as_str() {
+            Some(path) => serde_json::from_slice(&std::fs::read(path)?)?,
+            None => result.clone(),
+        };
+        let asset = std::fs::read(path)?;
+        if report["preview"]["source_sha256"] != format!("{:x}", Sha256::digest(&asset)) {
+            return Err("import asset changed after preview".into());
+        }
+        let project = read_snapshot(&self.project)?;
+        let request = json!({"format":"kicad","path":"asset.kicad_mod","options":options,
+            "revision":revision,"preview":true});
+        result["evidence"] = self.publish_review_evidence_with_source(
+            "kicad-import",
+            &project,
+            revision,
+            request,
+            serde_json::to_string_pretty(&report)?,
+            Some(("asset.kicad_mod", asset)),
+        )?;
+        Ok(result)
     }
 
     fn import(

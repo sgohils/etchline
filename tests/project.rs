@@ -24134,3 +24134,77 @@ fn interchange_moving_the_unsupported_primitive_changes_only_its_location_and_as
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_source_location_evidence_replays_the_original_unsupported_primitive_after_relocation()
+ {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let project = workspace.join("source-location-evidence.etch");
+    let source = workspace.join("asset.kicad_mod");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
+        )
+        .unwrap();
+    std::fs::write(&source, INTERCHANGE_SOURCE_LOCATION).unwrap();
+    let saved = std::fs::read(&project).unwrap();
+    let preview = engine
+        .call(
+            "import",
+            json!({"format":"kicad","revision":1,
+        "preview":true,"evidence":true,"path":source}),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&project).unwrap(), saved);
+    let copy = offline.join("source-location-proof.zip");
+    std::fs::copy(preview["evidence"].as_str().unwrap(), &copy).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copy).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(manifest["local_input"]["member"], request["path"]);
+    let asset = member("asset.kicad_mod");
+    assert_eq!(
+        manifest["local_input"]["sha256"],
+        format!("{:x}", Sha256::digest(&asset))
+    );
+    let relocated_source = offline.join("asset.kicad_mod");
+    let relocated_project = offline.join("project.etch");
+    std::fs::write(&relocated_source, asset).unwrap();
+    std::fs::write(&relocated_project, member("project.etch")).unwrap();
+    request["path"] = json!(relocated_source);
+    let rerun = Engine::new(relocated_project, None)
+        .call("import", request)
+        .unwrap();
+    let replayed: Value = if let Some(path) = rerun["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+    } else {
+        rerun
+    };
+    assert_eq!(
+        replayed["preview"]["unsupported_primitives"],
+        recorded["preview"]["unsupported_primitives"]
+    );
+    assert_eq!(
+        replayed["preview"]["unsupported_primitives"][0]["source_line"],
+        18
+    );
+    assert_eq!(
+        replayed["preview"]["unsupported_primitives"][0]["parent_footprint"],
+        "Source-Loc-Connector"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
