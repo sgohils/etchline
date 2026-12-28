@@ -246,7 +246,10 @@ struct FootprintPaintComparison {
 struct PinRemapPreview {
     reference: String,
     candidate_revision: u32,
+    #[serde(default)]
     pad_remap: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pin_aliases: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -4560,9 +4563,6 @@ fn preview_pin_remap(board: &Board, revision: u64, request: &PinRemapPreview) ->
         .components
         .get(&request.reference)
         .ok_or_else(|| format!("unknown placed component {}", request.reference))?;
-    if request.pad_remap.is_empty() {
-        return Err("pin remap requires at least one contact mapping".into());
-    }
     let candidate = board
         .local_footprint(&component.part, request.candidate_revision)
         .ok_or_else(|| {
@@ -4571,11 +4571,47 @@ fn preview_pin_remap(board: &Board, revision: u64, request: &PinRemapPreview) ->
                 component.part, request.candidate_revision
             )
         })?;
+    let mut pad_remap = request.pad_remap.clone();
+    if !request.pin_aliases.is_empty() {
+        let part = board
+            .library_part(&component.part, request.candidate_revision)
+            .ok_or("pin alias matching needs a saved catalog symbol")?;
+        for (old, label) in &request.pin_aliases {
+            let candidates: std::collections::BTreeSet<_> = part
+                .symbol
+                .pins
+                .iter()
+                .filter(|pin| &pin.label == label)
+                .filter_map(|pin| pin.pad.as_deref())
+                .collect();
+            if let Some(selected) = pad_remap.get(old) {
+                if !candidates.contains(selected.as_str()) {
+                    return Err(format!(
+                        "selected contact {selected} does not match alias {label}"
+                    )
+                    .into());
+                }
+                continue;
+            }
+            if candidates.len() != 1 {
+                let choices = candidates.iter().copied().collect::<Vec<_>>().join(", ");
+                return Err(format!(
+                    "pin alias {old} -> {label} needs an explicit contact; candidates: {choices}"
+                )
+                .into());
+            }
+            let selected = candidates.first().expect("one resolved contact");
+            pad_remap.insert(old.clone(), (*selected).to_owned());
+        }
+    }
+    if pad_remap.is_empty() {
+        return Err("pin remap requires at least one contact mapping".into());
+    }
     let mut target_nets: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
         std::collections::BTreeMap::new();
     let mut mappings = Vec::new();
     let transform = crate::model::ComponentTransform::from_component(component);
-    for (old, new) in &request.pad_remap {
+    for (old, new) in &pad_remap {
         let current = component
             .pads
             .get(old)

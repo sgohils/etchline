@@ -22512,3 +22512,29 @@ fn library_pin_alias_inspection_explains_both_native_ids_and_the_preserved_nets(
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pin_alias_with_two_vdd_contacts_requires_explicit_selection_without_mutation() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (_, project, _) = library_pin_alias_fixture(&workspace, true);
+    let saved = std::fs::read(&project).unwrap();
+    let engine = Engine::new(&project, None);
+    let request = json!({"view":"pin_remap","revision":1,"pin_remap_preview":{
+        "reference":"J2","candidate_revision":2,"pin_aliases":{"VCC":"VDD","GND":"GND"}
+    }});
+    let error = engine
+        .call("inspect", request.clone())
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("VCC -> VDD"), "{error}");
+    assert!(error.contains("VDD, VDD_AUX"), "{error}");
+    let mut resolved = request;
+    resolved["pin_remap_preview"]["pad_remap"] = json!({"VCC":"VDD"});
+    let report = engine.call("inspect", resolved).unwrap();
+    assert_eq!(report["mappings"][1]["candidate_pad_id"], "J2.VDD");
+    assert_eq!(report["mappings"][1]["nets"], json!(["VCC_RAIL"]));
+    assert_eq!(report["preserved_net_assignments"], true);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
