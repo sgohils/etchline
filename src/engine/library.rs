@@ -61,6 +61,12 @@ pub(super) enum Request {
         catalog: Option<usize>,
         pin_map: Option<Vec<PinMapping>>,
     },
+    ReviewUpgradeBatch {
+        revision: Option<u64>,
+        upgrades: Vec<UpgradeChoice>,
+        #[serde(default)]
+        evidence: bool,
+    },
     PreviewPackSync {
         before: PathBuf,
         after: PathBuf,
@@ -148,9 +154,9 @@ enum UpgradePartsOp {
     UpgradeParts,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct UpgradeChoice {
+pub(super) struct UpgradeChoice {
     reference: String,
     from: Key,
     target: Key,
@@ -403,6 +409,52 @@ impl Engine {
                 let after = self.upgrade_target(board, &target, catalog)?;
                 let preview = UpgradePreview::new(board, &reference, &after, pin_map.as_deref())?;
                 Ok(json!({"revision":revision,"upgrade":preview}))
+            }
+            Request::ReviewUpgradeBatch {
+                revision,
+                upgrades,
+                evidence,
+            } => {
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let selected = project.board(revision)?;
+                let replay = if evidence {
+                    if upgrades.iter().any(|upgrade| {
+                        upgrade.catalog.is_some()
+                            || selected
+                                .library_part(&upgrade.target.qualified(), upgrade.target.revision)
+                                .is_none()
+                    }) {
+                        return Err("portable batch review requires target revisions embedded in the project".into());
+                    }
+                    Some(json!({"action":"review_upgrade_batch","revision":0,"upgrades":upgrades}))
+                } else {
+                    None
+                };
+                let mut candidate = selected.clone();
+                let input = UpgradeParts {
+                    op: UpgradePartsOp::UpgradeParts,
+                    upgrades,
+                };
+                let decision = match self.upgrade_parts(&mut candidate, input) {
+                    Ok(()) => json!({"outcome":"ready"}),
+                    Err(error) => match error.downcast_ref::<UpgradeBatchRejection>() {
+                        Some(rollback) => rollback.receipt(),
+                        None => return Err(error),
+                    },
+                };
+                let mut report =
+                    json!({"revision":revision,"decision":decision,"project_modified":false});
+                if let Some(request) = replay {
+                    report["evidence"] = self.publish_review_evidence(
+                        "library-batch-review",
+                        &project,
+                        revision,
+                        request,
+                        serde_json::to_string_pretty(&report)?,
+                    )?;
+                }
+                Ok(report)
             }
             Request::PreviewPackSync {
                 before,

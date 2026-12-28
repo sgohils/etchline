@@ -23709,3 +23709,51 @@ fn library_rollback_recovery_applies_both_parts_in_one_revision_after_unlock() {
     assert_eq!(std::fs::read(catalog).unwrap(), catalog_before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_batch_rollback_evidence_replays_rejection_and_unapplied_first_upgrade_offline() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (fixture, project, _) = library_rollback_fixture(&workspace);
+    let saved = std::fs::read(&project).unwrap();
+    let report = Engine::new(&project, None)
+        .call(
+            "library",
+            json!({
+                "action":"review_upgrade_batch","revision":1,"upgrades":fixture["edit"]["upgrades"],
+                "evidence":true
+            }),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    let copied = offline.join("library-batch-proof.zip");
+    std::fs::copy(report["evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let replay = offline.join("project.etch");
+    let replay_bytes = member("project.etch");
+    std::fs::write(&replay, &replay_bytes).unwrap();
+    let rerun = Engine::new(&replay, None).call("library", request).unwrap();
+    assert_eq!(rerun["decision"], recorded["decision"]);
+    assert_eq!(rerun["decision"]["outcome"], "rolled_back");
+    assert_eq!(rerun["decision"]["unapplied"][0]["reference"], "J2");
+    assert_eq!(rerun["decision"]["rejected"]["reference"], "J3");
+    assert_eq!(std::fs::read(replay).unwrap(), replay_bytes);
+    std::fs::remove_dir_all(offline).unwrap();
+}
