@@ -24858,3 +24858,88 @@ fn interchange_identity_distinguishes_the_same_uuid_in_two_local_sources_without
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_identity_evidence_replays_same_uuid_map_from_relocated_board_inputs() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("identity-proof.etch");
+    let source = workspace.join("interchange_05.kicad_pcb");
+    let engine = Engine::new(&path, None);
+    std::fs::write(&source, INTERCHANGE_IDENTITY_SOURCE).unwrap();
+    engine
+        .call(
+            "import",
+            json!({"format":"kicad_pcb","revision":0,"path":source}),
+        )
+        .unwrap();
+    let mut reordered: Vec<_> = INTERCHANGE_IDENTITY_SOURCE.lines().collect();
+    let first = reordered
+        .iter()
+        .position(|line| line.contains("(segment "))
+        .unwrap();
+    for pass in 0..2 {
+        let preview = engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source,
+            "preview":true,"evidence":true}),
+            )
+            .unwrap();
+        assert_eq!(preview["ready"], true);
+        std::fs::copy(
+            preview["evidence"].as_str().unwrap(),
+            offline.join(format!("{pass}.zip")),
+        )
+        .unwrap();
+        reordered.swap(first, first + 1);
+        std::fs::write(&source, reordered.join("\n")).unwrap();
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut maps = Vec::new();
+    let mut digests = Vec::new();
+    for pass in 0..2 {
+        let mut zip =
+            zip::ZipArchive::new(std::fs::File::open(offline.join(format!("{pass}.zip"))).unwrap())
+                .unwrap();
+        let mut member = |name: &str| {
+            let mut bytes = Vec::new();
+            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+        let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+        let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+        let input = member("asset.kicad_pcb");
+        assert_eq!(manifest["source"]["revision"], 0);
+        assert_eq!(
+            manifest["local_input"]["sha256"],
+            format!("{:x}", Sha256::digest(&input))
+        );
+        assert_eq!(
+            request["options"]["identity_source"],
+            "interchange_05.kicad_pcb"
+        );
+        let source = offline.join("replayed.kicad_pcb");
+        std::fs::write(&source, input).unwrap();
+        request["path"] = json!(source);
+        let replay = offline.join("replay.etch");
+        std::fs::write(&replay, member("project.etch")).unwrap();
+        let rerun = Engine::new(replay, None).call("import", request).unwrap();
+        let rerun = if let Some(file) = rerun["report"].as_str() {
+            serde_json::from_slice::<Value>(&std::fs::read(file).unwrap()).unwrap()
+        } else {
+            rerun
+        };
+        assert_eq!(rerun["ready"], true);
+        assert_eq!(rerun["preview"], original["preview"]);
+        maps.push(rerun["preview"]["source_identities"].clone());
+        digests.push(manifest["local_input"]["sha256"].clone());
+    }
+    assert_eq!(maps[0], maps[1]);
+    assert_ne!(digests[0], digests[1]);
+    std::fs::remove_dir_all(offline).unwrap();
+}

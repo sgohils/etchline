@@ -1211,10 +1211,15 @@ impl Engine {
                     evidence,
                 }) => {
                     if evidence {
-                        if !preview || !matches!(&format, AssetFormat::Kicad) {
-                            return Err("import evidence requires a KiCad footprint preview".into());
+                        match (preview, &format) {
+                            (true, AssetFormat::KicadPcb) => {
+                                self.import_board_evidence(revision, &path, options)
+                            }
+                            (true, AssetFormat::Kicad) => {
+                                self.import_footprint_evidence(revision, &path, options)
+                            }
+                            _ => Err("import evidence requires a KiCad asset preview".into()),
                         }
-                        self.import_footprint_evidence(revision, &path, options)
                     } else {
                         self.import_asset(revision, format, &path, options, preview)
                     }
@@ -4147,6 +4152,62 @@ impl Engine {
         Ok(
             json!({"revision":revision,"object_count":items.len(),"locked_count":locked,"report":crate::native_path::encode(&report)}),
         )
+    }
+
+    fn import_board_evidence(
+        &self,
+        revision: u64,
+        path: &Path,
+        options: Option<Value>,
+    ) -> Result<Value> {
+        const MEMBER: &str = "asset.kicad_pcb";
+        let mut options = options.unwrap_or_else(|| json!({}));
+        let fields = options
+            .as_object_mut()
+            .ok_or("board import evidence options must be an object")?;
+        if fields.contains_key("model_roots")
+            || fields.contains_key("variant")
+            || path.with_extension("etchline-variants.json").is_file()
+            || path.with_extension("etchline-nets.json").is_file()
+        {
+            return Err(
+                "board import evidence requires a board with self-contained options".into(),
+            );
+        }
+        let source_file = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("board.kicad_pcb");
+        fields
+            .entry("identity_source")
+            .or_insert_with(|| json!(source_file));
+        let mut result = self.import_asset(
+            revision,
+            AssetFormat::KicadPcb,
+            path,
+            Some(options.clone()),
+            true,
+        )?;
+        let report: Value = match result["report"].as_str() {
+            Some(file) => serde_json::from_slice(&std::fs::read(file)?)?,
+            None => result.clone(),
+        };
+        let asset = std::fs::read(path)?;
+        if report["preview"]["source_sha256"] != format!("{:x}", Sha256::digest(&asset)) {
+            return Err("board import asset changed after preview".into());
+        }
+        let project = read_snapshot(&self.project)?;
+        let request = json!({"format":"kicad_pcb","path":MEMBER,"options":options,
+            "revision":revision,"preview":true});
+        result["evidence"] = self.publish_review_evidence_with_source(
+            "kicad-board-import",
+            &project,
+            revision,
+            request,
+            serde_json::to_string_pretty(&report)?,
+            Some((MEMBER, asset)),
+        )?;
+        Ok(result)
     }
 
     fn import_footprint_evidence(
