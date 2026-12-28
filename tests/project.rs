@@ -23416,3 +23416,36 @@ fn library_pack_sync_preview_reports_one_add_remove_and_geometry_change_by_packa
     assert_eq!(rows[1]["after"]["revision"], 6);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pack_sync_inspection_identifies_measured_geometry_and_both_package_revisions() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (_, project, [before, after]) = library_pack_sync_fixture(&workspace);
+    let report=Engine::new(project,None).call("library",json!({
+        "action":"preview_pack_sync","before":before,"after":after,"before_revision":4,"after_revision":6
+    })).unwrap();
+    let difference = &report["differences"][1];
+    assert_eq!(difference["package"], "sync:changed");
+    assert_eq!(
+        difference["rule"],
+        "compare_latest_numeric_revision_per_qualified_package"
+    );
+    assert_eq!(
+        difference["before"],
+        json!({"namespace":"sync","part":"changed","revision":4})
+    );
+    assert_eq!(
+        difference["after"],
+        json!({"namespace":"sync","part":"changed","revision":6})
+    );
+    assert_eq!(difference["before_inputs"]["pads"]["1"]["diameter_um"], 600);
+    assert_eq!(difference["after_inputs"]["pads"]["1"]["diameter_um"], 900);
+    assert_ne!(
+        difference["before_inputs"]["geometry_sha256"],
+        difference["after_inputs"]["geometry_sha256"]
+    );
+    assert!(report["differences"][0]["before_inputs"].is_null());
+    assert!(report["differences"][2]["after_inputs"].is_null());
+    std::fs::remove_dir_all(workspace).unwrap();
+}

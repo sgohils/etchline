@@ -179,8 +179,27 @@ fn catalog_sync_changes(baseline: &Catalog, candidate: &Catalog) -> Result<Vec<V
             _ => None,
         };
         if let Some(change) = change {
+            let describe = |part: &&Part| -> Result<Value> {
+                let measurements: BTreeMap<_, _> = part
+                    .footprint
+                    .pads
+                    .iter()
+                    .map(|(pad, geometry)| {
+                        (
+                            pad,
+                            json!({"at_um":geometry.a,"diameter_um":geometry.diameter}),
+                        )
+                    })
+                    .collect();
+                Ok(json!({"geometry_sha256":part.geometry_identity()?,
+                    "pad_count":measurements.len(),"pads":measurements,
+                    "source":part.footprint.source}))
+            };
             rows.push(json!({"package":id,"change":change,
-                "before":old.map(|part| &part.key),"after":new.map(|part| &part.key)}));
+                "rule":"compare_latest_numeric_revision_per_qualified_package",
+                "before":old.map(|part| &part.key),"after":new.map(|part| &part.key),
+                "before_inputs":old.map(describe).transpose()?,
+                "after_inputs":new.map(describe).transpose()?}));
         }
     }
     Ok(rows)
