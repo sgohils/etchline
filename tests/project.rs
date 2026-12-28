@@ -25560,3 +25560,71 @@ fn interchange_repair_at_reported_byte_preserves_failed_input_and_publishes_one_
     assert_eq!(std::fs::read(source).unwrap(), malformed);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_failed_import_evidence_replays_the_same_source_error_and_repair_after_relocation() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("failed-import-evidence.etch");
+    let source = root.join("interchange_08.kicad_pcb");
+    interchange_recovery_fixture(&path, &source);
+    let saved = std::fs::read(&path).unwrap();
+    let proof = Engine::new(&path, None)
+        .call(
+            "import",
+            json!({"format":"kicad_pcb","revision":0,
+        "path":source,"preview":true,"evidence":true}),
+        )
+        .unwrap();
+    assert_eq!(proof["ready"], false);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    let moved = offline.join("recovery.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let old: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let input = member("asset.kicad_pcb");
+    assert_eq!(manifest["source"]["revision"], 0);
+    assert_eq!(
+        manifest["local_input"]["sha256"],
+        format!("{:x}", Sha256::digest(&input))
+    );
+    assert_eq!(
+        request["options"]["identity_source"],
+        "interchange_08.kicad_pcb"
+    );
+    let source = offline.join("bad-board.kicad_pcb");
+    let path = offline.join("native.etch");
+    std::fs::write(&source, &input).unwrap();
+    std::fs::write(&path, member("project.etch")).unwrap();
+    request["path"] = json!(source);
+    let engine = Engine::new(&path, None);
+    let reopened = std::fs::read(&path).unwrap();
+    let replay = interchange_read_import_report(engine.call("import", request.clone()).unwrap());
+    assert_eq!(replay["ready"], false);
+    let syntax = &replay["preview"]["syntax_error"];
+    assert_eq!(*syntax, old["preview"]["syntax_error"]);
+    request["preview"] = json!(false);
+    assert!(engine.call("import", request.clone()).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), reopened);
+    let mut repaired = input;
+    assert_eq!(
+        repaired.remove(syntax["byte_offset"].as_u64().unwrap() as usize),
+        b')'
+    );
+    let corrected = offline.join("corrected-board.kicad_pcb");
+    std::fs::write(&corrected, repaired).unwrap();
+    request["path"] = json!(corrected);
+    assert_eq!(engine.call("import", request).unwrap()["revision"], 1);
+    std::fs::remove_dir_all(offline).unwrap();
+}
