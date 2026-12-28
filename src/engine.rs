@@ -4719,6 +4719,11 @@ fn preview_footprint_upgrade(
             "instance_count":0,"instances":[],"project_modified":false}),
         );
     };
+    let selection = if request.candidate_revision.is_some() {
+        "explicit_saved_revision"
+    } else {
+        "greatest_numeric_revision_above_all_placed_revisions"
+    };
     let candidate = board
         .local_footprint(&request.part, candidate_revision)
         .ok_or_else(|| {
@@ -4827,6 +4832,12 @@ fn preview_footprint_upgrade(
             "rotation_mdeg":component.pose_rotation_mdeg(),
             "changed_contacts":changed_contacts,
             "candidate_contacts":candidate_contacts,
+            "changed_geometry":changed_contacts.iter().map(|contact| {
+                let before = component.pads.get(contact).map(|pad|
+                    json!({"a":pad.a,"b":pad.b,"diameter_um":pad.diameter,"side":pad.side}));
+                json!({"pad":format!("{reference}.{contact}"),"current":before,
+                    "candidate":candidate_contacts.get(contact)})
+            }).collect::<Vec<_>>(),
             "equivalent_assignments":equivalent_assignments,
             "retained_route_item_count":retained_routes,
             "drc_impact":{"clearance_review_contacts":changed_contacts,"courtyard_changed":courtyard_changed},
@@ -4839,6 +4850,8 @@ fn preview_footprint_upgrade(
     Ok(
         json!({"revision":revision,"part":request.part,"candidate_revision":candidate_revision,
         "available_revisions":available_revisions,"current_revisions":current_revisions,
+        "selection":{"rule":selection,"project_revision":revision,"part":request.part,
+            "current_revisions":current_revisions,"candidate_revision":candidate_revision},
         "instance_count":instances.len(),"instances":instances,"project_modified":false}),
     )
 }

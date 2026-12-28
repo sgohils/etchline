@@ -21951,3 +21951,36 @@ fn library_upgrade_preview_defaults_to_highest_numeric_newer_revision() {
     assert_eq!(explicit["instances"][0]["current_revision"], 10);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_numeric_upgrade_inspection_explains_selection_and_measured_pad_change() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("numeric-explanation.etch");
+    let part = library_numeric_upgrade_fixture(&path, true);
+    let before = std::fs::read(&path).unwrap();
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade","revision":1,
+        "footprint_upgrade_preview":{"part":part}}),
+        )
+        .unwrap();
+    assert_eq!(
+        report["selection"],
+        json!({
+            "rule":"greatest_numeric_revision_above_all_placed_revisions",
+            "project_revision":1,"part":part,"current_revisions":[10],"candidate_revision":11
+        })
+    );
+    let pads = report["instances"][0]["changed_geometry"]
+        .as_array()
+        .unwrap();
+    let tx = pads.iter().find(|row| row["pad"] == "J2.TX").unwrap();
+    assert_eq!(tx["current"]["diameter_um"], 1600);
+    assert_eq!(tx["candidate"]["diameter_um"], 1700);
+    assert_eq!(tx["current"]["a"], json!([5000, 8000]));
+    assert_eq!(tx["candidate"]["a"], tx["current"]["a"]);
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
