@@ -23304,3 +23304,81 @@ fn library_footprint_review_evidence_replays_both_named_checks_and_native_measur
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn library_pack_sync_fixture(
+    workspace: &std::path::Path,
+) -> (
+    serde_json::Value,
+    std::path::PathBuf,
+    [std::path::PathBuf; 2],
+) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_07.json")).unwrap();
+    let packs = ["before", "after"].map(|side| workspace.join(format!("{side}.zip")));
+    for (index, side) in ["before", "after"].into_iter().enumerate() {
+        let catalog = workspace.join(format!("{side}.json"));
+        let mut keys = Vec::new();
+        for record in fixture[side]["records"].as_array().unwrap() {
+            let key = &record["key"];
+            let source = workspace.join(format!("{side}-{}.etch", key["part"].as_str().unwrap()));
+            let engine = Engine::new(source, None)
+                .with_catalogs(vec![catalog.clone()])
+                .unwrap();
+            engine
+                .call("apply", json!({"revision":0,"edits":record["edits"]}))
+                .unwrap();
+            engine
+                .call(
+                    "library",
+                    json!({"action":"publish","catalog":0,"revision":1,
+                "component":"U1","key":key,"metadata":{"package":key["part"]}}),
+                )
+                .unwrap();
+            keys.push(key);
+        }
+        let engine = Engine::new(workspace.join("unused.etch"), None)
+            .with_catalogs(vec![catalog])
+            .unwrap();
+        engine
+            .call(
+                "library",
+                json!({"action":"export_pack","catalog":0,"path":packs[index],"parts":keys}),
+            )
+            .unwrap();
+    }
+    let project = workspace.join("sync-project.etch");
+    Engine::new(&project, None)
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,15]}
+            ]}),
+        )
+        .unwrap();
+    (fixture, project, packs)
+}
+
+#[test]
+fn library_pack_sync_fixture_round_trips_native_pack_revisions_keys_and_dimensions() {
+    use etchline::library::{Catalog, Key};
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, _, packs) = library_pack_sync_fixture(&workspace);
+    for (index, side) in ["before", "after"].into_iter().enumerate() {
+        let opened = Catalog::read_pack(&packs[index]).unwrap();
+        assert_eq!(opened.parts().len(), 2);
+        for record in fixture[side]["records"].as_array().unwrap() {
+            let key: Key = serde_json::from_value(record["key"].clone()).unwrap();
+            let part = opened.get(&key).unwrap();
+            assert_eq!(json!(part.key.revision), fixture[side]["revision"]);
+            assert_eq!(part.footprint.pads.len(), 1);
+            assert_eq!(part.footprint.pads["1"].a, [0, 0]);
+            assert_eq!(
+                json!(part.footprint.pads["1"].diameter),
+                record["diameter_um"]
+            );
+        }
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

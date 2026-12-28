@@ -1,0 +1,208 @@
+{
+  "before": {
+    "revision": 4,
+    "records": [
+      {
+        "key": {
+          "namespace": "sync",
+          "part": "changed",
+          "revision": 4
+        },
+        "diameter_um": 600,
+        "edits": [
+          {
+            "op": "outline",
+            "min": [
+              0,
+              0
+            ],
+            "max": [
+              20,
+              15
+            ]
+          },
+          {
+            "op": "footprint",
+            "id": "changed",
+            "revision": 1,
+            "description": "Offline pack sync fixture",
+            "source": "Etchline synthetic catalog",
+            "pads": {
+              "1": {
+                "at": [
+                  0,
+                  0
+                ],
+                "diameter": 0.6
+              }
+            }
+          },
+          {
+            "op": "place",
+            "id": "U1",
+            "part": "changed",
+            "library_revision": 1,
+            "at": [
+              5,
+              6
+            ],
+            "rotation": 0,
+            "side": "top"
+          }
+        ]
+      },
+      {
+        "key": {
+          "namespace": "sync",
+          "part": "removed",
+          "revision": 4
+        },
+        "diameter_um": 700,
+        "edits": [
+          {
+            "op": "outline",
+            "min": [
+              0,
+              0
+            ],
+            "max": [
+              20,
+              15
+            ]
+          },
+          {
+            "op": "footprint",
+            "id": "removed",
+            "revision": 1,
+            "description": "Offline pack sync fixture",
+            "source": "Etchline synthetic catalog",
+            "pads": {
+              "1": {
+                "at": [
+                  0,
+                  0
+                ],
+                "diameter": 0.7
+              }
+            }
+          },
+          {
+            "op": "place",
+            "id": "U1",
+            "part": "removed",
+            "library_revision": 1,
+            "at": [
+              5,
+              6
+            ],
+            "rotation": 0,
+            "side": "top"
+          }
+        ]
+      }
+    ]
+  },
+  "after": {
+    "revision": 6,
+    "records": [
+      {
+        "key": {
+          "namespace": "sync",
+          "part": "added",
+          "revision": 6
+        },
+        "diameter_um": 800,
+        "edits": [
+          {
+            "op": "outline",
+            "min": [
+              0,
+              0
+            ],
+            "max": [
+              20,
+              15
+            ]
+          },
+          {
+            "op": "footprint",
+            "id": "added",
+            "revision": 1,
+            "description": "Offline pack sync fixture",
+            "source": "Etchline synthetic catalog",
+            "pads": {
+              "1": {
+                "at": [
+                  0,
+                  0
+                ],
+                "diameter": 0.8
+              }
+            }
+          },
+          {
+            "op": "place",
+            "id": "U1",
+            "part": "added",
+            "library_revision": 1,
+            "at": [
+              5,
+              6
+            ],
+            "rotation": 0,
+            "side": "top"
+          }
+        ]
+      },
+      {
+        "key": {
+          "namespace": "sync",
+          "part": "changed",
+          "revision": 6
+        },
+        "diameter_um": 900,
+        "edits": [
+          {
+            "op": "outline",
+            "min": [
+              0,
+              0
+            ],
+            "max": [
+              20,
+              15
+            ]
+          },
+          {
+            "op": "footprint",
+            "id": "changed",
+            "revision": 1,
+            "description": "Offline pack sync fixture",
+            "source": "Etchline synthetic catalog",
+            "pads": {
+              "1": {
+                "at": [
+                  0,
+                  0
+                ],
+                "diameter": 0.9
+              }
+            }
+          },
+          {
+            "op": "place",
+            "id": "U1",
+            "part": "changed",
+            "library_revision": 1,
+            "at": [
+              5,
+              6
+            ],
+            "rotation": 0,
+            "side": "top"
+          }
+        ]
+      }
+    ]
+  }
+}
