@@ -722,6 +722,7 @@ fn retain_library_properties(
     nodes: &[Expr],
 ) -> Result<()> {
     let mut styles = BTreeMap::new();
+    let mut lost_fonts = BTreeMap::new();
     for node in nodes {
         let Some(tag @ ("fp_text" | "property")) = node.tag() else {
             continue;
@@ -746,6 +747,9 @@ fn retain_library_properties(
             "rule":"keep_library_property_text"}));
         if let Some(effects) = node.field("effects") {
             let font = effects.iter().find(|entry| entry.tag() == Some("font"));
+            if let Some(face) = font.and_then(|font| font.field("face")) {
+                lost_fonts.insert(kind, atom(face, 1)?);
+            }
             let size = font
                 .and_then(|font| font.field("size"))
                 .map(xy)
@@ -777,8 +781,8 @@ fn retain_library_properties(
         if !styles.is_empty() {
             preview.property_retention.insert(
                 "text_style",
-                json!({"status":"normalized",
-                "footprint":footprint.id,"source_styles":styles,
+                json!({"status":if lost_fonts.is_empty() {"normalized"} else {"lost"},
+                "footprint":footprint.id,"source_styles":styles,"unsupported_font_faces":lost_fonts,
                 "canonical_size_mm":[1.0,1.0],"canonical_stroke_mm":0.15,
                 "rule":"canonical_kicad_footprint_property_typography"}),
             );

@@ -24357,3 +24357,41 @@ fn interchange_property_ledger_inspection_explains_the_source_footprint_and_meas
     assert_eq!(style["canonical_stroke_mm"], 0.15);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_property_ledger_reports_an_unsupported_style_as_lost_and_preserves_saved_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("retention-boundary.etch");
+    let input = root.join("interchange_03.kicad_mod");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    std::fs::write(&input, INTERCHANGE_PROPERTY_SOURCE).unwrap();
+    let original = interchange_primitive_preview(&engine, &input, 1);
+    let changed = INTERCHANGE_PROPERTY_SOURCE.replacen(
+        "(font (size 1.1 1.1)",
+        "(font (face \"Custom Fixture Face\") (size 1.1 1.1)",
+        1,
+    );
+    std::fs::write(&input, &changed).unwrap();
+    let next = interchange_primitive_preview(&engine, &input, 1);
+    let before = &original["preview"]["property_retention"];
+    let after = &next["preview"]["property_retention"];
+    assert_eq!(before["text_style"]["status"], "normalized");
+    assert_eq!(after["text_style"]["status"], "lost");
+    assert_eq!(
+        after["text_style"]["unsupported_font_faces"]["reference"],
+        "Custom Fixture Face"
+    );
+    assert_eq!(after["reference"]["value"], before["reference"]["value"]);
+    assert_eq!(after["value"]["value"], before["value"]["value"]);
+    assert_eq!(after["pad_numbers"], before["pad_numbers"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
