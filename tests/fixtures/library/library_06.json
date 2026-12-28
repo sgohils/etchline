@@ -1,0 +1,116 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        20,
+        14
+      ]
+    },
+    {
+      "op": "footprint",
+      "revision": 1,
+      "description": "Footprint review witness",
+      "source": "Etchline synthetic fixture",
+      "pads": {
+        "1": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 0.6
+        }
+      },
+      "id": "review-complete",
+      "courtyard": {
+        "min": [
+          -1,
+          -1
+        ],
+        "max": [
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "op": "footprint",
+      "revision": 1,
+      "description": "Footprint review witness",
+      "source": "Etchline synthetic fixture",
+      "pads": {
+        "1": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 0.6
+        }
+      },
+      "id": "review-incomplete"
+    },
+    {
+      "op": "place",
+      "id": "A1",
+      "part": "review-complete",
+      "library_revision": 1,
+      "at": [
+        5,
+        5
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "B1",
+      "part": "review-incomplete",
+      "library_revision": 1,
+      "at": [
+        12,
+        5
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "define_symbol",
+      "id": "A1",
+      "name": "Reviewed component",
+      "pins": [
+        {
+          "number": "1",
+          "label": "SIGNAL",
+          "pad": "1",
+          "at": [
+            -48,
+            0
+          ],
+          "kind": "passive",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "profile": {
+    "require_courtyard": true,
+    "require_pin_names": true
+  },
+  "expected": {
+    "complete": "A1",
+    "incomplete": "B1",
+    "pad_diameter_um": 600,
+    "courtyard_min_um": [
+      -1000,
+      -1000
+    ],
+    "courtyard_max_um": [
+      1000,
+      1000
+    ]
+  }
+}

@@ -23117,3 +23117,54 @@ fn library_package_fork_evidence_replays_source_identity_and_modified_geometry_a
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn library_footprint_review_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_06.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn library_profile_fixture_round_trips_authored_courtyard_and_pin_names() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("footprint-review-fixture.etch");
+    let fixture = library_footprint_review_fixture(&path);
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = reopened.board(1).unwrap();
+    let complete = &board.custom["review-complete"][&1];
+    let incomplete = &board.custom["review-incomplete"][&1];
+    let courtyard = complete.geometry.courtyard.as_ref().unwrap();
+    assert_eq!(
+        json!(courtyard.min),
+        fixture["expected"]["courtyard_min_um"]
+    );
+    assert_eq!(
+        json!(courtyard.max),
+        fixture["expected"]["courtyard_max_um"]
+    );
+    assert!(incomplete.geometry.courtyard.is_none());
+    assert_eq!(
+        json!(board.pad("A1.1").unwrap().diameter),
+        fixture["expected"]["pad_diameter_um"]
+    );
+    assert_eq!(
+        json!(board.pad("B1.1").unwrap().diameter),
+        fixture["expected"]["pad_diameter_um"]
+    );
+    let encoded = serde_json::to_value(board).unwrap();
+    assert_eq!(
+        encoded["schematic"]["custom"]["A1"]["pins"][0]["label"],
+        "SIGNAL"
+    );
+    assert!(encoded["schematic"]["custom"].get("B1").is_none());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
