@@ -1,0 +1,11 @@
+{
+  "initial":[
+    {"op":"outline","min":[0,0],"max":[16,12]},
+    {"op":"footprint","id":"plated-witness","revision":1,"description":"Synthetic plated drill","source":"Fabrication handoff fixture",
+     "pads":{"1":{"at":[0,0],"diameter":1.50,"drill":0.80}}},
+    {"op":"place","id":"J1","part":"plated-witness","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+    {"op":"connect","net":"GND","pads":["J1.1"]},
+    {"op":"hole","id":"mount-N1","at":[11,5],"diameter":1.20}],
+  "expected":{"plated":{"id":"J1.1","file":"plated.drl","diameter_um":800,"native_um":[5000,6000]},
+    "non_plated":{"id":"mount-N1","file":"non-plated.drl","diameter_um":1200,"native_um":[11000,5000]}}
+}

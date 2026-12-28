@@ -20162,3 +20162,35 @@ fn fab_handoff_shared_frame_evidence_relocates_the_exact_bundle_and_native_revis
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn fab_handoff_drill_fixture_round_trips_distinct_plated_and_nonplated_diameters() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_02.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-handoff-drills-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let planted = &fixture["expected"]["plated"];
+    let pad = board.pad(planted["id"].as_str().unwrap()).unwrap();
+    assert_eq!(json!(pad.drill), planted["diameter_um"]);
+    assert_eq!(json!(pad.a), planted["native_um"]);
+    let mechanical = &fixture["expected"]["non_plated"];
+    let hole = &board.holes[mechanical["id"].as_str().unwrap()];
+    assert_eq!(json!(hole.diameter), mechanical["diameter_um"]);
+    assert_eq!(json!(hole.at), mechanical["native_um"]);
+    let snapshot = etchline::fab::Snapshot { revision: 1, board };
+    let bundle = etchline::fab::Bundle::build(snapshot).unwrap();
+    assert!(bundle.files()[planted["file"].as_str().unwrap()].contains("T01C0.800"));
+    assert!(bundle.files()[mechanical["file"].as_str().unwrap()].contains("T01C1.200"));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
