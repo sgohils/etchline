@@ -21984,3 +21984,26 @@ fn library_numeric_upgrade_inspection_explains_selection_and_measured_pad_change
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_numeric_upgrade_without_revision_eleven_never_selects_older_revision_two() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("numeric-no-newer.etch");
+    let part = library_numeric_upgrade_fixture(&path, false);
+    let before = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade","revision":1,
+        "footprint_upgrade_preview":{"part":part}}),
+        )
+        .unwrap();
+    assert_eq!(preview["available_revisions"], json!([2, 10]));
+    assert_eq!(preview["current_revisions"], json!([10]));
+    assert!(preview["candidate_revision"].is_null());
+    assert_eq!(preview["instances"], json!([]));
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
