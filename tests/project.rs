@@ -22940,3 +22940,32 @@ fn library_duplicate_part_evidence_replays_both_source_records_and_local_choice_
     assert_eq!(std::fs::read(catalog).unwrap(), catalog_bytes);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn library_package_fork_evaluation_resolves_persisted_source_and_geometry_identity_offline() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, catalog) = library_package_fork_fixture(&workspace);
+    let offline = cli_path_workspace();
+    let relocated = offline.join("fork-catalog.json");
+    std::fs::rename(catalog, &relocated).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let engine = Engine::new(offline.join("unused-project.etch"), None)
+        .with_catalogs(vec![relocated])
+        .unwrap();
+    let report = engine
+        .call(
+            "library",
+            json!({"action":"evaluate_fork","catalog":0,"key":fixture["fork_key"]}),
+        )
+        .unwrap();
+    assert_eq!(report["key"], fixture["fork_key"]);
+    assert_eq!(report["source_key"], fixture["source_key"]);
+    assert_eq!(report["source_revision"], 1);
+    assert_eq!(report["package"], fixture["package"]);
+    assert_eq!(report["geometry_changed"], true);
+    assert_eq!(report["geometry_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(report["source_geometry_sha256"].as_str().unwrap().len(), 64);
+    assert_ne!(report["geometry_sha256"], report["source_geometry_sha256"]);
+    std::fs::remove_dir_all(offline).unwrap();
+}

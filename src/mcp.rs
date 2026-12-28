@@ -2847,6 +2847,8 @@ fn build_full_tools() -> Value {
                 object(json!({"action":{"const":"preview_upgrade"},"revision":revision,"reference":name,"target":key,"catalog":catalog,
                     "pin_map":{"type":"array","items":object(json!({"from":name,"to":{"anyOf":[name,{"type":"null"}]}}), &["from","to"]) }}),
                     &["action","reference","target"]),
+                object(json!({"action":{"const":"evaluate_fork"},"catalog":catalog,"key":key}),
+                    &["action","catalog","key"]),
                 object(json!({"action":{"const":"compare"},"catalog":catalog,"from":key,"to":key}),
                     &["action","catalog","from","to"]),
                 object(json!({"action":{"const":"import_pack"},"catalog":catalog,"path":text,"preview":boolean,

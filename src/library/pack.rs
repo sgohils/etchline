@@ -57,6 +57,12 @@ fn shareable_geometry(part: &Part) -> Result<Vec<u8>> {
     })?)
 }
 
+impl Part {
+    pub(crate) fn geometry_identity(&self) -> Result<String> {
+        Ok(digest(&shareable_geometry(self)?))
+    }
+}
+
 fn part_with_geometry(mut value: Value, geometry: &Geometry) -> Result<Part> {
     let footprint = value["footprint"]
         .as_object_mut()

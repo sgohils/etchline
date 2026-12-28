@@ -61,6 +61,10 @@ pub(super) enum Request {
         catalog: Option<usize>,
         pin_map: Option<Vec<PinMapping>>,
     },
+    EvaluateFork {
+        catalog: usize,
+        key: Key,
+    },
     Compare {
         catalog: usize,
         from: Key,
@@ -305,6 +309,38 @@ impl Engine {
                 let after = self.upgrade_target(board, &target, catalog)?;
                 let preview = UpgradePreview::new(board, &reference, &after, pin_map.as_deref())?;
                 Ok(json!({"revision":revision,"upgrade":preview}))
+            }
+            Request::EvaluateFork { catalog, key } => {
+                let input = Catalog::open(self.catalog_path(catalog)?)?;
+                let fork = input.get(&key).ok_or("unknown saved fork")?;
+                let mut sources = fork.metadata.sources.iter().filter_map(|source| {
+                    source
+                        .document
+                        .strip_prefix("library:")
+                        .map(|part| (part, source))
+                });
+                let (name, reference) = sources.next().ok_or("missing persisted fork source")?;
+                if sources.next().is_some() {
+                    return Err("fork has more than one persisted library source".into());
+                }
+                let revision = reference
+                    .revision
+                    .as_deref()
+                    .ok_or("missing fork source revision")?
+                    .parse()?;
+                let source_key = Key::parse(name, revision)?;
+                if source_key == key {
+                    return Err("fork source must be a different saved part revision".into());
+                }
+                let source = input
+                    .get(&source_key)
+                    .ok_or("saved fork source is missing from the catalog")?;
+                let source_identity = source.geometry_identity()?;
+                let geometry_identity = fork.geometry_identity()?;
+                Ok(json!({"key":key,"package":fork.metadata.package,
+                    "source_key":source_key,"source_revision":revision,
+                    "source_geometry_sha256":source_identity,"geometry_sha256":geometry_identity,
+                    "geometry_changed":source_identity != geometry_identity}))
             }
             Request::Compare { catalog, from, to } => {
                 let local = Catalog::open(self.catalog_path(catalog)?)?;
