@@ -20892,3 +20892,75 @@ fn fab_handoff_assembly_evidence_replays_dnp_and_both_source_decisions_after_rel
     assert_eq!(std::fs::read(replay_path).unwrap(), snapshot);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn fab_handoff_package_role_fixture(path: &std::path::Path) -> (serde_json::Value, String) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_05.json")).unwrap();
+    let engine = Engine::new(path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+    let export = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    (fixture, export["zip"].as_str().unwrap().to_owned())
+}
+
+fn fab_handoff_copy_bundle_with_edit(
+    original: &std::path::Path,
+    destination: &std::path::Path,
+    mut edit: impl FnMut(&str, Vec<u8>) -> Option<Vec<u8>>,
+) {
+    use std::io::{Read, Write};
+    let mut input = zip::ZipArchive::new(std::fs::File::open(original).unwrap()).unwrap();
+    let mut output = zip::ZipWriter::new(std::fs::File::create(destination).unwrap());
+    for index in 0..input.len() {
+        let mut file = input.by_index(index).unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        if let Some(bytes) = edit(file.name(), bytes) {
+            output
+                .start_file(file.name(), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            output.write_all(&bytes).unwrap();
+        }
+    }
+    output.finish().unwrap();
+}
+
+#[test]
+fn fab_handoff_missing_top_copper_reports_required_role_and_keeps_drill_data() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("fab-package-role.etch");
+    let (fixture, source) = fab_handoff_package_role_fixture(&project);
+    let top = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let copied = workspace.join("missing-top-copper.zip");
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &copied, |name, bytes| {
+        (name != top).then_some(bytes)
+    });
+    let report = Engine::new(project, None)
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":copied}),
+        )
+        .unwrap();
+    assert_eq!(report["inventory"]["missing"], json!([top]));
+    assert_eq!(report["gerber_functions"]["matches"], false);
+    let issue = &report["gerber_functions"]["issues"][0];
+    assert_eq!(issue["file"], top);
+    assert_eq!(issue["code"], "required_copper_member_missing");
+    assert_eq!(
+        issue["expected"],
+        fixture["expected"]["top_copper"]["function"]
+    );
+    let drill = report["drills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["file"] == fixture["expected"]["plated"]["file"])
+        .unwrap();
+    assert_eq!(drill["tools"][0]["diameter_mm"], 0.8);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

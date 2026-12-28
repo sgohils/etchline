@@ -167,8 +167,21 @@ impl BundleContents {
                 expected.insert(file, format!("Copper,L{index},{face}"));
             }
         }
+        let declared = self.manifest["files"]
+            .as_array()
+            .ok_or("fabrication manifest has no member inventory")?;
         let mut issues = Vec::new();
         for (name, function) in expected {
+            if !self.entries.contains_key(name)
+                && function.starts_with("Copper,")
+                && (declared.iter().any(|file| file == name)
+                    || self.manifest["copper_layers"]
+                        .as_array()
+                        .is_some_and(|layers| layers.iter().any(|layer| layer["file"] == name)))
+            {
+                issues.push(json!({"file":name,"expected":function,
+                    "code":"required_copper_member_missing"}));
+            }
             if let Some(bytes) = self.entries.get(name) {
                 let text = std::str::from_utf8(bytes)?;
                 let actual = file_function(text);
