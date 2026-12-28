@@ -124,9 +124,11 @@ pub(crate) fn population_provenance(
         .map(|revision| Ok((revision, project.board(revision)?)))
         .collect::<Result<Vec<_>>>()?;
     let mut rows = BTreeMap::new();
+    let mut sources = BTreeMap::new();
     for reference in board.components.keys().chain(board.unplaced.keys()) {
         let populate = Variant::populated(Some(selected), reference);
         let mut source_revision = revision;
+        let mut authored = selected.0.get(reference).copied();
         for &(ancestor, previous) in &history {
             let Some(variant) = previous.assembly_variants.get(name) else {
                 break;
@@ -138,10 +140,28 @@ pub(crate) fn population_provenance(
                 break;
             }
             source_revision = ancestor;
+            authored = variant.0.get(reference).copied();
         }
+        let source = match sources.entry(source_revision) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(project.snapshot_identity(source_revision)?)
+            }
+        };
+        let decision = match authored {
+            Some(false) => "explicit_dnp",
+            Some(true) => "explicit_populated",
+            None => "default_populated",
+        };
         rows.insert(
             reference,
-            serde_json::json!({"populate":populate,"source_revision":source_revision}),
+            serde_json::json!({
+                "populate":populate,
+                "source_revision":source_revision,
+                "source_snapshot_id":source["snapshot_id"],
+                "decision":decision,
+                "authored_populate":authored
+            }),
         );
     }
     Ok(serde_json::json!({"variant":name,"rows":rows}))

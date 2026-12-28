@@ -20708,3 +20708,32 @@ fn fab_handoff_assembly_variant_evaluates_r4_dnp_at_the_revision_that_changed_it
     assert_eq!(report["rows"]["R5"]["source_revision"], 1);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_assembly_inspection_explains_authored_dnp_and_its_snapshot() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("prototype-inspection.etch");
+    fab_handoff_assembly_prototype_fixture(&path, 7);
+    let before = std::fs::read(&path).unwrap();
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"assembly","revision":7,"variant":"prototype"}),
+        )
+        .unwrap();
+    let rows = &report["variant_population_provenance"]["rows"];
+    assert_eq!(rows["R4"]["decision"], "explicit_dnp");
+    assert_eq!(rows["R4"]["authored_populate"], false);
+    assert_eq!(rows["R4"]["source_revision"], 7);
+    assert_eq!(rows["R4"]["source_snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(rows["R5"]["decision"], "explicit_populated");
+    assert_eq!(rows["R5"]["authored_populate"], true);
+    assert_eq!(rows["R5"]["source_revision"], 1);
+    assert_ne!(
+        rows["R4"]["source_snapshot_id"],
+        rows["R5"]["source_snapshot_id"]
+    );
+    assert_eq!(before, std::fs::read(path).unwrap());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
