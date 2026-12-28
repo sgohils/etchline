@@ -21715,3 +21715,45 @@ fn fab_handoff_cross_root_bundle_evaluation_reports_exact_member_parity() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn fab_handoff_cross_root_inspection_explains_source_revisions_and_named_member_measurements() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let left = cli_path_workspace();
+    let right = cli_path_workspace();
+    let project = left.join("parity-inspection-left.etch");
+    let (left_zip, right_zip) =
+        fab_handoff_cross_root_pair(&project, &right.join("parity-inspection-right.etch"));
+    let reviewed = Engine::new(project, None)
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle",
+        "bundle":left_zip,"other_bundle":right_zip}),
+        )
+        .unwrap();
+    let left_source = &reviewed["source_packages"]["left"];
+    assert_eq!(left_source["revision"], 1);
+    assert_eq!(left_source, &reviewed["source_packages"]["right"]);
+    assert_eq!(left_source["board_sha256"].as_str().unwrap().len(), 64);
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(left_zip).unwrap()).unwrap();
+    let mut copper = Vec::new();
+    archive
+        .by_name("copper-top.gbr")
+        .unwrap()
+        .read_to_end(&mut copper)
+        .unwrap();
+    let members = reviewed["member_checksums"].as_array().unwrap();
+    let entry = members
+        .iter()
+        .find(|member| member["member"] == "copper-top.gbr")
+        .unwrap();
+    assert_eq!(entry["left_bytes"], copper.len());
+    assert_eq!(entry["left_bytes"], entry["right_bytes"]);
+    assert_eq!(entry["left"], format!("{:x}", Sha256::digest(copper)));
+    assert_eq!(entry["left"], entry["right"]);
+    assert_eq!(entry["changed"], false);
+    std::fs::remove_dir_all(left).unwrap();
+    std::fs::remove_dir_all(right).unwrap();
+}

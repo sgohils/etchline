@@ -1068,10 +1068,13 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
     let member_checksums: Vec<_> = member_names
         .into_iter()
         .map(|name| {
-            let before = left.entries.get(name).map(|bytes| member_digest(bytes));
-            let after = right.entries.get(name).map(|bytes| member_digest(bytes));
+            let left_payload = left.entries.get(name);
+            let right_payload = right.entries.get(name);
+            let before = left_payload.map(|bytes| member_digest(bytes));
+            let after = right_payload.map(|bytes| member_digest(bytes));
             let changed = before != after;
-            json!({"member":name,"left":before,"right":after,"changed":changed})
+            json!({"member":name,"left":before,"right":after,"changed":changed,
+                "left_bytes":left_payload.map(Vec::len),"right_bytes":right_payload.map(Vec::len)})
         })
         .collect();
     let manifest_left = left.entries.get(MANIFEST).map(|bytes| member_digest(bytes));
@@ -1149,6 +1152,10 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
         "copper_geometry":copper,
         "drill_tools":drill_tools,
         "physical_matches":physical_matches,
+        "source_packages":{
+            "left":{"revision":left.manifest["source_revision"],"board_sha256":left.manifest["board_sha256"]},
+            "right":{"revision":right.manifest["source_revision"],"board_sha256":right.manifest["board_sha256"]}
+        },
         "manifest_checksums":{"left":manifest_left,"right":manifest_right,"changed":manifest_changed},
         "member_checksums":member_checksums
     }))
