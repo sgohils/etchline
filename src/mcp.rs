@@ -2767,8 +2767,10 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("interchange_local_geometry"));
-    selected["properties"]["interchange_local_geometry"] =
-        object(json!({"before":name,"after":name}), &["before", "after"]);
+    selected["properties"]["interchange_local_geometry"] = object(
+        json!({"before":name,"after":name,"evidence":boolean}),
+        &["before", "after"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

@@ -24595,3 +24595,60 @@ fn interchange_local_geometry_reports_mirrored_handedness_even_when_local_contac
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_local_geometry_evidence_replays_rotation_displacement_and_handedness() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("local-frame-evidence.etch");
+    interchange_local_frame_fixture(&path);
+    let engine = Engine::new(path, None);
+    let targets = ["U2", "U3", "U4"];
+    for target in targets {
+        let report = engine
+            .call(
+                "inspect",
+                json!({"view":"interchange_local_geometry","revision":1,
+            "interchange_local_geometry":{"before":"U1","after":target,"evidence":true}}),
+            )
+            .unwrap();
+        std::fs::copy(
+            report["evidence"].as_str().unwrap(),
+            offline.join(format!("{target}.zip")),
+        )
+        .unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    for target in targets {
+        let mut zip = zip::ZipArchive::new(
+            std::fs::File::open(offline.join(format!("{target}.zip"))).unwrap(),
+        )
+        .unwrap();
+        let mut member = |name: &str| {
+            let mut bytes = Vec::new();
+            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+        let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+        let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+        assert_eq!(manifest["source"]["revision"], 1);
+        assert_eq!(request["revision"], manifest["replay_revision"]);
+        assert_eq!(request["interchange_local_geometry"]["after"], target);
+        let replay = offline.join(format!("{target}.etch"));
+        std::fs::write(&replay, member("project.etch")).unwrap();
+        let output = Engine::new(replay, None).call("inspect", request).unwrap();
+        for field in ["outcome", "handedness", "findings", "pads", "source_poses"] {
+            assert_eq!(output[field], original[field]);
+        }
+        match target {
+            "U2" => assert_eq!(output["outcome"], "equal"),
+            "U3" => assert_eq!(output["pads"][1]["displacement_um"], 250),
+            "U4" => assert_eq!(output["handedness"], "mirrored"),
+            _ => unreachable!(),
+        }
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

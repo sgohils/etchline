@@ -8,6 +8,8 @@ use std::collections::BTreeSet;
 pub(crate) struct Request {
     before: String,
     after: String,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 fn contact(component: &Component, pad: &str) -> Result<Option<(Point, i32, Option<i32>)>> {

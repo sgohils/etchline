@@ -1244,6 +1244,7 @@ impl Engine {
                     || input["footprint_upgrade_evidence"] == true
                     || input["footprint_review_evidence"] == true
                     || input["interchange_capabilities"]["evidence"] == true
+                    || input["interchange_local_geometry"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2381,9 +2382,24 @@ impl Engine {
                             let request = interchange_local_geometry.ok_or(
                                 "local geometry inspection requires interchange_local_geometry",
                             )?;
-                            return crate::import::local_geometry::report(
-                                board, revision, &request,
-                            );
+                            let mut report =
+                                crate::import::local_geometry::report(board, revision, &request)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("local geometry evidence request was not retained")?;
+                                replay["interchange_local_geometry"]
+                                    .as_object_mut()
+                                    .ok_or("local geometry evidence requires comparison options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "local-geometry",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::InterchangeCapabilities) => {
                             let request = interchange_capabilities.ok_or(
