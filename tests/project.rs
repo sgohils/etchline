@@ -22386,3 +22386,96 @@ fn library_pin_alias_fixture_round_trips_native_dimensions_labels_and_pad_ids() 
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn library_pin_alias_fixture(
+    workspace: &std::path::Path,
+    ambiguous: bool,
+) -> (serde_json::Value, std::path::PathBuf, std::path::PathBuf) {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_03.json")).unwrap();
+    let catalog = workspace.join("pin-alias.catalog.json");
+    for source in fixture["revisions"].as_array().unwrap() {
+        let revision = source["key"]["revision"].as_u64().unwrap();
+        let mut edits = source["edits"].as_array().unwrap().clone();
+        if ambiguous && revision == 2 {
+            edits[1]["pads"]["VDD_AUX"] = json!({"at":[0,5.08],"diameter":1.6,"drill":0.9});
+            edits[3]["pins"].as_array_mut().unwrap().push(json!({
+                "number":"VDD_AUX","label":"VDD","pad":"VDD_AUX","at":[-48,48],"kind":"passive"
+            }));
+        }
+        let source_project = workspace.join(format!("alias-source-{revision}.etch"));
+        let publisher = Engine::new(source_project, None)
+            .with_catalogs(vec![catalog.clone()])
+            .unwrap();
+        publisher
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        publisher
+            .call(
+                "library",
+                json!({"action":"publish","catalog":0,"revision":1,
+            "component":"J2","key":source["key"],"metadata":fixture["metadata"]}),
+            )
+            .unwrap();
+    }
+    let project = workspace.join("alias-design.etch");
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[30,20]},
+                {"op":"use_part","part":"etchline-ref:LIBRARY-03","library_revision":1,"catalog":0},
+                {"op":"use_part","part":"etchline-ref:LIBRARY-03","library_revision":2,"catalog":0},
+                {"op":"place","id":"J2","part":"etchline-ref:LIBRARY-03","library_revision":1,
+                    "at":[5,8],"rotation":0,"side":"top"},
+                {"op":"connect","net":"VCC_RAIL","pads":["J2.VCC"]},
+                {"op":"connect","net":"RETURN","pads":["J2.GND"]}
+            ]}),
+        )
+        .unwrap();
+    (fixture, project, catalog)
+}
+
+#[test]
+fn library_pin_alias_upgrade_preserves_two_net_memberships_and_pad_ids() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, project, catalog) = library_pin_alias_fixture(&workspace, false);
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![catalog])
+        .unwrap();
+    let result = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{
+                "op":"upgrade_part","reference":"J2","from":fixture["revisions"][0]["key"],
+                "target":fixture["revisions"][1]["key"],"pin_map":fixture["expected"]["mapping"]
+            }]}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 2);
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
+    let after = saved.board(2).unwrap();
+    assert_eq!(after.components["J2"].library_revision, 2);
+    assert_eq!(
+        after.components["J2"]
+            .pads
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        ["GND", "VDD"]
+    );
+    assert_eq!(json!(after.nets["VCC_RAIL"]), json!(["J2.VDD"]));
+    assert_eq!(json!(after.nets["RETURN"]), json!(["J2.GND"]));
+    assert_eq!(
+        saved.board(1).unwrap().pad("J2.VCC").unwrap().a,
+        after.pad("J2.VDD").unwrap().a
+    );
+    assert_eq!(after.pad("J2.GND").unwrap().diameter, 1600);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
