@@ -4187,6 +4187,10 @@ impl Engine {
                     cause.downcast_ref::<placement::PlacementConstraintBlocked>()
                 {
                     error.details = Some(json!({"constraint_conflicts":blocked.conflicts}));
+                } else if let Some(rollback) =
+                    cause.downcast_ref::<library::UpgradeBatchRejection>()
+                {
+                    error.details = Some(json!({"library_batch":rollback.receipt()}));
                 } else if let Some(cycle) = cause.downcast_ref::<crate::schematic::TemplateCycle>()
                 {
                     error.details = Some(json!({"template_cycle":cycle.0}));

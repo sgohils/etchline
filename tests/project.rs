@@ -23611,3 +23611,32 @@ fn library_rollback_fixture_round_trips_both_pins_and_the_second_component_lock(
     assert!(!board.locked_components.contains("J2"));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_rollback_receipt_reports_the_first_upgrade_as_unapplied_when_the_second_fails() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let (fixture, project, catalog) = library_rollback_fixture(&workspace);
+    let saved_board = std::fs::read(&project).unwrap();
+    let saved_catalog = std::fs::read(&catalog).unwrap();
+    let error = Engine::new(&project, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap()
+        .call("apply", json!({"revision":1,"edits":[fixture["edit"]]}))
+        .unwrap_err();
+    let problem: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert!(
+        problem["message"]
+            .as_str()
+            .unwrap()
+            .contains("unlock component J3")
+    );
+    let batch = &problem["details"]["library_batch"];
+    assert_eq!(batch["outcome"], "rolled_back");
+    assert_eq!(batch["unapplied"].as_array().unwrap().len(), 1);
+    assert_eq!(batch["unapplied"][0]["reference"], "J2");
+    assert_eq!(batch["rejected"]["reference"], "J3");
+    assert_eq!(std::fs::read(&project).unwrap(), saved_board);
+    assert_eq!(std::fs::read(&catalog).unwrap(), saved_catalog);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

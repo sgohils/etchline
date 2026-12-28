@@ -158,6 +158,38 @@ struct UpgradeChoice {
     pin_map: Option<Vec<PinMapping>>,
 }
 
+#[derive(Debug, serde::Serialize)]
+struct UpgradeIdentity {
+    reference: String,
+    from: Key,
+    target: Key,
+}
+
+#[derive(Debug)]
+pub(super) struct UpgradeBatchRejection {
+    unapplied: Vec<UpgradeIdentity>,
+    rejected: UpgradeIdentity,
+    cause: Box<dyn std::error::Error>,
+}
+
+impl std::fmt::Display for UpgradeBatchRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.cause, formatter)
+    }
+}
+
+impl std::error::Error for UpgradeBatchRejection {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.cause.as_ref())
+    }
+}
+
+impl UpgradeBatchRejection {
+    pub(super) fn receipt(&self) -> Value {
+        json!({"outcome":"rolled_back","unapplied":self.unapplied,"rejected":self.rejected})
+    }
+}
+
 fn catalog_sync_changes(baseline: &Catalog, candidate: &Catalog) -> Result<Vec<Value>> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut previous = BTreeMap::new();
@@ -725,6 +757,7 @@ impl Engine {
         }
         let mut unique = std::collections::BTreeSet::new();
         let mut candidate = board.clone();
+        let mut unapplied = Vec::new();
         for upgrade in upgrades {
             if !unique.insert(upgrade.reference.clone()) {
                 return Err(format!(
@@ -733,14 +766,30 @@ impl Engine {
                 )
                 .into());
             }
-            let target = self.upgrade_target(&candidate, &upgrade.target, upgrade.catalog)?;
-            UpgradePreview::apply_upgrade(
-                &mut candidate,
-                &upgrade.reference,
-                &upgrade.from,
-                target,
-                upgrade.pin_map.as_deref(),
-            )?;
+            let identity = UpgradeIdentity {
+                reference: upgrade.reference,
+                from: upgrade.from,
+                target: upgrade.target,
+            };
+            let result = self
+                .upgrade_target(&candidate, &identity.target, upgrade.catalog)
+                .and_then(|target| {
+                    UpgradePreview::apply_upgrade(
+                        &mut candidate,
+                        &identity.reference,
+                        &identity.from,
+                        target,
+                        upgrade.pin_map.as_deref(),
+                    )
+                });
+            if let Err(cause) = result {
+                return Err(Box::new(UpgradeBatchRejection {
+                    unapplied,
+                    rejected: identity,
+                    cause,
+                }));
+            }
+            unapplied.push(identity);
         }
         *board = candidate;
         Ok(())
