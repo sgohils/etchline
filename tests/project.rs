@@ -24455,3 +24455,44 @@ fn interchange_property_retention_evidence_replays_all_property_rows_after_reloc
     assert_eq!(ledger["text_style"]["status"], "normalized");
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn interchange_local_frame_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/interchange/interchange_04.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn interchange_local_frame_fixture_round_trips_asymmetric_contacts_and_placement_controls() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("local-frame-fixture.etch");
+    let fixture = interchange_local_frame_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let family = &board.custom["local-frame-asymmetric"];
+    let expected = &fixture["expected"];
+    for id in ["1", "2"] {
+        assert_eq!(json!(family[&1].pads[id].a), expected["local_um"][id]);
+        assert_eq!(
+            json!(family[&1].pads[id].diameter),
+            expected["pad_diameter_um"]
+        );
+    }
+    assert_eq!(json!(family[&2].pads["2"].a), expected["changed_pad_2_um"]);
+    assert_eq!(board.components["U1"].library_revision, 1);
+    assert_eq!(board.components["U2"].rotation, 90);
+    assert_eq!(board.components["U3"].library_revision, 2);
+    assert_eq!(board.components["U4"].side, etchline::model::Side::Bottom);
+    assert_ne!(board.pad("U1.2").unwrap().a, board.pad("U2.2").unwrap().a);
+    assert_eq!(family[&2].pads["2"].a[0] - family[&1].pads["2"].a[0], 250);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
