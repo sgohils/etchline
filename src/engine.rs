@@ -142,6 +142,8 @@ struct Selected {
     router_grid: Option<crate::router::OccupancyRequest>,
     #[serde(default)]
     instruction_evidence: bool,
+    #[serde(default)]
+    assembly_variant_evidence: bool,
     gerber_replay: Option<crate::pour::reader_parity::Request>,
     neck_width_pour: Option<String>,
     opening_width_um: Option<i32>,
@@ -1196,6 +1198,7 @@ impl Engine {
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
                     || input["instruction_evidence"] == true
+                    || input["assembly_variant_evidence"] == true
                     || input["pour_evidence"] == true
                     || input["route_evidence"] == true)
                     .then(|| input.clone());
@@ -1228,6 +1231,7 @@ impl Engine {
                     rule_trace,
                     rule_via,
                     instruction_evidence,
+                    assembly_variant_evidence,
                     gerber_replay,
                     neck_width_pour,
                     router_grid,
@@ -1407,6 +1411,8 @@ impl Engine {
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (plane_continuity.is_some()
                         && !matches!(view, Some(InspectView::PlaneContinuity)))
+                    || (assembly_variant_evidence
+                        && (!matches!(view, Some(InspectView::Assembly)) || variant.is_none()))
                     || (instruction_evidence
                         && !matches!(view, Some(InspectView::FabricationInstructions)))
                     || (pour_evidence && !matches!(view, Some(InspectView::Pour)))
@@ -2321,6 +2327,18 @@ impl Engine {
                             let components = crate::fab::assembly::inspect(board);
                             if !components.is_empty() {
                                 report["components"] = json!(components);
+                            }
+                            if assembly_variant_evidence {
+                                let request = replay_request
+                                    .ok_or("assembly evidence request was not retained")?;
+                                report["assembly_variant_evidence"] = self
+                                    .publish_review_evidence(
+                                        "assembly-variant",
+                                        project,
+                                        revision,
+                                        request,
+                                        serde_json::to_string_pretty(&report)?,
+                                    )?;
                             }
                             return Ok(report);
                         }
@@ -3613,9 +3631,21 @@ impl Engine {
         fields.remove("pour_evidence");
         fields.remove("route_evidence");
         fields.remove("rules_evidence");
+        let replay_lineage = fields.remove("assembly_variant_evidence") == Some(Value::Bool(true));
         let against = fields.get("against").and_then(Value::as_u64);
-        let mut snapshot = project.single_revision_snapshot(against.unwrap_or(revision))?;
-        let mut replay_revision = 0;
+        let (mut snapshot, revision_map) = if replay_lineage {
+            if against.is_some() {
+                return Err("assembly variant evidence requires a single selected revision".into());
+            }
+            let (snapshot, revisions) = project.revision_lineage_snapshot(revision)?;
+            (snapshot, Some(revisions))
+        } else {
+            (
+                project.single_revision_snapshot(against.unwrap_or(revision))?,
+                None,
+            )
+        };
+        let mut replay_revision = snapshot.head();
         if against.is_some() {
             let selected = project.board(revision)?;
             snapshot.apply(0, |board| {
@@ -3630,6 +3660,9 @@ impl Engine {
             "source":project.snapshot_identity(revision)?,"replay_revision":replay_revision,
             "snapshot":"project.etch","request":"request.json","report":"review.json",
             "review_sha256":format!("{:x}",Sha256::digest(report.as_bytes()))});
+        if let Some(revisions) = revision_map {
+            manifest["source_to_replay_revisions"] = json!(revisions);
+        }
         if let Some(against) = against {
             manifest["baseline_source"] = project.snapshot_identity(against)?;
             manifest["replay_baseline"] = json!(0);

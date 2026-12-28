@@ -9250,9 +9250,14 @@ impl Project {
         name: &str,
     ) -> Result<(Self, BTreeMap<u64, u64>)> {
         let checkpoint = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
-        let mut retained = BTreeSet::new();
-        self.include_ancestry(checkpoint, &mut retained)?;
-        self.retained_copy(checkpoint, &retained)
+        self.revision_lineage_snapshot(checkpoint)
+    }
+
+    pub(crate) fn revision_lineage_snapshot(
+        &self,
+        revision: u64,
+    ) -> Result<(Self, BTreeMap<u64, u64>)> {
+        self.retained_copy(revision, &self.revision_ancestry(revision)?)
     }
 
     fn pruning_roots(&self) -> Result<(BTreeSet<u64>, BTreeSet<u64>)> {

@@ -20778,3 +20778,79 @@ fn fab_handoff_assembly_revision_eight_restores_only_r4_and_preserves_project_by
     assert_eq!(before, std::fs::read(path).unwrap());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_assembly_evidence_replays_dnp_and_both_source_decisions_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("prototype-source.etch");
+    fab_handoff_assembly_prototype_fixture(&path, 8);
+    let saved = std::fs::read(&path).unwrap();
+    let report = Engine::new(&path, None)
+        .call("inspect", json!({
+            "view":"assembly","revision":7,"variant":"prototype","assembly_variant_evidence":true
+        }))
+        .unwrap();
+    let copied = offline.join("prototype-proof.zip");
+    std::fs::copy(
+        report["assembly_variant_evidence"].as_str().unwrap(),
+        &copied,
+    )
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert!(request.get("assembly_variant_evidence").is_none());
+    assert_eq!(manifest["source"]["revision"], 7);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert!(manifest["source_to_replay_revisions"].get("8").is_none());
+    let snapshot = member("project.etch");
+    assert_ne!(snapshot, saved);
+    let replay_path = offline.join("project.etch");
+    std::fs::write(&replay_path, &snapshot).unwrap();
+    let replayed = Engine::new(&replay_path, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    let recorded_rows = &recorded["variant_population_provenance"]["rows"];
+    let replayed_rows = &replayed["variant_population_provenance"]["rows"];
+    assert_eq!(recorded_rows["R4"]["decision"], "explicit_dnp");
+    assert_eq!(recorded_rows["R4"]["source_revision"], 7);
+    assert_eq!(recorded_rows["R5"]["source_revision"], 1);
+    assert_eq!(
+        manifest["source"]["snapshot_id"],
+        recorded_rows["R4"]["source_snapshot_id"]
+    );
+    for id in ["R4", "R5"] {
+        let original_revision = recorded_rows[id]["source_revision"]
+            .as_u64()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            replayed_rows[id]["source_revision"],
+            manifest["source_to_replay_revisions"][original_revision]
+        );
+        for field in [
+            "decision",
+            "populate",
+            "authored_populate",
+            "source_snapshot_id",
+        ] {
+            assert_eq!(replayed_rows[id][field], recorded_rows[id][field]);
+        }
+    }
+    assert_eq!(std::fs::read(replay_path).unwrap(), snapshot);
+    std::fs::remove_dir_all(offline).unwrap();
+}
