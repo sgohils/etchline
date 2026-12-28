@@ -191,6 +191,8 @@ struct Selected {
     footprint_upgrade_evidence: bool,
     footprint_paint_comparison: Option<FootprintPaintComparison>,
     pin_remap_preview: Option<PinRemapPreview>,
+    #[serde(default)]
+    pin_remap_evidence: bool,
     footprint_drawing: Option<FootprintDrawingRequest>,
     #[serde(default)]
     trial_route: bool,
@@ -1217,6 +1219,7 @@ impl Engine {
                 }
                 let replay_request = (input["layout_review_evidence"] == true
                     || input["footprint_upgrade_evidence"] == true
+                    || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
                     || input["instruction_evidence"] == true
@@ -1293,6 +1296,7 @@ impl Engine {
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
                     pin_remap_preview,
+                    pin_remap_evidence,
                     footprint_drawing,
                     trial_route,
                     search_nodes,
@@ -1566,6 +1570,7 @@ impl Engine {
                         && !matches!(view, Some(InspectView::FootprintUpgrade)))
                     || (footprint_paint_comparison.is_some()
                         && !matches!(view, Some(InspectView::FootprintPaintCompare)))
+                    || (pin_remap_evidence && pin_remap_preview.is_none())
                     || (pin_remap_preview.is_some() && !matches!(view, Some(InspectView::PinRemap)))
                     || (footprint_drawing.is_some()
                         && !matches!(view, Some(InspectView::FootprintDrawing)))
@@ -1636,7 +1641,19 @@ impl Engine {
                         return compare_footprint_paint(board, revision, &comparison);
                     }
                     if let Some(preview) = pin_remap_preview {
-                        return preview_pin_remap(board, revision, &preview);
+                        let mut report = preview_pin_remap(board, revision, &preview)?;
+                        if pin_remap_evidence {
+                            let request = replay_request
+                                .ok_or("pin-remap evidence request was not retained")?;
+                            report["pin_remap_evidence"] = self.publish_review_evidence(
+                                "pin-remap",
+                                project,
+                                revision,
+                                request,
+                                serde_json::to_string_pretty(&report)?,
+                            )?;
+                        }
+                        return Ok(report);
                     }
                     if let Some(drawing) = footprint_drawing {
                         return render_footprint_drawing(board, revision, &drawing);
@@ -3773,6 +3790,7 @@ impl Engine {
         fields.remove("layout_review_evidence");
         fields.remove("instruction_evidence");
         fields.remove("footprint_upgrade_evidence");
+        fields.remove("pin_remap_evidence");
         fields.remove("pour_evidence");
         fields.remove("route_evidence");
         fields.remove("rules_evidence");

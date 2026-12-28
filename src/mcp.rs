@@ -2741,6 +2741,8 @@ fn build_full_tools() -> Value {
         "description":"Archive both compared fabrication bundles and their recorded outcome for offline replay."});
     selected["properties"]["footprint_upgrade_evidence"] = json!({"type":"boolean",
         "description":"Archive a footprint upgrade preview and its local catalog revisions for offline replay."});
+    selected["properties"]["pin_remap_evidence"] = json!({"type":"boolean",
+        "description":"Archive the pin remap preview and both native footprint revisions for replay."});
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

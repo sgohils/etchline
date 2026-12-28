@@ -22538,3 +22538,51 @@ fn library_pin_alias_with_two_vdd_contacts_requires_explicit_selection_without_m
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pin_alias_evidence_replays_saved_net_memberships_without_the_catalog_file() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (_, project, _) = library_pin_alias_fixture(&workspace, false);
+    let report = Engine::new(&project, None)
+        .call(
+            "inspect",
+            json!({
+                "view":"pin_remap","revision":1,"pin_remap_preview":{
+                    "reference":"J2","candidate_revision":2,"pin_aliases":{"VCC":"VDD","GND":"GND"}
+                },"pin_remap_evidence":true
+            }),
+        )
+        .unwrap();
+    let copied = offline.join("pin-alias-proof.zip");
+    std::fs::copy(report["pin_remap_evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(
+        request["pin_remap_preview"]["pin_aliases"],
+        json!({"VCC":"VDD","GND":"GND"})
+    );
+    let replay = offline.join("project.etch");
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    let inspected = Engine::new(replay, None).call("inspect", request).unwrap();
+    assert_eq!(inspected["mappings"], recorded["mappings"]);
+    assert_eq!(inspected["mappings"][1]["candidate_pad_id"], "J2.VDD");
+    assert_eq!(inspected["mappings"][1]["nets"], json!(["VCC_RAIL"]));
+    std::fs::remove_dir_all(offline).unwrap();
+}
