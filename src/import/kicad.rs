@@ -721,7 +721,7 @@ fn retain_library_properties(
     preview: &mut Preview,
     nodes: &[Expr],
 ) -> Result<()> {
-    let mut styled = false;
+    let mut styles = BTreeMap::new();
     for node in nodes {
         let Some(tag @ ("fp_text" | "property")) = node.tag() else {
             continue;
@@ -741,10 +741,25 @@ fn retain_library_properties(
         if kind != "reference" || text != "REF**" {
             *slot = Some(text.into());
         }
-        preview
-            .property_retention
-            .insert(kind, json!({"status":"preserved","value":text}));
-        styled |= node.field("effects").is_some();
+        preview.property_retention.insert(kind,json!({"status":"preserved","value":text,
+            "footprint":footprint.id,"source_byte_range":node.span().map(|range| [range.start,range.end]),
+            "rule":"keep_library_property_text"}));
+        if let Some(effects) = node.field("effects") {
+            let font = effects.iter().find(|entry| entry.tag() == Some("font"));
+            let size = font
+                .and_then(|font| font.field("size"))
+                .map(xy)
+                .transpose()?;
+            let stroke = font
+                .and_then(|font| font.field("thickness"))
+                .map(|values| number(values, 1))
+                .transpose()?;
+            styles.insert(
+                kind,
+                json!({"size_mm":size,"stroke_mm":stroke,
+                "layer":node.field("layer").map(|values|atom(values,1)).transpose()?}),
+            );
+        }
     }
     if !preview.property_retention.is_empty() {
         if !footprint.geometry.pad_numbers.is_empty() {
@@ -759,11 +774,13 @@ fn retain_library_properties(
                 .property_retention
                 .insert("courtyard", json!({"status":"preserved"}));
         }
-        if styled {
+        if !styles.is_empty() {
             preview.property_retention.insert(
                 "text_style",
                 json!({"status":"normalized",
-                "canonical_size_mm":[1.0,1.0],"canonical_stroke_mm":0.15}),
+                "footprint":footprint.id,"source_styles":styles,
+                "canonical_size_mm":[1.0,1.0],"canonical_stroke_mm":0.15,
+                "rule":"canonical_kicad_footprint_property_typography"}),
             );
         }
     }

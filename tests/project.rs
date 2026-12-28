@@ -24324,3 +24324,36 @@ fn interchange_footprint_property_retention_ledger_matches_the_native_export() {
     assert_eq!(ledger["text_style"]["canonical_stroke_mm"], 0.15);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_property_ledger_inspection_explains_the_source_footprint_and_measured_text_style() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_03.kicad_mod");
+    std::fs::write(&source, INTERCHANGE_PROPERTY_SOURCE).unwrap();
+    let engine = Engine::new(root.join("property-source.etch"), None);
+    let report = interchange_primitive_preview(&engine, &source, 0);
+    let retention = &report["preview"]["property_retention"];
+    assert_eq!(retention["reference"]["footprint"], "interchange_03");
+    assert_eq!(retention["reference"]["rule"], "keep_library_property_text");
+    let span = retention["reference"]["source_byte_range"]
+        .as_array()
+        .unwrap();
+    let start = span[0].as_u64().unwrap() as usize;
+    let stop = span[1].as_u64().unwrap() as usize;
+    assert!(INTERCHANGE_PROPERTY_SOURCE[start..stop].starts_with("(fp_text reference"));
+    let style = &retention["text_style"];
+    assert_eq!(
+        style["rule"],
+        "canonical_kicad_footprint_property_typography"
+    );
+    assert_eq!(
+        style["source_styles"]["reference"]["size_mm"],
+        json!([1.1, 1.1])
+    );
+    assert_eq!(style["source_styles"]["reference"]["stroke_mm"], 0.18);
+    assert_eq!(style["source_styles"]["reference"]["layer"], "F.SilkS");
+    assert_eq!(style["canonical_size_mm"], json!([1.0, 1.0]));
+    assert_eq!(style["canonical_stroke_mm"], 0.15);
+    std::fs::remove_dir_all(root).unwrap();
+}
