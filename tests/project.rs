@@ -22969,3 +22969,36 @@ fn library_package_fork_evaluation_resolves_persisted_source_and_geometry_identi
     assert_ne!(report["geometry_sha256"], report["source_geometry_sha256"]);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn library_package_fork_inspection_names_authored_source_and_measures_both_pad_layouts() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, catalog) = library_package_fork_fixture(&workspace);
+    let project = workspace.join("library-05-source-2.etch");
+    let before = std::fs::read(&project).unwrap();
+    let report = Engine::new(&project, None)
+        .with_catalogs(vec![catalog])
+        .unwrap()
+        .call(
+            "library",
+            json!({"action":"evaluate_fork","catalog":0,"key":fixture["fork_key"]}),
+        )
+        .unwrap();
+    assert_eq!(report["lineage_rule"], "saved_library_source_key");
+    assert_eq!(
+        report["source_reference"],
+        json!({"document":"library:etchline-ref:USB-C-16P","revision":"1"})
+    );
+    assert_eq!(report["source_lifecycle"], "active");
+    let changes = report["pad_changes"].as_array().unwrap();
+    assert!(changes.iter().all(|row| row["pad"] != "A1"));
+    let a2 = changes.iter().find(|row| row["pad"] == "A2").unwrap();
+    assert_eq!(a2["source"]["at_um"], json!([500, 0]));
+    assert_eq!(a2["fork"]["at_um"], json!([550, 0]));
+    let b1 = changes.iter().find(|row| row["pad"] == "B1").unwrap();
+    assert_eq!(b1["source"]["at_um"], json!([0, 1000]));
+    assert_eq!(b1["fork"]["at_um"], json!([0, 1100]));
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

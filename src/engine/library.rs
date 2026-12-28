@@ -337,7 +337,32 @@ impl Engine {
                     .ok_or("saved fork source is missing from the catalog")?;
                 let source_identity = source.geometry_identity()?;
                 let geometry_identity = fork.geometry_identity()?;
+                let ids: std::collections::BTreeSet<_> = source
+                    .footprint
+                    .pads
+                    .keys()
+                    .chain(fork.footprint.pads.keys())
+                    .collect();
+                let pad_changes: Vec<_> = ids
+                    .into_iter()
+                    .filter_map(|id| {
+                        let current = source.footprint.pads.get(id);
+                        let modified = fork.footprint.pads.get(id);
+                        let measured = |pad: &crate::model::PadSpec| {
+                            json!({
+                                "at_um":pad.a,"diameter_um":pad.diameter,"drill_um":pad.drill
+                            })
+                        };
+                        (current != modified).then(|| {
+                            json!({"pad":id,
+                        "source":current.map(measured),"fork":modified.map(measured)})
+                        })
+                    })
+                    .collect();
                 Ok(json!({"key":key,"package":fork.metadata.package,
+                    "lineage_rule":"saved_library_source_key",
+                    "source_reference":reference,"source_lifecycle":source.metadata.lifecycle,
+                    "pad_changes":pad_changes,
                     "source_key":source_key,"source_revision":revision,
                     "source_geometry_sha256":source_identity,"geometry_sha256":geometry_identity,
                     "geometry_changed":source_identity != geometry_identity}))
