@@ -108,16 +108,17 @@ pub(crate) fn review(board: &Board, revision: u64) -> Value {
         .fabrication_instructions
         .iter()
         .map(|(id, note)| {
-            let edge = outer_edge(board, note);
-            let resolved = edge.map(|contour| {
-                json!({"contour":contour,"revision":revision,
-            "from_um":note.from_um,"to_um":note.to_um})
+            let edge=outer_edge(board,note);
+            let resolved=edge.map(|contour|{
+                let dx=f64::from(note.to_um[0]-note.from_um[0]);
+                let dy=f64::from(note.to_um[1]-note.from_um[1]);
+                json!({"contour":contour,"revision":revision,"from_um":note.from_um,"to_um":note.to_um,
+                    "length_um":dx.hypot(dy)})
             });
-            (
-                id,
-                json!({"edge_id":note.edge_id,"instruction":note.instruction,
-            "status":if edge.is_some() {"resolved"} else {"unresolved"},"edge":resolved}),
-            )
+            (id,json!({"edge_id":note.edge_id,"instruction":note.instruction,
+                "status":if edge.is_some() {"resolved"} else {"unresolved"},"edge":resolved,
+                "target":{"from_um":note.from_um,"to_um":note.to_um,
+                    "match_rule":"exact_native_outer_line"}}))
         })
         .collect::<BTreeMap<_, _>>();
     json!({"revision":revision,"instructions":instructions})

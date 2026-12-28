@@ -20466,3 +20466,50 @@ fn fab_handoff_instruction_resolves_edge_2_to_the_selected_native_revision() {
     assert_eq!(older["instructions"], json!({}));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_instruction_review_traces_the_physical_line_target_and_revision_identity() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-instruction-review.etch");
+    let engine = Engine::new(&path, None);
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    edits.push(fixture["note"].clone());
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_instructions","revision":1}),
+        )
+        .unwrap();
+    assert_eq!(result["source"]["revision"], 1);
+    assert_eq!(result["source"]["parent"], 0);
+    let instruction = &result["instructions"]["edge-deburr"];
+    assert_eq!(
+        instruction["target"]["match_rule"],
+        "exact_native_outer_line"
+    );
+    assert_eq!(
+        instruction["target"]["from_um"],
+        fixture["expected"]["from_um"]
+    );
+    assert_eq!(instruction["target"]["to_um"], fixture["expected"]["to_um"]);
+    assert_eq!(
+        instruction["edge"]["length_um"].as_f64(),
+        fixture["expected"]["length_um"].as_f64()
+    );
+    assert_eq!(
+        instruction["edge"]["revision"],
+        result["source"]["revision"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

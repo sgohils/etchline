@@ -2223,7 +2223,9 @@ impl Engine {
                         }
 
                         Some(InspectView::FabricationInstructions) => {
-                            return Ok(crate::fab::instructions::review(board, revision));
+                            let mut report = crate::fab::instructions::review(board, revision);
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::FabricationBundle) => {
                             unreachable!("handled without opening a project")
