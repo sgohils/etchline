@@ -2666,6 +2666,8 @@ fn build_full_tools() -> Value {
             "trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "gerber_replay":object(json!({"pour":name,
                 "gerber":{"type":"string","maxLength":1048576,"description":"Optional explicit dark 4.6 metric linear region data."}}), &["pour"]),
+            "frame_attestation":object(json!({"datum":name,"pad":text,"placement":name}),
+                &["datum","pad","placement"]),
             "neck_width_pour":name,
             "pour_evidence":{"type":"boolean","description":"Export the resolved pour report with a portable native snapshot and replay request."},
             "route_evidence":boolean,

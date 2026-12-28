@@ -308,7 +308,19 @@ pub(crate) fn inspect(path: &Path) -> Result<Value> {
     BundleContents::read(path)?.report()
 }
 
-pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Result<Value> {
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FrameAttestation {
+    datum: String,
+    pad: String,
+    placement: String,
+}
+
+pub(crate) fn inspect_against(
+    path: &Path,
+    snapshot: super::Snapshot<'_>,
+    frame_attestation: Option<FrameAttestation>,
+) -> Result<Value> {
     let archive = BundleContents::read(path)?;
     let revision = snapshot.revision;
     let options = super::Options {
@@ -359,8 +371,149 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
         report["stencil_population"] =
             compare_stencil_population(&archive, expected.files(), board, variant_name)?;
     }
+    if let Some(request) = frame_attestation {
+        report["frame_attestation"] = attest_frame(board, &archive, expected.files(), request)?;
+    }
     report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
     Ok(report)
+}
+
+fn attest_frame(
+    board: &crate::model::Board,
+    archive: &BundleContents,
+    expected: &BTreeMap<String, String>,
+    request: FrameAttestation,
+) -> Result<Value> {
+    let frame = super::Frame::new(board.outline);
+    let datum = board
+        .assembly_datums
+        .get(&request.datum)
+        .ok_or("unknown assembly datum for frame attestation")?;
+    let angle = board
+        .assembly_datum_x_axes_deg
+        .get(&request.datum)
+        .copied()
+        .unwrap_or(0);
+    let datum_matches = board.assembly_datum.as_deref() == Some(request.datum.as_str())
+        && *datum == frame.origin
+        && angle == 0;
+    let (component_id, _) = request
+        .pad
+        .split_once('.')
+        .ok_or("frame attestation requires a component and pin")?;
+    if !board.components.contains_key(component_id)
+        || !board.components.contains_key(&request.placement)
+    {
+        return Err("unknown frame attestation component".into());
+    }
+    let pad = board.pad(&request.pad)?;
+    if pad.a != pad.b || pad.shape.is_some() || pad.drill.is_none() || pad.slot.is_some() {
+        return Err("frame attestation requires a round pad with a round plated drill".into());
+    }
+    let file = if pad.side == crate::model::Side::Top {
+        "copper-top.gbr"
+    } else {
+        "copper-bottom.gbr"
+    };
+    let artwork = |text: &str| {
+        text.lines()
+            .filter(|line| line.ends_with("D03*"))
+            .filter_map(plot_point)
+            .filter(|point| point.iter().all(|v| v % 1000 == 0))
+            .map(|point| point.map(|v| v / 1000))
+            .collect::<Vec<_>>()
+    };
+    let actual = |member: &str| -> Result<&str> {
+        Ok(std::str::from_utf8(
+            archive
+                .entries
+                .get(member)
+                .ok_or_else(|| format!("missing fabrication member {member}"))?,
+        )?)
+    };
+    let expected_copper = frame.point(pad.a);
+    let copper = observed_member_point(
+        &artwork(&expected[file]),
+        &artwork(actual(file)?),
+        expected_copper,
+    )?;
+    let drill_at = pad
+        .drill_offset
+        .map_or(pad.a, |offset| [pad.a[0] + offset[0], pad.a[1] + offset[1]]);
+    let expected_drill = frame.point(drill_at);
+    let drill_file = "plated.drl";
+    let drill = observed_member_point(
+        &read_round_drills(&expected[drill_file])?,
+        &read_round_drills(actual(drill_file)?)?,
+        expected_drill,
+    )?;
+    let placement_file = "placement.csv";
+    let expected_placement = read_placement_point(&expected[placement_file], &request.placement)?;
+    let placement = read_placement_point(actual(placement_file)?, &request.placement)?;
+    let matches = datum_matches
+        && copper == Some(expected_copper)
+        && drill == Some(expected_drill)
+        && placement == expected_placement
+        && placement.is_some();
+    Ok(
+        json!({"datum":request.datum,"origin_um":datum,"outline_frame_origin_um":frame.origin,
+        "datum_matches":datum_matches,"matches":matches,"pad":request.pad,"component":component_id,"placement":request.placement,
+        "members":{
+            "copper":{"file":file,"expected_um":expected_copper,"actual_um":copper},
+            "drill":{"file":drill_file,"expected_um":expected_drill,"actual_um":drill},
+            "placement":{"file":placement_file,"expected_um":expected_placement,"actual_um":placement}
+        }}),
+    )
+}
+
+fn observed_member_point(
+    expected: &[[i64; 2]],
+    actual: &[[i64; 2]],
+    target: [i64; 2],
+) -> Result<Option<[i64; 2]>> {
+    let index = expected
+        .iter()
+        .position(|point| *point == target)
+        .ok_or("reference member does not contain the selected native witness")?;
+    Ok(if actual.contains(&target) {
+        Some(target)
+    } else {
+        actual.get(index).copied()
+    })
+}
+
+fn read_round_drills(text: &str) -> Result<Vec<[i64; 2]>> {
+    text.lines()
+        .filter_map(|line| line.strip_prefix('X'))
+        .filter(|line| !line.contains("G85"))
+        .map(|line| {
+            let (x, y) = line
+                .split_once('Y')
+                .ok_or("invalid round drill coordinate")?;
+            Ok([
+                i64::from(crate::model::um(x.parse()?)?),
+                i64::from(crate::model::um(y.parse()?)?),
+            ])
+        })
+        .collect()
+}
+
+fn read_placement_point(text: &str, reference: &str) -> Result<Option<[i64; 2]>> {
+    let row = text
+        .lines()
+        .skip(1)
+        .find(|line| line.split_once(',').is_some_and(|(id, _)| id == reference));
+    row.map(|line| {
+        let fields = line.rsplitn(5, ',').collect::<Vec<_>>();
+        let [_, _, y, x, _] = fields.as_slice() else {
+            return Err("invalid native placement row".into());
+        };
+        Ok([
+            i64::from(crate::model::um(x.parse()?)?),
+            i64::from(crate::model::um(y.parse()?)?),
+        ])
+    })
+    .transpose()
 }
 
 fn plot_point(line: &str) -> Option<[i64; 2]> {

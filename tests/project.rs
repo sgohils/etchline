@@ -19940,3 +19940,43 @@ fn fab_handoff_coordinate_frame_fixture_round_trips_the_datum_pad_and_drill_dime
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_coordinate_attestation_reads_all_three_published_members_in_the_declared_frame() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-handoff-frame-native.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let export = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,"bundle":export["zip"],
+        "frame_attestation":fixture["request"]}),
+        )
+        .unwrap();
+    let measured = &report["frame_attestation"];
+    assert_eq!(measured["origin_um"], fixture["expected"]["origin_um"]);
+    assert_eq!(measured["datum_matches"], true);
+    assert_eq!(measured["matches"], true);
+    for role in ["copper", "drill", "placement"] {
+        let position = if role == "placement" {
+            &fixture["expected"]["placement_plot_um"]
+        } else {
+            &fixture["expected"]["plot_um"]
+        };
+        assert_eq!(&measured["members"][role]["actual_um"], position);
+        assert_eq!(&measured["members"][role]["expected_um"], position);
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}

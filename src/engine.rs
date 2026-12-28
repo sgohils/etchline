@@ -112,6 +112,7 @@ struct NativeImport {
 #[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
+    frame_attestation: Option<crate::fab::assurance::FrameAttestation>,
     other_bundle: Option<PathBuf>,
     bundle: Option<PathBuf>,
     panel: Option<crate::fab::panel::Input>,
@@ -1192,6 +1193,7 @@ impl Engine {
                     .then(|| input.clone());
                 let Selected {
                     revision,
+                    frame_attestation,
                     other_bundle,
                     bundle,
                     panel,
@@ -1272,6 +1274,10 @@ impl Engine {
                     }));
                 }
                 if matches!(view, Some(InspectView::FabricationBundle)) {
+                    if frame_attestation.is_some() && (revision.is_none() || other_bundle.is_some())
+                    {
+                        return Err("frame attestation requires one fabrication bundle and a native project revision".into());
+                    }
                     let path = bundle
                         .as_deref()
                         .ok_or("fabrication bundle inspection requires a ZIP path")?;
@@ -1286,12 +1292,13 @@ impl Engine {
                             crate::fab::assurance::inspect_against(
                                 path,
                                 crate::fab::Snapshot::select(project, Some(revision))?,
+                                frame_attestation,
                             )
                         });
                     }
                     return crate::fab::assurance::inspect(path);
                 }
-                if bundle.is_some() || other_bundle.is_some() {
+                if bundle.is_some() || other_bundle.is_some() || frame_attestation.is_some() {
                     return Err("bundle path requires fabrication_bundle inspection".into());
                 }
                 if panel.is_some() && !matches!(view, Some(InspectView::Panel)) {
