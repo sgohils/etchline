@@ -22073,3 +22073,65 @@ fn library_numeric_revision_evidence_replays_the_same_saved_candidate_after_relo
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn library_scoped_upgrade_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_02.json")).unwrap();
+    let result = Engine::new(path, None)
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+    assert_eq!(result["revision"], 1);
+    fixture
+}
+
+#[test]
+fn library_variant_upgrade_fixture_round_trips_qfn_pads_and_both_population_options() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("variant-upgrade-fixture.etch");
+    let fixture = library_scoped_upgrade_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let expected = &fixture["expected"];
+    for id in ["U1", "U2", "U3"] {
+        let component = &board.components[id];
+        assert_eq!(json!(component.part), expected["part"]);
+        assert_eq!(
+            json!(component.library_revision),
+            expected["current_revision"]
+        );
+        assert_eq!(json!(component.at), expected["origins_um"][id]);
+        assert_eq!(
+            component.pads.len(),
+            expected["pad_count"].as_u64().unwrap() as usize
+        );
+        assert_eq!(
+            json!(component.pads["1"].diameter),
+            expected["installed_pad_diameter_um"]
+        );
+    }
+    let engine = Engine::new(&path, None);
+    let inspected = engine
+        .call("inspect", json!({"view":"assembly","revision":1}))
+        .unwrap();
+    assert_eq!(inspected["variants"]["prototype"], json!({"U2":false}));
+    assert_eq!(inspected["variants"]["production"], json!({"U2":true}));
+    let upgraded = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade","revision":1,
+        "footprint_upgrade_preview":{"part":"QFN-32","candidate_revision":4}}),
+        )
+        .unwrap();
+    assert_eq!(
+        upgraded["candidate_revision"],
+        expected["candidate_revision"]
+    );
+    assert_eq!(
+        upgraded["instances"][0]["candidate_contacts"]["1"]["diameter_um"],
+        expected["candidate_pad_diameter_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
