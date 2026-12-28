@@ -23896,3 +23896,24 @@ fn interchange_capability_inspection_explains_native_ids_dimensions_and_union_ru
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_footprint_only_profile_lists_board_zones_outside_scope_without_mutation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let (_, path, source) = interchange_capability_fixture(&root);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let mut input = json!({"view":"interchange_capabilities","revision":1,
+        "interchange_capabilities":{"profile":"whole_board","local_footprint":source}});
+    let board = engine.call("inspect", input.clone()).unwrap();
+    input["interchange_capabilities"]["profile"] = json!("footprint_only");
+    let footprint = engine.call("inspect", input).unwrap();
+    assert_eq!(footprint["profile"], "footprint_only");
+    assert_eq!(footprint["outside_scope"], json!(["zone"]));
+    assert_eq!(footprint["supported"], json!(["arc", "slot"]));
+    assert!(footprint.get("objects").is_none());
+    assert_eq!(footprint["unsupported"], board["unsupported"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
