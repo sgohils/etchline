@@ -147,9 +147,9 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
     let mut edges = Vec::new();
     let mut arcs = Vec::new();
     let mut imported_keepouts = Vec::new();
-    let source_file = path
-        .file_name()
-        .and_then(|name| name.to_str())
+    let source_file = models
+        .identity_source()
+        .or_else(|| path.file_name()?.to_str())
         .unwrap_or("board.kicad_pcb");
     let mut source_uuids = BTreeSet::new();
     let mut copper_objects = 0;

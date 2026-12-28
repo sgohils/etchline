@@ -24810,3 +24810,51 @@ fn interchange_identity_inspection_traces_source_uuid_to_native_route_measuremen
     assert_eq!(project.board(1).unwrap().tracks[local].a, [3000, 4000]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_identity_distinguishes_the_same_uuid_in_two_local_sources_without_saved_changes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let source = root.join("interchange_05.kicad_pcb");
+    let path = root.join("identity-collision.etch");
+    std::fs::write(&source, INTERCHANGE_IDENTITY_SOURCE).unwrap();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let mut ids = Vec::new();
+    for role in ["original", "alternate"] {
+        let directory = root.join(role);
+        std::fs::create_dir(&directory).unwrap();
+        let file = directory.join("interchange_05.kicad_pcb");
+        std::fs::write(&file, INTERCHANGE_IDENTITY_SOURCE).unwrap();
+        let identity = format!("{role}/interchange_05.kicad_pcb");
+        let preview = engine
+            .call(
+                "inspect",
+                json!({"view":"interchange_board_import","revision":0,
+            "interchange_board_import":{"path":file,"options":{"identity_source":identity}}}),
+            )
+            .unwrap();
+        let preview = if let Some(report) = preview["report"].as_str() {
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(report).unwrap()).unwrap()
+        } else {
+            preview
+        };
+        assert_eq!(preview["ready"], true);
+        let row = &preview["preview"]["source_identities"][0];
+        assert_eq!(row["source_uuid"], "02000000-0000-4000-8000-000000000001");
+        assert_eq!(row["source_file"], identity);
+        ids.push(row["local_id"].clone());
+    }
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
