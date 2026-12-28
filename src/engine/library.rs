@@ -67,6 +67,8 @@ pub(super) enum Request {
         before_revision: u32,
         after_revision: u32,
         project_revision: Option<u64>,
+        #[serde(default)]
+        evidence: bool,
     },
     EvaluateFork {
         catalog: usize,
@@ -375,12 +377,13 @@ impl Engine {
                 before_revision,
                 after_revision,
                 project_revision,
+                evidence,
             } => {
                 if before_revision >= after_revision || before_revision == 0 {
                     return Err("pack sync requires positive, increasing revisions".into());
                 }
-                let baseline = Catalog::read_pack(&before)?;
-                let candidate = Catalog::read_pack(&after)?;
+                let (baseline, baseline_bytes) = Catalog::capture_pack(&before)?;
+                let (candidate, candidate_bytes) = Catalog::capture_pack(&after)?;
                 let mut differences = catalog_sync_changes(&baseline, &candidate)?;
                 let mut application = Vec::new();
                 let project = project_revision
@@ -405,11 +408,14 @@ impl Engine {
                     row["eligible"] = json!(pinned.is_empty());
                     row["pinned_consumers"] = json!(pinned);
                 }
-                Ok(
-                    json!({"before_revision":before_revision,"after_revision":after_revision,
+                let mut report = json!({"before_revision":before_revision,"after_revision":after_revision,
                     "project_revision":project_revision,"apply_set":application,
-                    "differences":differences}),
-                )
+                    "differences":differences});
+                if evidence {
+                    report["evidence"] =
+                        self.publish_pack_sync_evidence(baseline_bytes, candidate_bytes, &report)?;
+                }
+                Ok(report)
             }
             Request::EvaluateFork {
                 catalog,
@@ -581,6 +587,42 @@ impl Engine {
                 Ok(json!({"pack":path,"count":parts.len(),"bytes":bytes,"preview":preview}))
             }
         }
+    }
+
+    fn publish_pack_sync_evidence(
+        &self,
+        before: Vec<u8>,
+        after: Vec<u8>,
+        report: &Value,
+    ) -> Result<Value> {
+        use sha2::{Digest, Sha256};
+        let project = read_snapshot(&self.project)?;
+        let original = report["project_revision"].as_u64();
+        let revision = original.unwrap_or(project.head());
+        let snapshot = project.single_revision_snapshot(revision)?;
+        let request = serde_json::to_vec_pretty(&json!({"action":"preview_pack_sync",
+            "before":"before.zip","after":"after.zip","project_revision":original.map(|_| 0),
+            "before_revision":report["before_revision"],"after_revision":report["after_revision"]}))?;
+        let outcome = serde_json::to_vec_pretty(report)?;
+        let manifest = serde_json::to_vec_pretty(&json!({
+            "schema_version":1,"source":project.snapshot_identity(revision)?,
+            "snapshot":"project.etch","request":"request.json","report":"review.json",
+            "members":{"before.zip":format!("{:x}",Sha256::digest(&before)),
+                "after.zip":format!("{:x}",Sha256::digest(&after)),"request.json":format!("{:x}",Sha256::digest(&request)),
+                "review.json":format!("{:x}",Sha256::digest(&outcome))}
+        }))?;
+        let digest = Sha256::digest(&manifest);
+        let path = self.output_path(&format!("library-pack-sync-{digest:x}.zip"))?;
+        let members = std::collections::BTreeMap::from([
+            ("manifest.json".into(), manifest),
+            ("project.etch".into(), serde_json::to_vec(&snapshot)?),
+            ("before.zip".into(), before),
+            ("after.zip".into(), after),
+            ("request.json".into(), request),
+            ("review.json".into(), outcome),
+        ]);
+        crate::fab::publish_binary_archive(&path, &members)?;
+        Ok(crate::native_path::encode(&path))
     }
 
     fn publish_library_fork_evidence(

@@ -23480,3 +23480,59 @@ fn library_pack_sync_pinned_geometry_stays_out_of_the_apply_set_without_mutation
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pack_sync_evidence_replays_both_exact_pack_inputs_after_relocation() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (_, project, [before, after]) = library_pack_sync_fixture(&workspace);
+    let report = Engine::new(project, None)
+        .call(
+            "library",
+            json!({
+                "action":"preview_pack_sync","before":before,"after":after,
+                "before_revision":4,"after_revision":6,"project_revision":1,"evidence":true
+            }),
+        )
+        .unwrap();
+    let copied = offline.join("pack-sync-proof.zip");
+    std::fs::copy(report["evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut result = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut result).unwrap();
+        result
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["project_revision"], 0);
+    for input in ["before", "after"] {
+        let name = request[input].as_str().unwrap().to_owned();
+        let path = offline.join(&name);
+        let bytes = member(&name);
+        assert_eq!(
+            manifest["members"][&name],
+            format!("{:x}", Sha256::digest(&bytes))
+        );
+        std::fs::write(&path, bytes).unwrap();
+        request[input] = json!(path);
+    }
+    let project = offline.join("project.etch");
+    std::fs::write(&project, member("project.etch")).unwrap();
+    let replay = Engine::new(project, None).call("library", request).unwrap();
+    for field in [
+        "before_revision",
+        "after_revision",
+        "apply_set",
+        "differences",
+    ] {
+        assert_eq!(replay[field], original[field]);
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

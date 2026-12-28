@@ -2859,7 +2859,7 @@ fn build_full_tools() -> Value {
                     &["action","reference","target"]),
                 object(json!({"action":{"const":"preview_pack_sync"},"before":text,"after":text,
                     "before_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},
-                    "after_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"project_revision":revision}),
+                    "after_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"project_revision":revision,"evidence":boolean}),
                     &["action","before","after","before_revision","after_revision"]),
                 object(json!({"action":{"const":"evaluate_fork"},"catalog":catalog,"key":key,"evidence":boolean}),
                     &["action","catalog","key"]),
