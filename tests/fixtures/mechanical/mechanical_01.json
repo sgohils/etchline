@@ -1,0 +1,126 @@
+{
+  "expected": {
+    "clearance_min_um": [
+      0,
+      -500,
+      0
+    ],
+    "clearance_max_um": [
+      500,
+      500,
+      1000
+    ],
+    "enclosure_min_um": [
+      5500,
+      -2000,
+      0
+    ],
+    "enclosure_max_um": [
+      6000,
+      2000,
+      2000
+    ],
+    "forward_first_contact_um": 5000,
+    "reverse_first_contact_um": 2000,
+    "alternate_y_path_clear": true
+  },
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        -4,
+        -4
+      ],
+      "max": [
+        20,
+        20
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "origin",
+      "at": [
+        0,
+        0
+      ],
+      "x_axis_deg": 0
+    },
+    {
+      "op": "place",
+      "id": "J1",
+      "part": "POWER-2",
+      "library_revision": 1,
+      "at": [
+        0,
+        0
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "set_mating_clearance",
+      "id": "plug",
+      "component": "J1",
+      "min": [
+        0,
+        -0.5,
+        0
+      ],
+      "max": [
+        0.5,
+        0.5,
+        1
+      ]
+    },
+    {
+      "op": "set_enclosure_envelope",
+      "id": "C2",
+      "datum": "origin",
+      "min": [
+        5.5,
+        -2,
+        0
+      ],
+      "max": [
+        6,
+        2,
+        2
+      ],
+      "enabled": true
+    },
+    {
+      "op": "set_mating_approach",
+      "id": "x-forward",
+      "clearance": "plug",
+      "offsets_mm": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          8,
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "op": "set_mating_approach",
+      "id": "y-clear",
+      "clearance": "plug",
+      "offsets_mm": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          8,
+          0
+        ]
+      ]
+    }
+  ]
+}

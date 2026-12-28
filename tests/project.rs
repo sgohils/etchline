@@ -25628,3 +25628,55 @@ fn interchange_failed_import_evidence_replays_the_same_source_error_and_repair_a
     assert_eq!(engine.call("import", request).unwrap()["revision"], 1);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn mechanical_mating_sweep_fixture_round_trips_boxes_limits_and_native_paths() {
+    use serde_json::{Value, json};
+
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_01.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("mechanical.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+
+    // Read the serialized public project representation, so this also catches
+    // loss or unit conversion errors across the native project round trip.
+    let persisted: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let board = serde_json::to_value(persisted.board(1).unwrap()).unwrap();
+    let mechanical = &board["mechanical"];
+    let expected = &fixture["expected"];
+    assert_eq!(
+        mechanical["mating_clearances"]["plug"]["min_um"],
+        expected["clearance_min_um"]
+    );
+    assert_eq!(
+        mechanical["mating_clearances"]["plug"]["max_um"],
+        expected["clearance_max_um"]
+    );
+    assert_eq!(
+        mechanical["enclosure_envelopes"]["C2"]["min_um"],
+        expected["enclosure_min_um"]
+    );
+    assert_eq!(
+        mechanical["enclosure_envelopes"]["C2"]["max_um"],
+        expected["enclosure_max_um"]
+    );
+    assert_eq!(mechanical["enclosure_envelopes"]["C2"]["enabled"], true);
+    assert_eq!(
+        mechanical["mating_approaches"]["x-forward"]["offsets_um"],
+        json!([[0, 0, 0], [8000, 0, 0]])
+    );
+    assert_eq!(
+        mechanical["mating_approaches"]["y-clear"]["offsets_um"],
+        json!([[0, 0, 0], [0, 8000, 0]])
+    );
+
+    assert_eq!(mechanical["mating_clearances"]["plug"]["component"], "J1");
+    assert_eq!(mechanical["enclosure_envelopes"]["C2"]["datum"], "origin");
+    assert_eq!(board["assembly_datums"]["origin"], json!([0, 0]));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
