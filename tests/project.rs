@@ -23057,3 +23057,63 @@ fn library_package_fork_lineage_survives_unpublishing_the_source_package() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(archived).unwrap();
 }
+
+#[test]
+fn library_package_fork_evidence_replays_source_identity_and_modified_geometry_after_relocation() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let (fixture, catalog) = library_package_fork_fixture(&workspace);
+    let path = workspace.join("library-05-source-2.etch");
+    let original = Engine::new(path, None)
+        .with_catalogs(vec![catalog])
+        .unwrap()
+        .call(
+            "library",
+            json!({
+                "action":"evaluate_fork","catalog":0,"key":fixture["fork_key"],"evidence":true
+            }),
+        )
+        .unwrap();
+    let copied = offline.join("fork-lineage-proof.zip");
+    std::fs::copy(original["evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut evidence = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut data = Vec::new();
+        evidence
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut data)
+            .unwrap();
+        data
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(manifest["source_key"], fixture["source_key"]);
+    assert_eq!(manifest["fork_key"], fixture["fork_key"]);
+    let catalog_bytes = member("fork.catalog.json");
+    assert_eq!(
+        manifest["catalog_sha256"],
+        format!("{:x}", Sha256::digest(&catalog_bytes))
+    );
+    let local_catalog = offline.join("fork.catalog.json");
+    let local_project = offline.join("project.etch");
+    std::fs::write(&local_catalog, catalog_bytes).unwrap();
+    std::fs::write(&local_project, member("project.etch")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let expected: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let replayed = Engine::new(local_project, None)
+        .with_catalogs(vec![local_catalog])
+        .unwrap()
+        .call("library", request)
+        .unwrap();
+    assert_eq!(replayed, expected);
+    assert_ne!(
+        replayed["geometry_sha256"],
+        replayed["source_geometry_sha256"]
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}

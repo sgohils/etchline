@@ -64,6 +64,8 @@ pub(super) enum Request {
     EvaluateFork {
         catalog: usize,
         key: Key,
+        #[serde(default)]
+        evidence: bool,
     },
     Compare {
         catalog: usize,
@@ -310,7 +312,11 @@ impl Engine {
                 let preview = UpgradePreview::new(board, &reference, &after, pin_map.as_deref())?;
                 Ok(json!({"revision":revision,"upgrade":preview}))
             }
-            Request::EvaluateFork { catalog, key } => {
+            Request::EvaluateFork {
+                catalog,
+                key,
+                evidence,
+            } => {
                 let input = Catalog::open(self.catalog_path(catalog)?)?;
                 let fork = input.get(&key).ok_or("unknown saved fork")?;
                 let mut sources = fork.metadata.sources.iter().filter_map(|source| {
@@ -359,13 +365,18 @@ impl Engine {
                         })
                     })
                     .collect();
-                Ok(json!({"key":key,"package":fork.metadata.package,
+                let mut report = json!({"key":key,"package":fork.metadata.package,
                     "lineage_rule":"saved_library_source_key",
                     "source_reference":reference,"source_lifecycle":source.metadata.lifecycle,
                     "pad_changes":pad_changes,
                     "source_key":source_key,"source_revision":revision,
                     "source_geometry_sha256":source_identity,"geometry_sha256":geometry_identity,
-                    "geometry_changed":source_identity != geometry_identity}))
+                    "geometry_changed":source_identity != geometry_identity});
+                if evidence {
+                    report["evidence"] =
+                        self.publish_library_fork_evidence(&input, &key, &report)?;
+                }
+                Ok(report)
             }
             Request::Compare { catalog, from, to } => {
                 let local = Catalog::open(self.catalog_path(catalog)?)?;
@@ -471,6 +482,40 @@ impl Engine {
                 Ok(json!({"pack":path,"count":parts.len(),"bytes":bytes,"preview":preview}))
             }
         }
+    }
+
+    fn publish_library_fork_evidence(
+        &self,
+        catalog: &Catalog,
+        key: &Key,
+        report: &Value,
+    ) -> Result<Value> {
+        use sha2::{Digest, Sha256};
+        let project = read_snapshot(&self.project)?;
+        let revision = project.head();
+        let snapshot = project.single_revision_snapshot(revision)?;
+        let catalog = catalog.evidence_snapshot()?;
+        let report_bytes = serde_json::to_vec_pretty(report)?;
+        let manifest = json!({
+            "schema_version":1,"source":project.snapshot_identity(revision)?,
+            "source_key":report["source_key"],"fork_key":key,
+            "catalog":"fork.catalog.json","project":"project.etch","report":"review.json","request":"request.json",
+            "catalog_sha256":format!("{:x}",Sha256::digest(&catalog)),
+            "report_sha256":format!("{:x}",Sha256::digest(&report_bytes))
+        });
+        let manifest = serde_json::to_vec_pretty(&manifest)?;
+        let digest = Sha256::digest(&manifest);
+        let request = json!({"action":"evaluate_fork","catalog":0,"key":key});
+        let files = std::collections::BTreeMap::from([
+            ("manifest.json".into(), manifest),
+            ("project.etch".into(), serde_json::to_vec(&snapshot)?),
+            ("fork.catalog.json".into(), catalog),
+            ("request.json".into(), serde_json::to_vec_pretty(&request)?),
+            ("review.json".into(), report_bytes),
+        ]);
+        let destination = self.output_path(&format!("library-fork-review-{digest:x}.zip"))?;
+        crate::fab::publish_binary_archive(&destination, &files)?;
+        Ok(crate::native_path::encode(&destination))
     }
 
     fn publish_library_import_evidence(
