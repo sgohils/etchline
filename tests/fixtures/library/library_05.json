@@ -1,0 +1,761 @@
+{
+  "package": "USB-C-16P",
+  "source_key": {
+    "namespace": "etchline-ref",
+    "part": "USB-C-16P",
+    "revision": 1
+  },
+  "fork_key": {
+    "namespace": "etchline-ref",
+    "part": "USB-C-16P-FORK",
+    "revision": 2
+  },
+  "revisions": [
+    {
+      "key": {
+        "namespace": "etchline-ref",
+        "part": "USB-C-16P",
+        "revision": 1
+      },
+      "edits": [
+        {
+          "op": "outline",
+          "min": [
+            0,
+            0
+          ],
+          "max": [
+            25,
+            20
+          ]
+        },
+        {
+          "op": "footprint",
+          "id": "USB-C-16P",
+          "revision": 1,
+          "description": "Synthetic 16 contact package fork geometry",
+          "source": "USB-C-16P drawing rev A",
+          "pads": {
+            "A1": {
+              "at": [
+                0.0,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B1": {
+              "at": [
+                0.0,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A2": {
+              "at": [
+                0.5,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B2": {
+              "at": [
+                0.5,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A3": {
+              "at": [
+                1.0,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B3": {
+              "at": [
+                1.0,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A4": {
+              "at": [
+                1.5,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B4": {
+              "at": [
+                1.5,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A5": {
+              "at": [
+                2.0,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B5": {
+              "at": [
+                2.0,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A6": {
+              "at": [
+                2.5,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B6": {
+              "at": [
+                2.5,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A7": {
+              "at": [
+                3.0,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B7": {
+              "at": [
+                3.0,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A8": {
+              "at": [
+                3.5,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B8": {
+              "at": [
+                3.5,
+                1.0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            }
+          }
+        },
+        {
+          "op": "place",
+          "id": "J1",
+          "part": "USB-C-16P",
+          "library_revision": 1,
+          "at": [
+            10,
+            10
+          ],
+          "rotation": 0,
+          "side": "top"
+        },
+        {
+          "op": "define_symbol",
+          "id": "J1",
+          "name": "Package fork fixture",
+          "pins": [
+            {
+              "number": "A1",
+              "label": "A1",
+              "pad": "A1",
+              "at": [
+                -48,
+                0
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A2",
+              "label": "A2",
+              "pad": "A2",
+              "at": [
+                -48,
+                12
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A3",
+              "label": "A3",
+              "pad": "A3",
+              "at": [
+                -48,
+                24
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A4",
+              "label": "A4",
+              "pad": "A4",
+              "at": [
+                -48,
+                36
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A5",
+              "label": "A5",
+              "pad": "A5",
+              "at": [
+                -48,
+                48
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A6",
+              "label": "A6",
+              "pad": "A6",
+              "at": [
+                -48,
+                60
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A7",
+              "label": "A7",
+              "pad": "A7",
+              "at": [
+                -48,
+                72
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A8",
+              "label": "A8",
+              "pad": "A8",
+              "at": [
+                -48,
+                84
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B1",
+              "label": "B1",
+              "pad": "B1",
+              "at": [
+                48,
+                0
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B2",
+              "label": "B2",
+              "pad": "B2",
+              "at": [
+                48,
+                12
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B3",
+              "label": "B3",
+              "pad": "B3",
+              "at": [
+                48,
+                24
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B4",
+              "label": "B4",
+              "pad": "B4",
+              "at": [
+                48,
+                36
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B5",
+              "label": "B5",
+              "pad": "B5",
+              "at": [
+                48,
+                48
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B6",
+              "label": "B6",
+              "pad": "B6",
+              "at": [
+                48,
+                60
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B7",
+              "label": "B7",
+              "pad": "B7",
+              "at": [
+                48,
+                72
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B8",
+              "label": "B8",
+              "pad": "B8",
+              "at": [
+                48,
+                84
+              ],
+              "kind": "passive"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": {
+        "namespace": "etchline-ref",
+        "part": "USB-C-16P-FORK",
+        "revision": 2
+      },
+      "edits": [
+        {
+          "op": "outline",
+          "min": [
+            0,
+            0
+          ],
+          "max": [
+            25,
+            20
+          ]
+        },
+        {
+          "op": "footprint",
+          "id": "USB-C-16P-FORK",
+          "revision": 2,
+          "description": "Synthetic 16 contact package fork geometry",
+          "source": "USB-C-16P drawing rev A; locally edited fork",
+          "pads": {
+            "A1": {
+              "at": [
+                0.0,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B1": {
+              "at": [
+                0.0,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A2": {
+              "at": [
+                0.55,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B2": {
+              "at": [
+                0.55,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A3": {
+              "at": [
+                1.1,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B3": {
+              "at": [
+                1.1,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A4": {
+              "at": [
+                1.6500000000000001,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B4": {
+              "at": [
+                1.6500000000000001,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A5": {
+              "at": [
+                2.2,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B5": {
+              "at": [
+                2.2,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A6": {
+              "at": [
+                2.75,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B6": {
+              "at": [
+                2.75,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A7": {
+              "at": [
+                3.3000000000000003,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B7": {
+              "at": [
+                3.3000000000000003,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "A8": {
+              "at": [
+                3.8500000000000005,
+                0
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            },
+            "B8": {
+              "at": [
+                3.8500000000000005,
+                1.1
+              ],
+              "diameter": 0.7,
+              "drill": 0.3
+            }
+          }
+        },
+        {
+          "op": "place",
+          "id": "J1",
+          "part": "USB-C-16P-FORK",
+          "library_revision": 2,
+          "at": [
+            10,
+            10
+          ],
+          "rotation": 0,
+          "side": "top"
+        },
+        {
+          "op": "define_symbol",
+          "id": "J1",
+          "name": "Package fork fixture",
+          "pins": [
+            {
+              "number": "A1",
+              "label": "A1",
+              "pad": "A1",
+              "at": [
+                -48,
+                0
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A2",
+              "label": "A2",
+              "pad": "A2",
+              "at": [
+                -48,
+                12
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A3",
+              "label": "A3",
+              "pad": "A3",
+              "at": [
+                -48,
+                24
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A4",
+              "label": "A4",
+              "pad": "A4",
+              "at": [
+                -48,
+                36
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A5",
+              "label": "A5",
+              "pad": "A5",
+              "at": [
+                -48,
+                48
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A6",
+              "label": "A6",
+              "pad": "A6",
+              "at": [
+                -48,
+                60
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A7",
+              "label": "A7",
+              "pad": "A7",
+              "at": [
+                -48,
+                72
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "A8",
+              "label": "A8",
+              "pad": "A8",
+              "at": [
+                -48,
+                84
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B1",
+              "label": "B1",
+              "pad": "B1",
+              "at": [
+                48,
+                0
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B2",
+              "label": "B2",
+              "pad": "B2",
+              "at": [
+                48,
+                12
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B3",
+              "label": "B3",
+              "pad": "B3",
+              "at": [
+                48,
+                24
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B4",
+              "label": "B4",
+              "pad": "B4",
+              "at": [
+                48,
+                36
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B5",
+              "label": "B5",
+              "pad": "B5",
+              "at": [
+                48,
+                48
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B6",
+              "label": "B6",
+              "pad": "B6",
+              "at": [
+                48,
+                60
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B7",
+              "label": "B7",
+              "pad": "B7",
+              "at": [
+                48,
+                72
+              ],
+              "kind": "passive"
+            },
+            {
+              "number": "B8",
+              "label": "B8",
+              "pad": "B8",
+              "at": [
+                48,
+                84
+              ],
+              "kind": "passive"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "metadata": {
+    "package": "USB-C-16P",
+    "electrical": {
+      "terminals": "16 passive contacts",
+      "pitch": "0.50 mm source; 0.55 mm fork"
+    },
+    "verification": "source_checked",
+    "sources": [
+      {
+        "document": "library:etchline-ref:USB-C-16P",
+        "revision": "1"
+      }
+    ]
+  },
+  "expected": {
+    "source": {
+      "key": {
+        "namespace": "etchline-ref",
+        "part": "USB-C-16P",
+        "revision": 1
+      },
+      "pitch_um": 500,
+      "row_spacing_um": 1000
+    },
+    "fork": {
+      "key": {
+        "namespace": "etchline-ref",
+        "part": "USB-C-16P-FORK",
+        "revision": 2
+      },
+      "pitch_um": 550,
+      "row_spacing_um": 1100
+    },
+    "pad_diameter_um": 700,
+    "drill_um": 300,
+    "pad_ids": [
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+      "A5",
+      "A6",
+      "A7",
+      "A8",
+      "B1",
+      "B2",
+      "B3",
+      "B4",
+      "B5",
+      "B6",
+      "B7",
+      "B8"
+    ],
+    "outline_source_um": [
+      [
+        0,
+        0
+      ],
+      [
+        25000,
+        20000
+      ]
+    ],
+    "outline_fork_um": [
+      [
+        0,
+        0
+      ],
+      [
+        25000,
+        20000
+      ]
+    ]
+  }
+}

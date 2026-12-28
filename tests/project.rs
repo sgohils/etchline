@@ -22295,6 +22295,110 @@ fn library_scoped_upgrade_evidence_replays_variant_and_exact_local_inputs_after_
     std::fs::remove_dir_all(offline).unwrap();
 }
 
+fn library_package_fork_fixture(
+    workspace: &std::path::Path,
+) -> (serde_json::Value, std::path::PathBuf) {
+    use serde_json::{Value, json};
+
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/library/library_05.json")).unwrap();
+    let catalog_path = workspace.join("library-05.catalog.json");
+    for revision in fixture["revisions"].as_array().unwrap() {
+        let number = revision["key"]["revision"].as_u64().unwrap();
+        let path = workspace.join(format!("library-05-source-{number}.etch"));
+        let engine = Engine::new(&path, None)
+            .with_catalogs(vec![catalog_path.clone()])
+            .unwrap();
+        engine
+            .call("apply", json!({"revision":0,"edits":revision["edits"]}))
+            .unwrap();
+        let mut metadata = fixture["metadata"].clone();
+        if number == 1 {
+            metadata["sources"] = json!([{"document":"original-package.pdf","revision":"A"}]);
+        }
+        engine
+            .call(
+                "library",
+                json!({"action":"publish","catalog":0,"revision":1,
+            "component":"J1","key":revision["key"],"metadata":metadata}),
+            )
+            .unwrap();
+    }
+
+    (fixture, catalog_path)
+}
+
+#[test]
+fn library_package_fork_fixture_round_trips_keys_provenance_and_measured_geometry() {
+    use etchline::library::{Catalog, Key};
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (fixture, catalog_path) = library_package_fork_fixture(&workspace);
+    let catalog = Catalog::open(&catalog_path).unwrap();
+    for revision in fixture["revisions"].as_array().unwrap() {
+        let key: Key = serde_json::from_value(revision["key"].clone()).unwrap();
+        let part = catalog.get(&key).unwrap();
+        let side = if key.revision == 1 { "source" } else { "fork" };
+        assert_eq!(part.key, key);
+        assert_eq!(part.metadata.package, fixture["package"].as_str().unwrap());
+        if key.revision == 1 {
+            assert_eq!(part.metadata.sources[0].document, "original-package.pdf");
+            assert_eq!(part.metadata.sources[0].revision.as_deref(), Some("A"));
+        } else {
+            assert_eq!(
+                part.metadata.sources[0].document,
+                "library:etchline-ref:USB-C-16P"
+            );
+            assert_eq!(part.metadata.sources[0].revision.as_deref(), Some("1"));
+        }
+        assert_eq!(part.footprint.pads.len(), 16);
+        assert_eq!(
+            part.footprint.pads.keys().cloned().collect::<Vec<_>>(),
+            fixture["expected"]["pad_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        );
+        let pitch = fixture["expected"][side]["pitch_um"].as_i64().unwrap() as i32;
+        let row = fixture["expected"][side]["row_spacing_um"]
+            .as_i64()
+            .unwrap() as i32;
+        for index in 0..8 {
+            for (prefix, y) in [("A", 0), ("B", row)] {
+                let pad = &part.footprint.pads[&format!("{prefix}{}", index + 1)];
+                assert_eq!(pad.a, [index * pitch, y]);
+                assert_eq!(
+                    pad.diameter,
+                    fixture["expected"]["pad_diameter_um"].as_i64().unwrap() as i32
+                );
+                assert_eq!(
+                    pad.drill,
+                    Some(fixture["expected"]["drill_um"].as_i64().unwrap() as i32)
+                );
+            }
+        }
+        let encoded = serde_json::to_value(part).unwrap();
+        assert_eq!(encoded["key"], fixture["expected"][side]["key"]);
+    }
+
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(workspace.join("library-05-source-2.etch")).unwrap())
+            .unwrap();
+    let outline = project
+        .board(project.head())
+        .unwrap()
+        .outline
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        json!([outline.min, outline.max]),
+        fixture["expected"]["outline_fork_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[test]
 fn library_pin_alias_fixture_round_trips_native_dimensions_labels_and_pad_ids() {
     use etchline::library::{Catalog, Key};
