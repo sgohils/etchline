@@ -24534,3 +24534,31 @@ fn interchange_local_geometry_normalizes_a_quarter_turn_and_measures_one_250_um_
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_local_geometry_inspection_explains_exact_pad_ids_and_inverse_placement() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("local-frame-source.etch");
+    let fixture = interchange_local_frame_fixture(&path);
+    let engine = Engine::new(path, None);
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"interchange_local_geometry","revision":1,
+        "interchange_local_geometry":{"before":"U1","after":"U3"}}),
+        )
+        .unwrap();
+    assert_eq!(report["rule"], "inverse_native_component_transform");
+    assert_eq!(report["source_poses"]["before"]["rotation_mdeg"], 0);
+    assert_eq!(report["source_poses"]["after"]["rotation_mdeg"], 90000);
+    assert_eq!(report["source_poses"]["after"]["library_revision"], 2);
+    let pad = &report["pads"][1];
+    assert_eq!(pad["before_pad"]["id"], "U1.2");
+    assert_eq!(pad["after_pad"]["id"], "U3.2");
+    assert_ne!(pad["before_pad"]["board_um"], pad["after_pad"]["board_um"]);
+    assert_eq!(pad["before_um"], fixture["expected"]["local_um"]["2"]);
+    assert_eq!(pad["after_um"], fixture["expected"]["changed_pad_2_um"]);
+    assert_eq!(pad["displacement_um"], 250);
+    std::fs::remove_dir_all(root).unwrap();
+}

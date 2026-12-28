@@ -40,13 +40,27 @@ pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<
         let delta = a.zip(b).map(|(a, b)| [b.0[0] - a.0[0], b.0[1] - a.0[1]]);
         let displacement = delta.map(|[x, y]| f64::from(x).hypot(f64::from(y)).round() as u64);
         equal &= a == b;
+        let record = |reference: &str, component: &Component| {
+            component.pads.get(id).map(|pad| {
+            json!({"id":format!("{reference}.{id}"),"board_um":crate::placement::pad_center(pad),
+                "diameter_um":pad.diameter,"drill_um":pad.drill})
+        })
+        };
         pads.push(
             json!({"pad":id,"before_um":a.map(|p|p.0),"after_um":b.map(|p|p.0),
+            "before_pad":record(&request.before,before),"after_pad":record(&request.after,after),
             "delta_um":delta,"displacement_um":displacement,"changed":a!=b}),
         );
     }
     Ok(
         json!({"revision":revision,"before":request.before,"after":request.after,
-        "frame":"component_local","outcome":if equal {"equal"} else {"changed"},"pads":pads}),
+        "frame":"component_local","outcome":if equal {"equal"} else {"changed"},"pads":pads,
+        "rule":"inverse_native_component_transform",
+        "source_poses":{
+            "before":{"part":before.part,"library_revision":before.library_revision,
+                "origin_um":before.at,"rotation_mdeg":before.pose_rotation_mdeg(),"side":before.side},
+            "after":{"part":after.part,"library_revision":after.library_revision,
+                "origin_um":after.at,"rotation_mdeg":after.pose_rotation_mdeg(),"side":after.side}
+        }}),
     )
 }
