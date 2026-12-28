@@ -20628,3 +20628,45 @@ fn fab_handoff_instruction_evidence_replays_the_resolved_edge_from_a_relocated_s
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn fab_handoff_assembly_fixture_round_trips_r4_dnp_and_the_restored_eighth_revision() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_04.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-assembly-variant-fixture.etch");
+    let engine = Engine::new(&path, None);
+    for (index, edits) in fixture["revisions"].as_array().unwrap().iter().enumerate() {
+        let applied = engine
+            .call("apply", json!({"revision":index,"edits":edits}))
+            .unwrap();
+        assert_eq!(applied["revision"], index + 1);
+    }
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(project.head(), 8);
+    let expected = &fixture["expected"];
+    let rev7 = project.board(7).unwrap();
+    let rev8 = project.board(8).unwrap();
+    assert_eq!(json!(rev7.components["R4"].at), expected["r4_um"]);
+    assert_eq!(json!(rev8.components["R5"].at), expected["control_um"]);
+    let early = engine
+        .call(
+            "inspect",
+            json!({"view":"assembly","revision":7,"variant":"prototype"}),
+        )
+        .unwrap();
+    let late = engine
+        .call(
+            "inspect",
+            json!({"view":"assembly","revision":8,"variant":"prototype"}),
+        )
+        .unwrap();
+    assert_eq!(
+        early["variants"]["prototype"],
+        json!({"R4":false,"R5":true})
+    );
+    assert_eq!(late["variants"]["prototype"], json!({"R4":true,"R5":true}));
+    std::fs::remove_dir_all(workspace).unwrap();
+}

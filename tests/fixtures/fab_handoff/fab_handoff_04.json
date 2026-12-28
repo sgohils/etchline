@@ -1,0 +1,144 @@
+{
+  "revisions": [
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          30,
+          16
+        ]
+      },
+      {
+        "op": "place",
+        "id": "R4",
+        "part": "R-0805",
+        "library_revision": 1,
+        "at": [
+          5,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      },
+      {
+        "op": "place",
+        "id": "R5",
+        "part": "R-0805",
+        "library_revision": 1,
+        "at": [
+          10,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      },
+      {
+        "op": "assembly_variant",
+        "name": "prototype",
+        "populate": {
+          "R4": true,
+          "R5": true
+        }
+      }
+    ],
+    [
+      {
+        "op": "move_component",
+        "id": "R5",
+        "at": [
+          11,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    [
+      {
+        "op": "move_component",
+        "id": "R5",
+        "at": [
+          12,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    [
+      {
+        "op": "move_component",
+        "id": "R5",
+        "at": [
+          13,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    [
+      {
+        "op": "move_component",
+        "id": "R5",
+        "at": [
+          14,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    [
+      {
+        "op": "move_component",
+        "id": "R5",
+        "at": [
+          15,
+          4
+        ],
+        "rotation": 0,
+        "side": "top"
+      }
+    ],
+    [
+      {
+        "op": "assembly_variant",
+        "name": "prototype",
+        "populate": {
+          "R4": false,
+          "R5": true
+        }
+      }
+    ],
+    [
+      {
+        "op": "assembly_variant",
+        "name": "prototype",
+        "populate": {
+          "R4": true,
+          "R5": true
+        }
+      }
+    ]
+  ],
+  "expected": {
+    "variant": "prototype",
+    "dnp_revision": 7,
+    "restored_revision": 8,
+    "dnp": "R4",
+    "control": "R5",
+    "r4_um": [
+      5000,
+      4000
+    ],
+    "control_um": [
+      15000,
+      4000
+    ]
+  }
+}
