@@ -24047,3 +24047,37 @@ fn interchange_unknown_footprint_primitive_reports_its_exact_parent_line_and_col
     assert_eq!(diagnostic["source_column"], 3);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_unsupported_primitive_inspection_explains_the_file_layer_rule_and_supported_pads() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let source = workspace.join("interchange_02.kicad_mod");
+    std::fs::write(&source, INTERCHANGE_SOURCE_LOCATION).unwrap();
+    let engine = Engine::new(workspace.join("location-explanation.etch"), None);
+    let report = interchange_primitive_preview(&engine, &source, 0);
+    let preview = &report["preview"];
+    assert_eq!(
+        preview["unsupported_primitive_source"],
+        "interchange_02.kicad_mod"
+    );
+    let diagnostic = &preview["unsupported_primitives"][0];
+    assert_eq!(diagnostic["layer"], "F.SilkS");
+    assert_eq!(
+        diagnostic["reason"],
+        "unsupported_footprint_legend_primitive"
+    );
+    let bytes = diagnostic["source_byte_range"].as_array().unwrap();
+    let start = bytes[0].as_u64().unwrap() as usize;
+    let end = bytes[1].as_u64().unwrap() as usize;
+    assert!(INTERCHANGE_SOURCE_LOCATION[start..end].starts_with("(fp_vendor_curve"));
+    let rows = preview["objects"].as_array().unwrap();
+    let second = rows
+        .iter()
+        .find(|row| row["kind"] == "pad" && row["pin"] == "2")
+        .unwrap();
+    assert_eq!(second["geometry_um"]["a"], json!([2540, 0]));
+    assert_eq!(second["geometry_um"]["diameter"], 1500);
+    assert_eq!(second["geometry_um"]["drill"], 800);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

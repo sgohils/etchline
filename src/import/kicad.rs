@@ -1048,7 +1048,7 @@ fn parse_footprint(
                 }
             }
         } else {
-            preview.unsupported_primitive(&footprint.id, tag, node.span());
+            preview.unsupported_primitive(&footprint.id, tag, atom(layer, 1)?, node.span());
             preview.unsupported_geometry.push(format!(
                 "{tag} on {} is not a supported legend stroke",
                 atom(layer, 1)?

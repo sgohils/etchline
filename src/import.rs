@@ -217,6 +217,11 @@ impl Format {
                 "selected":selected,"unused_variants":unused}));
         }
         plan.preview.locate_unsupported_primitives(&text);
+        if !plan.preview.unsupported_primitives.is_empty() {
+            plan.preview.unsupported_primitive_source = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+        }
         plan.preview.source_sha256 = Some(source_sha256);
         plan.expected_source_sha256 = expected_source_sha256;
         if let Some(sidecar_path) = net_alias_sidecar {
@@ -317,6 +322,8 @@ pub(crate) struct Preview {
     pub unsupported_geometry: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsupported_primitives: Vec<UnsupportedPrimitive>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsupported_primitive_source: Option<String>,
     pub errors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub omissions: Vec<String>,
@@ -382,6 +389,8 @@ pub(crate) struct Plan {
 pub(crate) struct UnsupportedPrimitive {
     parent_footprint: String,
     primitive: String,
+    layer: String,
+    reason: &'static str,
     source_byte_range: [usize; 2],
     source_line: usize,
     source_column: usize,
@@ -392,12 +401,15 @@ impl Preview {
         &mut self,
         parent_footprint: &str,
         primitive: &str,
+        layer: &str,
         range: Option<std::ops::Range<usize>>,
     ) {
         if let Some(range) = range {
             self.unsupported_primitives.push(UnsupportedPrimitive {
                 parent_footprint: parent_footprint.into(),
                 primitive: primitive.into(),
+                layer: layer.into(),
+                reason: "unsupported_footprint_legend_primitive",
                 source_byte_range: [range.start, range.end],
                 source_line: 0,
                 source_column: 0,
