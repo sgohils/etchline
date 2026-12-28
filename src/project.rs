@@ -9159,6 +9159,12 @@ impl Project {
         Ok(())
     }
 
+    pub(crate) fn revision_ancestry(&self, revision: u64) -> Result<BTreeSet<u64>> {
+        let mut ancestry = BTreeSet::new();
+        self.include_ancestry(revision, &mut ancestry)?;
+        Ok(ancestry)
+    }
+
     /// Compare all stored board identities to those reachable from the selected revisions.
     pub fn snapshot_reachability_report(&self, roots: &[u64]) -> Result<serde_json::Value> {
         if roots.is_empty() {

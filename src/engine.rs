@@ -2300,6 +2300,15 @@ impl Engine {
                             let selection =
                                 crate::fab::assembly::Variant::select(board, variant.as_deref())?;
                             if let Some(selected_variant) = variant.as_deref() {
+                                if let Some(selection) = selection {
+                                    report["variant_population_provenance"] =
+                                        crate::fab::assembly::population_provenance(
+                                            project,
+                                            revision,
+                                            selected_variant,
+                                            selection,
+                                        )?;
+                                }
                                 report["harness_wiring_evidence"] =
                                     crate::schematic::harness_variant_evidence(
                                         board,

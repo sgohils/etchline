@@ -110,6 +110,43 @@ impl Variant {
     }
 }
 
+pub(crate) fn population_provenance(
+    project: &crate::project::Project,
+    revision: u64,
+    name: &str,
+    selected: &Variant,
+) -> Result<serde_json::Value> {
+    let board = project.board(revision)?;
+    let history = project
+        .revision_ancestry(revision)?
+        .into_iter()
+        .rev()
+        .map(|revision| Ok((revision, project.board(revision)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let mut rows = BTreeMap::new();
+    for reference in board.components.keys().chain(board.unplaced.keys()) {
+        let populate = Variant::populated(Some(selected), reference);
+        let mut source_revision = revision;
+        for &(ancestor, previous) in &history {
+            let Some(variant) = previous.assembly_variants.get(name) else {
+                break;
+            };
+            if !(previous.components.contains_key(reference)
+                || previous.unplaced.contains_key(reference))
+                || Variant::populated(Some(variant), reference) != populate
+            {
+                break;
+            }
+            source_revision = ancestor;
+        }
+        rows.insert(
+            reference,
+            serde_json::json!({"populate":populate,"source_revision":source_revision}),
+        );
+    }
+    Ok(serde_json::json!({"variant":name,"rows":rows}))
+}
+
 fn valid_variant_component(board: &Board, variant: &str, component: &str) -> Result<()> {
     Variant::select(board, Some(variant))?;
     if !board.components.contains_key(component) && !board.unplaced.contains_key(component) {

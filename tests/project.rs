@@ -20670,3 +20670,41 @@ fn fab_handoff_assembly_fixture_round_trips_r4_dnp_and_the_restored_eighth_revis
     assert_eq!(late["variants"]["prototype"], json!({"R4":true,"R5":true}));
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+fn fab_handoff_assembly_prototype_fixture(path: &std::path::Path, count: usize) {
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_04.json")).unwrap();
+    let engine = Engine::new(path, None);
+    for (index, edits) in fixture["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .take(count)
+        .enumerate()
+    {
+        engine
+            .call("apply", serde_json::json!({"revision":index,"edits":edits}))
+            .unwrap();
+    }
+}
+
+#[test]
+fn fab_handoff_assembly_variant_evaluates_r4_dnp_at_the_revision_that_changed_it() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("prototype-dnp.etch");
+    fab_handoff_assembly_prototype_fixture(&path, 7);
+    let inspected = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"assembly","revision":7,"variant":"prototype"}),
+        )
+        .unwrap();
+    let report = &inspected["variant_population_provenance"];
+    assert_eq!(report["variant"], "prototype");
+    assert_eq!(report["rows"]["R4"]["populate"], false);
+    assert_eq!(report["rows"]["R4"]["source_revision"], 7);
+    assert_eq!(report["rows"]["R5"]["populate"], true);
+    assert_eq!(report["rows"]["R5"]["source_revision"], 1);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
