@@ -24689,3 +24689,72 @@ fn interchange_identity_fixture_round_trips_native_copper_dimensions_and_limits(
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn interchange_identity_preview(
+    engine: &Engine,
+    source: &std::path::Path,
+    revision: u64,
+) -> serde_json::Value {
+    use serde_json::json;
+    let result = engine
+        .call(
+            "import",
+            json!({"format":"kicad_pcb","revision":revision,
+        "path":source,"preview":true}),
+        )
+        .unwrap();
+    if let Some(report) = result["report"].as_str() {
+        serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap()
+    } else {
+        result
+    }
+}
+
+#[test]
+fn interchange_identity_evaluation_keeps_both_native_ids_after_source_reordering() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let project = root.join("interchange-reordered.etch");
+    let source = root.join("interchange_05.kicad_pcb");
+    let engine = Engine::new(&project, None);
+    std::fs::write(&source, INTERCHANGE_IDENTITY_SOURCE).unwrap();
+    let preview = interchange_identity_preview(&engine, &source, 0);
+    assert_eq!(preview["ready"], true);
+    let mapping = &preview["preview"]["source_identities"];
+    assert_eq!(mapping.as_array().unwrap().len(), 2);
+    assert_ne!(mapping[0]["local_id"], mapping[1]["local_id"]);
+    let mut reordered: Vec<_> = INTERCHANGE_IDENTITY_SOURCE.lines().collect();
+    let first = reordered
+        .iter()
+        .position(|line| line.contains("(segment "))
+        .unwrap();
+    reordered.swap(first, first + 1);
+    std::fs::write(&source, reordered.join("\n")).unwrap();
+    let second = interchange_identity_preview(&engine, &source, 0);
+    assert_eq!(second["ready"], true);
+    assert_ne!(
+        preview["preview"]["source_sha256"],
+        second["preview"]["source_sha256"]
+    );
+    assert_eq!(second["preview"]["source_identities"], *mapping);
+    assert_eq!(
+        engine
+            .call(
+                "import",
+                json!({"format":"kicad_pcb","revision":0,"path":source})
+            )
+            .unwrap()["revision"],
+        1
+    );
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(project).unwrap()).unwrap();
+    for row in mapping.as_array().unwrap() {
+        let id = row["local_id"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("track/")
+            .unwrap();
+        assert!(reopened.board(1).unwrap().tracks.contains_key(id));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

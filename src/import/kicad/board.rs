@@ -4,6 +4,7 @@ use crate::model::{Board, Edit, Point, Rect, Result, Side, ViaSpan, edit, id, po
 use crate::pour::{Connection, Pour};
 use crate::{pad_geometry, parts};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -146,6 +147,11 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
     let mut edges = Vec::new();
     let mut arcs = Vec::new();
     let mut imported_keepouts = Vec::new();
+    let source_file = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("board.kicad_pcb");
+    let mut source_uuids = BTreeSet::new();
     let mut copper_objects = 0;
     let mut markings = 0;
     for (index, node) in nodes.iter().enumerate().skip(1) {
@@ -166,7 +172,27 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
             ),
             ("segment" | "arc" | "via", _) => {
                 copper_objects += 1;
-                routed(&mut board, &nets, node, copper_objects, board_tenting)
+                (|| {
+                    let uuid = source_uuid(node)?;
+                    let name = if let Some(uuid) = &uuid {
+                        if !source_uuids.insert(uuid.clone()) {
+                            return Err(format!(
+                                "duplicate routed copper UUID {uuid} in {source_file}"
+                            )
+                            .into());
+                        }
+                        let digest = Sha256::digest(format!("{source_file}\0{uuid}").as_bytes());
+                        format!("KiCadCopper{}", &format!("{digest:x}")[..40])
+                    } else {
+                        format!("KiCadCopper{copper_objects}")
+                    };
+                    let local_id = routed(&mut board, &nets, node, &name, board_tenting)?;
+                    if let Some(uuid) = uuid {
+                        preview.source_identities.push(json!({"source_uuid":uuid,
+                            "source_file":source_file,"local_id":local_id}));
+                    }
+                    Ok(())
+                })()
             }
             ("zone", _) => zone(
                 &mut board,
@@ -288,6 +314,9 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
             end: point(b)?,
         });
     }
+    preview
+        .source_identities
+        .sort_by(|a, b| a["source_uuid"].as_str().cmp(&b["source_uuid"].as_str()));
     let profile = outline::segmented_contours(arcs).and_then(|contours| {
         let exterior = (0..contours.len())
             .max_by_key(|&i| crate::profile::area2(&contours[i].0).abs())
@@ -1060,14 +1089,39 @@ fn parse_tenting(values: &[Expr]) -> Result<crate::apertures::ViaTenting> {
     Ok(crate::apertures::ViaTenting { top, bottom })
 }
 
+fn source_uuid(node: &Expr) -> Result<Option<String>> {
+    node.field("uuid")
+        .or_else(|| node.field("tstamp"))
+        .map(|field| {
+            let value = atom(field, 1)?;
+            let canonical = value.len() == 36
+                && value.bytes().enumerate().all(|(i, b)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                });
+            if canonical {
+                Ok(Some(value.to_ascii_lowercase()))
+            } else if node.field("uuid").is_some() {
+                Err(format!("invalid routed copper UUID {value:?}").into())
+            } else {
+                Ok(None)
+            }
+        })
+        .transpose()
+        .map(Option::flatten)
+}
+
 fn routed(
     board: &mut Board,
     nets: &Nets,
     node: &Expr,
-    index: usize,
+    name: &str,
     board_tenting: Option<crate::apertures::ViaTenting>,
-) -> Result<()> {
-    let name = format!("KiCadCopper{index}");
+) -> Result<String> {
+    let name = name.to_owned();
     let net = nets
         .get(node)?
         .ok_or("unassigned routed copper")?
@@ -1213,9 +1267,9 @@ fn routed(
             .iter()
             .any(|entry| entry.atom().ok() == Some("locked"))
     {
-        board.locked_copper.insert(object);
+        board.locked_copper.insert(object.clone());
     }
-    Ok(())
+    Ok(object)
 }
 
 fn kicad_copper_index(layer: &str, inner_count: usize) -> Result<usize> {
