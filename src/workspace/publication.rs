@@ -134,6 +134,26 @@ pub(crate) fn inspect_member(path: &Path) -> Result<Value> {
     }))
 }
 
+pub(crate) fn archive_receipt(archive_path: &Path, archive_bytes: &[u8]) -> Result<Vec<u8>> {
+    let directory = archive_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = archive_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("publication member must have a UTF-8 filename")?;
+    let manifest = verify_manifest(directory)?;
+    let expected = Member {
+        bytes: archive_bytes.len() as u64,
+        sha256: format!("{:x}", Sha256::digest(archive_bytes)),
+    };
+    if manifest.members.len() != 1 || manifest.members.get(name) != Some(&expected) {
+        return Err("portable fabrication publication requires one verified archive member".into());
+    }
+    Ok(serde_json::to_vec_pretty(&manifest)?)
+}
+
 fn write_manifest(
     stage: &Path,
     source_revision: Option<u64>,

@@ -1353,7 +1353,7 @@ impl Engine {
                                 }
                                 result["fabrication_evidence"] = self
                                     .publish_fabrication_evidence(
-                                        project, revision, request, &result, bytes,
+                                        project, revision, request, &result, bytes, path,
                                     )?;
                                 Ok(result)
                             } else {
@@ -3631,6 +3631,7 @@ impl Engine {
         mut request: Value,
         report: &Value,
         archive: Vec<u8>,
+        archive_path: &Path,
     ) -> Result<Value> {
         let snapshot = project.single_revision_snapshot(revision)?;
         let fields = request
@@ -3638,23 +3639,47 @@ impl Engine {
             .ok_or("fabrication evidence request must be an object")?;
         fields.remove("fabrication_evidence");
         fields.insert("revision".into(), json!(0));
-        fields.insert("bundle".into(), json!("fabrication.zip"));
+        let publication = &report["fabrication_publication"];
+        let mut publication_receipt = None;
+        let archive_member = if publication["status"] == "verified" {
+            let file = publication["file"]
+                .as_str()
+                .ok_or("missing verified archive member name")?;
+            let receipt = publication["receipt"]
+                .as_str()
+                .ok_or("missing verified receipt name")?;
+            publication_receipt = Some((
+                format!("publication/{receipt}"),
+                crate::workspace::publication::archive_receipt(archive_path, &archive)?,
+            ));
+            format!("publication/{file}")
+        } else {
+            "fabrication.zip".into()
+        };
+        fields.insert("bundle".into(), json!(archive_member));
         let request = serde_json::to_vec_pretty(&request)?;
         let report = serde_json::to_vec_pretty(report)?;
-        let manifest = json!({"schema_version":1,"source":project.snapshot_identity(revision)?,"replay_revision":0,
-            "snapshot":"project.etch","request":"request.json","report":"review.json","fabrication_archive":"fabrication.zip",
+        let mut manifest = json!({"schema_version":1,"source":project.snapshot_identity(revision)?,"replay_revision":0,
+            "snapshot":"project.etch","request":"request.json","report":"review.json","fabrication_archive":archive_member,
             "fabrication_sha256":format!("{:x}",Sha256::digest(&archive)),
             "request_sha256":format!("{:x}",Sha256::digest(&request)),
             "report_sha256":format!("{:x}",Sha256::digest(&report))});
+        if let Some((name, receipt)) = &publication_receipt {
+            manifest["publication_receipt"] = json!({"member":name,
+                "sha256":format!("{:x}",Sha256::digest(receipt))});
+        }
         let manifest = serde_json::to_vec_pretty(&manifest)?;
         let digest = Sha256::digest(&manifest);
-        let members = std::collections::BTreeMap::from([
+        let mut members = std::collections::BTreeMap::from([
             ("manifest.json".into(), manifest),
             ("project.etch".into(), serde_json::to_vec(&snapshot)?),
             ("request.json".into(), request),
             ("review.json".into(), report),
-            ("fabrication.zip".into(), archive),
+            (archive_member, archive),
         ]);
+        if let Some((name, receipt)) = publication_receipt {
+            members.insert(name, receipt);
+        }
         let destination =
             self.output_path(&format!("fabrication-evidence-r{revision}-{digest:x}.zip"))?;
         crate::fab::publish_binary_archive(&destination, &members)?;

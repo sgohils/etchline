@@ -21505,3 +21505,87 @@ fn fab_handoff_staging_inspection_explains_the_verified_publication_receipt() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_staging_evidence_reopens_with_the_same_verified_publication_receipt() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("fab-staging-evidence.etch");
+    let fixture = fab_handoff_publication_fixture(&path);
+    let engine = Engine::new(&path, None);
+    let destination = fixture["destination"].as_str().unwrap();
+    let blocked = workspace.join(fixture["failed_parent"].as_str().unwrap());
+    std::fs::write(&blocked, b"blocks publication").unwrap();
+    let failed = blocked.join(destination);
+    assert!(
+        engine
+            .call(
+                "export",
+                json!({"format":"fab","revision":1,"publish_directory":failed})
+            )
+            .is_err()
+    );
+    assert!(
+        !failed
+            .join(fixture["expected"]["receipt"].as_str().unwrap())
+            .exists()
+    );
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"fab","revision":1,
+        "publish_directory":workspace.join(destination)}),
+        )
+        .unwrap();
+    let recorded_receipt = std::fs::read(result["publication_manifest"].as_str().unwrap()).unwrap();
+    let reviewed = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","revision":1,
+        "bundle":result["zip"],"verify_fabrication_publication":true,"fabrication_evidence":true}),
+        )
+        .unwrap();
+    let copied = offline.join("portable-publication.zip");
+    std::fs::copy(reviewed["fabrication_evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(manifest["fabrication_archive"], request["bundle"]);
+    let relative_archive = request["bundle"].as_str().unwrap();
+    let relative_receipt = manifest["publication_receipt"]["member"].as_str().unwrap();
+    let archive_path = offline.join(relative_archive);
+    let receipt_path = offline.join(relative_receipt);
+    std::fs::create_dir(archive_path.parent().unwrap()).unwrap();
+    std::fs::write(&archive_path, member(relative_archive)).unwrap();
+    let bundled_receipt = member(relative_receipt);
+    assert_eq!(bundled_receipt, recorded_receipt);
+    assert_eq!(
+        manifest["publication_receipt"]["sha256"],
+        format!("{:x}", Sha256::digest(&bundled_receipt))
+    );
+    std::fs::write(receipt_path, bundled_receipt).unwrap();
+    let replay = offline.join("project.etch");
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    request["bundle"] = json!(archive_path);
+    let rerun = Engine::new(replay, None).call("inspect", request).unwrap();
+    assert_eq!(
+        rerun["fabrication_publication"],
+        reviewed["fabrication_publication"]
+    );
+    assert_eq!(rerun["fabrication_publication"]["status"], "verified");
+    std::fs::remove_dir_all(offline).unwrap();
+}
