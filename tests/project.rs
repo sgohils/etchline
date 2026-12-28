@@ -21048,3 +21048,74 @@ fn fab_handoff_restoring_empty_top_copper_fails_semantic_review_without_writing_
     assert_eq!(std::fs::read(project).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn fab_handoff_required_role_evidence_replays_the_missing_layer_and_retained_drill_members() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let project = workspace.join("fab-package-role-evidence.etch");
+    let (fixture, source) = fab_handoff_package_role_fixture(&project);
+    let saved = std::fs::read(&project).unwrap();
+    let top = fixture["expected"]["top_copper"]["file"].as_str().unwrap();
+    let incomplete = workspace.join("missing-layer.zip");
+    fab_handoff_copy_bundle_with_edit(source.as_ref(), &incomplete, |name, bytes| {
+        (name != top).then_some(bytes)
+    });
+    let report = Engine::new(&project, None).call("inspect", json!({
+        "view":"fabrication_bundle","bundle":incomplete,"revision":1,"fabrication_evidence":true
+    })).unwrap();
+    assert_eq!(std::fs::read(&project).unwrap(), saved);
+    let copied = offline.join("required-role-evidence.zip");
+    std::fs::copy(report["fabrication_evidence"].as_str().unwrap(), &copied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    let mut evidence = zip::ZipArchive::new(std::fs::File::open(copied).unwrap()).unwrap();
+    let mut member = |name| {
+        let mut bytes = Vec::new();
+        evidence
+            .by_name(name)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let inspected: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    let mut request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(
+        manifest["source"]["snapshot_id"],
+        inspected["board_provenance"]["expected"]
+    );
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["bundle"], manifest["fabrication_archive"]);
+    let local_archive = offline.join(request["bundle"].as_str().unwrap());
+    let local_snapshot = offline.join(manifest["snapshot"].as_str().unwrap());
+    let archive_bytes = member("fabrication.zip");
+    assert_eq!(
+        manifest["fabrication_sha256"],
+        format!("{:x}", Sha256::digest(&archive_bytes))
+    );
+    std::fs::write(&local_archive, archive_bytes).unwrap();
+    std::fs::write(&local_snapshot, member("project.etch")).unwrap();
+    request["bundle"] = json!(local_archive);
+    let replayed = Engine::new(local_snapshot, Some(offline.join("artifacts")))
+        .call("inspect", request)
+        .unwrap();
+    for field in [
+        "inventory",
+        "gerber_functions",
+        "drills",
+        "drill_role_review",
+    ] {
+        assert_eq!(replayed[field], inspected[field]);
+    }
+    assert_eq!(replayed["inventory"]["missing"], json!([top]));
+    assert_eq!(
+        replayed["gerber_functions"]["issues"][0]["code"],
+        "required_copper_member_missing"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
