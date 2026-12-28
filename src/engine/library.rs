@@ -61,6 +61,12 @@ pub(super) enum Request {
         catalog: Option<usize>,
         pin_map: Option<Vec<PinMapping>>,
     },
+    PreviewPackSync {
+        before: PathBuf,
+        after: PathBuf,
+        before_revision: u32,
+        after_revision: u32,
+    },
     EvaluateFork {
         catalog: usize,
         key: Key,
@@ -147,6 +153,37 @@ struct UpgradeChoice {
     target: Key,
     catalog: Option<usize>,
     pin_map: Option<Vec<PinMapping>>,
+}
+
+fn catalog_sync_changes(baseline: &Catalog, candidate: &Catalog) -> Result<Vec<Value>> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut previous = BTreeMap::new();
+    let mut incoming = BTreeMap::new();
+    for part in baseline.parts() {
+        previous.insert(part.key.qualified(), part);
+    }
+    for part in candidate.parts() {
+        incoming.insert(part.key.qualified(), part);
+    }
+    let package_ids: BTreeSet<_> = previous.keys().chain(incoming.keys()).collect();
+    let mut rows = Vec::new();
+    for id in package_ids {
+        let old = previous.get(id);
+        let new = incoming.get(id);
+        let change = match (old, new) {
+            (None, Some(_)) => Some("add"),
+            (Some(_), None) => Some("remove"),
+            (Some(old), Some(new)) if old.geometry_identity()? != new.geometry_identity()? => {
+                Some("geometry_change")
+            }
+            _ => None,
+        };
+        if let Some(change) = change {
+            rows.push(json!({"package":id,"change":change,
+                "before":old.map(|part| &part.key),"after":new.map(|part| &part.key)}));
+        }
+    }
+    Ok(rows)
 }
 
 impl Engine {
@@ -311,6 +348,23 @@ impl Engine {
                 let after = self.upgrade_target(board, &target, catalog)?;
                 let preview = UpgradePreview::new(board, &reference, &after, pin_map.as_deref())?;
                 Ok(json!({"revision":revision,"upgrade":preview}))
+            }
+            Request::PreviewPackSync {
+                before,
+                after,
+                before_revision,
+                after_revision,
+            } => {
+                if before_revision >= after_revision || before_revision == 0 {
+                    return Err("pack sync requires positive, increasing revisions".into());
+                }
+                let baseline = Catalog::read_pack(&before)?;
+                let candidate = Catalog::read_pack(&after)?;
+                let differences = catalog_sync_changes(&baseline, &candidate)?;
+                Ok(
+                    json!({"before_revision":before_revision,"after_revision":after_revision,
+                    "differences":differences}),
+                )
             }
             Request::EvaluateFork {
                 catalog,

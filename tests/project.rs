@@ -23382,3 +23382,37 @@ fn library_pack_sync_fixture_round_trips_native_pack_revisions_keys_and_dimensio
     }
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_pack_sync_preview_reports_one_add_remove_and_geometry_change_by_package() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let (_, project, [before, after]) = library_pack_sync_fixture(&workspace);
+    let report=Engine::new(project,None).call("library",json!({
+        "action":"preview_pack_sync","before":before,"after":after,"before_revision":4,"after_revision":6
+    })).unwrap();
+    assert_eq!(report["before_revision"], 4);
+    assert_eq!(report["after_revision"], 6);
+    let rows = report["differences"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    let actual: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                row["package"].as_str().unwrap(),
+                row["change"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            ("sync:added", "add"),
+            ("sync:changed", "geometry_change"),
+            ("sync:removed", "remove")
+        ]
+    );
+    assert_eq!(rows[1]["before"]["revision"], 4);
+    assert_eq!(rows[1]["after"]["revision"], 6);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
