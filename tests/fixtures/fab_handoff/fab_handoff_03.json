@@ -1,0 +1,7 @@
+{
+  "initial":[{"op":"board_profile","outer":[[0,0],[16,0],[16,10],[0,10],[0,0]]}],
+  "note":{"op":"set_fabrication_instruction","id":"edge-deburr","edge_id":"EDGE-2",
+    "from":[16,0],"to":[16,10],"instruction":"Deburr this outside edge before inspection."},
+  "without_edge":{"op":"board_profile","outer":[[0,0],[16,0],[14,10],[0,10],[0,0]]},
+  "expected":{"edge_id":"EDGE-2","from_um":[16000,0],"to_um":[16000,10000],"length_um":10000}
+}

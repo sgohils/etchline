@@ -20394,3 +20394,31 @@ fn fab_handoff_drill_role_archive_replays_plating_diameters_and_source_ids_after
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn fab_handoff_instruction_fixture_round_trips_the_native_outline_edge_not_its_ordinal() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/fab_handoff/fab_handoff_03.json")).unwrap();
+    let workspace = cli_path_workspace();
+    let path = workspace.join("fab-instruction-outline-fixture.etch");
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let outline = board.outline.unwrap();
+    let expected = &fixture["expected"];
+    let from: [i32; 2] = serde_json::from_value(expected["from_um"].clone()).unwrap();
+    let to: [i32; 2] = serde_json::from_value(expected["to_um"].clone()).unwrap();
+    assert_eq!(from, [outline.max[0], outline.min[1]]);
+    assert_eq!(to, outline.max);
+    assert_eq!(json!((from[1] - to[1]).abs()), expected["length_um"]);
+    assert_eq!(fixture["note"]["edge_id"], expected["edge_id"]);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
