@@ -186,7 +186,8 @@ impl std::error::Error for UpgradeBatchRejection {
 
 impl UpgradeBatchRejection {
     pub(super) fn receipt(&self) -> Value {
-        json!({"outcome":"rolled_back","unapplied":self.unapplied,"rejected":self.rejected})
+        json!({"outcome":"rolled_back","unapplied":self.unapplied,"rejected":self.rejected,
+            "rule":"all_batch_upgrades_must_succeed","reason": self.cause.to_string()})
     }
 }
 

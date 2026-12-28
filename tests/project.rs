@@ -23640,3 +23640,37 @@ fn library_rollback_receipt_reports_the_first_upgrade_as_unapplied_when_the_seco
     assert_eq!(std::fs::read(&catalog).unwrap(), saved_catalog);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_batch_dry_run_explains_both_package_keys_and_the_blocking_component_lock() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let (fixture, project, catalog) = library_rollback_fixture(&workspace);
+    let before = std::fs::read(&project).unwrap();
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![catalog])
+        .unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":1,"dry_run":true,"edits":[fixture["edit"]]}),
+        )
+        .unwrap_err();
+    let report: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(report["current_revision"], 1);
+    assert_eq!(report["edit_index"], 0);
+    let receipt = &report["details"]["library_batch"];
+    assert_eq!(receipt["rule"], "all_batch_upgrades_must_succeed");
+    assert!(
+        receipt["reason"]
+            .as_str()
+            .unwrap()
+            .contains("unlock component J3")
+    );
+    let first = &fixture["edit"]["upgrades"][0];
+    let second = &fixture["edit"]["upgrades"][1];
+    assert_eq!(receipt["unapplied"][0], *first);
+    assert_eq!(receipt["rejected"], *second);
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
