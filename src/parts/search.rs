@@ -13,6 +13,8 @@ pub(crate) struct Batch {
     limit: Option<usize>,
     #[serde(default)]
     exact: bool,
+    #[serde(default)]
+    active_only: bool,
     package: Option<String>,
     #[serde(default)]
     electrical: BTreeMap<String, String>,
@@ -247,9 +249,12 @@ impl Batch {
 
     fn filter(&self, entry: &Entry<'_>) -> bool {
         let metadata = entry.part.map(|part| &part.metadata);
-        self.package
-            .as_ref()
-            .is_none_or(|package| entry.package().eq_ignore_ascii_case(package))
+        (!self.active_only
+            || metadata.is_none_or(|data| data.lifecycle == crate::library::Lifecycle::Active))
+            && self
+                .package
+                .as_ref()
+                .is_none_or(|package| entry.package().eq_ignore_ascii_case(package))
             && self.verification.is_none_or(|state| {
                 state == metadata.map_or(Verification::Unverified, |data| data.verification)
             })
@@ -276,6 +281,7 @@ impl Batch {
             queries: vec![query],
             limit: Some(MAX_RESULTS),
             exact: false,
+            active_only: false,
             package: None,
             electrical: BTreeMap::new(),
             minimum_ratings: BTreeMap::new(),

@@ -23002,3 +23002,58 @@ fn library_package_fork_inspection_names_authored_source_and_measures_both_pad_l
     assert_eq!(std::fs::read(project).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_package_fork_lineage_survives_unpublishing_the_source_package() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let archived = cli_path_workspace();
+    let (fixture, catalog) = library_package_fork_fixture(&workspace);
+    let project = workspace.join("library-05-source-2.etch");
+    let before = std::fs::read(&project).unwrap();
+    let archived_catalog = archived.join("saved-fork-catalog.json");
+    std::fs::copy(&catalog, &archived_catalog).unwrap();
+    let engine = Engine::new(&project, None)
+        .with_catalogs(vec![catalog])
+        .unwrap();
+    let search = json!({"queries":["etchline-ref:USB-C-16P"],"exact":true,"active_only":true});
+    let old_search = engine.call("find", search.clone()).unwrap();
+    assert_eq!(
+        old_search["results"][0]["parts"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        engine
+            .call(
+                "library",
+                json!({"action":"unpublish","catalog":0,
+        "key":fixture["source_key"]})
+            )
+            .unwrap()["unpublished"],
+        true
+    );
+    let new_search = engine.call("find", search).unwrap();
+    assert_eq!(new_search["results"][0]["parts"], json!([]));
+    let request = json!({"action":"evaluate_fork","catalog":0,"key":fixture["fork_key"]});
+    let report = engine.call("library", request.clone()).unwrap();
+    assert_eq!(report["source_lifecycle"], "obsolete");
+    assert_eq!(report["source_key"], fixture["source_key"]);
+    let recorded = Engine::new(archived.join("unused.etch"), None)
+        .with_catalogs(vec![archived_catalog])
+        .unwrap()
+        .call("library", request)
+        .unwrap();
+    assert_eq!(recorded["source_lifecycle"], "active");
+    for field in [
+        "source_key",
+        "source_revision",
+        "source_geometry_sha256",
+        "geometry_sha256",
+        "pad_changes",
+    ] {
+        assert_eq!(recorded[field], report[field]);
+    }
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(archived).unwrap();
+}
