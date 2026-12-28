@@ -23817,3 +23817,34 @@ fn interchange_capability_fixture_round_trips_supported_native_geometry_and_reco
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_capability_evaluation_reports_supported_and_unsupported_geometry_for_board_profile()
+{
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let (_, path, source) = interchange_capability_fixture(&root);
+    let report = Engine::new(path, None)
+        .call(
+            "inspect",
+            json!({
+                "view":"interchange_capabilities","revision":1,
+                "interchange_capabilities":{"profile":"whole_board","local_footprint":source}
+            }),
+        )
+        .unwrap();
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["profile"], "whole_board");
+    assert_eq!(report["supported"], json!(["arc", "slot", "zone"]));
+    assert_eq!(
+        report["unsupported"][0]["feature"],
+        "custom_pad_anchor_union"
+    );
+    assert_eq!(report["unsupported"][0]["decision"], "unsupported");
+    assert!(
+        report["unsupported"][0]["inputs"]
+            .to_string()
+            .contains("unions and other primitive types are unsupported")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

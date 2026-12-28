@@ -2753,6 +2753,16 @@ fn build_full_tools() -> Value {
     );
     selected["properties"]["footprint_review_evidence"] = json!({"type":"boolean",
         "description":"Archive the selected footprint review profile and its native inputs for replay."});
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("interchange_capabilities"));
+    selected["properties"]["interchange_capabilities"] = object(
+        json!({
+            "profile":{"enum":["whole_board","footprint_only"]},"local_footprint":text
+        }),
+        &["profile"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

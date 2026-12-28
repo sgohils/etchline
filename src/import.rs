@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Digest;
 
+pub(crate) mod capabilities;
 mod kicad;
 mod netlist;
 mod outline;

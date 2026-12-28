@@ -188,6 +188,7 @@ struct Selected {
     mating_connector_preview: Option<MatingConnectorPreview>,
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
     footprint_review_profile: Option<crate::library::review::Profile>,
+    interchange_capabilities: Option<crate::import::capabilities::Request>,
     #[serde(default)]
     footprint_review_evidence: bool,
     #[serde(default)]
@@ -338,6 +339,8 @@ enum InspectView {
     StencilCompare,
     #[serde(rename = "fabrication_instructions")]
     FabricationInstructions,
+    #[serde(rename = "interchange_capabilities")]
+    InterchangeCapabilities,
     #[serde(rename = "footprint_review")]
     FootprintReview,
     #[serde(rename = "fabrication_bundle")]
@@ -1300,6 +1303,7 @@ impl Engine {
                     mating_connector_preview,
                     footprint_upgrade_preview,
                     footprint_review_profile,
+                    interchange_capabilities,
                     footprint_review_evidence,
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
@@ -1574,6 +1578,8 @@ impl Engine {
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
                     || (footprint_review_evidence && footprint_review_profile.is_none())
+                    || (interchange_capabilities.is_some()
+                        && !matches!(view, Some(InspectView::InterchangeCapabilities)))
                     || (footprint_review_profile.is_some()
                         && !matches!(view, Some(InspectView::FootprintReview)))
                     || (footprint_upgrade_evidence && footprint_upgrade_preview.is_none())
@@ -2352,6 +2358,12 @@ impl Engine {
                             return Ok(result);
                         }
 
+                        Some(InspectView::InterchangeCapabilities) => {
+                            let request = interchange_capabilities.ok_or(
+                                "interchange inspection requires interchange_capabilities",
+                            )?;
+                            return crate::import::capabilities::report(board, revision, &request);
+                        }
                         Some(InspectView::FootprintReview) => {
                             let profile = footprint_review_profile
                                 .ok_or("footprint review requires footprint_review_profile")?;
