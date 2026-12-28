@@ -2743,6 +2743,14 @@ fn build_full_tools() -> Value {
         "description":"Archive a footprint upgrade preview and its local catalog revisions for offline replay."});
     selected["properties"]["pin_remap_evidence"] = json!({"type":"boolean",
         "description":"Archive the pin remap preview and both native footprint revisions for replay."});
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("footprint_review"));
+    selected["properties"]["footprint_review_profile"] = object(
+        json!({"require_courtyard":boolean,"require_pin_names":boolean}),
+        &["require_courtyard", "require_pin_names"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

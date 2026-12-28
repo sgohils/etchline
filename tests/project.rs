@@ -23168,3 +23168,30 @@ fn library_profile_fixture_round_trips_authored_courtyard_and_pin_names() {
     assert!(encoded["schematic"]["custom"].get("B1").is_none());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_footprint_review_profile_distinguishes_complete_and_incomplete_footprints() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("footprint-review.etch");
+    let fixture = library_footprint_review_fixture(&path);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"footprint_review","revision":1,
+        "footprint_review_profile":fixture["profile"]}),
+        )
+        .unwrap();
+    assert_eq!(report["passes"], false);
+    assert_eq!(report["finding_count"], 2);
+    assert_eq!(report["footprints"]["A1"]["passes"], true);
+    assert_eq!(report["footprints"]["A1"]["findings"], json!([]));
+    let incomplete = &report["footprints"]["B1"];
+    assert_eq!(incomplete["part"], "review-incomplete");
+    assert_eq!(incomplete["passes"], false);
+    let failures = incomplete["findings"].as_array().unwrap();
+    assert_eq!(failures[0]["code"], "missing_courtyard");
+    assert_eq!(failures[1]["code"], "missing_pin_names");
+    assert_eq!(failures[1]["pads"], json!(["1"]));
+    std::fs::remove_dir_all(workspace).unwrap();
+}

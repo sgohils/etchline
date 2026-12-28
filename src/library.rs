@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 mod catalog;
+pub(crate) mod review;
 pub use catalog::{Catalog, PackConflicts};
 mod compare;
 pub use compare::{

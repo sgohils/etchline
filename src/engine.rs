@@ -187,6 +187,7 @@ struct Selected {
     preview_symbol_role: Option<SymbolRolePreview>,
     mating_connector_preview: Option<MatingConnectorPreview>,
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
+    footprint_review_profile: Option<crate::library::review::Profile>,
     #[serde(default)]
     footprint_upgrade_evidence: bool,
     footprint_paint_comparison: Option<FootprintPaintComparison>,
@@ -335,6 +336,8 @@ enum InspectView {
     StencilCompare,
     #[serde(rename = "fabrication_instructions")]
     FabricationInstructions,
+    #[serde(rename = "footprint_review")]
+    FootprintReview,
     #[serde(rename = "fabrication_bundle")]
     FabricationBundle,
     Panel,
@@ -1293,6 +1296,7 @@ impl Engine {
                     preview_symbol_role,
                     mating_connector_preview,
                     footprint_upgrade_preview,
+                    footprint_review_profile,
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
                     pin_remap_preview,
@@ -1565,6 +1569,8 @@ impl Engine {
                     || (preview_symbol_role.is_some() && !matches!(view, Some(InspectView::Erc)))
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
+                    || (footprint_review_profile.is_some()
+                        && !matches!(view, Some(InspectView::FootprintReview)))
                     || (footprint_upgrade_evidence && footprint_upgrade_preview.is_none())
                     || (footprint_upgrade_preview.is_some()
                         && !matches!(view, Some(InspectView::FootprintUpgrade)))
@@ -2341,6 +2347,11 @@ impl Engine {
                             return Ok(result);
                         }
 
+                        Some(InspectView::FootprintReview) => {
+                            let profile = footprint_review_profile
+                                .ok_or("footprint review requires footprint_review_profile")?;
+                            return crate::library::review::footprints(board, revision, &profile);
+                        }
                         Some(InspectView::FabricationInstructions) => {
                             let mut report = crate::fab::instructions::review(board, revision);
                             report["source"] = project.snapshot_identity(revision)?;

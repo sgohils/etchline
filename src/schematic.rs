@@ -1047,6 +1047,29 @@ pub(crate) fn define(
     Ok(())
 }
 
+pub(crate) fn authored_pad_names<'a>(
+    board: &'a Board,
+    reference: &str,
+    component: &crate::model::Component,
+) -> BTreeMap<&'a str, BTreeSet<&'a str>> {
+    let mut names = BTreeMap::<_, BTreeSet<_>>::new();
+    let definition = board
+        .library_part(&component.part, component.library_revision)
+        .map(|part| &part.symbol)
+        .or_else(|| board.schematic.custom.get(reference));
+    for pin in definition
+        .into_iter()
+        .flat_map(|definition| &definition.pins)
+    {
+        if let Some(pad) = pin.pad.as_deref()
+            && !pin.label.trim().is_empty()
+        {
+            names.entry(pad).or_default().insert(pin.label.as_str());
+        }
+    }
+    names
+}
+
 impl Definition {
     pub(crate) fn pins_json(&self) -> serde_json::Value {
         serde_json::json!(self.pins)
