@@ -191,6 +191,7 @@ struct Selected {
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
     footprint_review_profile: Option<crate::library::review::Profile>,
     interchange_capabilities: Option<crate::import::capabilities::Request>,
+    interchange_local_geometry: Option<crate::import::local_geometry::Request>,
     #[serde(default)]
     footprint_review_evidence: bool,
     #[serde(default)]
@@ -343,6 +344,8 @@ enum InspectView {
     FabricationInstructions,
     #[serde(rename = "interchange_capabilities")]
     InterchangeCapabilities,
+    #[serde(rename = "interchange_local_geometry")]
+    InterchangeLocalGeometry,
     #[serde(rename = "footprint_review")]
     FootprintReview,
     #[serde(rename = "fabrication_bundle")]
@@ -1317,6 +1320,7 @@ impl Engine {
                     footprint_upgrade_preview,
                     footprint_review_profile,
                     interchange_capabilities,
+                    interchange_local_geometry,
                     footprint_review_evidence,
                     footprint_upgrade_evidence,
                     footprint_paint_comparison,
@@ -1591,6 +1595,8 @@ impl Engine {
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
                     || (footprint_review_evidence && footprint_review_profile.is_none())
+                    || (interchange_local_geometry.is_some()
+                        && !matches!(view, Some(InspectView::InterchangeLocalGeometry)))
                     || (interchange_capabilities.is_some()
                         && !matches!(view, Some(InspectView::InterchangeCapabilities)))
                     || (footprint_review_profile.is_some()
@@ -2371,6 +2377,14 @@ impl Engine {
                             return Ok(result);
                         }
 
+                        Some(InspectView::InterchangeLocalGeometry) => {
+                            let request = interchange_local_geometry.ok_or(
+                                "local geometry inspection requires interchange_local_geometry",
+                            )?;
+                            return crate::import::local_geometry::report(
+                                board, revision, &request,
+                            );
+                        }
                         Some(InspectView::InterchangeCapabilities) => {
                             let request = interchange_capabilities.ok_or(
                                 "interchange inspection requires interchange_capabilities",

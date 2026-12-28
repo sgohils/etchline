@@ -24496,3 +24496,41 @@ fn interchange_local_frame_fixture_round_trips_asymmetric_contacts_and_placement
     assert_eq!(family[&2].pads["2"].a[0] - family[&1].pads["2"].a[0], 250);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn interchange_local_geometry_normalizes_a_quarter_turn_and_measures_one_250_um_pad_move() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("local-frame-compare.etch");
+    let fixture = interchange_local_frame_fixture(&path);
+    let engine = Engine::new(path, None);
+    let compare = |target| {
+        engine
+            .call(
+                "inspect",
+                json!({"view":"interchange_local_geometry","revision":1,
+        "interchange_local_geometry":{"before":"U1","after":target}}),
+            )
+            .unwrap()
+    };
+    let rotated = compare("U2");
+    let moved = compare("U3");
+    assert_eq!(rotated["outcome"], "equal");
+    assert_eq!(
+        rotated["pads"][1]["before_um"],
+        fixture["expected"]["local_um"]["2"]
+    );
+    assert_eq!(
+        rotated["pads"][1]["before_um"],
+        rotated["pads"][1]["after_um"]
+    );
+    assert_eq!(moved["outcome"], "changed");
+    assert_eq!(moved["pads"][0]["changed"], false);
+    assert_eq!(moved["pads"][1]["pad"], "2");
+    assert_eq!(moved["pads"][1]["delta_um"], json!([250, 0]));
+    assert_eq!(
+        moved["pads"][1]["displacement_um"],
+        fixture["expected"]["displacement_um"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

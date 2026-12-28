@@ -6,6 +6,7 @@ use sha2::Digest;
 
 pub(crate) mod capabilities;
 mod kicad;
+pub(crate) mod local_geometry;
 mod netlist;
 mod outline;
 mod sexpr;
