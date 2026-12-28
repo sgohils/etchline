@@ -22135,3 +22135,27 @@ fn library_variant_upgrade_fixture_round_trips_qfn_pads_and_both_population_opti
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn library_upgrade_preview_limits_impacts_to_populated_instances_of_the_selected_variant() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("scoped-upgrade.etch");
+    library_scoped_upgrade_fixture(&path);
+    let report=Engine::new(&path,None).call("inspect",json!({"view":"footprint_upgrade","revision":1,
+        "variant":"prototype","footprint_upgrade_preview":{"part":"QFN-32","candidate_revision":4}})).unwrap();
+    assert_eq!(report["variant"], "prototype");
+    let instances = report["instances"].as_array().unwrap();
+    let affected: Vec<_> = instances
+        .iter()
+        .map(|row| row["reference"].as_str().unwrap())
+        .collect();
+    assert_eq!(affected, ["U1", "U3"]);
+    let excluded = &report["excluded_instances"][0];
+    assert_eq!(excluded["reference"], "U2");
+    assert_eq!(excluded["decision"], "dnp_in_selected_variant");
+    assert_eq!(excluded["current_revision"], 3);
+    assert_eq!(report["candidate_revision"], 4);
+    assert_eq!(report["project_modified"], false);
+    std::fs::remove_dir_all(workspace).unwrap();
+}

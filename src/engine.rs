@@ -1412,7 +1412,10 @@ impl Engine {
                     && !matches!(
                         view,
                         Some(
-                            InspectView::Stencil | InspectView::Assembly | InspectView::Mechanical
+                            InspectView::Stencil
+                                | InspectView::Assembly
+                                | InspectView::Mechanical
+                                | InspectView::FootprintUpgrade
                         )
                     )
                     && !(harness.is_some() && matches!(view, Some(InspectView::SheetTemplates)))
@@ -1607,7 +1610,12 @@ impl Engine {
                         return Ok(json!({"revision":revision,"mating_connector_preview":detail}));
                     }
                     if let Some(preview) = footprint_upgrade_preview {
-                        let mut report = preview_footprint_upgrade(board, revision, &preview)?;
+                        let mut report = preview_footprint_upgrade(
+                            board,
+                            revision,
+                            &preview,
+                            variant.as_deref(),
+                        )?;
                         if footprint_upgrade_evidence {
                             let request = replay_request
                                 .ok_or("upgrade evidence request was not retained")?;
@@ -4700,7 +4708,21 @@ fn preview_footprint_upgrade(
     board: &Board,
     revision: u64,
     request: &FootprintUpgradePreview,
+    variant: Option<&str>,
 ) -> Result<Value> {
+    let selection = crate::fab::assembly::Variant::select(board, variant)?;
+    let (included, excluded): (Vec<_>, Vec<_>) = board
+        .components
+        .iter()
+        .filter(|(_, component)| component.part == request.part)
+        .partition(|(reference, _)| crate::fab::assembly::Variant::populated(selection, reference));
+    let excluded_instances: Vec<_> = excluded
+        .iter()
+        .map(|(reference, component)| {
+            json!({"reference":reference,"current_revision":component.library_revision,
+            "decision":"dnp_in_selected_variant"})
+        })
+        .collect();
     let available_revisions: std::collections::BTreeSet<_> = board
         .custom
         .get(&request.part)
@@ -4714,11 +4736,9 @@ fn preview_footprint_upgrade(
                 .flat_map(|family| family.keys().copied()),
         )
         .collect();
-    let current_revisions: std::collections::BTreeSet<_> = board
-        .components
-        .values()
-        .filter(|component| component.part == request.part)
-        .map(|component| component.library_revision)
+    let current_revisions: std::collections::BTreeSet<_> = included
+        .iter()
+        .map(|(_, component)| component.library_revision)
         .collect();
     let candidate_revision = request.candidate_revision.or_else(|| {
         available_revisions.last().copied().filter(|candidate| {
@@ -4728,12 +4748,13 @@ fn preview_footprint_upgrade(
         })
     });
     let Some(candidate_revision) = candidate_revision else {
-        if current_revisions.is_empty() {
+        if current_revisions.is_empty() && excluded_instances.is_empty() {
             return Err(format!("no placed instances use footprint {}", request.part).into());
         }
         return Ok(
             json!({"revision":revision,"part":request.part,"candidate_revision":null,
             "available_revisions":available_revisions,"current_revisions":current_revisions,
+            "variant":variant,"excluded_instances":excluded_instances,
             "instance_count":0,"instances":[],"project_modified":false}),
         );
     };
@@ -4751,10 +4772,7 @@ fn preview_footprint_upgrade(
             )
         })?;
     let mut instances = Vec::new();
-    for (reference, component) in &board.components {
-        if component.part != request.part {
-            continue;
-        }
+    for (reference, component) in included {
         if component.library_revision == candidate_revision {
             return Err(
                 format!("component {reference} already uses candidate footprint revision").into(),
@@ -4862,7 +4880,7 @@ fn preview_footprint_upgrade(
             "assembly_impact":assembly_impact,
         }));
     }
-    if instances.is_empty() {
+    if instances.is_empty() && excluded_instances.is_empty() {
         return Err(format!("no placed instances use footprint {}", request.part).into());
     }
     Ok(
@@ -4870,6 +4888,7 @@ fn preview_footprint_upgrade(
         "available_revisions":available_revisions,"current_revisions":current_revisions,
         "selection":{"rule":selection,"project_revision":revision,"part":request.part,
             "current_revisions":current_revisions,"candidate_revision":candidate_revision},
+        "variant":variant,"excluded_instances":excluded_instances,
         "instance_count":instances.len(),"instances":instances,"project_modified":false}),
     )
 }
