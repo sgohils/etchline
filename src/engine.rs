@@ -2406,7 +2406,10 @@ impl Engine {
                             let request = interchange_netlist_crosscheck.ok_or(
                                 "netlist cross-check requires interchange_netlist_crosscheck",
                             )?;
-                            return crate::import::crosscheck::report(board, revision, &request);
+                            let mut result =
+                                crate::import::crosscheck::report(board, revision, &request)?;
+                            result["board_source"] = project.snapshot_identity(revision)?;
+                            return Ok(result);
                         }
                         Some(InspectView::InterchangeBoardImport) => {
                             let request = interchange_board_import.ok_or(

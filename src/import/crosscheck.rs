@@ -54,9 +54,20 @@ pub(crate) fn report(board: &Board, revision: u64, request: &Request) -> Result<
             (Some(a), Some(b)) if a != b => "mismatched",
             _ => continue,
         };
-        findings.push(json!({"endpoint":endpoint,"kind":kind,
-            "physical":{"pad":board.pad(endpoint).ok().map(|_|endpoint),"net":board_net},
-            "declared":{"net":declared_net,"nets":declaration}}));
+        let pad = board.pad(endpoint).ok();
+        let source_file = request.path.file_name().and_then(|name| name.to_str());
+        let source_nets = plan
+            .preview
+            .net_aliases
+            .iter()
+            .filter(|(_, native)| declaration.is_some_and(|nets| nets.contains(native.as_str())))
+            .map(|(source, _)| source)
+            .collect::<Vec<_>>();
+        findings.push(json!({"endpoint":endpoint,"kind":kind,"rule":"physical_and_declared_pad_net_membership",
+            "physical":{"pad":pad.map(|_|endpoint),"net":board_net,
+                "center_um":pad.map(crate::placement::pad_center),"diameter_um":pad.map(|p|p.diameter)},
+            "declared":{"net":declared_net,"nets":declaration,"source_nets":source_nets,
+                "source_file":source_file,"source_sha256":plan.preview.source_sha256}}));
     }
     Ok(
         json!({"revision":revision,"matches":findings.is_empty(),"findings":findings,

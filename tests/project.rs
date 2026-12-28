@@ -25256,3 +25256,35 @@ fn interchange_board_netlist_crosscheck_evaluates_only_the_missing_u1_pin() {
     assert!(findings[0]["declared"]["net"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn interchange_board_netlist_inspection_traces_physical_measurement_source_file_and_rule() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("board-netlist-review.etch");
+    let source = root.join("interchange_07.net");
+    interchange_crosscheck_fixture(&path, &source);
+    let report = interchange_netlist_crosscheck(&Engine::new(path, None), &source);
+    assert_eq!(report["board_source"]["revision"], 1);
+    assert_eq!(
+        report["board_source"]["snapshot_id"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let row = &report["findings"][0];
+    assert_eq!(row["rule"], "physical_and_declared_pad_net_membership");
+    assert_eq!(
+        row["physical"],
+        json!({"pad":"U1.3","net":"RESET_N","center_um":[10000,8000],"diameter_um":800})
+    );
+    assert_eq!(row["declared"]["source_file"], "interchange_07.net");
+    assert_eq!(
+        row["declared"]["source_sha256"],
+        format!("{:x}", Sha256::digest(INTERCHANGE_CROSSCHECK_SOURCE))
+    );
+    assert_eq!(row["declared"]["source_nets"], json!([]));
+    std::fs::remove_dir_all(root).unwrap();
+}
