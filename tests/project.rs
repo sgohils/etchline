@@ -30131,3 +30131,51 @@ fn calibration_applicability_comparison_swaps_range_limits_and_run_decisions() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_applicability_evidence_replays_range_and_recorded_temperatures_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_calibration_applicability(&original, 0, 40000);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"calibration_applicability",
+        "calibration_applicability":{"id":"calibration_05","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["input_source", "runs", "rule"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(
+        report["input_source"],
+        json!({"channel_id":"CH2","range_id":"CH2-ambient",
+        "run_temperatures_millicelsius":{"hot-run":45000,"nominal-run":25000}})
+    );
+    assert_eq!(report["runs"]["hot-run"]["outcome"], "outside_range");
+    assert_eq!(report["runs"]["nominal-run"]["can_evaluate"], true);
+    std::fs::remove_dir_all(offline).unwrap();
+}
