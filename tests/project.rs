@@ -31967,3 +31967,36 @@ fn genealogy_placement_history_round_trips_serial_references_reels_and_each_plac
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_missing_placement_revision_names_the_event_and_rejects_the_whole_batch() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-placement-history.etch");
+    apply_genealogy_placement(&path, 0, 1);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = genealogy_placement_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-placement-history");
+    edit["record"]["placements"]["u1-rework"]
+        .as_object_mut()
+        .unwrap()
+        .remove("placement_revision");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/placements/u1-rework/placement_revision"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
