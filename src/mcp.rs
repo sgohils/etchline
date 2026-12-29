@@ -1667,6 +1667,14 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_calibration_fixture_profile",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["fixture_id","channel_id","profile_id","raw_uv","profiles"],
+                "properties":{"fixture_id":name,"channel_id":name,"profile_id":name,
+                    "raw_uv":{"type":"integer"},"profiles":{"type":"object","minProperties":1,
+                        "maxProperties":32,"additionalProperties":{"type":"integer"}}}
+            }
+        }), &["id","record"]),
         edit("set_calibration_expiry",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["calibration_day","valid_days","measurement_day"],"properties":{

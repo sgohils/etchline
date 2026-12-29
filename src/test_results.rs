@@ -1,6 +1,8 @@
 //! Board-local production test result inputs.
 
 use crate::model::{Board, Result, id};
+mod calibration;
+pub use calibration::SetCalibrationFixtureProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -11,6 +13,8 @@ pub struct TestResults {
     station_identities: BTreeMap<String, StationIdentity>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_expiries: BTreeMap<String, CalibrationExpiry>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    calibration_profiles: BTreeMap<String, calibration::FixtureProfile>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     unit_results: BTreeMap<String, UnitResultIngestion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -51,6 +55,7 @@ impl TestResults {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_station_identities()
             && !self.has_calibration_expiries()
+            && !self.has_calibration_profiles()
             && !self.has_unit_results()
             && !self.has_failure_localizations()
             && !self.has_retest_lineages()
@@ -111,6 +116,10 @@ impl TestResults {
             "days_late":days_late,
             "outcome":if measurement_day > expires_day { "marked_for_review" } else { "calibration_current" },
         }))
+    }
+
+    pub(crate) fn has_calibration_profiles(&self) -> bool {
+        !self.calibration_profiles.is_empty()
     }
 
     pub(crate) fn has_calibration_expiries(&self) -> bool {
@@ -191,6 +200,10 @@ impl TestResults {
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.station_identities {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.calibration_profiles {
             id(name)?;
             record.validate()?;
         }

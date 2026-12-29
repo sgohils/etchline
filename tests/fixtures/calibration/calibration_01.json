@@ -1,0 +1,16 @@
+{
+  "edit": {
+    "op": "set_calibration_fixture_profile",
+    "id": "calibration_01",
+    "record": {
+      "fixture_id": "F-17",
+      "channel_id": "CH2",
+      "profile_id": "CAL-A",
+      "raw_uv": 1000000,
+      "profiles": {
+        "CAL-A": 2000,
+        "CAL-B": 5000
+      }
+    }
+  }
+}

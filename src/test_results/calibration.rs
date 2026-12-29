@@ -1,0 +1,51 @@
+use super::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FixtureProfile {
+    fixture_id: String,
+    channel_id: String,
+    profile_id: String,
+    raw_uv: i64,
+    profiles: BTreeMap<String, i64>,
+}
+
+impl FixtureProfile {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.fixture_id)?;
+        id(&self.channel_id)?;
+        id(&self.profile_id)?;
+        if !(1..=32).contains(&self.profiles.len()) {
+            return Err("a calibration fixture requires 1 to 32 profiles".into());
+        }
+        for name in self.profiles.keys() {
+            id(name)?;
+        }
+        if !self.profiles.contains_key(&self.profile_id) {
+            return Err(format!("unknown calibration profile {:?}", self.profile_id).into());
+        }
+        Ok(())
+    }
+}
+
+/// Record a fixture channel reading and its selected calibration profile.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCalibrationFixtureProfile {
+    id: String,
+    record: FixtureProfile,
+}
+
+impl SetCalibrationFixtureProfile {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .calibration_profiles
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

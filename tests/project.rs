@@ -28905,3 +28905,35 @@ fn simulator_timeout_evidence_reopens_partial_capture_without_waveform_or_prior_
     assert_eq!(std::fs::read(path).unwrap(), isolated);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn calibration_profile_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/calibration/calibration_01.json")).unwrap()
+}
+
+#[test]
+fn calibration_fixture_profile_inputs_and_owner_ids_survive_reopen() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("calibration.etch");
+    let fixture = calibration_profile_fixture();
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":[fixture["edit"]]}))
+            .unwrap()["revision"],
+        1
+    );
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        310
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &board["test_results"]["calibration_profiles"]["calibration_01"];
+    assert_eq!(inputs, &fixture["edit"]["record"]);
+    assert_eq!(inputs["fixture_id"], "F-17");
+    assert_eq!(inputs["channel_id"], "CH2");
+    assert_eq!(inputs["profiles"], json!({"CAL-A":2000,"CAL-B":5000}));
+    std::fs::remove_dir_all(root).unwrap();
+}
