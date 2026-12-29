@@ -107,3 +107,37 @@ assert report["precision_uv"] == 1
 assert report["combined_standard_uncertainty_uv"] == 3606
 PYTHON
 ```
+
+
+## Fixture channel mapping
+
+Fixture FIX-B associates its channel identifiers with electrical pads on
+the board. This example selects CH2 and inspects its mapped endpoint.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/calibration/calibration_04.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "calibration_channel_mapping",
+    "calibration_channel_mapping": {"id": "calibration_04"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["input_source"] == {"fixture_id":"FIX-B","channel_id":"CH2","endpoint_id":"U3.4"}
+assert report["endpoint_id"] == "U3.4"
+assert report["inputs"]["channels"]["CH1"]["endpoint_id"] == "U1.2"
+PYTHON
+```
