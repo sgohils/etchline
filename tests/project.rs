@@ -26125,3 +26125,35 @@ fn mechanical_service_removal_identifies_the_exact_first_step_blocked_by_a_prere
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_service_removal_inspection_traces_both_objects_and_exact_order_rule() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-order-trace.etch");
+    let fixture = service_removal_fixture(&path);
+    let report = inspect_service_removal(
+        &Engine::new(path, None),
+        1,
+        &fixture["expected"]["blocked_order"],
+    );
+    assert_eq!(report["sequence_id"], "replace-C1");
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["rule"],
+        "prerequisites_must_precede_the_dependent_step"
+    );
+    assert_eq!(report["requires_removed"]["C1"], json!(["B1"]));
+    assert_eq!(
+        report["objects"]["B1"],
+        json!({"reference":"B1","part":"C-0805",
+        "position_um":[5000,6000],"placed":true})
+    );
+    assert_eq!(report["objects"]["C1"]["position_um"], json!([9000, 6000]));
+    assert_eq!(report["blocked_step"]["target"], "C1");
+    assert_eq!(
+        report["blocked_step"]["missing_prerequisites"],
+        json!(["B1"])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

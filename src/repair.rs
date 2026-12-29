@@ -54,6 +54,7 @@ pub(crate) struct RemovalOrderRequest {
 impl RepairFixture {
     pub(crate) fn removal_order_review(
         &self,
+        board: &Board,
         revision: u64,
         request: &RemovalOrderRequest,
     ) -> Result<serde_json::Value> {
@@ -84,9 +85,23 @@ impl RepairFixture {
             steps.push(row);
             removed.insert(target.clone());
         }
+        let objects = plan
+            .requires_removed
+            .keys()
+            .map(|id| {
+                let component = board.components.get(id);
+                (
+                    id,
+                    json!({"reference":id,"part":component.map(|item|&item.part),
+                "position_um":component.map(|item|item.at),"placed":component.is_some()}),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         Ok(
             json!({"revision":revision,"sequence_id":request.sequence,"order":request.order,
-            "steps":steps,"status":if blocked.is_some() {"blocked"} else {"satisfied"},"blocked_step":blocked}),
+            "steps":steps,"status":if blocked.is_some() {"blocked"} else {"satisfied"},"blocked_step":blocked,
+            "objects":objects,"requires_removed":plan.requires_removed,
+            "rule":"prerequisites_must_precede_the_dependent_step"}),
         )
     }
 

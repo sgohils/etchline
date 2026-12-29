@@ -2485,9 +2485,11 @@ impl Engine {
                         Some(InspectView::ServiceRemoval) => {
                             let request = service_removal
                                 .ok_or("service removal inspection requires service_removal")?;
-                            return board
+                            let mut review = board
                                 .repair_fixture
-                                .removal_order_review(revision, &request);
+                                .removal_order_review(board, revision, &request)?;
+                            review["source"] = project.snapshot_identity(revision)?;
+                            return Ok(review);
                         }
                         Some(InspectView::InterchangeBoardImport) => {
                             let request = interchange_board_import.ok_or(
