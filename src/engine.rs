@@ -1274,6 +1274,7 @@ impl Engine {
                     || input["connector_sweep"]["evidence"] == true
                     || input["fastener_access"]["evidence"] == true
                     || input["service_removal"]["evidence"] == true
+                    || input["datum_trace"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2491,7 +2492,23 @@ impl Engine {
                         Some(InspectView::DatumTrace) => {
                             let request =
                                 datum_trace.ok_or("datum conversion requires datum_trace")?;
-                            return crate::mechanical::datum_trace(board, &request);
+                            let mut report = crate::mechanical::datum_trace(board, &request)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing mechanical datum request for replay")?;
+                                replay["datum_trace"]
+                                    .as_object_mut()
+                                    .ok_or("missing datum frame options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "datum-trace",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::ServiceRemoval) => {
                             let request = service_removal

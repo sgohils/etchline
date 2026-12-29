@@ -2808,7 +2808,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("datum_trace"));
     selected["properties"]["datum_trace"] = object(
-        json!({"source":name,"destination":name,"at_mm":point,
+        json!({"source":name,"destination":name,"at_mm":point,"evidence":boolean,
             "tolerance_um":{"type":"integer","minimum":0,"maximum":4294967295_u64}}),
         &["source", "destination", "at_mm", "tolerance_um"],
     );

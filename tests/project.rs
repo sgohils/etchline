@@ -26358,3 +26358,41 @@ fn mechanical_datum_switch_changes_only_the_destination_frame_and_binds_a_new_re
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_datum_trace_evidence_replays_the_original_two_frames_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("datum-proof.etch");
+    let fixture = mechanical_datum_fixture(&path);
+    let mut review = fixture["review"].clone();
+    review["evidence"] = json!(true);
+    let proof = inspect_mechanical_datum(&Engine::new(path, None), &review);
+    let moved = offline.join("datum-proof.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recording: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["datum_trace"]["source"], "enclosure");
+    assert_eq!(request["datum_trace"]["destination"], "board");
+    let snapshot = offline.join("isolated.etch");
+    std::fs::write(&snapshot, member("project.etch")).unwrap();
+    let result = Engine::new(snapshot, None)
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(result, recording);
+    assert_eq!(result["result_um"], json!([8000, 10000]));
+    assert_eq!(result["tolerance_um"], 1);
+    std::fs::remove_dir_all(offline).unwrap();
+}

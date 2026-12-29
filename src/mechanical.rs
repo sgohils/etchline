@@ -516,6 +516,8 @@ pub(crate) struct DatumTraceRequest {
     destination: String,
     at_mm: [f64; 2],
     tolerance_um: u32,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn datum_trace(board: &Board, request: &DatumTraceRequest) -> Result<serde_json::Value> {
