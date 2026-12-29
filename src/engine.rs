@@ -205,6 +205,7 @@ struct Selected {
     datum_trace: Option<crate::mechanical::DatumTraceRequest>,
     directional_clearance: Option<crate::mechanical::DirectionalClearanceRequest>,
     enclosure_review: Option<crate::visual::mechanical::EnclosureReviewRequest>,
+    simulator_capabilities: Option<crate::sim_validation::RunRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -372,6 +373,8 @@ enum InspectView {
     DirectionalClearance,
     #[serde(rename = "enclosure_review")]
     EnclosureReview,
+    #[serde(rename = "simulator_capabilities")]
+    SimulatorCapabilities,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1384,6 +1387,7 @@ impl Engine {
                     datum_trace,
                     directional_clearance,
                     enclosure_review,
+                    simulator_capabilities,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1674,6 +1678,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::DirectionalClearance)))
                     || (enclosure_review.is_some()
                         && !matches!(view, Some(InspectView::EnclosureReview)))
+                    || (simulator_capabilities.is_some()
+                        && !matches!(view, Some(InspectView::SimulatorCapabilities)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2529,6 +2535,15 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::SimulatorCapabilities) => {
+                            let request = simulator_capabilities
+                                .ok_or("inspection requires simulator_capabilities")?;
+                            let mut report = crate::sim_validation::capability_report(
+                                board, revision, &request,
+                            )?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::EnclosureReview) => {
                             let request =

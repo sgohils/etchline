@@ -27308,3 +27308,44 @@ fn simulator_offline_capabilities_refuse_ac_before_spawning_the_declared_local_a
     assert_eq!(std::fs::read_to_string(marker).unwrap(), "dc\ntransient\n");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_simulator_capabilities(
+    engine: &Engine,
+    revision: u64,
+    request: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    engine.call("inspect",json!({"view":"simulator_capabilities","revision":revision,"simulator_capabilities":request})).unwrap()
+}
+
+#[test]
+fn simulator_capability_inspection_explains_the_adapter_analysis_grid_limits_and_refusal() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-capabilities.etch");
+    simulator_capability_fixture(&path);
+    let engine = Engine::new(path, None);
+    let report = inspect_simulator_capabilities(
+        &engine,
+        1,
+        &json!({"adapter":"local_stub","analysis":"ac","experiment":"ac_plan"}),
+    );
+    assert_eq!(report["adapter"], "local_stub");
+    assert_eq!(report["experiment"], "ac_plan");
+    assert_eq!(
+        report["rule"],
+        "requested_analysis_must_be_advertised_before_process_start"
+    );
+    assert_eq!(report["advertised_analyses"], json!(["dc", "transient"]));
+    assert_eq!(
+        report["inputs"],
+        json!({"start_mhz":1000,"stop_mhz":100000,"points_per_decade":2})
+    );
+    assert_eq!(report["timeout_ms"], 2000);
+    assert_eq!(report["output_bytes"], 2048);
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["started"], false);
+    assert_eq!(report["outcome"], "unsupported_analysis");
+    assert!(report["stdout"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -2842,6 +2842,14 @@ fn build_full_tools() -> Value {
             &["id","datum","min","max"])}),
         &["approach", "proposed"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("simulator_capabilities"));
+    selected["properties"]["simulator_capabilities"] = object(
+        json!({"adapter":name,"experiment":name,"analysis":{"enum":["dc","transient","ac"]}}),
+        &["adapter", "experiment", "analysis"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

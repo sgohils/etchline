@@ -50,8 +50,18 @@ fn preflight<'a>(
         adapter,
         json!({"revision":revision,"adapter":request.adapter,"analysis":request.analysis,
         "experiment":request.experiment,"inputs":experiment["inputs"],"supported":supported,
-        "started":false,"outcome":if supported {"ready"} else {"unsupported_analysis"}}),
+        "started":false,"outcome":if supported {"ready"} else {"unsupported_analysis"},
+        "advertised_analyses":adapter.analyses,"timeout_ms":adapter.timeout_ms,"output_bytes":adapter.output_bytes,
+        "rule":"requested_analysis_must_be_advertised_before_process_start"}),
     ))
+}
+
+pub(crate) fn capability_report(
+    board: &Board,
+    revision: u64,
+    request: &RunRequest,
+) -> Result<Value> {
+    preflight(board, revision, request).map(|(_, report)| report)
 }
 
 fn capture(pipe: impl Read + Send + 'static, limit: usize) -> Receiver<std::io::Result<Vec<u8>>> {
