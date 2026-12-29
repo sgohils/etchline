@@ -29055,3 +29055,31 @@ fn calibration_fixture_inspection_explains_fixture_channel_profile_and_revision(
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_profile_selection_is_isolated_between_independent_saved_projects() {
+    let root = cli_path_workspace();
+    let first = root.join("first.etch");
+    let second = root.join("second.etch");
+    apply_calibration_profile(&first, 0, "CAL-A");
+    apply_calibration_profile(&second, 0, "CAL-A");
+    let saved = std::fs::read(&first).unwrap();
+    apply_calibration_profile(&second, 1, "CAL-B");
+    for (path, revision, profile, corrected) in [
+        (&second, 2, "CAL-B", 1005000),
+        (&first, 1, "CAL-A", 1002000),
+    ] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let reading = project
+            .calibration_profile_report(revision, "calibration_01")
+            .unwrap();
+        assert_eq!(reading["input_source"]["fixture_id"], "F-17");
+        assert_eq!(reading["input_source"]["channel_id"], "CH2");
+        assert_eq!(reading["input_source"]["profile_id"], profile);
+        assert_eq!(reading["raw_uv"], 1000000);
+        assert_eq!(reading["corrected_uv"], corrected);
+    }
+    assert_eq!(std::fs::read(first).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
