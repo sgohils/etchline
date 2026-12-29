@@ -34712,3 +34712,50 @@ fn service_case_comparison_swaps_s9_and_s10_preserving_case_id_and_assembly_revi
     assert_eq!(retained["unit_serial"], "S9");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_case_evidence_replays_exact_c17_s9_and_assembly_revision_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("service-evidence.etch");
+    seed_service_case(&path, true);
+    let proof = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_case_link",
+        "service_case_link":{"id":"service_01","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("case-source.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let replay = Engine::new(offline.join("project.etch"), None)
+        .call("inspect", member("request.json"))
+        .unwrap();
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    assert_eq!(
+        replay["input_source"],
+        member("review.json")["input_source"]
+    );
+    assert_eq!(
+        replay["input_source"],
+        json!({"case_id":"C-17","unit_serial":"S9","assembly_revision":4,
+        "assembly_id":"assembly-B"})
+    );
+    assert_eq!(replay["matched_unit_count"], 1);
+    std::fs::remove_dir_all(offline).unwrap();
+}
