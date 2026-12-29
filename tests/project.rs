@@ -26330,3 +26330,31 @@ fn mechanical_datum_inspection_explains_both_origins_axes_and_coordinate_trace()
     assert_eq!(report["result_um"], json!([8000, 10000]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_datum_switch_changes_only_the_destination_frame_and_binds_a_new_result() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("datum-switch.etch");
+    let fixture = mechanical_datum_fixture(&path);
+    let original = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = &fixture["review"];
+    let before = inspect_mechanical_datum(&engine, request);
+    let mut changed = request.clone();
+    changed["destination"] = json!("alternate");
+    let after = inspect_mechanical_datum(&engine, &changed);
+    assert_eq!(before["native_um"], after["native_um"]);
+    assert_eq!(before["frames"]["source"], after["frames"]["source"]);
+    assert_eq!(
+        before["frames"]["destination"]["origin_um"],
+        after["frames"]["destination"]["origin_um"]
+    );
+    assert_eq!(after["frames"]["destination"]["x_axis_deg"], 90);
+    assert_eq!(after["result_um"], fixture["expected"]["rotated_um"]);
+    assert_ne!(before["frame_identity"], after["frame_identity"]);
+    assert_eq!(after["round_trip_error_um"], 0);
+    assert_eq!(before, inspect_mechanical_datum(&engine, request));
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
