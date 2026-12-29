@@ -33800,3 +33800,31 @@ fn procurement_lead_time_inspection_names_the_job_supplier_and_both_time_compone
     assert_eq!(report["latest_order_by_day"], 5);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_receiving_time_changes_the_deadline_in_only_one_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_procurement_lead(&baseline, 0, 1);
+    apply_procurement_lead(&updated, 0, 1);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_procurement_lead(&updated, 1, 0);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .procurement_lead_time_report(revision, "procurement_03")
+            .unwrap();
+        assert_eq!(report["input_source"]["job_id"], "job-A");
+        assert_eq!(report["input_source"]["supplier_id"], "supplier-A");
+        assert_eq!(report["input_source"]["supplier_lead_days"], 5);
+        assert_eq!(
+            report["input_source"]["receiving_days"],
+            if changed { 0 } else { 1 }
+        );
+        assert_eq!(report["latest_order_by_day"], if changed { 6 } else { 5 });
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
