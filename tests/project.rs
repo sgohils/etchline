@@ -30832,3 +30832,36 @@ fn measurement_presentation_fixture_preserves_exact_source_and_owned_rounding_ru
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_presentation_missing_rounding_mode_is_named_and_the_batch_is_rejected() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-rounding.etch");
+    apply_measurement_presentation(&path, 0, "half_up");
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = measurement_presentation_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-rounding");
+    edit["record"]["presentation"]
+        .as_object_mut()
+        .unwrap()
+        .remove("rounding_mode");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/presentation/rounding_mode"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
