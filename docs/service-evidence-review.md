@@ -37,3 +37,38 @@ assert report["input_source"] == {"case_id":"C-17","unit_serial":"S9","assembly_
                                   "assembly_id":"assembly-A"}
 PYTHON
 ```
+
+
+## Symptom check mapping
+
+The reset-on-load route contains two active checks and one retired
+check. Audio noise follows a separate route.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/service/service_02.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "service_symptom_review",
+    "service_symptom_review": {"id": "service_02"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["symptom_id"] == "reset-on-load"
+assert [check["check_id"] for check in report["selected_checks"]] == ["reset-line", "supply-sag"]
+assert [check["check_id"] for check in report["retired_checks"]] == ["reset-legacy"]
+assert report["selected_checks"][0]["input_source"]["tree_id"] == "service-diagnostics"
+PYTHON
+```

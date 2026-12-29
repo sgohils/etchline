@@ -35055,3 +35055,34 @@ fn service_symptom_evidence_replays_candidate_and_retired_check_ids_offline() {
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_service_symptom_route_selects_reset_and_supply_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/service-evidence-review.md")
+        .split_once("## Symptom check mapping")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
