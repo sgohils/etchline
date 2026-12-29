@@ -34359,3 +34359,29 @@ fn procurement_pack_inspection_explains_both_due_order_allocations_and_the_retai
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_pack_size_update_changes_only_the_selected_project_and_preserves_due_order() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_procurement_pack(&baseline, 0, 100);
+    apply_procurement_pack(&updated, 0, 100);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_procurement_pack(&updated, 1, 50);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .procurement_pack_plan_report(revision, "procurement_05")
+            .unwrap();
+        assert_eq!(report["pack_quantity"], if changed { 50 } else { 100 });
+        assert_eq!(report["packs"], if changed { 6 } else { 3 });
+        assert_eq!(report["planned_order_units"], 300);
+        assert_eq!(report["retained_surplus_units"], 40);
+        assert_eq!(report["allocations"][0]["job_id"], "job-Z");
+        assert_eq!(report["allocations"][1]["job_id"], "job-A");
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
