@@ -28032,3 +28032,77 @@ fn simulator_input_identity_reports_forward_parameter_dependency_when_declaratio
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_input_identity_evidence_replays_reordering_and_ron_change_in_isolated_archives() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("simulator-identity-proof.etch");
+    let source = simulator_identity_fixture(&path);
+    let engine = Engine::new(path, None);
+    let reversed = SIM_VALIDATION_IDENTITY_SOURCE.replace(
+        ".param RON=10k\n.param VBIAS=1",
+        ".param VBIAS=1\n.param RON=10k",
+    );
+    let changed = reversed.replace("RON=10k", "RON=12k");
+    for (i, bytes) in [
+        SIM_VALIDATION_IDENTITY_SOURCE,
+        reversed.as_str(),
+        changed.as_str(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&source, bytes).unwrap();
+        let proof = inspect_simulation_input_identity(
+            &engine,
+            &json!({"source":"identity-source","evidence":true}),
+        );
+        std::fs::copy(
+            proof["evidence"].as_str().unwrap(),
+            offline.join(format!("{i}.zip")),
+        )
+        .unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    let mut identities = Vec::new();
+    let mut hashes = Vec::new();
+    for i in 0..3 {
+        let mut zip =
+            zip::ZipArchive::new(std::fs::File::open(offline.join(format!("{i}.zip"))).unwrap())
+                .unwrap();
+        let mut member = |name: &str| {
+            let mut bytes = Vec::new();
+            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+        let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+        let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+        assert_eq!(manifest["source"]["revision"], 1);
+        assert_eq!(
+            request["simulation_input_identity"]["source"],
+            "identity-source"
+        );
+        let source = manifest["local_input"]["member"].as_str().unwrap();
+        let input = member(source);
+        std::fs::write(offline.join(source), input).unwrap();
+        let path = offline.join(format!("{i}.etch"));
+        std::fs::write(&path, member("project.etch")).unwrap();
+        let result = Engine::new(path, None).call("inspect", request).unwrap();
+        assert_eq!(result["input_identity"], recorded["input_identity"]);
+        assert_eq!(result["source_sha256"], manifest["local_input"]["sha256"]);
+        assert_eq!(
+            result["source_revision"]["snapshot_id"],
+            manifest["source"]["snapshot_id"]
+        );
+        identities.push(result["input_identity"].clone());
+        hashes.push(result["source_sha256"].clone());
+    }
+    assert_ne!(hashes[0], hashes[1]);
+    assert_eq!(identities[0], identities[1]);
+    assert_ne!(identities[1], identities[2]);
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -2872,7 +2872,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("simulation_input_identity"));
     selected["properties"]["simulation_input_identity"] =
-        object(json!({"source":name}), &["source"]);
+        object(json!({"source":name,"evidence":boolean}), &["source"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

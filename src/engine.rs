@@ -1316,6 +1316,7 @@ impl Engine {
                     || input["simulator_capabilities"]["evidence"] == true
                     || input["spice_directives"]["evidence"] == true
                     || input["simulator_capture"]["evidence"] == true
+                    || input["simulation_input_identity"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2569,6 +2570,22 @@ impl Engine {
                                 &bytes,
                             )?;
                             report["source_revision"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing input identity request for replay")?;
+                                replay["simulation_input_identity"]
+                                    .as_object_mut()
+                                    .ok_or("missing input identity options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence_with_source(
+                                    "simulation-input-identity",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                    Some((path, bytes)),
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::SimulatorCapture) => {
