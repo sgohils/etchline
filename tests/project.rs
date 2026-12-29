@@ -25716,3 +25716,33 @@ fn connector_sweep_checks_the_continuous_motion_and_finds_the_first_wall_contact
     assert!(clear["hit"].is_null());
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn connector_sweep_inspection_traces_physical_boxes_path_and_contact_coordinate() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("connector-witness.etch");
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_01.json")).unwrap();
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+    let report = inspect_mechanical_cases(&engine, 1);
+    let forward = &report["connector_sweeps"][0];
+    assert_eq!(forward["path"], "x-forward");
+    assert_eq!(forward["component"], "J1");
+    assert_eq!(forward["clearance"], "plug");
+    assert_eq!(forward["rule"], "continuous_axis_aligned_envelope_contact");
+    assert_eq!(
+        forward["local_offsets_um"],
+        json!([[0, 0, 0], [8000, 0, 0]])
+    );
+    assert_eq!(
+        forward["hit"]["wall_board_bounds"]["min_um"],
+        json!([5500.0, -2000.0, 0.0])
+    );
+    assert_eq!(forward["hit"]["offset_um"], json!([5000.0, 0.0, 0.0]));
+    assert_eq!(forward["hit"]["witness_um"], json!([5500.0, -500.0, 800.0]));
+    std::fs::remove_dir_all(root).unwrap();
+}

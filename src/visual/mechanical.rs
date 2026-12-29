@@ -709,18 +709,28 @@ fn connector_sweeps(board: &Board, clearances: &BTreeMap<&str, Bounds>) -> Vec<V
                     let contact = walls
                         .iter()
                         .filter_map(|(wall, bounds)| {
-                            first_contact(base, *bounds, from, to).map(|fraction| (*wall, fraction))
+                            first_contact(base, *bounds, from, to)
+                                .map(|fraction| (*wall, *bounds, fraction))
                         })
-                        .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(b.0)));
-                    if let Some((wall, fraction)) = contact {
+                        .min_by(|a, b| a.2.total_cmp(&b.2).then_with(|| a.0.cmp(b.0)));
+                    if let Some((wall, obstacle, fraction)) = contact {
+                        let offset: [f64; 3] = std::array::from_fn(|axis| {
+                            from[axis] + (to[axis] - from[axis]) * fraction
+                        });
+                        let witness: [f64; 3] = std::array::from_fn(|axis| {
+                            (base.min_um[axis] + offset[axis]).max(obstacle.min_um[axis])
+                        });
                         hit = Some(json!({"obstacle":wall,"segment_index":index,
-                        "travel_um":distance+length*fraction}));
+                        "travel_um":distance+length*fraction,"fraction":fraction,
+                        "wall_board_bounds":obstacle,"offset_um":offset,"witness_um":witness}));
                     }
                 }
                 distance += length;
             }
             Some(
                 json!({"path":id,"clearance":path.clearance,"component":volume.component,
+            "rule":"continuous_axis_aligned_envelope_contact","clearance_board_bounds":base,
+            "local_offsets_um":path.offsets_um,"board_offsets_um":shifts,
             "status":if hit.is_some() {"blocked"} else {"clear"},"travel_um":distance,"hit":hit}),
             )
         })
