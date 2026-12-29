@@ -209,6 +209,7 @@ struct Selected {
     spice_directives: Option<crate::sim_validation::DirectiveRequest>,
     simulator_capture: Option<crate::sim_validation::CaptureRequest>,
     simulation_input_identity: Option<crate::sim_validation::DirectiveRequest>,
+    simulator_receipt: Option<crate::sim_validation::ReceiptReviewRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -384,6 +385,8 @@ enum InspectView {
     SimulatorCapture,
     #[serde(rename = "simulation_input_identity")]
     SimulationInputIdentity,
+    #[serde(rename = "simulator_receipt")]
+    SimulatorReceipt,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1407,6 +1410,7 @@ impl Engine {
                     spice_directives,
                     simulator_capture,
                     simulation_input_identity,
+                    simulator_receipt,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1705,6 +1709,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SimulatorCapture)))
                     || (simulation_input_identity.is_some()
                         && !matches!(view, Some(InspectView::SimulationInputIdentity)))
+                    || (simulator_receipt.is_some()
+                        && !matches!(view, Some(InspectView::SimulatorReceipt)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2560,6 +2566,15 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::SimulatorReceipt) => {
+                            let request =
+                                simulator_receipt.ok_or("inspection requires simulator_receipt")?;
+                            return crate::sim_validation::receipt_report(
+                                board,
+                                project.snapshot_identity(revision)?,
+                                &request.receipt,
+                            );
                         }
                         Some(InspectView::SimulationInputIdentity) => {
                             let request = simulation_input_identity

@@ -28180,3 +28180,53 @@ fn simulator_native_stub_receipt_binds_revision_eight_adapter_input_identity_and
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+fn inspect_simulator_receipt(
+    engine: &Engine,
+    revision: u64,
+    receipt: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"simulator_receipt","revision":revision,
+        "simulator_receipt":{"receipt":receipt}}),
+        )
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn simulator_receipt_inspection_matches_recorded_revision_snapshot_and_selected_analysis_geometry()
+{
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-receipt-inspection.etch");
+    let fixture = simulator_receipt_fixture(&path);
+    let engine = Engine::new(path, None);
+    let run = engine
+        .run_local_simulation(8, fixture["request"].clone(), &simulator_stub(&root))
+        .unwrap();
+    let report = inspect_simulator_receipt(&engine, 8, &run["receipt"]);
+    assert_eq!(report["outcome"], "current");
+    assert_eq!(
+        report["rule"],
+        "receipt_matches_source_revision_snapshot_and_run_inputs"
+    );
+    assert_eq!(report["recorded"], run["receipt"]);
+    assert_eq!(report["selected_source"], run["receipt"]["source"]);
+    assert_eq!(
+        report["selected_input_identity"],
+        run["receipt"]["input_identity"]
+    );
+    assert_eq!(
+        report["resolved_inputs"],
+        json!({"source":"VIN","start_uv":0,"stop_uv":5000000,"step_uv":2500000})
+    );
+    assert_eq!(report["revision_matches"], true);
+    assert_eq!(report["snapshot_matches"], true);
+    assert_eq!(report["input_identity_matches"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}

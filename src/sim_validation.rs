@@ -351,3 +351,52 @@ pub(crate) fn input_identity_report(source: &str, path: &str, bytes: &[u8]) -> R
         "rule":"sort_only_independent_literal_parameters_in_contiguous_blocks",
         "source_bytes":bytes.len(),"canonical_statements":canonical}))
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RunReceipt {
+    schema_version: u32,
+    source: Value,
+    request: RunRequest,
+    input_identity: String,
+    outcome: String,
+    exit_status: Option<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReceiptReviewRequest {
+    pub(crate) receipt: RunReceipt,
+}
+
+pub(crate) fn receipt_report(board: &Board, source: Value, receipt: &RunReceipt) -> Result<Value> {
+    let revision = source["revision"]
+        .as_u64()
+        .ok_or("missing selected simulator source revision")?;
+    if receipt.schema_version != 1 || receipt.source["revision"].as_u64().is_none() {
+        return Err("invalid simulator receipt source schema".into());
+    }
+    let capabilities = capability_report(board, revision, &receipt.request)?;
+    let current = run_input_identity(&capabilities)?;
+    let revision_matches = receipt.source["revision"] == revision;
+    let snapshot_matches = receipt.source["snapshot_id"] == source["snapshot_id"];
+    let lineage_matches = receipt.source["parent"] == source["parent"];
+    let input_matches = receipt.input_identity == current;
+    let outcome = if !revision_matches {
+        "revision_mismatch"
+    } else if !snapshot_matches {
+        "snapshot_mismatch"
+    } else if !lineage_matches {
+        "lineage_mismatch"
+    } else if !input_matches {
+        "input_mismatch"
+    } else {
+        "current"
+    };
+    Ok(
+        json!({"outcome":outcome,"rule":"receipt_matches_source_revision_snapshot_and_run_inputs",
+        "recorded":receipt,"selected_source":source,"resolved_inputs":capabilities["inputs"],
+        "revision_matches":revision_matches,"snapshot_matches":snapshot_matches,"lineage_matches":lineage_matches,
+        "input_identity_matches":input_matches,"selected_input_identity":current}),
+    )
+}
