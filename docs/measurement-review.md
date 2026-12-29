@@ -148,3 +148,40 @@ assert report["keys"]["OUT_V"] == {"input_name":"OUT_V","run_id":"R-01","canonic
 assert report["keys"]["vout_1"] == {"input_name":"vout_1","run_id":"R-02","canonical_endpoint":"U1.VOUT"}
 PYTHON
 ```
+
+
+## Batch consistency
+
+Etchline checks each batch by run, channel, and timestamp. Readings
+that disagree on the same key are reported together with their sample IDs.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/measurement/measurement_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "measurement_batch",
+    "measurement_batch": {"id": "measurement_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["batch_id"] == "B-13"
+assert len(report["findings"]) == 1
+finding = report["findings"][0]
+assert finding["kind"] == "conflicting_key"
+assert finding["key"] == {"run_id":"R-13","channel_id":"OUT","sample_time_us":15000}
+assert finding["sample_ids"] == ["sample-70","sample-71"]
+PYTHON
+```

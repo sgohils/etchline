@@ -31611,3 +31611,34 @@ fn measurement_batch_evidence_replays_the_ambiguous_key_and_both_samples_offline
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_measurement_batch_names_both_conflicting_records_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/measurement-review.md")
+        .split_once("## Batch consistency")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
