@@ -29983,3 +29983,36 @@ fn calibration_applicability_round_trips_channel_range_and_run_temperatures() {
     assert_eq!(applicability["max_temperature_millicelsius"], 40000);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_applicability_rejects_missing_maximum_without_partial_apply() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-applicability.etch");
+    apply_calibration_applicability(&path, 0, 40000);
+    let saved = std::fs::read(&path).unwrap();
+    let mut incomplete = calibration_applicability_fixture()["edit"].clone();
+    incomplete["id"] = json!("unaccepted-applicability");
+    incomplete["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("max_temperature_millicelsius");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[51,31]},incomplete
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/max_temperature_millicelsius"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
