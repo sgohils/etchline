@@ -317,6 +317,7 @@ const KICAD_FOOTPRINT_PROPERTIES_FORMAT: u32 = 304;
 const MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT: u32 = 305;
 const MECHANICAL_ENCLOSURE_POLYGON_FORMAT: u32 = 306;
 const SIMULATOR_ADAPTER_FORMAT: u32 = 307;
+const SIMULATOR_CAPTURE_FORMAT: u32 = 308;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -684,6 +685,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
             | MECHANICAL_ENCLOSURE_POLYGON_FORMAT
             | SIMULATOR_ADAPTER_FORMAT
+            | SIMULATOR_CAPTURE_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -719,7 +721,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 305] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 306] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1208,6 +1210,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 305] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            SIMULATOR_CAPTURE_FORMAT,
+            "simulator_captures",
+            !board.experiments.simulator_captures.is_empty(),
         ),
         (
             SIMULATOR_ADAPTER_FORMAT,
@@ -9727,6 +9734,7 @@ impl Project {
                 | MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
                 | MECHANICAL_ENCLOSURE_POLYGON_FORMAT
                 | SIMULATOR_ADAPTER_FORMAT
+                | SIMULATOR_CAPTURE_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10065,6 +10073,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < SIMULATOR_CAPTURE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.experiments.simulator_captures.is_empty())
+        {
+            return Err("simulator captures require Etchline project format 308".into());
+        }
         if project.format < SIMULATOR_ADAPTER_FORMAT
             && project
                 .revisions

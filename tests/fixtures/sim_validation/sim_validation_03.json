@@ -1,0 +1,34 @@
+{
+  "converged": {
+    "adapter": "local_stub",
+    "analysis": "dc",
+    "experiment": "dc_plan",
+    "exit_status": 0,
+    "stdout": "{\"outcome\": \"converged\", \"numeric_result\": {\"voltage_uv\": 5000000}}",
+    "stderr": ""
+  },
+  "iterations": {
+    "adapter": "local_stub",
+    "analysis": "dc",
+    "experiment": "dc_plan",
+    "exit_status": 1,
+    "stdout": "",
+    "stderr": "error: iteration limit reached"
+  },
+  "singular": {
+    "adapter": "local_stub",
+    "analysis": "dc",
+    "experiment": "dc_plan",
+    "exit_status": 1,
+    "stdout": "",
+    "stderr": "error: singular matrix at node out"
+  },
+  "process": {
+    "adapter": "local_stub",
+    "analysis": "dc",
+    "experiment": "dc_plan",
+    "exit_status": 127,
+    "stdout": "",
+    "stderr": "error: adapter could not read its input"
+  }
+}

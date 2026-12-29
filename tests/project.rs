@@ -27652,3 +27652,50 @@ fn simulator_unsupported_directive_evidence_reopens_original_source_and_location
     assert!(result["numeric_result"].is_null());
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn simulator_capture_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/sim_validation/sim_validation_03.json"
+    ))
+    .unwrap();
+    simulator_capability_fixture(path);
+    let edits = fixture
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(id, capture)| json!({"op":"set_simulator_capture","id":id,"capture":capture}))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":1,"edits":edits}))
+            .unwrap()["revision"],
+        2
+    );
+    fixture
+}
+
+#[test]
+fn simulator_capture_fixture_round_trips_all_recorded_outcomes_and_native_attempt_inputs() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("sim-capture.etch");
+    let fixture = simulator_capture_fixture(&path);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap()["format"],
+        308
+    );
+    let native = serde_json::to_value(project.board(2).unwrap()).unwrap();
+    assert_eq!(native["experiments"]["simulator_captures"], fixture);
+    assert_eq!(
+        native["experiments"]["adapters"]["local_stub"]["output_bytes"],
+        2048
+    );
+    assert_eq!(
+        project.dc_sweep_report(2, "dc_plan").unwrap()["points_uv"],
+        json!([0, 2500000, 5000000])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

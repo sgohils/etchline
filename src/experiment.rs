@@ -19,6 +19,8 @@ pub struct Experiments {
     runs: BTreeMap<String, ExperimentRun>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) adapters: BTreeMap<String, SimulatorAdapter>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) simulator_captures: BTreeMap<String, SimulatorCapture>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,6 +50,7 @@ impl Experiments {
             && !self.has_parameter_plans()
             && !self.has_runs()
             && self.adapters.is_empty()
+            && self.simulator_captures.is_empty()
     }
 
     pub(crate) fn run_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -212,6 +215,13 @@ impl Experiments {
             id(name)?;
             plan.validate()?;
         }
+        if self.simulator_captures.len() > 128 {
+            return Err("a project supports at most 128 simulator captures".into());
+        }
+        for (name, capture) in &self.simulator_captures {
+            id(name)?;
+            capture.validate(self)?;
+        }
         if self.adapters.len() > 32 {
             return Err("a project supports at most 32 simulator adapters".into());
         }
@@ -275,6 +285,61 @@ impl SetSimulatorAdapter {
             return Err("a project supports at most 32 simulator adapters".into());
         }
         board.experiments.adapters.insert(self.id, self.adapter);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SimulatorCapture {
+    pub(crate) adapter: String,
+    pub(crate) analysis: Analysis,
+    pub(crate) experiment: String,
+    pub(crate) exit_status: Option<i32>,
+    pub(crate) stdout: String,
+    pub(crate) stderr: String,
+}
+
+impl SimulatorCapture {
+    fn validate(&self, experiments: &Experiments) -> Result<()> {
+        if !experiments.adapters.contains_key(&self.adapter) {
+            return Err(format!("unknown simulator adapter {:?}", self.adapter).into());
+        }
+        let experiment_exists = match self.analysis {
+            Analysis::Dc => experiments.dc_sweeps.contains_key(&self.experiment),
+            Analysis::Transient => experiments.transient_samples.contains_key(&self.experiment),
+            Analysis::Ac => experiments.ac_decades.contains_key(&self.experiment),
+        };
+        if !experiment_exists {
+            return Err(
+                format!("unknown simulator capture experiment {:?}", self.experiment).into(),
+            );
+        }
+        if self.stdout.len().saturating_add(self.stderr.len()) > 262_144 {
+            return Err("simulator capture exceeds 262144 bytes".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSimulatorCapture {
+    id: String,
+    capture: SimulatorCapture,
+}
+
+impl SetSimulatorCapture {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let experiments = &mut board.experiments;
+        self.capture.validate(experiments)?;
+        if experiments.simulator_captures.len() == 128
+            && !experiments.simulator_captures.contains_key(&self.id)
+        {
+            return Err("a project supports at most 128 simulator captures".into());
+        }
+        experiments.simulator_captures.insert(self.id, self.capture);
         Ok(())
     }
 }

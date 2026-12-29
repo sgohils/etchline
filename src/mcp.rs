@@ -2251,6 +2251,11 @@ fn build_full_tools() -> Value {
             "timeout_ms":{"type":"integer","minimum":1,"maximum":30000},
             "output_bytes":{"type":"integer","minimum":1,"maximum":262144}}),
             &["analyses","timeout_ms","output_bytes"])}), &["id","adapter"]),
+        edit("set_simulator_capture",json!({"id":name,"capture":object(json!({
+            "adapter":name,"analysis":{"enum":["dc","transient","ac"]},"experiment":name,
+            "exit_status":{"type":["integer","null"]},"stdout":{"type":"string","maxLength":262144},
+            "stderr":{"type":"string","maxLength":262144}}),
+            &["adapter","analysis","experiment","stdout","stderr"])}), &["id","capture"]),
         edit("set_transient_sampling",json!({
             "id":name,"sampling":{"type":"object","additionalProperties":false,
                 "required":["stop_ns","step_ns"],"properties":{
