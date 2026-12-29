@@ -26562,3 +26562,41 @@ fn mechanical_directional_clearance_evidence_reopens_the_same_interval_and_wall_
     assert_eq!(report["interval_um"], json!([700, 1300]));
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn mechanical_access_roles_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_06.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_service_volume_fixture_round_trips_tool_limits_keepout_and_body_reference() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("clearance-roles.etch");
+    let fixture = mechanical_access_roles_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    let keepout = &board.keepouts[fixture["expected"]["copper_keepout"].as_str().unwrap()];
+    assert_eq!(keepout.bounds().min, [7000, 7500]);
+    assert_eq!(keepout.bounds().max, [8500, 8500]);
+    assert!(keepout.restrictions().tracks);
+    assert!(!keepout.restrictions().components);
+    assert_eq!(board.components["U2"].at, [10000, 8000]);
+    assert_eq!(board.components["U2"].library_revision, 1);
+    let native = serde_json::to_value(board).unwrap();
+    assert_eq!(
+        native["mechanical"]["cable_approaches"]["service"],
+        json!({"datum":"case",
+        "start_um":[4000,8000,1000],"end_um":[12000,8000,1000],"width_um":2000,"height_um":2000})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
