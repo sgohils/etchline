@@ -35001,3 +35001,57 @@ fn service_symptom_review_comparison_swaps_retired_checks_and_keeps_supply_sag()
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_symptom_evidence_replays_candidate_and_retired_check_ids_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_service_symptoms(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_symptom_review",
+        "service_symptom_review":{"id":"service_02","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["symptom_id", "tree_id", "selected_checks", "retired_checks"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["symptom_id"], "reset-on-load");
+    assert_eq!(
+        report["selected_checks"][0]["input_source"]["check_id"],
+        "reset-line"
+    );
+    assert_eq!(
+        report["selected_checks"][1]["input_source"]["check_id"],
+        "supply-sag"
+    );
+    assert_eq!(
+        report["retired_checks"][0]["input_source"]["check_id"],
+        "reset-legacy"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
