@@ -1,0 +1,8 @@
+Synthetic run identity fixture
+.param RON=10k
+.param VBIAS=1
+V1 in 0 {VBIAS}
+R1 in out {RON}
+R2 out 0 1000
+.op
+.end

@@ -27870,3 +27870,46 @@ fn simulator_capture_evidence_replays_each_recorded_outcome_and_identity_after_r
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const SIM_VALIDATION_IDENTITY_SOURCE: &str =
+    include_str!("fixtures/sim_validation/sim_validation_04.cir");
+
+fn simulator_identity_fixture(path: &std::path::Path) -> std::path::PathBuf {
+    use serde_json::json;
+    let root = path.parent().unwrap();
+    let source = root.join("sim_validation_04.cir");
+    std::fs::write(&source, SIM_VALIDATION_IDENTITY_SOURCE).unwrap();
+    assert_eq!(Engine::new(path,None).call("apply",json!({"revision":0,"edits":[
+        {"op":"set_spice_local_model_file","id":"identity-source","model":{"relative_path":"sim_validation_04.cir"}},
+        {"op":"set_experiment_parameter_plan","id":"input-plan","plan":{"parameter_values":{"RON":[10000,12000],
+            "VBIAS":[1]},"corners":["nominal"]}}
+    ]})).unwrap()["revision"],1);
+    source
+}
+
+#[test]
+fn simulator_input_identity_fixture_round_trips_deck_parameter_values_corners_and_source_id() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-identity-deck.etch");
+    let source = simulator_identity_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let file = project
+        .spice_local_model_file_report(1, &path, "identity-source")
+        .unwrap();
+    assert_eq!(file["relative_path"], "sim_validation_04.cir");
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    assert_eq!(
+        board["experiments"]["parameter_plans"]["input-plan"],
+        json!({
+            "parameter_values":{"RON":[10000,12000],"VBIAS":[1]},"corners":["nominal"]
+        })
+    );
+    let deck = std::fs::read_to_string(source).unwrap();
+    assert_eq!(deck, SIM_VALIDATION_IDENTITY_SOURCE);
+    assert_eq!(deck.lines().nth(1), Some(".param RON=10k"));
+    assert_eq!(deck.lines().nth(2), Some(".param VBIAS=1"));
+    assert!(deck.contains("R1 in out {RON}"));
+    std::fs::remove_dir_all(root).unwrap();
+}
