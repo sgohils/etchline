@@ -26708,3 +26708,47 @@ fn mechanical_copper_role_becomes_a_separate_physical_blocker_only_with_native_e
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_service_overlap_evidence_replays_copper_role_and_physical_body_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("service-role-proof.etch");
+    mechanical_access_roles_fixture(&path);
+    let proof = Engine::new(path, None)
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":1,
+        "cable_access":{"approach":"service","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("service-role-review.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["cable_access"]["approach"], "service");
+    assert_eq!(recorded["physical_blockers"][0]["id"], "U2");
+    assert_eq!(recorded["ignored_copper_overlaps"][0]["id"], "K1");
+    let snapshot = offline.join("service-role.etch");
+    std::fs::write(&snapshot, member("project.etch")).unwrap();
+    let response = Engine::new(snapshot, None)
+        .call("inspect", request)
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["cable_access"], recorded);
+    std::fs::remove_dir_all(offline).unwrap();
+}

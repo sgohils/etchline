@@ -1280,6 +1280,7 @@ impl Engine {
                     || input["service_removal"]["evidence"] == true
                     || input["datum_trace"]["evidence"] == true
                     || input["directional_clearance"]["evidence"] == true
+                    || input["cable_access"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2419,6 +2420,11 @@ impl Engine {
                             )?;
                             let mut result = json!({"revision":revision,"report":crate::native_path::encode(&report)});
                             let evidence = [
+                                (
+                                    "cable_access",
+                                    "cable_access",
+                                    cable_access.as_ref().is_some_and(|r| r.evidence),
+                                ),
                                 (
                                     "connector_sweep",
                                     "connector_sweeps",

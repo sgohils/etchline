@@ -852,6 +852,8 @@ fn fastener_sweep(
 #[serde(deny_unknown_fields)]
 pub(crate) struct CableAccessRequest {
     approach: String,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 fn overlap_lengths(a: Bounds, b: Bounds) -> [f64; 3] {
