@@ -295,3 +295,50 @@ impl SetMeasurementReadings {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MeasurementKeys {
+    aliases: BTreeMap<String, MeasurementKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MeasurementKey {
+    run_id: String,
+    canonical_endpoint: String,
+}
+
+impl MeasurementKeys {
+    pub(super) fn validate(&self, board: &Board) -> Result<()> {
+        if !(1..=128).contains(&self.aliases.len()) {
+            return Err("a measurement key set requires 1 to 128 source names".into());
+        }
+        for (alias, source) in &self.aliases {
+            id(alias)?;
+            id(&source.run_id)?;
+            board.pad(&source.canonical_endpoint)?;
+        }
+        Ok(())
+    }
+}
+
+/// Record source-specific keys and their canonical board endpoint identities.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetMeasurementKeys {
+    id: String,
+    record: MeasurementKeys,
+}
+
+impl SetMeasurementKeys {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(board)?;
+        board
+            .test_results
+            .measurement_keys
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

@@ -1705,6 +1705,16 @@ fn build_full_tools() -> Value {
                     "additionalProperties":{"type":"integer","minimum":-273150,"maximum":2147483647}}
             }},
         }), &["id","record"]),
+        edit("set_measurement_keys",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["aliases"],
+                "properties":{"aliases":{"type":"object","minProperties":1,"maxProperties":128,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["run_id","canonical_endpoint"],
+                        "properties":{"run_id":name,"canonical_endpoint":{"type":"string","minLength":3}}
+                    }
+                }}
+            }
+        }), &["id","record"]),
         edit("set_measurement_readings",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,"required":["readings"],
                 "properties":{"presentation":{"type":"object","additionalProperties":false,

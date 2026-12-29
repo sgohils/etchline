@@ -31082,3 +31082,54 @@ fn documented_measurement_rounding_keeps_raw_precision_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn measurement_key_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/measurement/measurement_04.json")).unwrap()
+}
+
+fn apply_measurement_keys(path: &std::path::Path, revision: u64, endpoint: &str) {
+    use serde_json::json;
+    let fixture = measurement_key_fixture();
+    let mut edits = if revision == 0 {
+        fixture["initial"].as_array().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut edit = fixture["edit"].clone();
+    edit["record"]["aliases"]["vout_1"]["canonical_endpoint"] = json!(endpoint);
+    edits.push(edit);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn measurement_key_alias_fixture_round_trips_distinct_source_runs_on_the_same_endpoint() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("measurement-keys.etch");
+    apply_measurement_keys(&path, 0, "U1.VOUT");
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        318
+    );
+    let board = project.board(1).unwrap();
+    assert!(board.pad("U1.VOUT").is_ok());
+    let board = serde_json::to_value(board).unwrap();
+    let inputs = &board["test_results"]["measurement_keys"]["measurement_04"];
+    assert_eq!(inputs, &measurement_key_fixture()["edit"]["record"]);
+    assert_eq!(
+        inputs["aliases"]["OUT_V"],
+        json!({"run_id":"R-01","canonical_endpoint":"U1.VOUT"})
+    );
+    assert_eq!(
+        inputs["aliases"]["vout_1"],
+        json!({"run_id":"R-02","canonical_endpoint":"U1.VOUT"})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

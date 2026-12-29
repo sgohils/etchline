@@ -1,0 +1,71 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        30,
+        20
+      ]
+    },
+    {
+      "op": "footprint",
+      "id": "sense-terminal",
+      "revision": 1,
+      "description": "Measurement fixture terminal",
+      "source": "Etchline fixture",
+      "pads": {
+        "VOUT": {
+          "at": [
+            0,
+            0
+          ],
+          "diameter": 0.8
+        }
+      }
+    },
+    {
+      "op": "place",
+      "id": "U1",
+      "part": "sense-terminal",
+      "library_revision": 1,
+      "at": [
+        5,
+        8
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "U2",
+      "part": "sense-terminal",
+      "library_revision": 1,
+      "at": [
+        12,
+        8
+      ],
+      "rotation": 0,
+      "side": "top"
+    }
+  ],
+  "edit": {
+    "op": "set_measurement_keys",
+    "id": "measurement_04",
+    "record": {
+      "aliases": {
+        "OUT_V": {
+          "run_id": "R-01",
+          "canonical_endpoint": "U1.VOUT"
+        },
+        "vout_1": {
+          "run_id": "R-02",
+          "canonical_endpoint": "U1.VOUT"
+        }
+      }
+    }
+  }
+}
