@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 mod procurement;
-pub use procurement::SetProcurementDemand;
+pub use procurement::{SetProcurementDemand, SetProcurementStock};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,6 +15,8 @@ pub struct InventoryFixture {
     reservations: BTreeMap<String, StockReservation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     demand_scenarios: BTreeMap<String, procurement::DemandScenario>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    stock_scenarios: BTreeMap<String, procurement::StockScenario>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attritions: BTreeMap<String, AttritionAllowance>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -49,6 +51,7 @@ impl InventoryFixture {
         !self.has_conversions()
             && !self.has_reservations()
             && !self.has_demand_scenarios()
+            && !self.has_stock_scenarios()
             && !self.has_attritions()
             && !self.has_multiples()
             && !self.has_shortages()
@@ -134,6 +137,10 @@ impl InventoryFixture {
             .get(name)
             .ok_or_else(|| format!("unknown demand scenarios record {name:?}"))?;
         Ok(record.report(revision, name))
+    }
+
+    pub(crate) fn has_stock_scenarios(&self) -> bool {
+        !self.stock_scenarios.is_empty()
     }
 
     pub(crate) fn has_demand_scenarios(&self) -> bool {
@@ -266,6 +273,10 @@ impl InventoryFixture {
 
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.conversions {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.stock_scenarios {
             id(name)?;
             record.validate()?;
         }

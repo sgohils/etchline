@@ -74,3 +74,107 @@ impl SetProcurementDemand {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StockScenario {
+    item_id: String,
+    lots: Vec<StockLot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StockLot {
+    stock_lot_id: String,
+    on_hand_units: u32,
+    exclusions: BTreeMap<String, StockExclusion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StockExclusion {
+    kind: ExclusionKind,
+    units: u32,
+    active: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ExclusionKind {
+    Reserved,
+    Quarantined,
+}
+
+impl StockExclusion {
+    fn applied_units(&self) -> u64 {
+        if self.active {
+            u64::from(self.units)
+        } else {
+            0
+        }
+    }
+}
+
+impl StockScenario {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.item_id)?;
+        if !(1..=256).contains(&self.lots.len()) {
+            return Err("stock scenario requires 1 to 256 distinct lots".into());
+        }
+        let mut stock_ids = std::collections::BTreeSet::new();
+        for lot in &self.lots {
+            id(&lot.stock_lot_id)?;
+            if !stock_ids.insert(&lot.stock_lot_id) {
+                return Err(format!("duplicate stock lot {:?}", lot.stock_lot_id).into());
+            }
+            if lot.on_hand_units > 1_000_000 || lot.exclusions.len() > 128 {
+                return Err(format!(
+                    "stock lot {:?} exceeds quantity or exclusion limit",
+                    lot.stock_lot_id
+                )
+                .into());
+            }
+            for (name, exclusion) in &lot.exclusions {
+                id(name)?;
+                if !(1..=1_000_000).contains(&exclusion.units) {
+                    return Err(
+                        format!("stock exclusion {name:?} requires 1 to 1000000 units").into(),
+                    );
+                }
+            }
+            let excluded: u64 = lot
+                .exclusions
+                .values()
+                .map(StockExclusion::applied_units)
+                .sum();
+            if excluded > u64::from(lot.on_hand_units) {
+                return Err(format!(
+                    "active deductions exceed on hand for stock lot {:?}",
+                    lot.stock_lot_id
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local stock scenarios record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProcurementStock {
+    id: String,
+    record: StockScenario,
+}
+
+impl SetProcurementStock {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .stock_scenarios
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

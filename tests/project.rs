@@ -33391,3 +33391,45 @@ fn documented_procurement_scenario_aggregates_active_job_units_in_a_fresh_worksp
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn procurement_stock_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/procurement/procurement_02.json")).unwrap()
+}
+
+fn apply_procurement_stock(path: &std::path::Path, revision: u64, release_quarantine: bool) {
+    use serde_json::json;
+    let mut edit = procurement_stock_fixture()["edit"].clone();
+    edit["record"]["lots"][1]["exclusions"]["quarantine-B"]["active"] = json!(!release_quarantine);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn procurement_stock_round_trips_both_disjoint_lot_ids_and_authored_exclusions() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("procurement-stock.etch");
+    apply_procurement_stock(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        326
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let scenario = &board["inventory_fixture"]["stock_scenarios"]["procurement_02"];
+    assert_eq!(scenario, &procurement_stock_fixture()["edit"]["record"]);
+    assert_eq!(scenario["item_id"], "part-alpha");
+    assert_eq!(scenario["lots"][0]["stock_lot_id"], "lot-A");
+    assert_eq!(scenario["lots"][0]["exclusions"]["reserve-A"]["units"], 15);
+    assert_eq!(scenario["lots"][1]["stock_lot_id"], "lot-B");
+    assert_eq!(
+        scenario["lots"][1]["exclusions"]["quarantine-B"]["units"],
+        5
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

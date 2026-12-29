@@ -1,0 +1,33 @@
+{
+  "edit": {
+    "op": "set_procurement_stock",
+    "id": "procurement_02",
+    "record": {
+      "item_id": "part-alpha",
+      "lots": [
+        {
+          "stock_lot_id": "lot-A",
+          "on_hand_units": 60,
+          "exclusions": {
+            "reserve-A": {
+              "kind": "reserved",
+              "units": 15,
+              "active": true
+            }
+          }
+        },
+        {
+          "stock_lot_id": "lot-B",
+          "on_hand_units": 40,
+          "exclusions": {
+            "quarantine-B": {
+              "kind": "quarantined",
+              "units": 5,
+              "active": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

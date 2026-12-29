@@ -1320,6 +1320,21 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_procurement_stock",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["item_id","lots"],
+            "properties":{"item_id":name,"lots":{"type":"array","minItems":1,"maxItems":256,
+                "items":{"type":"object","additionalProperties":false,
+                    "required":["stock_lot_id","on_hand_units","exclusions"],
+                    "properties":{"stock_lot_id":name,"on_hand_units":{"type":"integer","minimum":0,"maximum":1000000},
+                        "exclusions":{"type":"object","maxProperties":128,"additionalProperties":{
+                            "type":"object","additionalProperties":false,"required":["kind","units","active"],
+                            "properties":{"kind":{"enum":["reserved","quarantined"]},
+                                "units":{"type":"integer","minimum":1,"maximum":1000000},"active":boolean}
+                        }}
+                    }
+                }
+            }}}
+        }), &["id","record"]),
         edit("set_procurement_demand",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["scenario_id","demand_rows"],"properties":{"scenario_id":name,

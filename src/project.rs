@@ -335,6 +335,7 @@ const GENEALOGY_HOLD_SCOPE_FORMAT: u32 = 322;
 const GENEALOGY_HOLD_TIMELINE_FORMAT: u32 = 323;
 const GENEALOGY_RELEASE_EVIDENCE_FORMAT: u32 = 324;
 const PROCUREMENT_DEMAND_FORMAT: u32 = 325;
+const PROCUREMENT_STOCK_FORMAT: u32 = 326;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -720,6 +721,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | GENEALOGY_HOLD_TIMELINE_FORMAT
             | GENEALOGY_RELEASE_EVIDENCE_FORMAT
             | PROCUREMENT_DEMAND_FORMAT
+            | PROCUREMENT_STOCK_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -755,7 +757,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 323] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 324] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1244,6 +1246,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 323] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            PROCUREMENT_STOCK_FORMAT,
+            "stock_scenarios",
+            board.inventory_fixture.has_stock_scenarios(),
         ),
         (
             PROCUREMENT_DEMAND_FORMAT,
@@ -10022,6 +10029,7 @@ impl Project {
                 | GENEALOGY_HOLD_TIMELINE_FORMAT
                 | GENEALOGY_RELEASE_EVIDENCE_FORMAT
                 | PROCUREMENT_DEMAND_FORMAT
+                | PROCUREMENT_STOCK_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10360,6 +10368,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < PROCUREMENT_STOCK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.inventory_fixture.has_stock_scenarios())
+        {
+            return Err("stock scenarios require Etchline project format 326".into());
+        }
         if project.format < PROCUREMENT_DEMAND_FORMAT
             && project
                 .revisions
