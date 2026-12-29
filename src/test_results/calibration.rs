@@ -312,6 +312,9 @@ impl Applicability {
             .collect::<BTreeMap<_, _>>();
         Ok(serde_json::json!({
             "revision":revision,"record_id":name,"inputs":self,"runs":runs,
+            "input_source":{"channel_id":self.channel_id,"range_id":self.range_id,
+                "run_temperatures_millicelsius":self.run_temperatures_millicelsius},
+            "rule":"inclusive_temperature_interval",
         }))
     }
 

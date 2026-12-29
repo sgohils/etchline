@@ -30037,3 +30037,27 @@ fn calibration_applicability_flags_hot_run_and_accepts_nominal_run() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_applicability_inspection_names_range_and_recorded_temperature_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("temperature-provenance.etch");
+    apply_calibration_applicability(&path, 0, 40000);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,
+        "view":"calibration_applicability","calibration_applicability":{"id":"calibration_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"channel_id":"CH2","range_id":"CH2-ambient",
+        "run_temperatures_millicelsius":{"hot-run":45000,"nominal-run":25000}})
+    );
+    assert_eq!(report["rule"], "inclusive_temperature_interval");
+    assert_eq!(report["runs"]["hot-run"]["outcome"], "outside_range");
+    std::fs::remove_dir_all(root).unwrap();
+}
