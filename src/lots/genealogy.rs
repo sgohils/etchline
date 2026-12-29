@@ -150,6 +150,8 @@ impl PlacementHistory {
                     reference,
                     serde_json::json!({"event_id":event,"reel_id":placement.reel_id,
                 "placement_revision":placement.placement_revision,
+                "input_source":{"serial_id":self.serial_id,"reference":reference,
+                    "event_id":event,"reel_id":placement.reel_id,"placement_revision":placement.placement_revision},
                 "supplier_lot_id":reel.map(|record|record.supplier_lot_id.as_str())}),
                 )
             })

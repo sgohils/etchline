@@ -32025,3 +32025,30 @@ fn genealogy_placement_revision_one_keeps_both_original_reels_and_excludes_futur
     assert_eq!(baseline["placements"]["R2"], updated["placements"]["R2"]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_placement_inspection_explains_sn_12_component_and_registered_material_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("placement-genealogy-source.etch");
+    apply_genealogy_placement(&path, 0, 1);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_placement_history",
+        "genealogy_placement_history":{"id":"genealogy_02"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["selected_placement_revision"], 1);
+    for (reference, event, reel) in [("U1", "u1-original", "RA"), ("R2", "r2-original", "RB")] {
+        let source = &report["placements"][reference];
+        assert_eq!(
+            source["input_source"],
+            json!({"serial_id":"SN-12","reference":reference,
+            "event_id":event,"reel_id":reel,"placement_revision":1})
+        );
+        assert_eq!(source["supplier_lot_id"], format!("lot-{reel}"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
