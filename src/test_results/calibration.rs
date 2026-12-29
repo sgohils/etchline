@@ -140,4 +140,5 @@ impl SetCalibrationReference {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReferenceRequest {
     pub id: String,
+    pub against: Option<u64>,
 }

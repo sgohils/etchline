@@ -2600,6 +2600,12 @@ impl Engine {
                             let mut report =
                                 project.calibration_reference_report(revision, &request.id)?;
                             report["source"] = project.snapshot_identity(revision)?;
+                            if let Some(old) = request.against {
+                                let mut previous =
+                                    project.calibration_reference_report(old, &request.id)?;
+                                previous["source"] = project.snapshot_identity(old)?;
+                                return Ok(json!({"old":previous,"new":report}));
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::CalibrationProfile) => {

@@ -29336,3 +29336,30 @@ fn calibration_reference_target_changes_only_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_reference_comparison_reverses_signed_values_and_revision_provenance() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("reference-comparison.etch");
+    apply_calibration_reference(&path, 0, 1000000);
+    apply_calibration_reference(&path, 1, 1001000);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"calibration_reference","calibration_reference":{"id":"calibration_02","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, correction, corrected) in
+        [("old", 1, 4000, 1000000), ("new", 2, 5000, 1001000)]
+    {
+        assert_eq!(forward[side]["source"]["revision"], revision);
+        assert_eq!(forward[side]["input_source"]["reference_id"], "REF-2");
+        assert_eq!(forward[side]["correction_uv"], correction);
+        assert_eq!(forward[side]["corrected_uv"], corrected);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
