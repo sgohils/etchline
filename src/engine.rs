@@ -213,6 +213,7 @@ struct Selected {
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     calibration_profile: Option<crate::test_results::CalibrationProfileRequest>,
+    calibration_reference: Option<crate::test_results::CalibrationReferenceRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -396,6 +397,8 @@ enum InspectView {
     SimulationTolerance,
     #[serde(rename = "calibration_profile")]
     CalibrationProfile,
+    #[serde(rename = "calibration_reference")]
+    CalibrationReference,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1426,6 +1429,7 @@ impl Engine {
                     simulation_waveform,
                     simulation_tolerance,
                     calibration_profile,
+                    calibration_reference,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1728,6 +1732,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SimulatorReceipt)))
                     || (simulation_waveform.is_some()
                         && !matches!(view, Some(InspectView::SimulationWaveform)))
+                    || (calibration_reference.is_some()
+                        && !matches!(view, Some(InspectView::CalibrationReference)))
                     || (calibration_profile.is_some()
                         && !matches!(view, Some(InspectView::CalibrationProfile)))
                     || (simulation_tolerance.is_some()
@@ -2587,6 +2593,14 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::CalibrationReference) => {
+                            let request = calibration_reference
+                                .ok_or("inspection requires calibration_reference")?;
+                            let mut report =
+                                project.calibration_reference_report(revision, &request.id)?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::CalibrationProfile) => {
                             let request = calibration_profile

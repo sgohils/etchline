@@ -97,6 +97,8 @@ impl ReferencePoint {
             .ok_or("corrected reference voltage exceeds the signed microvolt range")?;
         Ok(serde_json::json!({
             "revision":revision,"record_id":name,"inputs":self,"unit":"uV",
+            "input_source":{"reference_id":self.reference_id},
+            "rule":"reference_voltage_minus_measured_voltage",
             "correction_uv":correction_uv,"corrected_uv":corrected_uv,
         }))
     }
@@ -132,4 +134,10 @@ impl SetCalibrationReference {
             .insert(self.id, self.record);
         Ok(())
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReferenceRequest {
+    pub id: String,
 }

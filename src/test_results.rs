@@ -3,6 +3,7 @@
 use crate::model::{Board, Result, id};
 mod calibration;
 pub(crate) use calibration::ProfileRequest as CalibrationProfileRequest;
+pub(crate) use calibration::ReferenceRequest as CalibrationReferenceRequest;
 pub use calibration::{SetCalibrationFixtureProfile, SetCalibrationReference};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

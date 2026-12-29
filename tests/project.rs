@@ -29286,3 +29286,27 @@ fn calibration_reference_adds_positive_four_millivolts_to_the_measured_reference
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_reference_inspection_shows_ref_2_signed_correction_and_revision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("reference-provenance.etch");
+    apply_calibration_reference(&path, 0, 1000000);
+    let saved = std::fs::read(&path).unwrap();
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,
+        "view":"calibration_reference","calibration_reference":{"id":"calibration_02"}}),
+        )
+        .unwrap();
+    assert_eq!(report["input_source"]["reference_id"], "REF-2");
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["unit"], "uV");
+    assert_eq!(report["rule"], "reference_voltage_minus_measured_voltage");
+    assert_eq!(report["correction_uv"], 4000);
+    assert_eq!(report["corrected_uv"], 1000000);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
