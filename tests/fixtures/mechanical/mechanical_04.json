@@ -1,0 +1,78 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        40,
+        30
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "enclosure",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "board",
+      "at": [
+        12,
+        0
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "alternate",
+      "at": [
+        12,
+        0
+      ],
+      "x_axis_deg": 90
+    },
+    {
+      "op": "set_enclosure_envelope",
+      "id": "cover",
+      "datum": "enclosure",
+      "min": [
+        20,
+        10,
+        0
+      ],
+      "max": [
+        23,
+        14,
+        2
+      ]
+    }
+  ],
+  "review": {
+    "source": "enclosure",
+    "destination": "board",
+    "at_mm": [
+      20,
+      10
+    ],
+    "tolerance_um": 1
+  },
+  "expected": {
+    "native_um": [
+      20000,
+      10000
+    ],
+    "board_um": [
+      8000,
+      10000
+    ],
+    "rotated_um": [
+      10000,
+      -8000
+    ]
+  }
+}

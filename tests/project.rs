@@ -26246,3 +26246,37 @@ fn service_removal_evidence_replays_pass_and_exact_blocked_step_after_relocation
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn mechanical_datum_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_04.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_datum_fixture_round_trips_enclosure_board_origins_and_angular_control() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("mechanical-datum.etch");
+    let fixture = mechanical_datum_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    assert_eq!(board["assembly_datums"]["enclosure"], json!([0, 0]));
+    assert_eq!(board["assembly_datums"]["board"], json!([12000, 0]));
+    assert_eq!(board["assembly_datums"]["alternate"], json!([12000, 0]));
+    assert_eq!(board["assembly_datum_x_axes_deg"]["alternate"], 90);
+    let cover = &board["mechanical"]["enclosure_envelopes"]["cover"];
+    assert_eq!(cover["datum"], fixture["review"]["source"]);
+    assert_eq!(cover["min_um"], json!([20000, 10000, 0]));
+    assert_eq!(cover["max_um"], json!([23000, 14000, 2000]));
+    assert_eq!(fixture["review"]["tolerance_um"], 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
