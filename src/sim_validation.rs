@@ -230,7 +230,7 @@ pub(crate) fn capture_report(
         .filter(|reply| reply["outcome"] == "converged")
         .map(|mut reply| reply["numeric_result"].take())
         .filter(Value::is_object);
-    let (outcome, numeric_result, rule, matched_phrase) = match capture.exit_status {
+    let (outcome, mut numeric_result, rule, matched_phrase) = match capture.exit_status {
         None => ("incomplete", None, "missing_exit_status", None),
         Some(0) if numeric.is_some() => {
             ("converged", numeric, "success_with_numeric_receipt", None)
@@ -250,6 +250,9 @@ pub(crate) fn capture_report(
         _ => ("process_error", None, "unusable_process_receipt", None),
     };
     use sha2::Digest;
+    if let Some(values) = numeric_result.as_mut().and_then(Value::as_object_mut) {
+        values.remove("waveform");
+    }
     let capture_sha256 = format!("{:x}", sha2::Sha256::digest(serde_json::to_vec(capture)?));
     Ok(
         json!({"revision":revision,"id":request.id,"outcome":outcome,"rule":rule,
@@ -401,4 +404,45 @@ pub(crate) fn receipt_report(board: &Board, source: Value, receipt: &RunReceipt)
         "revision_matches":revision_matches,"snapshot_matches":snapshot_matches,"lineage_matches":lineage_matches,
         "input_identity_matches":input_matches,"selected_input_identity":current}),
     )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WaveformReviewRequest {
+    id: String,
+}
+
+pub(crate) fn waveform_report(board: &Board, request: &WaveformReviewRequest) -> Result<Value> {
+    let capture = board
+        .experiments
+        .simulator_captures
+        .get(&request.id)
+        .ok_or_else(|| format!("unknown simulator capture {}", request.id))?;
+    if capture.exit_status != Some(0) {
+        return Ok(
+            json!({"id":request.id,"outcome":"capture_not_completed","waveform":Value::Null}),
+        );
+    }
+    let output: Value = serde_json::from_str(&capture.stdout)?;
+    if output["outcome"] != "converged" {
+        return Ok(
+            json!({"id":request.id,"outcome":"capture_not_converged","waveform":Value::Null}),
+        );
+    }
+    let trace: crate::waveform::VoltageTrace =
+        serde_json::from_value(output["numeric_result"]["waveform"].clone())?;
+    if let Some((index, pair)) = trace
+        .samples
+        .windows(2)
+        .enumerate()
+        .find(|(_, pair)| pair[0].time_ns >= pair[1].time_ns)
+    {
+        return Ok(json!({"id":request.id,
+            "outcome":if pair[0].time_ns==pair[1].time_ns {"duplicate_time"} else {"nonmonotonic"},
+            "finding":{"previous_index":index+1,"offending_index":index+2,
+                "previous_time_ns":pair[0].time_ns,"offending_time_ns":pair[1].time_ns},
+            "waveform":Value::Null}));
+    }
+    trace.validate()?;
+    Ok(json!({"id":request.id,"outcome":"accepted","waveform":trace}))
 }

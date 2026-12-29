@@ -21,13 +21,13 @@ pub struct Waveforms {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct VoltageTrace {
-    unit: VoltageUnit,
-    samples: Vec<VoltageSample>,
+pub(crate) struct VoltageTrace {
+    pub(crate) unit: VoltageUnit,
+    pub(crate) samples: Vec<VoltageSample>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-enum VoltageUnit {
+pub(crate) enum VoltageUnit {
     #[serde(rename = "V")]
     Volt,
     #[serde(rename = "mV")]
@@ -38,9 +38,9 @@ enum VoltageUnit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct VoltageSample {
-    time_ns: u64,
-    value: i64,
+pub(crate) struct VoltageSample {
+    pub(crate) time_ns: u64,
+    pub(crate) value: i64,
 }
 
 impl VoltageUnit {
@@ -99,7 +99,7 @@ impl VoltageTrace {
         Ok(times)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if self.samples.is_empty() || self.samples.len() > 100_000 {
             return Err("a waveform trace requires 1 to 100000 samples".into());
         }

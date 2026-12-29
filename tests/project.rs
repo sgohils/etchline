@@ -28360,3 +28360,45 @@ fn simulator_nonmonotonic_waveform_fixture_reopens_raw_sample_pair_units_and_tra
     assert_eq!(waveform["samples"][3]["value"], 3000000);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_simulation_waveform(
+    engine: &Engine,
+    revision: u64,
+    request: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"simulation_waveform","revision":revision,
+        "simulation_waveform":request}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn simulator_waveform_rejects_decreasing_sample_four_before_publishing_waveform() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-waveform-check.etch");
+    let fixture = simulator_waveform_fixture(&path);
+    let engine = Engine::new(path, None);
+    let report = inspect_simulation_waveform(&engine, 2, &json!({"id":"trace-attempt"}));
+    assert_eq!(report["outcome"], "nonmonotonic");
+    assert_eq!(
+        report["finding"]["previous_index"],
+        fixture["expected"]["previous_index"]
+    );
+    assert_eq!(
+        report["finding"]["offending_index"],
+        fixture["expected"]["offending_index"]
+    );
+    assert_eq!(report["finding"]["previous_time_ns"], 20);
+    assert_eq!(report["finding"]["offending_time_ns"], 15);
+    assert!(report["waveform"].is_null());
+    assert!(
+        inspect_simulator_capture(&engine, 2, "trace-attempt")["numeric_result"]["waveform"]
+            .is_null()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
