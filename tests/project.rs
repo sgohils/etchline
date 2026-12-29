@@ -34146,3 +34146,60 @@ fn procurement_supplier_ranking_comparison_swaps_s2_expiry_and_preserves_both_qu
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_bid_evidence_replays_local_quote_currency_dates_and_rank_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_procurement_bid(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_bid_ranking",
+        "procurement_bid_ranking":{"id":"procurement_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "item_id",
+        "comparison_currency",
+        "bids",
+        "ranked_bid_ids",
+        "evaluation_day",
+        "due_day",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["ranked_bid_ids"], json!(["S2", "S1"]));
+    assert_eq!(report["comparison_currency"], "USD");
+    for (id_value, quote, day) in [("S1", "quote-S1", 9), ("S2", "quote-S2", 10)] {
+        let source = &report["bids"][id_value]["input_source"];
+        assert_eq!(source["quote_id"], quote);
+        assert_eq!(source["quote_currency"], "USD");
+        assert_eq!(source["available_day"], day);
+    }
+    assert_eq!(report["bids"]["S2"]["total_minor"], 11900);
+    std::fs::remove_dir_all(offline).unwrap();
+}
