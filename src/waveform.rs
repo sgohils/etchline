@@ -44,7 +44,7 @@ pub(crate) struct VoltageSample {
 }
 
 impl VoltageUnit {
-    fn microvolts(self, value: i64) -> Result<i64> {
+    pub(crate) fn microvolts(self, value: i64) -> Result<i64> {
         let factor = match self {
             Self::Volt => 1_000_000,
             Self::Millivolt => 1_000,
@@ -121,7 +121,7 @@ impl VoltageTrace {
 }
 
 impl Waveforms {
-    fn trace(&self, name: &str) -> Result<&VoltageTrace> {
+    pub(crate) fn trace(&self, name: &str) -> Result<&VoltageTrace> {
         self.traces
             .get(name)
             .ok_or_else(|| format!("unknown voltage trace {name:?}").into())

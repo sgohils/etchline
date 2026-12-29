@@ -2889,6 +2889,16 @@ fn build_full_tools() -> Value {
         json!({"id":name,"evidence":boolean,"duplicate_time_policy":{"enum":["reject","keep_first","keep_last"]}}),
         &["id"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("simulation_tolerance"));
+    selected["properties"]["simulation_tolerance"] = object(
+        json!({"trace":name,"expected_uv":{"type":"integer"},
+            "relative_ppm":{"type":"integer","minimum":0,"maximum":1000000},
+            "absolute_uv":{"type":"integer","minimum":0}}),
+        &["trace", "expected_uv", "relative_ppm", "absolute_uv"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

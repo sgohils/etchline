@@ -211,6 +211,7 @@ struct Selected {
     simulation_input_identity: Option<crate::sim_validation::DirectiveRequest>,
     simulator_receipt: Option<crate::sim_validation::ReceiptReviewRequest>,
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
+    simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -390,6 +391,8 @@ enum InspectView {
     SimulatorReceipt,
     #[serde(rename = "simulation_waveform")]
     SimulationWaveform,
+    #[serde(rename = "simulation_tolerance")]
+    SimulationTolerance,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1417,6 +1420,7 @@ impl Engine {
                     simulation_input_identity,
                     simulator_receipt,
                     simulation_waveform,
+                    simulation_tolerance,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1719,6 +1723,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SimulatorReceipt)))
                     || (simulation_waveform.is_some()
                         && !matches!(view, Some(InspectView::SimulationWaveform)))
+                    || (simulation_tolerance.is_some()
+                        && !matches!(view, Some(InspectView::SimulationTolerance)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2574,6 +2580,11 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::SimulationTolerance) => {
+                            let request = simulation_tolerance
+                                .ok_or("inspection requires simulation_tolerance")?;
+                            return crate::sim_validation::tolerance_report(board, &request);
                         }
                         Some(InspectView::SimulationWaveform) => {
                             let request = simulation_waveform

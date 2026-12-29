@@ -495,3 +495,39 @@ fn validate_captured_waveform(
         "source_sample_count":source_sample_count,"duplicate_samples_removed":source_sample_count-trace.samples.len()}),
     )
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ToleranceRequest {
+    trace: String,
+    expected_uv: i64,
+    relative_ppm: u32,
+    absolute_uv: u64,
+}
+
+pub(crate) fn tolerance_report(board: &Board, request: &ToleranceRequest) -> Result<Value> {
+    if request.relative_ppm > 1_000_000 {
+        return Err("relative tolerance must not exceed 1000000 ppm".into());
+    }
+    let trace = board.waveforms.trace(&request.trace)?;
+    let relative = request.expected_uv != 0;
+    let limit_uv = if relative {
+        u64::try_from(
+            u128::from(request.expected_uv.unsigned_abs()) * u128::from(request.relative_ppm)
+                / 1_000_000,
+        )?
+    } else {
+        request.absolute_uv
+    };
+    let mut results = Vec::new();
+    for (index, sample) in trace.samples.iter().enumerate() {
+        let observed_uv = trace.unit.microvolts(sample.value)?;
+        let error_uv = request.expected_uv.abs_diff(observed_uv);
+        results.push(json!({"sample":index+1,"time_ns":sample.time_ns,
+            "observed_uv":observed_uv,"error_uv":error_uv,"accepted":error_uv<=limit_uv}));
+    }
+    Ok(
+        json!({"trace":request.trace,"expected_uv":request.expected_uv,"limit_uv":limit_uv,
+        "comparison":if relative {"relative"} else {"absolute"},"results":results}),
+    )
+}

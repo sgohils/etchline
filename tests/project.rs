@@ -28570,3 +28570,37 @@ fn simulator_voltage_tolerance_fixture_round_trips_native_measurements_and_limit
     assert_eq!(zero["samples"][1]["value_uv"], 50001);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_simulation_tolerance(engine: &Engine, request: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"simulation_tolerance","revision":1,
+        "simulation_tolerance":request}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn simulator_one_percent_voltage_boundary_includes_495_and_rejects_494_volts() {
+    let root = cli_path_workspace();
+    let path = root.join("voltage-boundary.etch");
+    let fixture = simulator_tolerance_fixture(&path);
+    let report = inspect_simulation_tolerance(&Engine::new(path, None), &fixture["request"]);
+    assert_eq!(report["limit_uv"], fixture["expected"]["limit_uv"]);
+    assert_eq!(report["comparison"], "relative");
+    assert_eq!(
+        report["results"][0]["observed_uv"],
+        fixture["expected"]["accepted_uv"]
+    );
+    assert_eq!(report["results"][0]["error_uv"], 50000);
+    assert_eq!(report["results"][0]["accepted"], true);
+    assert_eq!(
+        report["results"][1]["observed_uv"],
+        fixture["expected"]["rejected_uv"]
+    );
+    assert_eq!(report["results"][1]["error_uv"], 60000);
+    assert_eq!(report["results"][1]["accepted"], false);
+    std::fs::remove_dir_all(root).unwrap();
+}
