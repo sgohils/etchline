@@ -31520,3 +31520,43 @@ fn measurement_batch_timestamp_correction_clears_the_finding_only_in_the_edited_
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_batch_comparison_swaps_ambiguous_key_and_preserves_sample_identities() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_measurement_batch(&path, 0, 15000);
+    apply_measurement_batch(&path, 1, 16000);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"measurement_batch","measurement_batch":{"id":"measurement_05","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["batch_id"], "B-13");
+        assert_eq!(
+            report["samples"]["sample-71"]["sample_time_us"],
+            if changed { 16000 } else { 15000 }
+        );
+        assert_eq!(report["samples"]["sample-71"]["reading"]["run_id"], "R-13");
+        let findings = report["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), usize::from(!changed));
+        if let Some(finding) = findings.first() {
+            assert_eq!(finding["sample_ids"], json!(["sample-70", "sample-71"]));
+            assert_eq!(finding["key"]["sample_time_us"], 15000);
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
