@@ -27913,3 +27913,44 @@ fn simulator_input_identity_fixture_round_trips_deck_parameter_values_corners_an
     assert!(deck.contains("R1 in out {RON}"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_simulation_input_identity(
+    engine: &Engine,
+    request: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"simulation_input_identity","revision":1,
+        "simulation_input_identity":request}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn simulator_input_identity_changes_for_ron_value_but_not_reordered_independent_declarations() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-input-identity.etch");
+    let file = simulator_identity_fixture(&path);
+    let engine = Engine::new(path, None);
+    let request = json!({"source":"identity-source"});
+    let first = inspect_simulation_input_identity(&engine, &request);
+    let reversed = SIM_VALIDATION_IDENTITY_SOURCE.replace(
+        ".param RON=10k\n.param VBIAS=1",
+        ".param VBIAS=1\n.param RON=10k",
+    );
+    std::fs::write(&file, &reversed).unwrap();
+    let second = inspect_simulation_input_identity(&engine, &request);
+    assert_ne!(first["source_sha256"], second["source_sha256"]);
+    assert_eq!(first["input_identity"], second["input_identity"]);
+    std::fs::write(file, reversed.replace("RON=10k", "RON=12k")).unwrap();
+    let changed = inspect_simulation_input_identity(&engine, &request);
+    assert_ne!(second["input_identity"], changed["input_identity"]);
+    assert_eq!(
+        changed["parameter_blocks"][0]["parameters"],
+        json!([["RON", "12k"], ["VBIAS", "1"]])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

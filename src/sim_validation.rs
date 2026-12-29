@@ -247,3 +247,71 @@ pub(crate) fn capture_report(
         "stdout_bytes":capture.stdout.len(),"stderr_bytes":capture.stderr.len(),"capture_sha256":capture_sha256}),
     )
 }
+
+fn param_assignment(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim_start();
+    let split = line.find(char::is_whitespace)?;
+    if !line[..split].eq_ignore_ascii_case(".param") {
+        return None;
+    }
+    let (name, value) = line[split..].split_once('=')?;
+    let name = name.trim();
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
+        return None;
+    }
+    Some((name, value.trim()))
+}
+
+fn literal_spice_value(raw: &str) -> bool {
+    let finite = |part: &str| part.parse::<f64>().is_ok_and(f64::is_finite);
+    let lower = raw.to_ascii_lowercase();
+    finite(raw)
+        || ["meg", "mil", "t", "g", "k", "m", "u", "n", "p", "f"]
+            .into_iter()
+            .any(|suffix| lower.strip_suffix(suffix).is_some_and(finite))
+}
+
+pub(crate) fn input_identity_report(source: &str, path: &str, bytes: &[u8]) -> Result<Value> {
+    use sha2::Digest;
+    use std::collections::BTreeSet;
+    let text = std::str::from_utf8(bytes)?;
+    let mut canonical = Vec::new();
+    let mut inputs = text.lines().peekable();
+    if let Some(title) = inputs.next() {
+        canonical.push(title.trim_end().to_owned());
+    }
+    let mut parameter_blocks = Vec::new();
+    while let Some(line) = inputs.next() {
+        let Some(first) = param_assignment(line) else {
+            canonical.push(line.trim_end().to_owned());
+            continue;
+        };
+        let mut block = vec![first];
+        while let Some(next) = inputs.peek().and_then(|line| param_assignment(line)) {
+            inputs.next();
+            block.push(next);
+        }
+        let mut names = BTreeSet::new();
+        let reorderable = block.iter().all(|(name, value)| {
+            literal_spice_value(value) && names.insert(name.to_ascii_uppercase())
+        });
+        if reorderable {
+            block.sort_by_cached_key(|(name, _)| name.to_ascii_uppercase());
+        }
+        for (name, value) in &block {
+            canonical.push(format!(".param {}={value}", name.to_ascii_uppercase()));
+        }
+        parameter_blocks.push(json!({"order_independent":reorderable,"parameters":block}));
+    }
+    let input_identity = format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&canonical)?)
+    );
+    Ok(json!({"source":source,"path":path,
+        "source_sha256":format!("{:x}",sha2::Sha256::digest(bytes)),
+        "input_identity":input_identity,"parameter_blocks":parameter_blocks}))
+}
