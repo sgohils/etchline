@@ -26668,3 +26668,43 @@ fn mechanical_service_access_inspection_distinguishes_the_exact_body_and_copper_
     assert_eq!(copper["restrictions"]["components"], false);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_copper_role_becomes_a_separate_physical_blocker_only_with_native_enclosure_geometry()
+{
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("physical-role-base.etch");
+    let fixture = mechanical_access_roles_fixture(&path);
+    let original = std::fs::read(&path).unwrap();
+    let candidate = root.join("physical-role-review.etch");
+    std::fs::copy(&path, &candidate).unwrap();
+    let review = Engine::new(&candidate, None);
+    let request = json!({"approach":"service"});
+    let before = inspect_cable_access(&review, 1, &request);
+    assert_eq!(before["physical_blockers"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        review
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["physical_obstacle"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&candidate).unwrap();
+    let after = inspect_cable_access(&review, 2, &request);
+    let blockers = after["physical_blockers"].as_array().unwrap();
+    assert_eq!(blockers.len(), 2);
+    assert_eq!(blockers[0], before["physical_blockers"][0]);
+    assert_eq!(blockers[1]["id"], "K1");
+    assert_eq!(blockers[1]["role"], "physical_enclosure");
+    assert_eq!(blockers[1]["overlap_um"], json!([1500.0, 1000.0, 2000.0]));
+    assert_eq!(
+        after["ignored_copper_overlaps"],
+        before["ignored_copper_overlaps"]
+    );
+    assert_eq!(std::fs::read(candidate).unwrap(), saved);
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
