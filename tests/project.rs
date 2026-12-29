@@ -33989,3 +33989,36 @@ fn procurement_bid_fixture_round_trip_keeps_source_quote_ids_currencies_and_avai
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_bid_without_quote_currency_names_its_bid_path_and_leaves_no_partial_state() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-bid.etch");
+    apply_procurement_bid(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = procurement_bid_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-bid");
+    edit["record"]["bids"]["S2"]
+        .as_object_mut()
+        .unwrap()
+        .remove("quote_currency");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/bids/S2/quote_currency"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
