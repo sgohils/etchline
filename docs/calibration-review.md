@@ -72,3 +72,38 @@ assert report["correction_uv"] == 4000
 assert report["corrected_uv"] == 1000000
 PYTHON
 ```
+
+
+## Range uncertainty
+
+For independent standard uncertainties, Etchline takes the square root of
+the sum of the squared contributions. The example rounds the result to one
+microvolt, which is 0.001 mV.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/calibration/calibration_03.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "calibration_uncertainty",
+    "calibration_uncertainty": {"id": "calibration_03"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["input_source"] == {"range_id":"R-MV","contributors":["meter","reference"]}
+assert report["precision_uv"] == 1
+assert report["combined_standard_uncertainty_uv"] == 3606
+PYTHON
+```
