@@ -32341,3 +32341,36 @@ fn genealogy_hold_inspection_traces_the_registered_root_split_child_and_serial_e
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_added_split_serial_is_held_only_in_the_edited_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_genealogy_hold(&baseline, 0, false);
+    apply_genealogy_hold(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_genealogy_hold(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .genealogy_hold_scope_report(revision, "genealogy_03")
+            .unwrap();
+        let expected = if changed {
+            serde_json::json!(["SN-3", "SN-4", "SN-6"])
+        } else {
+            serde_json::json!(["SN-3", "SN-4"])
+        };
+        assert_eq!(report["affected_serials"], expected);
+        assert_eq!(report["eligible_serials"], serde_json::json!(["SN-5"]));
+        assert!(
+            report["serials"]["SN-5"]["hold_paths"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
