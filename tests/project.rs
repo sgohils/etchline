@@ -32412,3 +32412,60 @@ fn genealogy_hold_scope_comparison_swaps_affected_serials_and_keeps_the_healthy_
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_evidence_replays_the_root_split_reel_and_serial_paths_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_genealogy_hold(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_hold_scope",
+        "genealogy_hold_scope":{"id":"genealogy_03","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "hold_id",
+        "hold_roots",
+        "serials",
+        "affected_serials",
+        "eligible_serials",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["affected_serials"], json!(["SN-3", "SN-4"]));
+    assert_eq!(report["eligible_serials"], json!(["SN-5"]));
+    let path = &report["serials"]["SN-3"]["hold_paths"][0];
+    assert_eq!(path["hold_id"], "H-A");
+    assert_eq!(path["root_reel_id"], "R-PARENT");
+    assert_eq!(path["serial_id"], "SN-3");
+    assert_eq!(
+        path["splits"],
+        json!([{"split_id":"split-A","from_reel_id":"R-PARENT","to_reel_id":"RA"}])
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
