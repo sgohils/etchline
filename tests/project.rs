@@ -34596,3 +34596,26 @@ fn service_case_c17_resolves_one_unit_at_assembly_revision_four_in_each_owning_p
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_case_inspection_traces_case_local_serial_assembly_identity_and_revision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-case-source.etch");
+    seed_service_case(&path, true);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_case_link",
+        "service_case_link":{"id":"service_01"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"case_id":"C-17","unit_serial":"S9","assembly_revision":4,
+        "assembly_id":"assembly-B"})
+    );
+    assert_eq!(report["matched_unit_count"], 1);
+    std::fs::remove_dir_all(root).unwrap();
+}

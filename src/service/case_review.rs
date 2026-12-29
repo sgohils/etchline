@@ -42,7 +42,9 @@ impl ServiceCaseLink {
         };
         serde_json::json!({"revision":revision,"record_id":name,"case_id":self.case_id,
             "unit_serial":self.unit_serial,"assembly_revision":self.assembly_revision,
-            "matched_unit_count":usize::from(matched.is_some()),"unit":matched,"outcome":outcome})
+            "matched_unit_count":usize::from(matched.is_some()),"unit":matched,"outcome":outcome,
+            "input_source":{"case_id":self.case_id,"unit_serial":self.unit_serial,
+                "assembly_revision":self.assembly_revision,"assembly_id":matched.map(|record|record.assembly_id.as_str())}})
     }
 
     pub(super) fn unit_serial(&self) -> &str {
