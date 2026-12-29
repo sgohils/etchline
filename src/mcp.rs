@@ -2820,7 +2820,8 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("directional_clearance"));
-    selected["properties"]["directional_clearance"] = object(json!({"id":name}), &["id"]);
+    selected["properties"]["directional_clearance"] =
+        object(json!({"id":name,"evidence":boolean}), &["id"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

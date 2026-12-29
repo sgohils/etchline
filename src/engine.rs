@@ -1278,6 +1278,7 @@ impl Engine {
                     || input["fastener_access"]["evidence"] == true
                     || input["service_removal"]["evidence"] == true
                     || input["datum_trace"]["evidence"] == true
+                    || input["directional_clearance"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2498,9 +2499,24 @@ impl Engine {
                         Some(InspectView::DirectionalClearance) => {
                             let request = directional_clearance
                                 .ok_or("inspection requires directional_clearance")?;
-                            return crate::mechanical::directional_clearance_report(
-                                board, &request,
-                            );
+                            let mut report =
+                                crate::mechanical::directional_clearance_report(board, &request)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing directional clearance request for replay")?;
+                                replay["directional_clearance"]
+                                    .as_object_mut()
+                                    .ok_or("missing directional clearance options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "directional-clearance",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::DatumTrace) => {
                             let request =

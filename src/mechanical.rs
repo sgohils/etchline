@@ -622,6 +622,8 @@ pub(crate) fn datum_trace(board: &Board, request: &DatumTraceRequest) -> Result<
 #[serde(deny_unknown_fields)]
 pub(crate) struct DirectionalClearanceRequest {
     id: String,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn directional_clearance_report(

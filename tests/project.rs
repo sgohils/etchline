@@ -26522,3 +26522,43 @@ fn mechanical_directional_clearance_boundary_shows_the_negative_lower_bound_with
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_directional_clearance_evidence_reopens_the_same_interval_and_wall_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("clearance-stack-proof.etch");
+    mechanical_tolerance_fixture(&path);
+    let proof = Engine::new(path, None)
+        .call(
+            "inspect",
+            json!({"view":"directional_clearance","revision":1,
+        "directional_clearance":{"id":"normal","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("clearance-stack-proof.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["directional_clearance"]["id"], "normal");
+    assert_eq!(recorded["wall"]["id"], "wall");
+    assert_eq!(recorded["board"]["id"], "board-outline");
+    let path = offline.join("replay.etch");
+    std::fs::write(&path, member("project.etch")).unwrap();
+    let report = Engine::new(path, None).call("inspect", request).unwrap();
+    assert_eq!(report, recorded);
+    assert_eq!(report["interval_um"], json!([700, 1300]));
+    std::fs::remove_dir_all(offline).unwrap();
+}
