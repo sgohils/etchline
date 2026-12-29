@@ -62,6 +62,7 @@ pub mod schematic;
 pub mod serial;
 pub mod service;
 pub mod silk;
+mod sim_validation;
 pub mod sourcing;
 pub mod spice;
 pub mod spice_model;

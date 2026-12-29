@@ -1,0 +1,136 @@
+use crate::experiment::{Analysis, SimulatorAdapter};
+use crate::model::{Board, Result};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    sync::mpsc::{Receiver, channel},
+    time::{Duration, Instant},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RunRequest {
+    adapter: String,
+    analysis: Analysis,
+    experiment: String,
+}
+
+impl Analysis {
+    fn adapter_arg(self) -> &'static str {
+        match self {
+            Self::Dc => "dc",
+            Self::Transient => "transient",
+            Self::Ac => "ac",
+        }
+    }
+}
+
+fn preflight<'a>(
+    board: &'a Board,
+    revision: u64,
+    request: &RunRequest,
+) -> Result<(&'a SimulatorAdapter, Value)> {
+    let experiments = &board.experiments;
+    let adapter = experiments
+        .adapters
+        .get(&request.adapter)
+        .ok_or_else(|| format!("unknown simulator adapter {:?}", request.adapter))?;
+    let experiment = match request.analysis {
+        Analysis::Dc => experiments.dc_sweep_report(revision, &request.experiment)?,
+        Analysis::Transient => {
+            experiments.transient_sampling_report(revision, &request.experiment)?
+        }
+        Analysis::Ac => experiments.ac_decades_report(revision, &request.experiment)?,
+    };
+    let supported = adapter.analyses.contains(&request.analysis);
+    Ok((
+        adapter,
+        json!({"revision":revision,"adapter":request.adapter,"analysis":request.analysis,
+        "experiment":request.experiment,"inputs":experiment["inputs"],"supported":supported,
+        "started":false,"outcome":if supported {"ready"} else {"unsupported_analysis"}}),
+    ))
+}
+
+fn capture(pipe: impl Read + Send + 'static, limit: usize) -> Receiver<std::io::Result<Vec<u8>>> {
+    let (send, receive) = channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = pipe
+            .take((limit + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = send.send(result);
+    });
+    receive
+}
+
+pub(crate) fn run(
+    board: &Board,
+    revision: u64,
+    request: &RunRequest,
+    executable: &Path,
+) -> Result<Value> {
+    let (adapter, mut report) = preflight(board, revision, request)?;
+    if report["supported"] == false {
+        return Ok(report);
+    }
+    let executable = executable.canonicalize()?;
+    let args = serde_json::to_string(&report["inputs"])?;
+    let mut child = Command::new(executable)
+        .args([request.analysis.adapter_arg(), &request.experiment, &args])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    report["started"] = json!(true);
+    let deadline = Instant::now() + Duration::from_millis(adapter.timeout_ms);
+    let stdout = capture(
+        child.stdout.take().expect("configured stdout"),
+        adapter.output_bytes,
+    );
+    let stderr = capture(
+        child.stderr.take().expect("configured stderr"),
+        adapter.output_bytes,
+    );
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            status => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Err(error) = status {
+                    return Err(error.into());
+                }
+                report["outcome"] = json!("timeout");
+                return Ok(report);
+            }
+        }
+    };
+    let receive = |stream: Receiver<std::io::Result<Vec<u8>>>| {
+        stream
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+            .transpose()
+    };
+    let (Some(stdout), Some(stderr)) = (receive(stdout)?, receive(stderr)?) else {
+        report["outcome"] = json!("timeout");
+        return Ok(report);
+    };
+    if stdout.len().saturating_add(stderr.len()) > adapter.output_bytes {
+        report["outcome"] = json!("output_limit");
+        return Ok(report);
+    }
+    report["exit_status"] = json!(status.code());
+    report["stdout"] = json!(String::from_utf8_lossy(&stdout));
+    report["stderr"] = json!(String::from_utf8_lossy(&stderr));
+    report["outcome"] = json!(if status.success() {
+        "completed"
+    } else {
+        "process_error"
+    });
+    Ok(report)
+}

@@ -961,6 +961,22 @@ impl Engine {
         })
     }
 
+    /// Run the explicitly supplied local simulator with the selected native analysis.
+    pub fn run_local_simulation(
+        &self,
+        revision: u64,
+        request: Value,
+        executable: &Path,
+    ) -> Result<Value> {
+        let project = read_snapshot(&self.project)?;
+        crate::sim_validation::run(
+            project.board(revision)?,
+            revision,
+            &serde_json::from_value(request)?,
+            executable,
+        )
+    }
+
     /// Render into a sibling staging directory and publish the files as a group.
     pub fn inspect_to_file(&self, revision: u64, path: &Path) -> Result<Value> {
         let destination = self.project_copy_destination(path)?;

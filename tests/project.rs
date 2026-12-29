@@ -27248,3 +27248,63 @@ fn simulator_capability_fixture_round_trips_native_analysis_limits_and_adapter_i
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+fn simulator_stub(root: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let executable = root.join("simulator-stub");
+    let marker = root.join("started");
+    assert!(!marker.to_string_lossy().contains('\''));
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{}'\nprintf '%s\\n' 'stub completed'\n",
+        marker.display()
+    );
+    std::fs::write(&executable, script).unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+    executable
+}
+
+#[cfg(unix)]
+#[test]
+fn simulator_offline_capabilities_refuse_ac_before_spawning_the_declared_local_adapter() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("simulator-capability.etch");
+    let fixture = simulator_capability_fixture(&path);
+    let executable = simulator_stub(&root);
+    let marker = root.join("started");
+    let request = root.join("simulation.json");
+    let run =
+        |analysis: &str, experiment: &str| {
+            std::fs::write(&request,serde_json::to_vec(&json!({
+            "adapter":fixture["expected"]["adapter"],"analysis":analysis,"experiment":experiment
+        })).unwrap()).unwrap();
+            let result = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+                .arg("tx")
+                .arg(&path)
+                .args(["sim-run", "1"])
+                .arg(&request)
+                .arg(&executable)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            serde_json::from_slice::<Value>(&result.stdout).unwrap()
+        };
+    let refused = run("ac", "ac_plan");
+    assert_eq!(refused["started"], false);
+    assert_eq!(refused["outcome"], "unsupported_analysis");
+    assert!(!marker.exists());
+    for (analysis, experiment) in [("dc", "dc_plan"), ("transient", "transient_plan")] {
+        let receipt = run(analysis, experiment);
+        assert_eq!(receipt["started"], true);
+        assert_eq!(receipt["outcome"], "completed");
+        assert_eq!(receipt["exit_status"], 0);
+        assert_eq!(receipt["stdout"], "stub completed\n");
+    }
+    assert_eq!(std::fs::read_to_string(marker).unwrap(), "dc\ntransient\n");
+    std::fs::remove_dir_all(root).unwrap();
+}
