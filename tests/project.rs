@@ -31763,3 +31763,32 @@ fn genealogy_edge_inspection_traces_sn_1_and_the_exact_unresolved_reel_parent() 
     assert_eq!(report["verified_source_count"], 0);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_reel_registration_only_resolves_the_edge_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_genealogy_edge(&baseline, 0, false);
+    apply_genealogy_edge(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_genealogy_edge(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .genealogy_reel_edges_report(revision, "genealogy_01")
+            .unwrap();
+        assert_eq!(report["serial_id"], "SN-1");
+        assert_eq!(report["verified_source_count"], usize::from(changed));
+        let edge = &report["edges"]["parent-reel"];
+        assert_eq!(edge["parent_id"], "R-9");
+        assert_eq!(edge["source_verified"], changed);
+        assert_eq!(
+            edge["status"],
+            if changed { "resolved" } else { "unresolved" }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
