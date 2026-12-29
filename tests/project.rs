@@ -25972,3 +25972,38 @@ fn mechanical_fastener_inspection_explains_m2_pose_tool_and_c7_witness() {
     assert_eq!(witness["travel_um"].as_f64(), Some(7765.0));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_fastener_narrower_driver_changes_only_the_blocked_pose_without_saved_edits() {
+    let root = cli_path_workspace();
+    let path = root.join("fastener-width.etch");
+    let fixture = fastener_sweep_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let case = &fixture["access_case"];
+    let wide = inspect_fastener_sweep(
+        &engine,
+        fastener_access_request(&fixture, &case["driver_width_mm"]),
+    );
+    let narrow = inspect_fastener_sweep(
+        &engine,
+        fastener_access_request(&fixture, &case["narrow_driver_width_mm"]),
+    );
+    assert_eq!(narrow["tool_width_um"], 1000);
+    assert_eq!(wide["poses"][0], narrow["poses"][0]);
+    assert_eq!(wide["poses"][1]["pose"], narrow["poses"][1]["pose"]);
+    assert_eq!(wide["poses"][1]["status"], "blocked");
+    assert_eq!(narrow["poses"][1]["status"], "clear");
+    assert_eq!(
+        wide["poses"][1]["axis_start_um"],
+        narrow["poses"][1]["axis_start_um"]
+    );
+    assert!(
+        narrow["poses"][1]["blockers"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
