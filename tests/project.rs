@@ -32083,3 +32083,41 @@ fn genealogy_move_to_placement_revision_two_changes_only_u1_in_the_selected_proj
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_placement_comparison_swaps_u1_material_sources_with_r2_consistent() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_genealogy_placement(&path, 0, 1);
+    apply_genealogy_placement(&path, 1, 2);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"genealogy_placement_history","genealogy_placement_history":{"id":"genealogy_02","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let reel = if changed { "RC" } else { "RA" };
+        assert_eq!(report["placements"]["U1"]["reel_id"], reel);
+        assert_eq!(
+            report["placements"]["U1"]["input_source"]["serial_id"],
+            "SN-12"
+        );
+        assert_eq!(
+            report["placements"]["U1"]["input_source"]["reference"],
+            "U1"
+        );
+        assert_eq!(report["placements"]["R2"]["reel_id"], "RB");
+        assert_eq!(
+            report["placements"]["R2"]["input_source"]["event_id"],
+            "r2-original"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
