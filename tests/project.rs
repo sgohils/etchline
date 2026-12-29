@@ -31207,3 +31207,35 @@ fn measurement_key_inspection_traces_vout_1_through_r_02_to_u1_vout() {
     assert_eq!(report["by_endpoint"]["U1.VOUT"], json!(["OUT_V", "vout_1"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_key_remap_changes_only_vout_1_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_measurement_keys(&baseline, 0, "U1.VOUT");
+    apply_measurement_keys(&updated, 0, "U1.VOUT");
+    let original = std::fs::read(&baseline).unwrap();
+    apply_measurement_keys(&updated, 1, "U2.VOUT");
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .measurement_keys_report(revision, "measurement_04")
+            .unwrap();
+        assert_eq!(report["keys"]["OUT_V"]["canonical_endpoint"], "U1.VOUT");
+        assert_eq!(
+            report["keys"]["vout_1"]["canonical_endpoint"],
+            if changed { "U2.VOUT" } else { "U1.VOUT" }
+        );
+        assert_eq!(report["keys"]["vout_1"]["run_id"], "R-02");
+        let expected = if changed {
+            serde_json::json!(["OUT_V"])
+        } else {
+            serde_json::json!(["OUT_V", "vout_1"])
+        };
+        assert_eq!(report["by_endpoint"]["U1.VOUT"], expected);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
