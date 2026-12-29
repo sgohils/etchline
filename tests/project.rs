@@ -33548,3 +33548,45 @@ fn procurement_stock_quarantine_release_changes_usable_units_in_only_one_saved_p
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_stock_comparison_swaps_80_and_85_usable_units_with_lot_provenance() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_procurement_stock(&path, 0, false);
+    apply_procurement_stock(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"procurement_stock","procurement_stock":{"id":"procurement_02","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["usable_units"], if changed { 85 } else { 80 });
+        assert_eq!(report["reserved_units"], 15);
+        assert_eq!(
+            report["lots"]["lot-A"]["deductions"]["reserve-A"]["input_source"]["stock_lot_id"],
+            "lot-A"
+        );
+        assert_eq!(
+            report["lots"]["lot-B"]["deductions"]["quarantine-B"]["input_source"]["stock_lot_id"],
+            "lot-B"
+        );
+        assert_eq!(
+            report["lots"]["lot-B"]["deductions"]["quarantine-B"]["applied_units"],
+            if changed { 0 } else { 5 }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
