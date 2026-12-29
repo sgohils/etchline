@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 mod procurement;
-pub use procurement::{SetProcurementDemand, SetProcurementStock};
+pub use procurement::{SetProcurementDemand, SetProcurementLeadTime, SetProcurementStock};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,6 +15,8 @@ pub struct InventoryFixture {
     reservations: BTreeMap<String, StockReservation>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     demand_scenarios: BTreeMap<String, procurement::DemandScenario>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    lead_times: BTreeMap<String, procurement::LeadTime>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     stock_scenarios: BTreeMap<String, procurement::StockScenario>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -51,6 +53,7 @@ impl InventoryFixture {
         !self.has_conversions()
             && !self.has_reservations()
             && !self.has_demand_scenarios()
+            && !self.has_lead_times()
             && !self.has_stock_scenarios()
             && !self.has_attritions()
             && !self.has_multiples()
@@ -153,6 +156,10 @@ impl InventoryFixture {
             .get(name)
             .ok_or_else(|| format!("unknown stock scenarios record {name:?}"))?;
         Ok(record.report(revision, name))
+    }
+
+    pub(crate) fn has_lead_times(&self) -> bool {
+        !self.lead_times.is_empty()
     }
 
     pub(crate) fn has_demand_scenarios(&self) -> bool {
@@ -289,6 +296,10 @@ impl InventoryFixture {
             record.validate()?;
         }
         for (name, record) in &self.stock_scenarios {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.lead_times {
             id(name)?;
             record.validate()?;
         }

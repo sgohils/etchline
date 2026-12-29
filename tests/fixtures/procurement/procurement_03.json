@@ -1,0 +1,13 @@
+{
+  "edit": {
+    "op": "set_procurement_lead_time",
+    "id": "procurement_03",
+    "record": {
+      "job_id": "job-A",
+      "supplier_id": "supplier-A",
+      "due_day": 11,
+      "supplier_lead_days": 5,
+      "receiving_days": 1
+    }
+  }
+}

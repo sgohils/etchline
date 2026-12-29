@@ -209,3 +209,40 @@ impl SetProcurementStock {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct LeadTime {
+    job_id: String,
+    supplier_id: String,
+    due_day: u32,
+    supplier_lead_days: u32,
+    receiving_days: u32,
+}
+
+impl LeadTime {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.job_id)?;
+        id(&self.supplier_id)
+    }
+}
+
+/// Store the local lead times record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProcurementLeadTime {
+    id: String,
+    record: LeadTime,
+}
+
+impl SetProcurementLeadTime {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .lead_times
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

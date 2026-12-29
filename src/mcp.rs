@@ -1335,6 +1335,15 @@ fn build_full_tools() -> Value {
                 }
             }}}
         }), &["id","record"]),
+        edit("set_procurement_lead_time",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["job_id","supplier_id","due_day","supplier_lead_days","receiving_days"],
+            "properties":{"job_id":name,"supplier_id":name,
+                "due_day":{"type":"integer","minimum":0,"maximum":4294967295u64},
+                "supplier_lead_days":{"type":"integer","minimum":0,"maximum":4294967295u64},
+                "receiving_days":{"type":"integer","minimum":0,"maximum":4294967295u64}
+            }}
+        }), &["id","record"]),
         edit("set_procurement_demand",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["scenario_id","demand_rows"],"properties":{"scenario_id":name,

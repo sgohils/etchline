@@ -33678,3 +33678,42 @@ fn documented_procurement_stock_deductions_leave_80_units_in_a_fresh_workspace()
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn procurement_lead_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/procurement/procurement_03.json")).unwrap()
+}
+
+fn apply_procurement_lead(path: &std::path::Path, revision: u64, receiving_days: u32) {
+    use serde_json::json;
+    let mut edit = procurement_lead_fixture()["edit"].clone();
+    edit["record"]["receiving_days"] = json!(receiving_days);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn procurement_lead_time_round_trip_keeps_job_supplier_due_day_and_both_durations() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("procurement-lead-time.etch");
+    apply_procurement_lead(&path, 0, 1);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        327
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["inventory_fixture"]["lead_times"]["procurement_03"];
+    assert_eq!(record, &procurement_lead_fixture()["edit"]["record"]);
+    assert_eq!(record["job_id"], "job-A");
+    assert_eq!(record["supplier_id"], "supplier-A");
+    assert_eq!(record["due_day"], 11);
+    assert_eq!(record["supplier_lead_days"], 5);
+    assert_eq!(record["receiving_days"], 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
