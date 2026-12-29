@@ -6418,6 +6418,17 @@ impl Project {
             .genealogy_hold_scope_report(revision, name)
     }
 
+    /// Evaluate an event-based reel disposition without overriding unresolved holds.
+    pub fn genealogy_hold_timeline_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .genealogy_hold_timeline_report(revision, name)
+    }
+
     /// Resolve a unit's placement genealogy back to its source reels.
     pub fn genealogy_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

@@ -32591,3 +32591,25 @@ fn genealogy_hold_timeline_missing_effective_event_names_the_decision_without_sa
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_same_event_release_and_hold_leave_r7_held_pending_disposition() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("hold-timeline-result.etch");
+    apply_genealogy_timeline(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let result = project
+        .genealogy_hold_timeline_report(1, "genealogy_04")
+        .unwrap();
+    assert_eq!(result["reel_id"], "R7");
+    assert_eq!(result["selected_event"], 12);
+    assert_eq!(
+        result["conflicting_decision_ids"],
+        json!(["hold-H", "release-J"])
+    );
+    assert_eq!(result["is_held"], true);
+    assert_eq!(result["outcome"], "held_pending_disposition");
+    std::fs::remove_dir_all(root).unwrap();
+}

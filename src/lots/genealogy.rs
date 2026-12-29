@@ -414,6 +414,54 @@ enum HoldDisposition {
 }
 
 impl HoldTimeline {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let effective: BTreeMap<_, _> = self
+            .decisions
+            .iter()
+            .filter(|(_, entry)| entry.effective_event <= self.selected_event)
+            .collect();
+        let superseded: std::collections::BTreeSet<_> = effective
+            .values()
+            .filter_map(|decision| decision.supersedes.as_ref())
+            .collect();
+        let held: BTreeMap<_, _> = effective
+            .iter()
+            .filter_map(|(id, decision)| {
+                (decision.disposition == HoldDisposition::Hold && !superseded.contains(*id))
+                    .then_some((*id, *decision))
+            })
+            .collect();
+        let releases: BTreeMap<_, _> = effective
+            .iter()
+            .filter_map(|(id, decision)| {
+                (decision.disposition == HoldDisposition::Release).then_some((*id, *decision))
+            })
+            .collect();
+        let mut conflicting = std::collections::BTreeSet::new();
+        for (release_id, release) in &releases {
+            if release.supersedes.is_none() {
+                for (hold_id, hold) in &held {
+                    if hold.effective_event <= release.effective_event {
+                        conflicting.insert(*release_id);
+                        conflicting.insert(*hold_id);
+                    }
+                }
+            }
+        }
+        let outcome = if !conflicting.is_empty() {
+            "held_pending_disposition"
+        } else if !held.is_empty() {
+            "held"
+        } else if !releases.is_empty() {
+            "released"
+        } else {
+            "no_effective_decision"
+        };
+        serde_json::json!({"revision":revision,"record_id":name,"reel_id":self.reel_id,
+            "selected_event":self.selected_event,"decisions":effective,
+            "is_held":!held.is_empty(),"conflicting_decision_ids":conflicting,"outcome":outcome})
+    }
+
     pub(super) fn validate(&self, lots: &LotsFixture) -> Result<()> {
         id(&self.reel_id)?;
         if !lots.registered_reels.contains_key(&self.reel_id) {

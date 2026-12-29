@@ -192,6 +192,18 @@ impl LotsFixture {
         !self.hold_timelines.is_empty()
     }
 
+    pub(crate) fn genealogy_hold_timeline_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .hold_timelines
+            .get(name)
+            .ok_or_else(|| format!("unknown hold timelines record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_genealogy_reel_edges(&self) -> bool {
         !self.reel_edges.is_empty() || !self.registered_reels.is_empty()
     }
