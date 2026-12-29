@@ -854,6 +854,12 @@ pub(crate) struct CableAccessRequest {
     approach: String,
 }
 
+fn overlap_lengths(a: Bounds, b: Bounds) -> [f64; 3] {
+    std::array::from_fn(|axis| {
+        (a.max_um[axis].min(b.max_um[axis]) - a.min_um[axis].max(b.min_um[axis])).max(0.0)
+    })
+}
+
 fn cable_access_roles(
     board: &Board,
     components: &BTreeMap<String, ComponentEnvelope>,
@@ -882,9 +888,13 @@ fn cable_access_roles(
             if !copper {
                 return None;
             }
-            let contours = keepout.contours();
-            (!boolean([&projection], &contours, OverlayRule::Intersect).is_empty())
-                .then(|| json!({"id":id,"role":"copper_keepout"}))
+            let contours=keepout.contours();
+        let intersection=boolean([&projection], &contours, OverlayRule::Intersect);
+        (!intersection.is_empty()).then(|| {
+            let area2=intersection.iter().map(crate::pour::polygon::shape_area2).sum::<i64>();
+            json!({"id":id,"role":"copper_keepout","policy":"electrical_only","bounds_um":keepout.bounds(),
+                "projected_overlap_um2":area2 as f64*0.5,"restrictions":restrictions})
+        })
         })
         .collect::<Vec<_>>();
     let mut blockers = components
@@ -893,7 +903,10 @@ fn cable_access_roles(
             component
                 .bounds
                 .filter(|body| overlaps(bounds, *body))
-                .map(|_| json!({"id":id,"role":"component_body"}))
+                .map(|body| {
+                    json!({"id":id,"role":"component_body","bounds_um":body,
+                    "overlap_um":overlap_lengths(bounds,body),"geometry":component.geometry})
+                })
         })
         .collect::<Vec<_>>();
     blockers.extend(
@@ -910,12 +923,17 @@ fn cable_access_roles(
                     min_um: min.map(f64::from),
                     max_um: max.map(f64::from),
                 };
-                overlaps(bounds, wall).then(|| json!({"id":id,"role":"physical_enclosure"}))
+                overlaps(bounds, wall).then(|| {
+                    json!({"id":id,"role":"physical_enclosure","bounds_um":wall,
+            "overlap_um":overlap_lengths(bounds,wall)})
+                })
             }),
     );
     Ok(
         json!({"approach":request.approach,"status":if blockers.is_empty() {"clear"} else {"blocked"},
-        "physical_blockers":blockers,"ignored_copper_overlaps":ignored}),
+         "physical_blockers":blockers,"ignored_copper_overlaps":ignored,
+            "volume_bounds_um":bounds,"datum":approach.datum,"width_um":approach.width_um,
+            "height_um":approach.height_um,"rule":"physical_volume_overlap_with_copper_roles_reported_separately"}),
     )
 }
 

@@ -26640,3 +26640,31 @@ fn mechanical_service_access_ignores_copper_overlap_but_reports_the_u2_body_coll
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_service_access_inspection_distinguishes_the_exact_body_and_copper_overlap_geometry() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-role-geometry.etch");
+    mechanical_access_roles_fixture(&path);
+    let report = inspect_cable_access(&Engine::new(path, None), 1, &json!({"approach":"service"}));
+    assert_eq!(
+        report["rule"],
+        "physical_volume_overlap_with_copper_roles_reported_separately"
+    );
+    assert_eq!(report["datum"], "case");
+    assert_eq!(report["width_um"], 2000);
+    assert_eq!(report["height_um"], 2000);
+    assert_eq!(
+        report["volume_bounds_um"],
+        json!({"min_um":[3000.0,7000.0,1000.0],"max_um":[13000.0,9000.0,3000.0]})
+    );
+    let body = &report["physical_blockers"][0];
+    assert_eq!(body["geometry"], "nominal_envelope");
+    assert_eq!(body["overlap_um"], json!([2000.0, 1250.0, 635.0]));
+    let copper = &report["ignored_copper_overlaps"][0];
+    assert_eq!(copper["policy"], "electrical_only");
+    assert_eq!(copper["projected_overlap_um2"].as_f64(), Some(1500000.0));
+    assert_eq!(copper["restrictions"]["components"], false);
+    std::fs::remove_dir_all(root).unwrap();
+}
