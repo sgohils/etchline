@@ -31486,3 +31486,37 @@ fn measurement_batch_inspection_traces_its_ambiguous_key_and_both_original_readi
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_batch_timestamp_correction_clears_the_finding_only_in_the_edited_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_measurement_batch(&baseline, 0, 15000);
+    apply_measurement_batch(&updated, 0, 15000);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_measurement_batch(&updated, 1, 16000);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .measurement_batch_report(revision, "measurement_05")
+            .unwrap();
+        assert_eq!(report["batch_id"], "B-13");
+        assert_eq!(report["samples"]["sample-70"]["sample_time_us"], 15000);
+        assert_eq!(
+            report["samples"]["sample-71"]["sample_time_us"],
+            if changed { 16000 } else { 15000 }
+        );
+        let findings = report["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), usize::from(!changed));
+        if let Some(finding) = findings.first() {
+            assert_eq!(
+                finding["sample_ids"],
+                serde_json::json!(["sample-70", "sample-71"])
+            );
+        }
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
