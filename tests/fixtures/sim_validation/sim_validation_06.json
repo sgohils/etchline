@@ -1,0 +1,15 @@
+{
+  "capture": {
+    "adapter": "local_stub",
+    "analysis": "transient",
+    "experiment": "transient_plan",
+    "exit_status": 0,
+    "stdout": "{\"outcome\": \"converged\", \"numeric_result\": {\"waveform\": {\"unit\": \"uV\", \"samples\": [{\"time_ns\": 0, \"value\": 0}, {\"time_ns\": 10, \"value\": 1000000}, {\"time_ns\": 20, \"value\": 2000000}, {\"time_ns\": 15, \"value\": 3000000}, {\"time_ns\": 30, \"value\": 4000000}]}}}",
+    "stderr": ""
+  },
+  "expected": {
+    "id": "trace-attempt",
+    "previous_index": 3,
+    "offending_index": 4
+  }
+}

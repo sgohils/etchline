@@ -28314,3 +28314,49 @@ fn simulator_revision_eight_receipt_evidence_reopens_the_original_provenance_and
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn simulator_waveform_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/sim_validation/sim_validation_06.json"
+    ))
+    .unwrap();
+    simulator_capability_fixture(path);
+    let engine = Engine::new(path, None);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[{"op":"set_simulator_capture",
+        "id":"trace-attempt","capture":fixture["capture"]}]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    fixture
+}
+
+#[test]
+fn simulator_nonmonotonic_waveform_fixture_reopens_raw_sample_pair_units_and_transient_limits() {
+    let root = cli_path_workspace();
+    let path = root.join("simulator-waveform-input.etch");
+    let fixture = simulator_waveform_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = serde_json::to_value(project.board(2).unwrap()).unwrap();
+    let capture = &board["experiments"]["simulator_captures"]["trace-attempt"];
+    assert_eq!(capture, &fixture["capture"]);
+    assert_eq!(capture["exit_status"], 0);
+    assert_eq!(capture["experiment"], "transient_plan");
+    assert_eq!(
+        board["experiments"]["transient_samples"]["transient_plan"]["step_ns"],
+        2500
+    );
+    let raw: serde_json::Value = serde_json::from_str(capture["stdout"].as_str().unwrap()).unwrap();
+    let waveform = &raw["numeric_result"]["waveform"];
+    assert_eq!(waveform["unit"], "uV");
+    assert_eq!(waveform["samples"][2]["time_ns"], 20);
+    assert_eq!(waveform["samples"][3]["time_ns"], 15);
+    assert_eq!(waveform["samples"][3]["value"], 3000000);
+    std::fs::remove_dir_all(root).unwrap();
+}
