@@ -26869,3 +26869,41 @@ fn mechanical_assembly_clearance_inspection_explains_variant_population_and_shie
     assert_eq!(installed["volume_bounds_um"], service["volume_bounds_um"]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_shield_removal_invalidates_the_changed_variant_only() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("cable-variant-change.etch");
+    mechanical_cable_variants_fixture(&path);
+    let engine = Engine::new(&path, None);
+    let (_, installed) = inspect_cable_variant(&engine, 1, "installed", false);
+    let (_, service) = inspect_cable_variant(&engine, 1, "service", false);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[{
+                    "op":"assembly_variant","name":"installed","populate":{"SH1":false}
+                }]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let (_, updated) = inspect_cable_variant(&engine, 2, "installed", false);
+    let (_, unchanged) = inspect_cable_variant(&engine, 2, "service", false);
+    assert_eq!(updated["cable_access"]["status"], "clear");
+    assert_eq!(updated["cable_access"]["physical_blockers"], json!([]));
+    assert_ne!(
+        updated["cable_access"]["input_identity"],
+        installed["cable_access"]["input_identity"]
+    );
+    assert_eq!(unchanged["cable_access"], service["cable_access"]);
+    assert_eq!(
+        inspect_cable_variant(&engine, 1, "installed", false).1["cable_access"],
+        installed["cable_access"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
