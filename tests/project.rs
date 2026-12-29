@@ -31446,7 +31446,43 @@ fn measurement_batch_conflict_names_both_samples_at_the_same_run_channel_and_tim
         report["findings"],
         json!([{"kind":"conflicting_key",
         "key":{"run_id":"R-13","channel_id":"OUT","sample_time_us":15000},
-        "sample_ids":["sample-70","sample-71"]}])
+        "sample_ids":["sample-70","sample-71"],"source_samples":[
+            {"sample_id":"sample-70","canonical_value":70000,"canonical_unit":"uV"},
+            {"sample_id":"sample-71","canonical_value":71000,"canonical_unit":"uV"}]}])
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn measurement_batch_inspection_traces_its_ambiguous_key_and_both_original_readings() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-batch-source.etch");
+    apply_measurement_batch(&path, 0, 15000);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_batch",
+        "measurement_batch":{"id":"measurement_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["batch_id"], "B-13");
+    assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+    let finding = &report["findings"][0];
+    assert_eq!(
+        finding["key"],
+        json!({"run_id":"R-13","channel_id":"OUT","sample_time_us":15000})
+    );
+    for (index, id, raw, normalized) in
+        [(0, "sample-70", "70", 70000), (1, "sample-71", "71", 71000)]
+    {
+        assert_eq!(finding["source_samples"][index]["sample_id"], id);
+        assert_eq!(
+            finding["source_samples"][index]["canonical_value"],
+            normalized
+        );
+        assert_eq!(report["samples"][id]["reading"]["literal"], raw);
+    }
     std::fs::remove_dir_all(root).unwrap();
 }

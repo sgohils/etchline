@@ -419,7 +419,10 @@ impl MeasurementBatch {
                     || sample.canonical_unit != first.canonical_unit
             }) {
                 findings.push(serde_json::json!({"kind":"conflicting_key","key":key,
-                    "sample_ids":samples.iter().map(|sample|sample.id).collect::<Vec<_>>()}));
+                    "sample_ids":samples.iter().map(|sample|sample.id).collect::<Vec<_>>(),
+                    "source_samples":samples.iter().map(|sample|serde_json::json!({
+                        "sample_id":sample.id,"canonical_value":sample.canonical_value,
+                        "canonical_unit":sample.canonical_unit})).collect::<Vec<_>>()}));
             }
         }
         Ok(
