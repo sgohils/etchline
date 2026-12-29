@@ -34105,3 +34105,44 @@ fn procurement_supplier_expiry_promotes_s1_only_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_supplier_ranking_comparison_swaps_s2_expiry_and_preserves_both_quotes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_procurement_bid(&path, 0, false);
+    apply_procurement_bid(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"procurement_bid_ranking","procurement_bid_ranking":{"id":"procurement_04","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["ranked_bid_ids"],
+            if changed {
+                json!(["S1"])
+            } else {
+                json!(["S2", "S1"])
+            }
+        );
+        assert_eq!(
+            report["bids"]["S2"]["status"],
+            if changed { "expired" } else { "eligible" }
+        );
+        assert_eq!(
+            report["bids"]["S2"]["input_source"]["expires_day"],
+            if changed { 5 } else { 15 }
+        );
+        assert_eq!(report["bids"]["S2"]["input_source"]["quote_id"], "quote-S2");
+        assert_eq!(report["bids"]["S1"]["input_source"]["quote_id"], "quote-S1");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
