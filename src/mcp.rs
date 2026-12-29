@@ -1188,6 +1188,19 @@ fn build_full_tools() -> Value {
                     "additionalProperties":{"enum":["candidate","retired"]}}
             }}
         }), &["id","record"]),
+        edit("set_service_evidence_freshness",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["case_id","design_revision","observations"],"properties":{
+                "case_id":name,"design_revision":{"type":"integer","minimum":1},
+                "observations":{"type":"object","minProperties":1,"maxProperties":128,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["observed_revision","measured_uv"],"properties":{
+                            "observed_revision":{"type":"integer","minimum":1},
+                            "measured_uv":{"type":"integer"}
+                        }}
+                }
+            }}
+        }), &["id","record"]),
         edit("set_service_case_link",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["case_id","unit_serial","assembly_revision"],"properties":{

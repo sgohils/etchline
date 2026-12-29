@@ -35086,3 +35086,47 @@ fn documented_service_symptom_route_selects_reset_and_supply_in_a_fresh_workspac
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn service_freshness_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/service/service_03.json")).unwrap()
+}
+
+fn apply_service_freshness(path: &std::path::Path, revision: u64, design_revision: u64) {
+    use serde_json::json;
+    let mut edit = service_freshness_fixture()["edit"].clone();
+    edit["record"]["design_revision"] = json!(design_revision);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn service_evidence_freshness_round_trip_preserves_c18_selected_revision_and_both_observations() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("service-observations.etch");
+    apply_service_freshness(&path, 0, 10);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        332
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["service_fixture"]["evidence_freshness"]["service_03"];
+    assert_eq!(record, &service_freshness_fixture()["edit"]["record"]);
+    assert_eq!(record["case_id"], "C-18");
+    assert_eq!(record["design_revision"], 10);
+    assert_eq!(
+        record["observations"]["measurement-8"]["observed_revision"],
+        8
+    );
+    assert_eq!(
+        record["observations"]["measurement-10"]["observed_revision"],
+        10
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

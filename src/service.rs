@@ -2,7 +2,10 @@
 
 use crate::model::{Board, Result, id};
 mod case_review;
-pub use case_review::{SetServiceAssemblyUnit, SetServiceCaseLink, SetServiceSymptomReview};
+pub use case_review::{
+    SetServiceAssemblyUnit, SetServiceCaseLink, SetServiceEvidenceFreshness,
+    SetServiceSymptomReview,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +20,8 @@ pub struct ServiceFixture {
     assembly_units: BTreeMap<String, case_review::ServiceUnit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     case_links: BTreeMap<String, case_review::ServiceCaseLink>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    evidence_freshness: BTreeMap<String, case_review::EvidenceFreshness>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     symptom_reviews: BTreeMap<String, case_review::SymptomReview>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -34,6 +39,7 @@ impl ServiceFixture {
         !self.has_field_replaceable_units()
             && !self.has_symptom_trees()
             && !self.has_service_case_links()
+            && !self.has_evidence_freshness()
             && !self.has_symptom_reviews()
             && !self.has_measurement_callouts()
             && !self.has_service_kits()
@@ -126,6 +132,10 @@ impl ServiceFixture {
             .get(name)
             .ok_or_else(|| format!("unknown symptom reviews record {name:?}"))?;
         Ok(record.report(revision, name, self))
+    }
+
+    pub(crate) fn has_evidence_freshness(&self) -> bool {
+        !self.evidence_freshness.is_empty()
     }
 
     pub(crate) fn has_service_case_links(&self) -> bool {
@@ -282,6 +292,10 @@ impl ServiceFixture {
         for (name, record) in &self.symptom_reviews {
             id(name)?;
             record.validate(self)?;
+        }
+        for (name, record) in &self.evidence_freshness {
+            id(name)?;
+            record.validate()?;
         }
         for (name, record) in &self.case_links {
             id(name)?;

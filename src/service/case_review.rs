@@ -195,3 +195,60 @@ impl SetServiceSymptomReview {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct EvidenceFreshness {
+    case_id: String,
+    design_revision: u64,
+    observations: BTreeMap<String, ServiceObservation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ServiceObservation {
+    observed_revision: u64,
+    measured_uv: i64,
+}
+
+impl EvidenceFreshness {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.case_id)?;
+        if self.design_revision == 0 || !(1..=128).contains(&self.observations.len()) {
+            return Err(
+                "service review requires a positive design revision and 1 to 128 observations"
+                    .into(),
+            );
+        }
+        for (observation, input) in &self.observations {
+            id(observation)?;
+            if input.observed_revision == 0 {
+                return Err(format!(
+                    "observation {observation:?} requires a positive observed_revision"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local evidence freshness record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceEvidenceFreshness {
+    id: String,
+    record: EvidenceFreshness,
+}
+
+impl SetServiceEvidenceFreshness {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .service_fixture
+            .evidence_freshness
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

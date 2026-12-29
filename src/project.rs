@@ -341,6 +341,7 @@ const PROCUREMENT_BID_RANKING_FORMAT: u32 = 328;
 const PROCUREMENT_PACK_PLAN_FORMAT: u32 = 329;
 const SERVICE_CASE_LINK_FORMAT: u32 = 330;
 const SERVICE_SYMPTOM_REVIEW_FORMAT: u32 = 331;
+const SERVICE_EVIDENCE_FRESHNESS_FORMAT: u32 = 332;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -732,6 +733,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROCUREMENT_PACK_PLAN_FORMAT
             | SERVICE_CASE_LINK_FORMAT
             | SERVICE_SYMPTOM_REVIEW_FORMAT
+            | SERVICE_EVIDENCE_FRESHNESS_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -767,7 +769,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 329] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 330] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1256,6 +1258,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 329] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            SERVICE_EVIDENCE_FRESHNESS_FORMAT,
+            "evidence_freshness",
+            board.service_fixture.has_evidence_freshness(),
         ),
         (
             SERVICE_SYMPTOM_REVIEW_FORMAT,
@@ -10128,6 +10135,7 @@ impl Project {
                 | PROCUREMENT_PACK_PLAN_FORMAT
                 | SERVICE_CASE_LINK_FORMAT
                 | SERVICE_SYMPTOM_REVIEW_FORMAT
+                | SERVICE_EVIDENCE_FRESHNESS_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10466,6 +10474,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < SERVICE_EVIDENCE_FRESHNESS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_evidence_freshness())
+        {
+            return Err("evidence freshness require Etchline project format 332".into());
+        }
         if project.format < SERVICE_SYMPTOM_REVIEW_FORMAT
             && project
                 .revisions
