@@ -39,3 +39,39 @@ assert edge["status"] == "unresolved"
 assert edge["source_verified"] is False
 PYTHON
 ```
+
+
+## Unit placement history
+
+A project revision records the selected manufacturing placement revision.
+For SN-12, selecting placement revision 1 resolves U1 to RA and R2 to RB.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/genealogy/genealogy_02.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "genealogy_placement_history",
+    "genealogy_placement_history": {"id": "genealogy_02"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["serial_id"] == "SN-12"
+assert report["selected_placement_revision"] == 1
+assert set(report["placements"]) == {"U1", "R2"}
+assert report["placements"]["U1"]["reel_id"] == "RA"
+assert report["placements"]["R2"]["reel_id"] == "RB"
+PYTHON
+```
