@@ -31685,3 +31685,36 @@ fn genealogy_edge_fixture_persists_the_serial_edge_and_unregistered_parent_id() 
     assert!(board["lots_fixture"].get("registered_reels").is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_edge_missing_parent_id_names_the_edge_and_leaves_the_batch_unapplied() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-reel-edge.etch");
+    apply_genealogy_edge(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = genealogy_edge_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-reel-edge");
+    edit["record"]["edges"]["parent-reel"]
+        .as_object_mut()
+        .unwrap()
+        .remove("parent_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/edges/parent-reel/parent_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
