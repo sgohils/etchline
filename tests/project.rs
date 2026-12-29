@@ -32722,3 +32722,58 @@ fn genealogy_hold_timeline_comparison_swaps_conflict_and_explicit_supersession()
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_timeline_evidence_replays_event_twelve_and_both_decisions_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_genealogy_timeline(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_hold_timeline",
+        "genealogy_hold_timeline":{"id":"genealogy_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "reel_id",
+        "selected_event",
+        "input_sources",
+        "conflicting_decision_ids",
+        "outcome",
+        "is_held",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["selected_event"], 12);
+    assert_eq!(
+        report["conflicting_decision_ids"],
+        json!(["hold-H", "release-J"])
+    );
+    assert_eq!(report["outcome"], "held_pending_disposition");
+    assert_eq!(report["is_held"], true);
+    std::fs::remove_dir_all(offline).unwrap();
+}
