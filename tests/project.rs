@@ -26448,3 +26448,30 @@ fn mechanical_directional_clearance_fixture_round_trips_separate_tolerances_and_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_directional_clearance(engine: &Engine, name: &str) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"directional_clearance","revision":1,
+        "directional_clearance":{"id":name}}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn mechanical_directional_clearance_stacks_two_authored_half_widths_about_one_mm_nominal() {
+    let root = cli_path_workspace();
+    let path = root.join("directional-tolerance-review.etch");
+    let fixture = mechanical_tolerance_fixture(&path);
+    let report = inspect_directional_clearance(&Engine::new(path, None), "normal");
+    assert_eq!(report["nominal_um"], fixture["expected"]["normal_um"]);
+    assert_eq!(report["tolerance_half_width_um"], 300);
+    assert_eq!(
+        report["interval_um"],
+        fixture["expected"]["normal_interval_um"]
+    );
+    assert_eq!(report["interference_possible"], false);
+    std::fs::remove_dir_all(root).unwrap();
+}

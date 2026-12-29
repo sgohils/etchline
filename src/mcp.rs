@@ -2816,6 +2816,11 @@ fn build_full_tools() -> Value {
             "tolerance_um":{"type":"integer","minimum":0,"maximum":4294967295_u64}}),
         &["source", "destination", "at_mm", "tolerance_um"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("directional_clearance"));
+    selected["properties"]["directional_clearance"] = object(json!({"id":name}), &["id"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

@@ -203,6 +203,7 @@ struct Selected {
     connector_sweep: Option<crate::visual::mechanical::ConnectorSweepRequest>,
     service_removal: Option<crate::repair::RemovalOrderRequest>,
     datum_trace: Option<crate::mechanical::DatumTraceRequest>,
+    directional_clearance: Option<crate::mechanical::DirectionalClearanceRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
     #[serde(default)]
@@ -365,6 +366,8 @@ enum InspectView {
     ServiceRemoval,
     #[serde(rename = "datum_trace")]
     DatumTrace,
+    #[serde(rename = "directional_clearance")]
+    DirectionalClearance,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1356,6 +1359,7 @@ impl Engine {
                     connector_sweep,
                     service_removal,
                     datum_trace,
+                    directional_clearance,
                     fastener_access,
                     interchange_netlist_crosscheck,
                     footprint_review_evidence,
@@ -1639,6 +1643,8 @@ impl Engine {
                     || (service_removal.is_some()
                         && !matches!(view, Some(InspectView::ServiceRemoval)))
                     || (datum_trace.is_some() && !matches!(view, Some(InspectView::DatumTrace)))
+                    || (directional_clearance.is_some()
+                        && !matches!(view, Some(InspectView::DirectionalClearance)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2488,6 +2494,13 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::DirectionalClearance) => {
+                            let request = directional_clearance
+                                .ok_or("inspection requires directional_clearance")?;
+                            return crate::mechanical::directional_clearance_report(
+                                board, &request,
+                            );
                         }
                         Some(InspectView::DatumTrace) => {
                             let request =

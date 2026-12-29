@@ -618,6 +618,49 @@ pub(crate) fn datum_trace(board: &Board, request: &DatumTraceRequest) -> Result<
     )
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DirectionalClearanceRequest {
+    id: String,
+}
+
+pub(crate) fn directional_clearance_report(
+    board: &Board,
+    request: &DirectionalClearanceRequest,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let case = board
+        .mechanical
+        .directional_clearances
+        .get(&request.id)
+        .ok_or_else(|| format!("unknown directional clearance {}", request.id))?;
+    let outline = board
+        .outline
+        .ok_or("directional clearance requires a board outline")?;
+    let enclosure = board
+        .mechanical
+        .enclosure_envelopes
+        .get(&case.enclosure)
+        .ok_or("missing directional clearance enclosure")?;
+    if !enclosure.enabled {
+        return Err(format!("enclosure {} is disabled", case.enclosure).into());
+    }
+    let [wall_min, wall_max] = enclosure_board_bounds(board, enclosure);
+    let nominal = match case.direction {
+        ClearanceDirection::PositiveX => wall_min[0] - outline.max[0],
+        ClearanceDirection::NegativeX => outline.min[0] - wall_max[0],
+        ClearanceDirection::PositiveY => wall_min[1] - outline.max[1],
+        ClearanceDirection::NegativeY => outline.min[1] - wall_max[1],
+    };
+    let total = case.tolerance_um[0] + case.tolerance_um[1];
+    let interval = [nominal - total, nominal + total];
+    Ok(
+        json!({"id":request.id,"enclosure":case.enclosure,"direction":case.direction,
+        "nominal_um":nominal,"tolerance_half_width_um":total,"interval_um":interval,
+        "interference_possible":interval[0]<0}),
+    )
+}
+
 pub(crate) fn enclosure_board_bounds(board: &Board, envelope: &EnclosureEnvelope) -> [[i32; 3]; 2] {
     let frame = DatumFrame::read(board, &envelope.datum).expect("validated enclosure datum");
     let mut points = Vec::with_capacity(8);
