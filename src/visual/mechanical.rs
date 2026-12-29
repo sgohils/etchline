@@ -865,6 +865,7 @@ fn overlap_lengths(a: Bounds, b: Bounds) -> [f64; 3] {
 fn cable_access_roles(
     board: &Board,
     components: &BTreeMap<String, ComponentEnvelope>,
+    variant: Option<&str>,
     request: &CableAccessRequest,
 ) -> Result<Value> {
     use crate::pour::polygon::{boolean, corners};
@@ -932,7 +933,7 @@ fn cable_access_roles(
             }),
     );
     Ok(
-        json!({"approach":request.approach,"status":if blockers.is_empty() {"clear"} else {"blocked"},
+        json!({"approach":request.approach,"variant":variant,"status":if blockers.is_empty() {"clear"} else {"blocked"},
          "physical_blockers":blockers,"ignored_copper_overlaps":ignored,
             "volume_bounds_um":bounds,"datum":approach.datum,"width_um":approach.width_um,
             "height_um":approach.height_um,"rule":"physical_volume_overlap_with_copper_roles_reported_separately"}),
@@ -1029,6 +1030,6 @@ pub(crate) fn report(
         "mating_clearances":clearances,
         "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
         "cable_approaches":cable_approach_report(board, components),
-        "cable_access":cable_access.map(|request|cable_access_roles(board,components,request)).transpose()?,
+        "cable_access":cable_access.map(|request|cable_access_roles(board,components,variant,request)).transpose()?,
     }))
 }

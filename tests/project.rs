@@ -26790,3 +26790,55 @@ fn mechanical_variant_clearance_fixture_round_trips_shield_options_cable_and_bod
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_cable_variant(
+    engine: &Engine,
+    revision: u64,
+    variant: &str,
+    evidence: bool,
+) -> (serde_json::Value, serde_json::Value) {
+    use serde_json::json;
+    let response = engine
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":revision,"variant":variant,
+        "cable_access":{"approach":"shield-cable","evidence":evidence}}),
+        )
+        .unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["variant"], variant);
+    (response, report)
+}
+
+#[test]
+fn mechanical_cable_clearance_selects_the_actual_shield_variant_and_measures_1500_um_overlap() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("cable-shield.etch");
+    let fixture = mechanical_cable_variants_fixture(&path);
+    let engine = Engine::new(path, None);
+    let (_, installed) = inspect_cable_variant(&engine, 1, "installed", false);
+    let (_, service) = inspect_cable_variant(&engine, 1, "service", false);
+    assert_eq!(installed["cable_access"]["variant"], "installed");
+    assert_eq!(service["cable_access"]["variant"], "service");
+    assert_eq!(
+        installed["cable_access"]["status"],
+        fixture["expected"]["installed"]
+    );
+    assert_eq!(
+        service["cable_access"]["status"],
+        fixture["expected"]["service"]
+    );
+    let blockers = installed["cable_access"]["physical_blockers"]
+        .as_array()
+        .unwrap();
+    assert_eq!(blockers.len(), 1);
+    assert_eq!(blockers[0]["id"], fixture["expected"]["shield"]);
+    assert_eq!(blockers[0]["overlap_um"][0].as_f64(), Some(1500.0));
+    assert_eq!(service["cable_access"]["physical_blockers"], json!([]));
+    assert!(service["components"]["SH1"].is_null());
+    assert_eq!(installed["components"]["U2"], service["components"]["U2"]);
+    std::fs::remove_dir_all(root).unwrap();
+}
