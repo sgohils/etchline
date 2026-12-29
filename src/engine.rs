@@ -204,6 +204,7 @@ struct Selected {
     service_removal: Option<crate::repair::RemovalOrderRequest>,
     datum_trace: Option<crate::mechanical::DatumTraceRequest>,
     directional_clearance: Option<crate::mechanical::DirectionalClearanceRequest>,
+    enclosure_review: Option<crate::visual::mechanical::EnclosureReviewRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -369,6 +370,8 @@ enum InspectView {
     DatumTrace,
     #[serde(rename = "directional_clearance")]
     DirectionalClearance,
+    #[serde(rename = "enclosure_review")]
+    EnclosureReview,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1363,6 +1366,7 @@ impl Engine {
                     service_removal,
                     datum_trace,
                     directional_clearance,
+                    enclosure_review,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1651,6 +1655,8 @@ impl Engine {
                     || (datum_trace.is_some() && !matches!(view, Some(InspectView::DatumTrace)))
                     || (directional_clearance.is_some()
                         && !matches!(view, Some(InspectView::DirectionalClearance)))
+                    || (enclosure_review.is_some()
+                        && !matches!(view, Some(InspectView::EnclosureReview)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2506,6 +2512,16 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::EnclosureReview) => {
+                            let request =
+                                enclosure_review.ok_or("inspection requires enclosure_review")?;
+                            let catalogs = self.model_catalogs(board);
+                            let mut report = crate::visual::mechanical::enclosure_review(
+                                board, &catalogs, &request,
+                            )?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::DirectionalClearance) => {
                             let request = directional_clearance

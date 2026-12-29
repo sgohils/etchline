@@ -2824,6 +2824,18 @@ fn build_full_tools() -> Value {
         object(json!({"id":name,"evidence":boolean}), &["id"]);
     selected["properties"]["cable_access"] =
         object(json!({"approach":name,"evidence":boolean}), &["approach"]);
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("enclosure_review"));
+    selected["properties"]["enclosure_review"] = object(
+        json!({"approach":name,"proposed":object(json!({"id":name,"datum":name,
+            "min":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
+            "max":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
+            "polygon":{"type":"array","minItems":3,"maxItems":128,"items":point},"enabled":boolean}),
+            &["id","datum","min","max"])}),
+        &["approach", "proposed"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

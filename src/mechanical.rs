@@ -316,10 +316,10 @@ impl EnclosureEnvelope {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnclosureEnvelopeEdit {
-    id: String,
+    pub(crate) id: String,
     datum: String,
     min: [f64; 3],
     max: [f64; 3],

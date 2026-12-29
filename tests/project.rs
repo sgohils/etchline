@@ -27033,3 +27033,67 @@ fn mechanical_self_intersecting_enclosure_is_rejected_before_replacing_saved_cle
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn enclosure_review_request(input: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    let mut proposed = input.clone();
+    proposed.as_object_mut().unwrap().remove("op");
+    json!({"approach":"service","proposed":proposed})
+}
+
+fn inspect_enclosure_review(
+    engine: &Engine,
+    revision: u64,
+    request: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"enclosure_review","revision":revision,"enclosure_review":request}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn mechanical_rejected_polygon_inspection_traces_attempted_points_and_preexisting_blocker() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("enclosure-rejection-review.etch");
+    let fixture = mechanical_polygon_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let report =
+        inspect_enclosure_review(&engine, 1, &enclosure_review_request(&fixture["invalid"]));
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["enclosure"], "cover");
+    assert_eq!(
+        report["rule"],
+        "validate_simple_polygon_before_evaluating_clearance"
+    );
+    let authored: Vec<[f64; 2]> =
+        serde_json::from_value(fixture["invalid"]["polygon"].clone()).unwrap();
+    assert_eq!(report["proposed"]["polygon"], json!(authored));
+    assert_eq!(report["outcome"]["status"], "rejected");
+    assert!(
+        report["outcome"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("self-intersecting")
+    );
+    assert!(report["outcome"]["evaluation"].is_null());
+    assert_eq!(
+        report["current_enclosure"]["min_um"],
+        json!([7000, 7000, 0])
+    );
+    assert_eq!(
+        report["current_clearance"]["physical_blockers"][0]["id"],
+        "cover"
+    );
+    assert_eq!(
+        report["current_clearance"]["physical_blockers"][0]["projected_overlap_um2"].as_f64(),
+        Some(6000000.0)
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

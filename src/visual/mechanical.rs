@@ -948,6 +948,44 @@ fn cable_access_roles(
     )
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EnclosureReviewRequest {
+    approach: String,
+    proposed: crate::mechanical::EnclosureEnvelopeEdit,
+}
+
+pub(crate) fn enclosure_review(
+    board: &Board,
+    catalogs: &[Catalog],
+    request: &EnclosureReviewRequest,
+) -> Result<Value> {
+    let assembly = assembly(board, catalogs)?;
+    let access = CableAccessRequest {
+        approach: request.approach.clone(),
+        evidence: false,
+    };
+    let current = cable_access_roles(board, &assembly.components, None, &access)?;
+    let mut candidate = board.clone();
+    let result = request.proposed.clone().put(&mut candidate);
+    let current_enclosure = board
+        .mechanical
+        .enclosure_envelopes
+        .get(&request.proposed.id);
+    let outcome = match result {
+        Ok(()) => {
+            json!({"status":"validated","evaluation":cable_access_roles(&candidate,&assembly.components,None,&access)?})
+        }
+        Err(error) => json!({"status":"rejected","reason":error.to_string()}),
+    };
+    Ok(
+        json!({"enclosure":request.proposed.id,"approach":request.approach,
+        "rule":"validate_simple_polygon_before_evaluating_clearance",
+        "current_enclosure":current_enclosure,"current_clearance":current,
+        "proposed":request.proposed,"outcome":outcome}),
+    )
+}
+
 pub(crate) fn report(
     board: &Board,
     catalogs: &[Catalog],
