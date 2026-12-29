@@ -33043,3 +33043,59 @@ fn genealogy_release_comparison_swaps_missing_and_verified_t9_with_i9_unchanged(
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_release_evidence_replays_r9_and_i9_t9_requirements_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_genealogy_release(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_release_evidence",
+        "genealogy_release_evidence":{"id":"genealogy_05","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "release_id",
+        "outcome",
+        "evidence_sources",
+        "missing_evidence_ids",
+        "invalid_evidence_ids",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["release_id"], "R9");
+    assert_eq!(report["evidence_sources"]["I9"]["evidence_id"], "I9");
+    assert_eq!(
+        report["evidence_sources"]["I9"]["record"]["signature_record_id"],
+        "signed-I9"
+    );
+    assert_eq!(report["evidence_sources"]["T9"]["evidence_id"], "T9");
+    assert_eq!(report["missing_evidence_ids"], json!(["T9"]));
+    assert_eq!(report["outcome"], "release_blocked");
+    std::fs::remove_dir_all(offline).unwrap();
+}
