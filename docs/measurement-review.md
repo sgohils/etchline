@@ -76,3 +76,41 @@ assert report["readings"]["current"]["dimension"] == "current"
 assert report["readings"]["current"]["canonical_unit"] == "uA"
 PYTHON
 ```
+
+
+## Presentation rounding
+
+A presentation rule selects one reading, an increment in that reading's
+unit, and a rounding mode. Half-up rounds ties away from zero. Half-even
+chooses the even increment at a tie.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/measurement/measurement_03.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "measurement_readings",
+    "measurement_readings": {"id": "measurement_03"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["readings"]["source"]["canonical_value"] == 1234500
+assert report["presentation"]["input_source"]["literal"] == "1.2345"
+assert report["presentation"]["increment_literal"] == "0.001"
+assert report["presentation"]["rounding_mode"] == "half_up"
+assert report["presentation"]["display_literal"] == "1.235"
+assert report["presentation"]["unit"] == "V"
+PYTHON
+```
