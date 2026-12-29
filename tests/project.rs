@@ -26752,3 +26752,41 @@ fn mechanical_service_overlap_evidence_replays_copper_role_and_physical_body_aft
     assert_eq!(report["cable_access"], recorded);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn mechanical_cable_variants_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_07.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_variant_clearance_fixture_round_trips_shield_options_cable_and_body_positions() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("shield-assembly.etch");
+    mechanical_cable_variants_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    assert_eq!(board.components["SH1"].at, [11500, 8000]);
+    assert_eq!(board.components["U2"].at, [16000, 12000]);
+    let native = serde_json::to_value(board).unwrap();
+    assert_eq!(
+        native["assembly_variants"]["installed"],
+        json!({"SH1":true})
+    );
+    assert_eq!(native["assembly_variants"]["service"], json!({"SH1":false}));
+    assert_eq!(
+        native["mechanical"]["cable_approaches"]["shield-cable"],
+        json!({"datum":"case",
+        "start_um":[5000,8000,0],"end_um":[11500,8000,0],"width_um":1000,"height_um":2000})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

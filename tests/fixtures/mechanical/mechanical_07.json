@@ -1,0 +1,84 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        24,
+        18
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "case",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "op": "place",
+      "id": "SH1",
+      "part": "C-0805",
+      "library_revision": 1,
+      "at": [
+        11.5,
+        8
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "U2",
+      "part": "C-0805",
+      "library_revision": 1,
+      "at": [
+        16,
+        12
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "set_cable_approach",
+      "id": "shield-cable",
+      "datum": "case",
+      "start": [
+        5,
+        8,
+        0
+      ],
+      "end": [
+        11.5,
+        8,
+        0
+      ],
+      "width_mm": 1,
+      "height_mm": 2
+    },
+    {
+      "op": "assembly_variant",
+      "name": "installed",
+      "populate": {
+        "SH1": true
+      }
+    },
+    {
+      "op": "assembly_variant",
+      "name": "service",
+      "populate": {
+        "SH1": false
+      }
+    }
+  ],
+  "expected": {
+    "installed": "blocked",
+    "service": "clear",
+    "shield": "SH1",
+    "overlap_x_um": 1500
+  }
+}
