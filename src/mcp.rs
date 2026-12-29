@@ -1707,11 +1707,13 @@ fn build_full_tools() -> Value {
         }), &["id","record"]),
         edit("set_measurement_readings",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,"required":["readings"],
-                "properties":{"readings":{"type":"object","minProperties":1,"maxProperties":128,
+                "properties":{"comparison":{"type":"object","additionalProperties":false,
+                    "required":["left","right"],"properties":{"left":name,"right":name}},
+                    "readings":{"type":"object","minProperties":1,"maxProperties":128,
                     "additionalProperties":{"type":"object","additionalProperties":false,
                         "required":["run_id","channel_id","literal","unit"],
                         "properties":{"run_id":name,"channel_id":name,"literal":{"type":"string","maxLength":40},
-                            "unit":{"enum":["mV"]}}
+                            "unit":{"enum":["mV","V","A"]}}
                     }
                 }}
             }

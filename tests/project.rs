@@ -30306,12 +30306,12 @@ fn measurement_normalization_keeps_same_channel_samples_addressable_by_run() {
     assert_eq!(
         report["readings"]["sample-one"],
         json!({"input_source":{"run_id":"R-01","channel_id":"OUT","literal":"999","unit":"mV"},
-            "canonical_value":999000,"canonical_unit":"uV"})
+            "canonical_value":999000,"canonical_unit":"uV","dimension":"voltage"})
     );
     assert_eq!(
         report["readings"]["sample-two"],
         json!({"input_source":{"run_id":"R-02","channel_id":"OUT","literal":"1002","unit":"mV"},
-            "canonical_value":1002000,"canonical_unit":"uV"})
+            "canonical_value":1002000,"canonical_unit":"uV","dimension":"voltage"})
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -30491,5 +30491,48 @@ fn documented_measurement_readings_resolve_two_runs_in_a_fresh_workspace() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn measurement_units_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/measurement/measurement_02.json")).unwrap()
+}
+
+fn apply_measurement_units(path: &std::path::Path, revision: u64, millivolts: &str) {
+    use serde_json::json;
+    let mut edit = measurement_units_fixture()["edit"].clone();
+    edit["record"]["readings"]["millivolts"]["literal"] = json!(millivolts);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn measurement_conversion_fixture_reopens_volt_millivolt_and_ampere_sources_exactly() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-units.etch");
+    apply_measurement_units(&path, 0, "1000");
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        316
+    );
+    let stored = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &stored["test_results"]["measurement_readings"]["measurement_02"];
+    assert_eq!(inputs, &measurement_units_fixture()["edit"]["record"]);
+    for (id, literal, unit, run) in [
+        ("volts", "1.000", "V", "R-01"),
+        ("millivolts", "1000", "mV", "R-02"),
+        ("current", "1.000", "A", "R-02"),
+    ] {
+        assert_eq!(inputs["readings"][id]["literal"], literal);
+        assert_eq!(inputs["readings"][id]["unit"], unit);
+        assert_eq!(inputs["readings"][id]["run_id"], run);
+    }
     std::fs::remove_dir_all(root).unwrap();
 }

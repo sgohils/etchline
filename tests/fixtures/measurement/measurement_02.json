@@ -1,0 +1,32 @@
+{
+  "edit": {
+    "op": "set_measurement_readings",
+    "id": "measurement_02",
+    "record": {
+      "readings": {
+        "volts": {
+          "run_id": "R-01",
+          "channel_id": "OUT",
+          "literal": "1.000",
+          "unit": "V"
+        },
+        "millivolts": {
+          "run_id": "R-02",
+          "channel_id": "OUT",
+          "literal": "1000",
+          "unit": "mV"
+        },
+        "current": {
+          "run_id": "R-02",
+          "channel_id": "CURRENT",
+          "literal": "1.000",
+          "unit": "A"
+        }
+      },
+      "comparison": {
+        "left": "volts",
+        "right": "millivolts"
+      }
+    }
+  }
+}

@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub(super) struct ReadingSet {
     readings: BTreeMap<String, Reading>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    comparison: Option<ReadingComparison>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -21,12 +23,31 @@ struct Reading {
 enum Unit {
     #[serde(rename = "mV")]
     Millivolt,
+    #[serde(rename = "V")]
+    Volt,
+    #[serde(rename = "A")]
+    Ampere,
 }
 
 impl Unit {
+    fn dimension(self) -> &'static str {
+        match self {
+            Self::Volt | Self::Millivolt => "voltage",
+            Self::Ampere => "current",
+        }
+    }
+
+    fn canonical_unit(self) -> &'static str {
+        match self {
+            Self::Volt | Self::Millivolt => "uV",
+            Self::Ampere => "uA",
+        }
+    }
+
     fn decimal_places(self) -> u32 {
         match self {
             Self::Millivolt => 3,
+            Self::Volt | Self::Ampere => 6,
         }
     }
 }
@@ -72,7 +93,22 @@ fn micro_units(literal: &str, decimal_places: u32) -> Result<i64> {
     })?)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReadingComparison {
+    left: String,
+    right: String,
+}
+
 impl ReadingSet {
+    pub(super) fn has_unit_conversions(&self) -> bool {
+        self.comparison.is_some()
+            || self
+                .readings
+                .values()
+                .any(|reading| reading.unit != Unit::Millivolt)
+    }
+
     pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let mut by_run: BTreeMap<&str, BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
         let mut readings = BTreeMap::new();
@@ -87,7 +123,8 @@ impl ReadingSet {
             readings.insert(
                 id,
                 serde_json::json!({"input_source":reading,
-                    "canonical_value":value,"canonical_unit":"uV"}),
+                    "canonical_value":value,"canonical_unit":reading.unit.canonical_unit(),
+                "dimension":reading.unit.dimension()}),
             );
         }
         Ok(
@@ -98,6 +135,15 @@ impl ReadingSet {
     pub(super) fn validate(&self) -> Result<()> {
         if !(1..=128).contains(&self.readings.len()) {
             return Err("a measurement set requires 1 to 128 readings".into());
+        }
+        if let Some(comparison) = &self.comparison
+            && (comparison.left == comparison.right
+                || !self.readings.contains_key(&comparison.left)
+                || !self.readings.contains_key(&comparison.right))
+        {
+            return Err(
+                "measurement comparison requires two distinct reading IDs in the same set".into(),
+            );
         }
         for (name, reading) in &self.readings {
             id(name)?;
