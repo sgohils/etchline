@@ -114,3 +114,37 @@ assert report["presentation"]["display_literal"] == "1.235"
 assert report["presentation"]["unit"] == "V"
 PYTHON
 ```
+
+
+## Measurement key resolution
+
+Two source runs can use different names for the same board endpoint.
+The report keeps each original name and its run ID.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/measurement/measurement_04.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "measurement_keys",
+    "measurement_keys": {"id": "measurement_04"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["by_endpoint"] == {"U1.VOUT":["OUT_V","vout_1"]}
+assert report["keys"]["OUT_V"] == {"input_name":"OUT_V","run_id":"R-01","canonical_endpoint":"U1.VOUT"}
+assert report["keys"]["vout_1"] == {"input_name":"vout_1","run_id":"R-02","canonical_endpoint":"U1.VOUT"}
+PYTHON
+```
