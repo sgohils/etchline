@@ -224,6 +224,7 @@ struct Selected {
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     procurement_demand: Option<RevisionRecordRequest>,
+    procurement_lead_time: Option<RevisionRecordRequest>,
     procurement_stock: Option<RevisionRecordRequest>,
     genealogy_release_evidence: Option<RevisionRecordRequest>,
     genealogy_hold_timeline: Option<RevisionRecordRequest>,
@@ -423,6 +424,8 @@ enum InspectView {
     GenealogyReelEdges,
     #[serde(rename = "procurement_demand")]
     ProcurementDemand,
+    #[serde(rename = "procurement_lead_time")]
+    ProcurementLeadTime,
     #[serde(rename = "procurement_stock")]
     ProcurementStock,
     #[serde(rename = "genealogy_release_evidence")]
@@ -1479,6 +1482,7 @@ impl Engine {
                     calibration_profile,
                     genealogy_reel_edges,
                     procurement_demand,
+                    procurement_lead_time,
                     procurement_stock,
                     genealogy_release_evidence,
                     genealogy_hold_timeline,
@@ -1817,6 +1821,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::GenealogyReleaseEvidence)))
                     || (procurement_stock.is_some()
                         && !matches!(view, Some(InspectView::ProcurementStock)))
+                    || (procurement_lead_time.is_some()
+                        && !matches!(view, Some(InspectView::ProcurementLeadTime)))
                     || (procurement_demand.is_some()
                         && !matches!(view, Some(InspectView::ProcurementDemand)))
                     || (genealogy_reel_edges.is_some()
@@ -2787,6 +2793,15 @@ impl Engine {
                                 "procurement_stock",
                                 procurement_stock,
                                 crate::project::Project::procurement_stock_report,
+                            );
+                        }
+                        Some(InspectView::ProcurementLeadTime) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "procurement_lead_time",
+                                procurement_lead_time,
+                                crate::project::Project::procurement_lead_time_report,
                             );
                         }
                         Some(InspectView::ProcurementDemand) => {

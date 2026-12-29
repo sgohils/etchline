@@ -33776,3 +33776,27 @@ fn procurement_lead_time_subtracts_five_supplier_days_and_one_receiving_day() {
     assert_eq!(earlier["latest_order_by_day"], -2);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_lead_time_inspection_names_the_job_supplier_and_both_time_components() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("lead-time-provenance.etch");
+    apply_procurement_lead(&path, 0, 1);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_lead_time",
+        "procurement_lead_time":{"id":"procurement_03"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"job_id":"job-A","supplier_id":"supplier-A","due_day":11,
+        "supplier_lead_days":5,"receiving_days":1})
+    );
+    assert_eq!(report["rule"], "due_day_minus_supplier_and_receiving_days");
+    assert_eq!(report["latest_order_by_day"], 5);
+    std::fs::remove_dir_all(root).unwrap();
+}

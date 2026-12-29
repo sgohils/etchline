@@ -3174,6 +3174,12 @@ fn build_full_tools() -> Value {
         .push(json!("procurement_stock"));
     selected["properties"]["procurement_stock"] =
         selected["properties"]["calibration_profile"].clone();
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("procurement_lead_time"));
+    selected["properties"]["procurement_lead_time"] =
+        selected["properties"]["calibration_profile"].clone();
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

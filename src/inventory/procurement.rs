@@ -226,7 +226,9 @@ impl LeadTime {
             - i64::from(self.supplier_lead_days)
             - i64::from(self.receiving_days);
         serde_json::json!({"revision":revision,"record_id":name,"inputs":self,
-            "latest_order_by_day":order_by_day})
+            "latest_order_by_day":order_by_day,"rule":"due_day_minus_supplier_and_receiving_days",
+            "input_source":{"job_id":self.job_id,"supplier_id":self.supplier_id,"due_day":self.due_day,
+                "supplier_lead_days":self.supplier_lead_days,"receiving_days":self.receiving_days}})
     }
 
     pub(super) fn validate(&self) -> Result<()> {
