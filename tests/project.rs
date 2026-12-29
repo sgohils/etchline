@@ -29835,3 +29835,33 @@ fn calibration_channel_remap_changes_only_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_channel_mapping_comparison_swaps_endpoints_and_preserves_ch1() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_calibration_channel_mapping(&path, 0, "U3.4");
+    apply_calibration_channel_mapping(&path, 1, "U3.5");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"calibration_channel_mapping","calibration_channel_mapping":{"id":"calibration_04","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let endpoint = if changed { "U3.5" } else { "U3.4" };
+        assert_eq!(
+            report["input_source"],
+            json!({"fixture_id":"FIX-B","channel_id":"CH2","endpoint_id":endpoint})
+        );
+        assert_eq!(report["endpoint_id"], endpoint);
+        assert_eq!(report["inputs"]["channels"]["CH1"]["endpoint_id"], "U1.2");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
