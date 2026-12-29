@@ -71,15 +71,6 @@ impl SetCalibrationFixtureProfile {
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ReviewRequest {
-    pub id: String,
-    pub against: Option<u64>,
-    #[serde(default)]
-    pub evidence: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ReferencePoint {

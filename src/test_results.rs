@@ -3,7 +3,6 @@
 use crate::model::{Board, Result, id};
 mod calibration;
 mod measurement;
-pub(crate) use calibration::ReviewRequest as CalibrationReviewRequest;
 pub use calibration::{
     SetCalibrationApplicability, SetCalibrationChannelMapping, SetCalibrationFixtureProfile,
     SetCalibrationReference, SetCalibrationUncertainty,

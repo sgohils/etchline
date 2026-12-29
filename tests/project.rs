@@ -31734,8 +31734,32 @@ fn genealogy_edge_unregistered_r_9_is_unresolved_and_never_a_verified_source() {
     assert_eq!(result["verified_source_count"], 0);
     assert_eq!(
         result["edges"]["parent-reel"],
-        json!({"parent_id":"R-9","source_verified":false,
+        json!({"input_source":{"serial_id":"SN-1","edge_id":"parent-reel","parent_id":"R-9"},
+            "parent_id":"R-9","source_verified":false,
         "status":"unresolved","supplier_lot_id":null})
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn genealogy_edge_inspection_traces_sn_1_and_the_exact_unresolved_reel_parent() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("genealogy-edge-source.etch");
+    apply_genealogy_edge(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_reel_edges",
+        "genealogy_reel_edges":{"id":"genealogy_01"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["edges"]["parent-reel"]["input_source"],
+        json!({"serial_id":"SN-1","edge_id":"parent-reel","parent_id":"R-9"})
+    );
+    assert_eq!(report["edges"]["parent-reel"]["status"], "unresolved");
+    assert_eq!(report["verified_source_count"], 0);
     std::fs::remove_dir_all(root).unwrap();
 }

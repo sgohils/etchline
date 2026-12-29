@@ -119,6 +119,15 @@ struct NativeImport {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RevisionRecordRequest {
+    id: String,
+    against: Option<u64>,
+    #[serde(default)]
+    evidence: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
     #[serde(default)]
@@ -212,14 +221,15 @@ struct Selected {
     simulator_receipt: Option<crate::sim_validation::ReceiptReviewRequest>,
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
-    calibration_profile: Option<crate::test_results::CalibrationReviewRequest>,
-    measurement_batch: Option<crate::test_results::CalibrationReviewRequest>,
-    measurement_keys: Option<crate::test_results::CalibrationReviewRequest>,
-    measurement_readings: Option<crate::test_results::CalibrationReviewRequest>,
-    calibration_applicability: Option<crate::test_results::CalibrationReviewRequest>,
-    calibration_channel_mapping: Option<crate::test_results::CalibrationReviewRequest>,
-    calibration_uncertainty: Option<crate::test_results::CalibrationReviewRequest>,
-    calibration_reference: Option<crate::test_results::CalibrationReviewRequest>,
+    calibration_profile: Option<RevisionRecordRequest>,
+    genealogy_reel_edges: Option<RevisionRecordRequest>,
+    measurement_batch: Option<RevisionRecordRequest>,
+    measurement_keys: Option<RevisionRecordRequest>,
+    measurement_readings: Option<RevisionRecordRequest>,
+    calibration_applicability: Option<RevisionRecordRequest>,
+    calibration_channel_mapping: Option<RevisionRecordRequest>,
+    calibration_uncertainty: Option<RevisionRecordRequest>,
+    calibration_reference: Option<RevisionRecordRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -403,6 +413,8 @@ enum InspectView {
     SimulationTolerance,
     #[serde(rename = "calibration_profile")]
     CalibrationProfile,
+    #[serde(rename = "genealogy_reel_edges")]
+    GenealogyReelEdges,
     #[serde(rename = "measurement_batch")]
     MeasurementBatch,
     #[serde(rename = "measurement_keys")]
@@ -1447,6 +1459,7 @@ impl Engine {
                     simulation_waveform,
                     simulation_tolerance,
                     calibration_profile,
+                    genealogy_reel_edges,
                     measurement_batch,
                     measurement_keys,
                     measurement_readings,
@@ -1770,6 +1783,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::MeasurementKeys)))
                     || (measurement_batch.is_some()
                         && !matches!(view, Some(InspectView::MeasurementBatch)))
+                    || (genealogy_reel_edges.is_some()
+                        && !matches!(view, Some(InspectView::GenealogyReelEdges)))
                     || (calibration_profile.is_some()
                         && !matches!(view, Some(InspectView::CalibrationProfile)))
                     || (simulation_tolerance.is_some()
@@ -2691,6 +2706,15 @@ impl Engine {
                                 "measurement_batch",
                                 measurement_batch,
                                 crate::project::Project::measurement_batch_report,
+                            );
+                        }
+                        Some(InspectView::GenealogyReelEdges) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "genealogy_reel_edges",
+                                genealogy_reel_edges,
+                                crate::project::Project::genealogy_reel_edges_report,
                             );
                         }
                         Some(InspectView::CalibrationProfile) => {
@@ -4511,7 +4535,7 @@ impl Engine {
         project: &crate::project::Project,
         revision: u64,
         view: &str,
-        request: Option<crate::test_results::CalibrationReviewRequest>,
+        request: Option<RevisionRecordRequest>,
         evaluate: fn(&crate::project::Project, u64, &str) -> Result<Value>,
     ) -> Result<Value> {
         let request = request.ok_or_else(|| format!("inspection requires {view}"))?;

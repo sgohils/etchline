@@ -46,7 +46,8 @@ impl ReelEdges {
             edges.insert(
                 edge,
                 serde_json::json!({
-                    "parent_id":parent.parent_id,"source_verified":source.is_some(),
+                    "input_source":{"serial_id":self.serial_id,"edge_id":edge,"parent_id":parent.parent_id},
+                "parent_id":parent.parent_id,"source_verified":source.is_some(),
                     "status":if source.is_some() {"resolved"} else {"unresolved"},
                     "supplier_lot_id":source.map(|reel|reel.supplier_lot_id.as_str()),
                 }),
