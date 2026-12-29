@@ -1331,6 +1331,7 @@ impl Engine {
                     || input["simulation_input_identity"]["evidence"] == true
                     || input["simulator_receipt"]["evidence"] == true
                     || input["simulation_waveform"]["evidence"] == true
+                    || input["simulation_tolerance"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2587,6 +2588,21 @@ impl Engine {
                             let mut report =
                                 crate::sim_validation::tolerance_report(board, &request)?;
                             report["source"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing simulation tolerance request for replay")?;
+                                replay["simulation_tolerance"]
+                                    .as_object_mut()
+                                    .ok_or("missing simulation tolerance options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "simulation-tolerance",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::SimulationWaveform) => {

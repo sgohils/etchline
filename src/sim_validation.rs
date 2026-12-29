@@ -503,6 +503,8 @@ pub(crate) struct ToleranceRequest {
     expected_uv: i64,
     relative_ppm: u32,
     absolute_uv: u64,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn tolerance_report(board: &Board, request: &ToleranceRequest) -> Result<Value> {

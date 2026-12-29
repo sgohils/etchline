@@ -2894,7 +2894,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("simulation_tolerance"));
     selected["properties"]["simulation_tolerance"] = object(
-        json!({"trace":name,"expected_uv":{"type":"integer"},
+        json!({"trace":name,"evidence":boolean,"expected_uv":{"type":"integer"},
             "relative_ppm":{"type":"integer","minimum":0,"maximum":1000000},
             "absolute_uv":{"type":"integer","minimum":0}}),
         &["trace", "expected_uv", "relative_ppm", "absolute_uv"],
