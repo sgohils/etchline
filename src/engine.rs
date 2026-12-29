@@ -207,6 +207,7 @@ struct Selected {
     enclosure_review: Option<crate::visual::mechanical::EnclosureReviewRequest>,
     simulator_capabilities: Option<crate::sim_validation::RunRequest>,
     spice_directives: Option<crate::sim_validation::DirectiveRequest>,
+    simulator_capture: Option<crate::sim_validation::CaptureRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -378,6 +379,8 @@ enum InspectView {
     SimulatorCapabilities,
     #[serde(rename = "spice_directives")]
     SpiceDirectives,
+    #[serde(rename = "simulator_capture")]
+    SimulatorCapture,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1394,6 +1397,7 @@ impl Engine {
                     enclosure_review,
                     simulator_capabilities,
                     spice_directives,
+                    simulator_capture,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1688,6 +1692,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SimulatorCapabilities)))
                     || (spice_directives.is_some()
                         && !matches!(view, Some(InspectView::SpiceDirectives)))
+                    || (simulator_capture.is_some()
+                        && !matches!(view, Some(InspectView::SimulatorCapture)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2543,6 +2549,13 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::SimulatorCapture) => {
+                            let request =
+                                simulator_capture.ok_or("inspection requires simulator_capture")?;
+                            return crate::sim_validation::capture_report(
+                                board, revision, &request,
+                            );
                         }
                         Some(InspectView::SpiceDirectives) => {
                             let request =

@@ -27699,3 +27699,39 @@ fn simulator_capture_fixture_round_trips_all_recorded_outcomes_and_native_attemp
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_simulator_capture(engine: &Engine, revision: u64, id: &str) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"simulator_capture","revision":revision,"simulator_capture":{"id":id}}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn simulator_recorded_capture_classifies_converged_iteration_singular_and_process_outcomes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-capture.etch");
+    let fixture = simulator_capture_fixture(&path);
+    let engine = Engine::new(path, None);
+    for (id, outcome) in [
+        ("converged", "converged"),
+        ("iterations", "iteration_limit"),
+        ("singular", "singular_matrix"),
+        ("process", "process_error"),
+    ] {
+        let report = inspect_simulator_capture(&engine, 2, id);
+        assert_eq!(report["id"], id);
+        assert_eq!(report["exit_status"], fixture[id]["exit_status"]);
+        assert_eq!(report["outcome"], outcome);
+        if id == "converged" {
+            assert_eq!(report["numeric_result"], json!({"voltage_uv":5000000}));
+        } else {
+            assert!(report["numeric_result"].is_null());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

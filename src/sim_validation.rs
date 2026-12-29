@@ -194,3 +194,38 @@ pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result
         "source_bytes":bytes.len()}),
     )
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CaptureRequest {
+    id: String,
+}
+
+pub(crate) fn capture_report(
+    board: &Board,
+    revision: u64,
+    request: &CaptureRequest,
+) -> Result<Value> {
+    let capture = board
+        .experiments
+        .simulator_captures
+        .get(&request.id)
+        .ok_or_else(|| format!("unknown simulator capture {}", request.id))?;
+    let diagnostic = format!("{}\n{}", capture.stdout, capture.stderr).to_ascii_lowercase();
+    let numeric = serde_json::from_str::<Value>(&capture.stdout)
+        .ok()
+        .filter(|reply| reply["outcome"] == "converged")
+        .map(|mut reply| reply["numeric_result"].take())
+        .filter(Value::is_object);
+    let (outcome, numeric_result) = match capture.exit_status {
+        None => ("incomplete", None),
+        Some(_) if diagnostic.contains("singular matrix") => ("singular_matrix", None),
+        Some(_) if diagnostic.contains("iteration limit") => ("iteration_limit", None),
+        Some(0) if numeric.is_some() => ("converged", numeric),
+        _ => ("process_error", None),
+    };
+    Ok(
+        json!({"revision":revision,"id":request.id,"outcome":outcome,
+        "exit_status":capture.exit_status,"numeric_result":numeric_result}),
+    )
+}
