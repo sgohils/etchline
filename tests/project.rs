@@ -29812,3 +29812,26 @@ fn calibration_channel_inspection_traces_fix_b_ch2_and_its_electrical_pad() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_channel_remap_changes_only_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_calibration_channel_mapping(&baseline, 0, "U3.4");
+    apply_calibration_channel_mapping(&updated, 0, "U3.4");
+    let original = std::fs::read(&baseline).unwrap();
+    apply_calibration_channel_mapping(&updated, 1, "U3.5");
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .calibration_channel_mapping_report(revision, "calibration_04")
+            .unwrap();
+        assert_eq!(report["input_source"]["channel_id"], "CH2");
+        assert_eq!(report["endpoint_id"], if changed { "U3.5" } else { "U3.4" });
+        assert_eq!(report["inputs"]["channels"]["CH1"]["endpoint_id"], "U1.2");
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
