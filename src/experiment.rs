@@ -17,6 +17,8 @@ pub struct Experiments {
     parameter_plans: BTreeMap<String, ParameterPlan>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     runs: BTreeMap<String, ExperimentRun>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) adapters: BTreeMap<String, SimulatorAdapter>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -45,6 +47,7 @@ impl Experiments {
             && !self.has_transient_samples()
             && !self.has_parameter_plans()
             && !self.has_runs()
+            && self.adapters.is_empty()
     }
 
     pub(crate) fn run_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -209,10 +212,69 @@ impl Experiments {
             id(name)?;
             plan.validate()?;
         }
+        if self.adapters.len() > 32 {
+            return Err("a project supports at most 32 simulator adapters".into());
+        }
+        for (name, adapter) in &self.adapters {
+            id(name)?;
+            adapter.validate()?;
+        }
         for (name, run) in &self.runs {
             id(name)?;
             run.validate()?;
         }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Analysis {
+    Dc,
+    Transient,
+    Ac,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SimulatorAdapter {
+    pub(crate) analyses: BTreeSet<Analysis>,
+    pub(crate) timeout_ms: u64,
+    pub(crate) output_bytes: usize,
+}
+
+impl SimulatorAdapter {
+    fn validate(&self) -> Result<()> {
+        if self.analyses.is_empty()
+            || !(1..=30_000).contains(&self.timeout_ms)
+            || !(1..=262_144).contains(&self.output_bytes)
+        {
+            return Err(
+                "a simulator adapter requires capabilities and bounded time and output limits"
+                    .into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSimulatorAdapter {
+    id: String,
+    adapter: SimulatorAdapter,
+}
+
+impl SetSimulatorAdapter {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.adapter.validate()?;
+        if board.experiments.adapters.len() == 32
+            && !board.experiments.adapters.contains_key(&self.id)
+        {
+            return Err("a project supports at most 32 simulator adapters".into());
+        }
+        board.experiments.adapters.insert(self.id, self.adapter);
         Ok(())
     }
 }

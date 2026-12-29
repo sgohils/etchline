@@ -1,0 +1,51 @@
+{
+  "initial": [
+    {
+      "op": "set_dc_sweep",
+      "id": "dc_plan",
+      "sweep": {
+        "source": "VIN",
+        "start_uv": 0,
+        "stop_uv": 5000000,
+        "step_uv": 2500000
+      }
+    },
+    {
+      "op": "set_transient_sampling",
+      "id": "transient_plan",
+      "sampling": {
+        "stop_ns": 10000,
+        "step_ns": 2500
+      }
+    },
+    {
+      "op": "set_ac_decades",
+      "id": "ac_plan",
+      "sweep": {
+        "start_mhz": 1000,
+        "stop_mhz": 100000,
+        "points_per_decade": 2
+      }
+    },
+    {
+      "op": "set_simulator_adapter",
+      "id": "local_stub",
+      "adapter": {
+        "analyses": [
+          "dc",
+          "transient"
+        ],
+        "timeout_ms": 2000,
+        "output_bytes": 2048
+      }
+    }
+  ],
+  "expected": {
+    "adapter": "local_stub",
+    "supported": [
+      "dc",
+      "transient"
+    ],
+    "denied": "ac"
+  }
+}

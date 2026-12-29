@@ -27198,3 +27198,53 @@ fn mechanical_rejected_enclosure_evidence_replays_bad_geometry_without_replacing
     assert_eq!(std::fs::read(path).unwrap(), isolated);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn simulator_capability_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/sim_validation/sim_validation_01.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn simulator_capability_fixture_round_trips_native_analysis_limits_and_adapter_identity() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("sim-adapter.etch");
+    let fixture = simulator_capability_fixture(&path);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap()["format"],
+        307
+    );
+    let native = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &native["experiments"];
+    assert_eq!(
+        inputs["adapters"]["local_stub"]["analyses"],
+        fixture["expected"]["supported"]
+    );
+    assert_eq!(inputs["adapters"]["local_stub"]["timeout_ms"], 2000);
+    assert_eq!(inputs["adapters"]["local_stub"]["output_bytes"], 2048);
+    assert_eq!(
+        inputs["dc_sweeps"]["dc_plan"],
+        json!({"source":"VIN","start_uv":0,"stop_uv":5000000,"step_uv":2500000})
+    );
+    assert_eq!(
+        inputs["transient_samples"]["transient_plan"],
+        json!({"stop_ns":10000,"step_ns":2500})
+    );
+    assert_eq!(
+        inputs["ac_decades"]["ac_plan"],
+        json!({"start_mhz":1000,"stop_mhz":100000,"points_per_decade":2})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

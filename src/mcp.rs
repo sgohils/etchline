@@ -2245,6 +2245,12 @@ fn build_full_tools() -> Value {
                     "corners":{"type":"array","minItems":1,"uniqueItems":true,"items":name}
                 }}
         }), &["id","plan"]),
+        edit("set_simulator_adapter",json!({"id":name,"adapter":object(json!({
+            "analyses":{"type":"array","minItems":1,"maxItems":3,"uniqueItems":true,
+                "items":{"enum":["dc","transient","ac"]}},
+            "timeout_ms":{"type":"integer","minimum":1,"maximum":30000},
+            "output_bytes":{"type":"integer","minimum":1,"maximum":262144}}),
+            &["analyses","timeout_ms","output_bytes"])}), &["id","adapter"]),
         edit("set_transient_sampling",json!({
             "id":name,"sampling":{"type":"object","additionalProperties":false,
                 "required":["stop_ns","step_ns"],"properties":{
