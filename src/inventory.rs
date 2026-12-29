@@ -1,6 +1,8 @@
 //! Board-local inventory planning study inputs.
 
 use crate::model::{Board, Result, id};
+mod procurement;
+pub use procurement::SetProcurementDemand;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -11,6 +13,8 @@ pub struct InventoryFixture {
     conversions: BTreeMap<String, UnitConversion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reservations: BTreeMap<String, StockReservation>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    demand_scenarios: BTreeMap<String, procurement::DemandScenario>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     attritions: BTreeMap<String, AttritionAllowance>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -44,6 +48,7 @@ impl InventoryFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_conversions()
             && !self.has_reservations()
+            && !self.has_demand_scenarios()
             && !self.has_attritions()
             && !self.has_multiples()
             && !self.has_shortages()
@@ -117,6 +122,10 @@ impl InventoryFixture {
             "shortfall_units":shortfall_units,"allocations":allocations,
             "outcome":outcome,
         }))
+    }
+
+    pub(crate) fn has_demand_scenarios(&self) -> bool {
+        !self.demand_scenarios.is_empty()
     }
 
     pub(crate) fn has_reservations(&self) -> bool {
@@ -245,6 +254,10 @@ impl InventoryFixture {
 
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
         for (name, record) in &self.conversions {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.demand_scenarios {
             id(name)?;
             record.validate()?;
         }

@@ -33130,3 +33130,50 @@ fn documented_genealogy_release_remains_blocked_without_t9_in_a_fresh_workspace(
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn procurement_demand_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/procurement/procurement_01.json")).unwrap()
+}
+
+fn apply_procurement_demand(path: &std::path::Path, revision: u64, enable_option: bool) {
+    use serde_json::json;
+    let mut edit = procurement_demand_fixture()["edit"].clone();
+    edit["record"]["demand_rows"]["option"]["active"] = json!(enable_option);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn procurement_demand_round_trip_keeps_s12_job_ids_authored_units_and_inactive_alternate() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("procurement-demand.etch");
+    apply_procurement_demand(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        325
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let demand = &board["inventory_fixture"]["demand_scenarios"]["procurement_01"];
+    assert_eq!(demand, &procurement_demand_fixture()["edit"]["record"]);
+    assert_eq!(demand["scenario_id"], "S12");
+    assert_eq!(
+        demand["demand_rows"]["job-a"],
+        json!({"job_id":"A","units":80,"active":true})
+    );
+    assert_eq!(
+        demand["demand_rows"]["job-b"],
+        json!({"job_id":"B","units":120,"active":true})
+    );
+    assert_eq!(
+        demand["demand_rows"]["option"],
+        json!({"job_id":"alternate","units":50,"active":false})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -1,0 +1,26 @@
+{
+  "edit": {
+    "op": "set_procurement_demand",
+    "id": "procurement_01",
+    "record": {
+      "scenario_id": "S12",
+      "demand_rows": {
+        "job-a": {
+          "job_id": "A",
+          "units": 80,
+          "active": true
+        },
+        "job-b": {
+          "job_id": "B",
+          "units": 120,
+          "active": true
+        },
+        "option": {
+          "job_id": "alternate",
+          "units": 50,
+          "active": false
+        }
+      }
+    }
+  }
+}
