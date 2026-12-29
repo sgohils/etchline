@@ -32856,3 +32856,36 @@ fn genealogy_release_round_trip_keeps_i9_and_t9_requirements_and_only_i9_evidenc
     assert!(release["evidence_records"].get("T9").is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_release_missing_required_evidence_ids_is_named_without_accepting_partial_state() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-release.etch");
+    apply_genealogy_release(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = genealogy_release_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-release");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("required_evidence_ids");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/required_evidence_ids"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
