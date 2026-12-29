@@ -35130,3 +35130,36 @@ fn service_evidence_freshness_round_trip_preserves_c18_selected_revision_and_bot
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_freshness_missing_observed_revision_names_the_measurement_without_partial_state() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-observation.etch");
+    apply_service_freshness(&path, 0, 10);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = service_freshness_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-observation");
+    edit["record"]["observations"]["measurement-8"]
+        .as_object_mut()
+        .unwrap()
+        .remove("observed_revision");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/observations/measurement-8/observed_revision"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
