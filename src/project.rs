@@ -6364,6 +6364,17 @@ impl Project {
             .reel_split_report(revision, name)
     }
 
+    /// Resolve declared serial-to-reel edges against the local reel registry.
+    pub fn genealogy_reel_edges_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .genealogy_reel_edges_report(revision, name)
+    }
+
     /// Resolve a unit's placement genealogy back to its source reels.
     pub fn genealogy_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

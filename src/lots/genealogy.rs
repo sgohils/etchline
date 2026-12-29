@@ -32,6 +32,30 @@ struct ReelParent {
 }
 
 impl ReelEdges {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        lots: &LotsFixture,
+    ) -> serde_json::Value {
+        let mut verified = 0;
+        let mut edges = BTreeMap::new();
+        for (edge, parent) in &self.edges {
+            let source = lots.registered_reels.get(&parent.parent_id);
+            verified += usize::from(source.is_some());
+            edges.insert(
+                edge,
+                serde_json::json!({
+                    "parent_id":parent.parent_id,"source_verified":source.is_some(),
+                    "status":if source.is_some() {"resolved"} else {"unresolved"},
+                    "supplier_lot_id":source.map(|reel|reel.supplier_lot_id.as_str()),
+                }),
+            );
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"serial_id":self.serial_id,
+            "verified_source_count":verified,"edges":edges})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.serial_id)?;
         if !(1..=128).contains(&self.edges.len()) {

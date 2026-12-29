@@ -31718,3 +31718,24 @@ fn genealogy_edge_missing_parent_id_names_the_edge_and_leaves_the_batch_unapplie
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_edge_unregistered_r_9_is_unresolved_and_never_a_verified_source() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("unresolved-reel.etch");
+    apply_genealogy_edge(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let result = project
+        .genealogy_reel_edges_report(1, "genealogy_01")
+        .unwrap();
+    assert_eq!(result["serial_id"], "SN-1");
+    assert_eq!(result["verified_source_count"], 0);
+    assert_eq!(
+        result["edges"]["parent-reel"],
+        json!({"parent_id":"R-9","source_verified":false,
+        "status":"unresolved","supplier_lot_id":null})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

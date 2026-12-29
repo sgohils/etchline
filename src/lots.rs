@@ -132,6 +132,18 @@ impl LotsFixture {
         }))
     }
 
+    pub(crate) fn genealogy_reel_edges_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let edges = self
+            .reel_edges
+            .get(name)
+            .ok_or_else(|| format!("unknown genealogy edge record {name:?}"))?;
+        Ok(edges.report(revision, name, self))
+    }
+
     pub(crate) fn has_genealogy_reel_edges(&self) -> bool {
         !self.reel_edges.is_empty() || !self.registered_reels.is_empty()
     }
