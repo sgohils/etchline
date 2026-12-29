@@ -68,6 +68,8 @@ impl RemovalSequence {
 pub(crate) struct RemovalOrderRequest {
     pub(crate) sequence: String,
     pub(crate) order: Vec<String>,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 impl RepairFixture {

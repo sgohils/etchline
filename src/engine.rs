@@ -1270,6 +1270,7 @@ impl Engine {
                     || input["interchange_local_geometry"]["evidence"] == true
                     || input["connector_sweep"]["evidence"] == true
                     || input["fastener_access"]["evidence"] == true
+                    || input["service_removal"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2489,6 +2490,21 @@ impl Engine {
                                 .repair_fixture
                                 .removal_order_review(board, revision, &request)?;
                             review["source"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing service removal request for replay")?;
+                                replay["service_removal"]
+                                    .as_object_mut()
+                                    .ok_or("missing service removal options")?
+                                    .remove("evidence");
+                                review["evidence"] = self.publish_review_evidence(
+                                    "service-removal",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&review)?,
+                                )?;
+                            }
                             return Ok(review);
                         }
                         Some(InspectView::InterchangeBoardImport) => {

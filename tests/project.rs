@@ -26187,3 +26187,62 @@ fn mechanical_service_removal_reports_the_three_actual_cycle_participants_withou
     assert_eq!(std::fs::read(original).unwrap(), original_bytes);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_removal_evidence_replays_pass_and_exact_blocked_step_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("service-removal-proof.etch");
+    let fixture = service_removal_fixture(&path);
+    let engine = Engine::new(path, None);
+    for case in ["satisfied_order", "blocked_order"] {
+        let result=engine.call("inspect",json!({"view":"service_removal","revision":1,
+            "service_removal":{"sequence":"replace-C1","order":fixture["expected"][case],"evidence":true}})).unwrap();
+        std::fs::copy(
+            result["evidence"].as_str().unwrap(),
+            offline.join(format!("{case}.zip")),
+        )
+        .unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    for case in ["satisfied_order", "blocked_order"] {
+        let mut zip =
+            zip::ZipArchive::new(std::fs::File::open(offline.join(format!("{case}.zip"))).unwrap())
+                .unwrap();
+        let mut member = |name: &str| {
+            let mut bytes = Vec::new();
+            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+        let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+        let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+        assert_eq!(manifest["source"]["revision"], 1);
+        assert_eq!(request["revision"], manifest["replay_revision"]);
+        assert_eq!(request["service_removal"]["sequence"], "replace-C1");
+        let path = offline.join(format!("{case}.etch"));
+        std::fs::write(&path, member("project.etch")).unwrap();
+        let result = Engine::new(path, None).call("inspect", request).unwrap();
+        for field in [
+            "sequence_id",
+            "order",
+            "steps",
+            "blocked_step",
+            "objects",
+            "status",
+            "requires_removed",
+        ] {
+            assert_eq!(result[field], recorded[field]);
+        }
+        assert_eq!(
+            result["source"]["snapshot_id"],
+            manifest["source"]["snapshot_id"]
+        );
+        if case == "blocked_order" {
+            assert_eq!(result["blocked_step"]["target"], "C1");
+        }
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -2800,7 +2800,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("service_removal"));
     selected["properties"]["service_removal"] = object(
-        json!({"sequence":name,"order":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":name}}),
+        json!({"sequence":name,"evidence":boolean,"order":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":name}}),
         &["sequence", "order"],
     );
     let mut find = object(
