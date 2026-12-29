@@ -2911,7 +2911,10 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("calibration_profile"));
-    selected["properties"]["calibration_profile"] = object(json!({"id":name}), &["id"]);
+    selected["properties"]["calibration_profile"] = object(
+        json!({"id":name,"against":{"type":"integer","minimum":0}}),
+        &["id"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

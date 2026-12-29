@@ -75,4 +75,5 @@ impl SetCalibrationFixtureProfile {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProfileRequest {
     pub id: String,
+    pub against: Option<u64>,
 }

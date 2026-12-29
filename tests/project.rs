@@ -29083,3 +29083,34 @@ fn calibration_profile_selection_is_isolated_between_independent_saved_projects(
     assert_eq!(std::fs::read(first).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_profile_comparison_reverses_corrections_and_source_identities() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("profile-comparison.etch");
+    apply_calibration_profile(&path, 0, "CAL-A");
+    apply_calibration_profile(&path, 1, "CAL-B");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"calibration_profile","calibration_profile":{"id":"calibration_01","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, profile, result) in
+        [("old", 1, "CAL-A", 1002000), ("new", 2, "CAL-B", 1005000)]
+    {
+        let reading = &forward[side];
+        assert_eq!(reading["source"]["revision"], revision);
+        assert_eq!(reading["record_id"], "calibration_01");
+        assert_eq!(
+            reading["input_source"],
+            json!({"fixture_id":"F-17","channel_id":"CH2","profile_id":profile})
+        );
+        assert_eq!(reading["corrected_uv"], result);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
