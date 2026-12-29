@@ -37,3 +37,38 @@ for revision, profile, corrected in ((1, "CAL-A", 1002000), (2, "CAL-B", 1005000
     assert report["corrected_uv"] == corrected
 PYTHON
 ```
+
+
+## Reference point correction
+
+The correction is the reference voltage minus the measured voltage. A
+1.000 V reference that reads 0.996 V gives a +4000 µV correction.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/calibration/calibration_02.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+record = json.loads(Path(sys.argv[1]).read_text())["edit"]
+Path("reference-edit.json").write_text(json.dumps([record]))
+Path("reference-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "calibration_reference",
+    "calibration_reference": {"id": "calibration_02"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply reference.etch 0 reference-edit.json
+"${ETCHLINE:-etchline}" inspect reference.etch --request reference-inspect.json > reference-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("reference-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["input_source"]["reference_id"] == "REF-2"
+assert report["inputs"]["measured_voltage_uv"] == 996000
+assert report["correction_uv"] == 4000
+assert report["corrected_uv"] == 1000000
+PYTHON
+```
