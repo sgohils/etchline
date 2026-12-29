@@ -217,15 +217,31 @@ pub(crate) fn capture_report(
         .filter(|reply| reply["outcome"] == "converged")
         .map(|mut reply| reply["numeric_result"].take())
         .filter(Value::is_object);
-    let (outcome, numeric_result) = match capture.exit_status {
-        None => ("incomplete", None),
-        Some(_) if diagnostic.contains("singular matrix") => ("singular_matrix", None),
-        Some(_) if diagnostic.contains("iteration limit") => ("iteration_limit", None),
-        Some(0) if numeric.is_some() => ("converged", numeric),
-        _ => ("process_error", None),
+    let (outcome, numeric_result, rule, matched_phrase) = match capture.exit_status {
+        None => ("incomplete", None, "missing_exit_status", None),
+        Some(0) if numeric.is_some() => {
+            ("converged", numeric, "success_with_numeric_receipt", None)
+        }
+        Some(_) if diagnostic.contains("singular matrix") => (
+            "singular_matrix",
+            None,
+            "recorded_solver_diagnostic",
+            Some("singular matrix"),
+        ),
+        Some(_) if diagnostic.contains("iteration limit") => (
+            "iteration_limit",
+            None,
+            "recorded_solver_diagnostic",
+            Some("iteration limit"),
+        ),
+        _ => ("process_error", None, "unusable_process_receipt", None),
     };
+    use sha2::Digest;
+    let capture_sha256 = format!("{:x}", sha2::Sha256::digest(serde_json::to_vec(capture)?));
     Ok(
-        json!({"revision":revision,"id":request.id,"outcome":outcome,
-        "exit_status":capture.exit_status,"numeric_result":numeric_result}),
+        json!({"revision":revision,"id":request.id,"outcome":outcome,"rule":rule,
+        "matched_phrase":matched_phrase,"exit_status":capture.exit_status,"numeric_result":numeric_result,
+        "adapter":capture.adapter,"analysis":capture.analysis,"experiment":capture.experiment,
+        "stdout_bytes":capture.stdout.len(),"stderr_bytes":capture.stderr.len(),"capture_sha256":capture_sha256}),
     )
 }

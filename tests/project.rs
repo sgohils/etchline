@@ -27735,3 +27735,31 @@ fn simulator_recorded_capture_classifies_converged_iteration_singular_and_proces
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_capture_inspection_names_exact_attempt_inputs_measurement_and_matched_diagnostic() {
+    let root = cli_path_workspace();
+    let path = root.join("simulator-capture-review.etch");
+    let fixture = simulator_capture_fixture(&path);
+    let engine = Engine::new(path, None);
+    let report = inspect_simulator_capture(&engine, 2, "singular");
+    assert_eq!(report["adapter"], "local_stub");
+    assert_eq!(report["analysis"], "dc");
+    assert_eq!(report["experiment"], "dc_plan");
+    assert_eq!(report["stdout_bytes"], 0);
+    assert_eq!(
+        report["stderr_bytes"],
+        fixture["singular"]["stderr"].as_str().unwrap().len()
+    );
+    assert_eq!(report["matched_phrase"], "singular matrix");
+    assert_eq!(report["rule"], "recorded_solver_diagnostic");
+    assert_eq!(report["capture_sha256"].as_str().unwrap().len(), 64);
+    assert_ne!(
+        report["capture_sha256"],
+        inspect_simulator_capture(&engine, 2, "iterations")["capture_sha256"]
+    );
+    let success = inspect_simulator_capture(&engine, 2, "converged");
+    assert_eq!(success["rule"], "success_with_numeric_receipt");
+    assert!(success["matched_phrase"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}
