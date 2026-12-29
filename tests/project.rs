@@ -33466,3 +33466,28 @@ fn procurement_stock_lot_id_is_named_when_missing_and_no_edits_are_saved() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_usable_stock_deducts_15_reserved_and_5_quarantined_from_100_units() {
+    let root = cli_path_workspace();
+    let path = root.join("usable-stock-result.etch");
+    apply_procurement_stock(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .procurement_stock_report(1, "procurement_02")
+        .unwrap();
+    assert_eq!(report["on_hand_units"], 100);
+    assert_eq!(report["reserved_units"], 15);
+    assert_eq!(report["quarantined_units"], 5);
+    assert_eq!(report["usable_units"], 80);
+    assert_eq!(
+        report["lots"]["lot-A"]["deductions"]["reserve-A"]["applied_units"],
+        15
+    );
+    assert_eq!(
+        report["lots"]["lot-B"]["deductions"]["quarantine-B"]["applied_units"],
+        5
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

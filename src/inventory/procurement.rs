@@ -116,6 +116,36 @@ impl StockExclusion {
 }
 
 impl StockScenario {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut lot_results = BTreeMap::new();
+        let mut on_hand = 0u64;
+        let mut reserved = 0u64;
+        let mut quarantined = 0u64;
+        for lot in &self.lots {
+            on_hand += u64::from(lot.on_hand_units);
+            let mut deductions = BTreeMap::new();
+            let mut total_deduction = 0u64;
+            for (id, exclusion) in &lot.exclusions {
+                let units = exclusion.applied_units();
+                total_deduction += units;
+                match exclusion.kind {
+                    ExclusionKind::Reserved => reserved += units,
+                    ExclusionKind::Quarantined => quarantined += units,
+                }
+                deductions.insert(
+                    id,
+                    serde_json::json!({"kind":exclusion.kind,"active":exclusion.active,
+                    "authored_units":exclusion.units,"applied_units":units}),
+                );
+            }
+            lot_results.insert(&lot.stock_lot_id,serde_json::json!({"on_hand_units":lot.on_hand_units,
+                "usable_units":u64::from(lot.on_hand_units)-total_deduction,"deductions":deductions}));
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"item_id":self.item_id,
+            "on_hand_units":on_hand,"reserved_units":reserved,"quarantined_units":quarantined,
+            "usable_units":on_hand-reserved-quarantined,"lots":lot_results})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.item_id)?;
         if !(1..=256).contains(&self.lots.len()) {

@@ -7541,6 +7541,13 @@ impl Project {
             .procurement_demand_report(revision, name)
     }
 
+    /// Calculate stock available to plan using separately recorded lot deductions.
+    pub fn procurement_stock_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .procurement_stock_report(revision, name)
+    }
+
     /// Resolve competing stock reservations against available on-hand parts.
     pub fn stock_reservation_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
