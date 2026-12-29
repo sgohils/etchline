@@ -6400,6 +6400,17 @@ impl Project {
             .genealogy_placement_history_report(revision, name)
     }
 
+    /// Evaluate a material hold over the registered reel split and serial genealogy records.
+    pub fn genealogy_hold_scope_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .genealogy_hold_scope_report(revision, name)
+    }
+
     /// Resolve a unit's placement genealogy back to its source reels.
     pub fn genealogy_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

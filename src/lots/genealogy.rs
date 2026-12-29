@@ -218,7 +218,106 @@ pub(super) struct HoldScope {
     genealogy_ids: std::collections::BTreeSet<String>,
 }
 
+#[derive(Clone, Copy, Serialize)]
+struct SplitHop<'a> {
+    split_id: &'a str,
+    from_reel_id: &'a str,
+    to_reel_id: &'a str,
+}
+
+struct SplitGraph<'a> {
+    outgoing: BTreeMap<&'a str, Vec<SplitHop<'a>>>,
+}
+
+impl<'a> SplitGraph<'a> {
+    fn from_lots(lots: &'a LotsFixture) -> Self {
+        let mut outgoing: BTreeMap<&str, Vec<SplitHop<'_>>> = BTreeMap::new();
+        for (split_id, split) in &lots.reel_splits {
+            if !lots.registered_reels.contains_key(&split.parent_reel) {
+                continue;
+            }
+            for child in &split.children {
+                if lots.registered_reels.contains_key(&child.reel) {
+                    outgoing
+                        .entry(&split.parent_reel)
+                        .or_default()
+                        .push(SplitHop {
+                            split_id,
+                            from_reel_id: &split.parent_reel,
+                            to_reel_id: &child.reel,
+                        });
+                }
+            }
+        }
+        for children in outgoing.values_mut() {
+            children.sort_by_key(|hop| (hop.split_id, hop.to_reel_id));
+        }
+        Self { outgoing }
+    }
+
+    fn reachable(&self, root: &'a str) -> BTreeMap<&'a str, Option<SplitHop<'a>>> {
+        use std::collections::{VecDeque, btree_map::Entry};
+        let mut visited = BTreeMap::from([(root, None)]);
+        let mut pending = VecDeque::from([root]);
+        while let Some(reel) = pending.pop_front() {
+            for hop in self.outgoing.get(reel).into_iter().flatten() {
+                if let Entry::Vacant(entry) = visited.entry(hop.to_reel_id) {
+                    entry.insert(Some(*hop));
+                    pending.push_back(hop.to_reel_id);
+                }
+            }
+        }
+        visited
+    }
+}
+
 impl HoldScope {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        lots: &LotsFixture,
+    ) -> serde_json::Value {
+        let graph = SplitGraph::from_lots(lots);
+        let reachable: BTreeMap<_, _> = self
+            .hold_roots
+            .iter()
+            .map(|(hold, root)| (hold.as_str(), graph.reachable(root)))
+            .collect();
+        let mut affected = std::collections::BTreeSet::new();
+        let mut eligible = std::collections::BTreeSet::new();
+        let mut serials = BTreeMap::new();
+        for genealogy_id in &self.genealogy_ids {
+            let Some(genealogy) = lots.reel_edges.get(genealogy_id) else {
+                continue;
+            };
+            let mut holds = std::collections::BTreeSet::new();
+            let mut unresolved_reels = std::collections::BTreeSet::new();
+            for parent in genealogy.edges.values() {
+                if !lots.registered_reels.contains_key(&parent.parent_id) {
+                    unresolved_reels.insert(&parent.parent_id);
+                }
+                for (hold, reels) in &reachable {
+                    if reels.contains_key(parent.parent_id.as_str()) {
+                        holds.insert(*hold);
+                    }
+                }
+            }
+            if holds.contains(self.hold_id.as_str()) {
+                affected.insert(&genealogy.serial_id);
+            }
+            if holds.is_empty() && unresolved_reels.is_empty() {
+                eligible.insert(&genealogy.serial_id);
+            }
+            serials.insert(&genealogy.serial_id,serde_json::json!({
+                "genealogy_id":genealogy_id,"hold_ids":holds,"unresolved_reel_ids":unresolved_reels
+            }));
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"hold_id":self.hold_id,
+            "hold_roots":self.hold_roots,"serials":serials,
+            "affected_serials":affected,"eligible_serials":eligible})
+    }
+
     pub(super) fn validate(&self, lots: &LotsFixture) -> Result<()> {
         id(&self.hold_id)?;
         if !(1..=32).contains(&self.hold_roots.len())

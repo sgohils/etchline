@@ -173,6 +173,18 @@ impl LotsFixture {
         !self.hold_scopes.is_empty()
     }
 
+    pub(crate) fn genealogy_hold_scope_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .hold_scopes
+            .get(name)
+            .ok_or_else(|| format!("unknown hold scopes record {name:?}"))?;
+        Ok(record.report(revision, name, self))
+    }
+
     pub(crate) fn has_genealogy_reel_edges(&self) -> bool {
         !self.reel_edges.is_empty() || !self.registered_reels.is_empty()
     }

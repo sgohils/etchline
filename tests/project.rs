@@ -32289,3 +32289,22 @@ fn genealogy_hold_scope_without_a_hold_id_names_the_field_and_preserves_the_proj
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_a_reaches_only_sn_3_and_sn_4_and_healthy_rc_remains_eligible() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("hold-result.etch");
+    apply_genealogy_hold(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .genealogy_hold_scope_report(1, "genealogy_03")
+        .unwrap();
+    assert_eq!(report["hold_id"], "H-A");
+    assert_eq!(report["affected_serials"], json!(["SN-3", "SN-4"]));
+    assert_eq!(report["eligible_serials"], json!(["SN-5"]));
+    assert_eq!(report["serials"]["SN-3"]["hold_ids"], json!(["H-A"]));
+    assert_eq!(report["serials"]["SN-5"]["hold_ids"], json!([]));
+    std::fs::remove_dir_all(root).unwrap();
+}
