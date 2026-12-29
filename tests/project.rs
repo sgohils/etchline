@@ -31166,3 +31166,22 @@ fn measurement_key_missing_canonical_endpoint_is_named_and_keeps_all_edits_unapp
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_key_resolution_keeps_both_authored_names_addressable_for_one_endpoint() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-key-resolution.etch");
+    apply_measurement_keys(&path, 0, "U1.VOUT");
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .measurement_keys_report(1, "measurement_04")
+        .unwrap();
+    assert_eq!(report["by_endpoint"], json!({"U1.VOUT":["OUT_V","vout_1"]}));
+    assert_eq!(report["keys"]["OUT_V"]["run_id"], "R-01");
+    assert_eq!(report["keys"]["vout_1"]["run_id"], "R-02");
+    assert_eq!(report["keys"]["OUT_V"]["canonical_endpoint"], "U1.VOUT");
+    assert_eq!(report["keys"]["vout_1"]["canonical_endpoint"], "U1.VOUT");
+    std::fs::remove_dir_all(root).unwrap();
+}

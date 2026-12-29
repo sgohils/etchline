@@ -5749,6 +5749,13 @@ impl Project {
             .measurement_readings_report(revision, name)
     }
 
+    /// Resolve canonical measurement endpoints while retaining local source keys.
+    pub fn measurement_keys_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .measurement_keys_report(revision, name)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,

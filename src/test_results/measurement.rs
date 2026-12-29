@@ -310,6 +310,18 @@ struct MeasurementKey {
 }
 
 impl MeasurementKeys {
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let mut by_endpoint: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (alias, key) in &self.aliases {
+            by_endpoint
+                .entry(&key.canonical_endpoint)
+                .or_default()
+                .push(alias);
+        }
+        Ok(serde_json::json!({"revision":revision,"record_id":name,
+            "keys":self.aliases,"by_endpoint":by_endpoint}))
+    }
+
     pub(super) fn validate(&self, board: &Board) -> Result<()> {
         if !(1..=128).contains(&self.aliases.len()) {
             return Err("a measurement key set requires 1 to 128 source names".into());
