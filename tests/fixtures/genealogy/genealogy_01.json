@@ -1,0 +1,32 @@
+{
+  "initial": [
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-local-9",
+      "record": {
+        "supplier": "supplier-local",
+        "lot_code": "LOT-9",
+        "received_units": 100
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_genealogy_reel_edges",
+    "id": "genealogy_01",
+    "record": {
+      "serial_id": "SN-1",
+      "edges": {
+        "parent-reel": {
+          "parent_id": "R-9"
+        }
+      }
+    }
+  },
+  "register": {
+    "op": "set_registered_material_reel",
+    "id": "R-9",
+    "record": {
+      "supplier_lot_id": "lot-local-9"
+    }
+  }
+}

@@ -1368,6 +1368,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_registered_material_reel",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["supplier_lot_id"],"properties":{"supplier_lot_id":name}}
+        }), &["id","record"]),
+        edit("set_genealogy_reel_edges",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["serial_id","edges"],"properties":{"serial_id":name,
+                    "edges":{"type":"object","minProperties":1,"maxProperties":128,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["parent_id"],"properties":{"parent_id":name}}}
+                }}
+        }), &["id","record"]),
         edit("set_placement_genealogy",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["unit","placements"],

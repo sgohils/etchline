@@ -31642,3 +31642,46 @@ fn documented_measurement_batch_names_both_conflicting_records_in_a_fresh_worksp
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn genealogy_edge_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/genealogy/genealogy_01.json")).unwrap()
+}
+
+fn apply_genealogy_edge(path: &std::path::Path, revision: u64, register: bool) {
+    use serde_json::json;
+    let fixture = genealogy_edge_fixture();
+    let edits = if register {
+        vec![fixture["register"].clone()]
+    } else {
+        let mut edits = fixture["initial"].as_array().unwrap().clone();
+        edits.push(fixture["edit"].clone());
+        edits
+    };
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn genealogy_edge_fixture_persists_the_serial_edge_and_unregistered_parent_id() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("genealogy-edge.etch");
+    apply_genealogy_edge(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        320
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &board["lots_fixture"]["reel_edges"]["genealogy_01"];
+    assert_eq!(inputs, &genealogy_edge_fixture()["edit"]["record"]);
+    assert_eq!(inputs["serial_id"], "SN-1");
+    assert_eq!(inputs["edges"]["parent-reel"]["parent_id"], "R-9");
+    assert!(board["lots_fixture"].get("registered_reels").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
