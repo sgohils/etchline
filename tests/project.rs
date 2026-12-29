@@ -34467,3 +34467,34 @@ fn procurement_pack_evidence_replays_both_jobs_and_retained_surplus_offline() {
     assert_eq!(report["surplus_source"]["allocated_units"], 260);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_procurement_pack_plan_covers_both_jobs_and_retains_40_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/procurement-review.md")
+        .split_once("## Pack and shortage reconciliation")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

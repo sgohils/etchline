@@ -145,3 +145,42 @@ assert report["bids"]["S2"]["status"] == "eligible"
 assert report["bids"]["S2"]["total_minor"] == 11900
 PYTHON
 ```
+
+
+## Pack and shortage reconciliation
+
+Two jobs need 120 and 140 units of the same SKU. Plan whole packs
+against the combined shortage, then allocate in due-day order.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/procurement/procurement_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "procurement_pack_plan",
+    "procurement_pack_plan": {"id": "procurement_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["sku"] == "PACK-DEV"
+assert report["shortage_units"] == 260
+assert report["pack_quantity"] == 100
+assert report["packs"] == 3
+assert report["planned_order_units"] == 300
+assert [row["job_id"] for row in report["allocations"]] == ["job-Z", "job-A"]
+assert [row["allocated_units"] for row in report["allocations"]] == [120, 140]
+assert report["retained_surplus_units"] == 40
+PYTHON
+```
