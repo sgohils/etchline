@@ -284,6 +284,13 @@ pub(crate) fn input_identity_report(source: &str, path: &str, bytes: &[u8]) -> R
     if let Some(title) = inputs.next() {
         canonical.push(title.trim_end().to_owned());
     }
+    let known_names = text
+        .lines()
+        .skip(1)
+        .filter_map(param_assignment)
+        .map(|(name, _)| name.to_ascii_uppercase())
+        .collect::<BTreeSet<_>>();
+    let mut preceding = BTreeSet::new();
     let mut parameter_blocks = Vec::new();
     while let Some(line) = inputs.next() {
         let Some(first) = param_assignment(line) else {
@@ -295,6 +302,21 @@ pub(crate) fn input_identity_report(source: &str, path: &str, bytes: &[u8]) -> R
             inputs.next();
             block.push(next);
         }
+        let declarations=block.iter().map(|(name,value)| {
+            let id=name.to_ascii_uppercase();
+            let mentions=if literal_spice_value(value) {
+                BTreeSet::new()
+            } else {
+                value.split(|c:char| !c.is_ascii_alphanumeric() && c!='_')
+                    .map(str::to_ascii_uppercase).filter(|name|known_names.contains(name))
+                    .collect::<BTreeSet<_>>()
+            };
+            let unavailable=mentions.difference(&preceding).collect::<Vec<_>>();
+            let row=json!({"parameter":id,"source_expression":value,"references":mentions,
+                "unavailable_before_declaration":unavailable,"dependencies_available":unavailable.is_empty()});
+            preceding.insert(id);
+            row
+        }).collect::<Vec<_>>();
         let mut names = BTreeSet::new();
         let reorderable = block.iter().all(|(name, value)| {
             literal_spice_value(value) && names.insert(name.to_ascii_uppercase())
@@ -305,7 +327,8 @@ pub(crate) fn input_identity_report(source: &str, path: &str, bytes: &[u8]) -> R
         for (name, value) in &block {
             canonical.push(format!(".param {}={value}", name.to_ascii_uppercase()));
         }
-        parameter_blocks.push(json!({"order_independent":reorderable,"parameters":block}));
+        parameter_blocks.push(json!({"order_independent":reorderable,"parameters":block,
+            "order_significant":!reorderable,"declarations":declarations}));
     }
     let input_identity = format!(
         "{:x}",

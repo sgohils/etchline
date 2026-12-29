@@ -27990,3 +27990,45 @@ fn simulator_input_identity_inspection_links_the_project_source_raw_digest_and_c
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_input_identity_reports_forward_parameter_dependency_when_declarations_are_reversed() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-dependent-parameters.etch");
+    let file = simulator_identity_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = json!({"source":"identity-source"});
+    let ordered = SIM_VALIDATION_IDENTITY_SOURCE.replace(".param VBIAS=1", ".param RLOAD={2*RON}");
+    std::fs::write(&file, &ordered).unwrap();
+    let first = inspect_simulation_input_identity(&engine, &request);
+    let reversed = ordered.replace(
+        ".param RON=10k\n.param RLOAD={2*RON}",
+        ".param RLOAD={2*RON}\n.param RON=10k",
+    );
+    std::fs::write(&file, &reversed).unwrap();
+    let second = inspect_simulation_input_identity(&engine, &request);
+    assert_eq!(first["parameter_blocks"][0]["order_significant"], true);
+    assert_eq!(second["parameter_blocks"][0]["order_significant"], true);
+    assert_ne!(first["input_identity"], second["input_identity"]);
+    let dependencies = &first["parameter_blocks"][0]["declarations"][1];
+    assert_eq!(dependencies["parameter"], "RLOAD");
+    assert_eq!(dependencies["references"], json!(["RON"]));
+    assert!(
+        dependencies["unavailable_before_declaration"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        second["parameter_blocks"][0]["declarations"][0]["unavailable_before_declaration"],
+        json!(["RON"])
+    );
+    assert_eq!(
+        second["parameter_blocks"][0]["declarations"][0]["dependencies_available"],
+        false
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
