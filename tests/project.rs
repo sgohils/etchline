@@ -34924,3 +34924,42 @@ fn service_symptom_inspection_identifies_selected_and_retired_check_sources() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_symptom_check_retirement_is_local_to_the_edited_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_service_symptoms(&baseline, 0, false);
+    apply_service_symptoms(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_service_symptoms(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .service_symptom_review_report(revision, "service_02")
+            .unwrap();
+        assert_eq!(report["symptom_id"], "reset-on-load");
+        let selected: Vec<_> = report["selected_checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| check["check_id"].as_str().unwrap())
+            .collect();
+        let expected = if changed {
+            vec!["supply-sag"]
+        } else {
+            vec!["reset-line", "supply-sag"]
+        };
+        assert_eq!(selected, expected);
+        let retired = report["retired_checks"].as_array().unwrap();
+        assert_eq!(
+            retired.iter().any(|row| row["check_id"] == "reset-line"),
+            changed
+        );
+        assert!(retired.iter().any(|row| row["check_id"] == "reset-legacy"));
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
