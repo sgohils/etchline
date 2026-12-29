@@ -31277,3 +31277,50 @@ fn measurement_key_comparison_swaps_vout_1_endpoint_and_preserves_source_runs() 
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_key_evidence_replays_input_names_source_runs_and_endpoint_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_measurement_keys(&original, 0, "U1.VOUT");
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_keys",
+        "measurement_keys":{"id":"measurement_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["keys", "by_endpoint"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(
+        report["keys"]["vout_1"],
+        json!({"input_name":"vout_1","run_id":"R-02","canonical_endpoint":"U1.VOUT"})
+    );
+    assert_eq!(report["keys"]["OUT_V"]["run_id"], "R-01");
+    assert_eq!(report["by_endpoint"]["U1.VOUT"], json!(["OUT_V", "vout_1"]));
+    std::fs::remove_dir_all(offline).unwrap();
+}
