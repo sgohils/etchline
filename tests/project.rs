@@ -30673,3 +30673,40 @@ fn measurement_unit_difference_changes_by_exactly_1000_uv_in_only_one_project() 
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_unit_comparison_reverses_old_new_with_exact_deltas_and_owning_runs() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_measurement_units(&path, 0, "1000");
+    apply_measurement_units(&path, 1, "1001");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"measurement_readings","measurement_readings":{"id":"measurement_02","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["comparison"]["difference"],
+            if changed { 1000 } else { 0 }
+        );
+        assert_eq!(
+            report["comparison"]["input_source"]["left"]["run_id"],
+            "R-01"
+        );
+        assert_eq!(report["comparison"]["input_source"]["left"]["unit"], "V");
+        assert_eq!(
+            report["comparison"]["input_source"]["right"]["run_id"],
+            "R-02"
+        );
+        assert_eq!(report["comparison"]["input_source"]["right"]["unit"], "mV");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
