@@ -212,8 +212,8 @@ struct Selected {
     simulator_receipt: Option<crate::sim_validation::ReceiptReviewRequest>,
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
-    calibration_profile: Option<crate::test_results::CalibrationProfileRequest>,
-    calibration_reference: Option<crate::test_results::CalibrationReferenceRequest>,
+    calibration_profile: Option<crate::test_results::CalibrationReviewRequest>,
+    calibration_reference: Option<crate::test_results::CalibrationReviewRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -2595,47 +2595,22 @@ impl Engine {
                             return Ok(result);
                         }
                         Some(InspectView::CalibrationReference) => {
-                            let request = calibration_reference
-                                .ok_or("inspection requires calibration_reference")?;
-                            let mut report =
-                                project.calibration_reference_report(revision, &request.id)?;
-                            report["source"] = project.snapshot_identity(revision)?;
-                            if let Some(old) = request.against {
-                                let mut previous =
-                                    project.calibration_reference_report(old, &request.id)?;
-                                previous["source"] = project.snapshot_identity(old)?;
-                                return Ok(json!({"old":previous,"new":report}));
-                            }
-                            return Ok(report);
+                            return self.inspect_calibration(
+                                project,
+                                revision,
+                                "calibration_reference",
+                                calibration_reference,
+                                crate::project::Project::calibration_reference_report,
+                            );
                         }
                         Some(InspectView::CalibrationProfile) => {
-                            let request = calibration_profile
-                                .ok_or("inspection requires calibration_profile")?;
-                            let mut report =
-                                project.calibration_profile_report(revision, &request.id)?;
-                            report["source"] = project.snapshot_identity(revision)?;
-                            if let Some(old) = request.against {
-                                if request.evidence {
-                                    return Err("calibration profile evidence requires one selected revision".into());
-                                }
-                                let mut previous =
-                                    project.calibration_profile_report(old, &request.id)?;
-                                previous["source"] = project.snapshot_identity(old)?;
-                                return Ok(json!({"old":previous,"new":report}));
-                            }
-                            if request.evidence {
-                                let replay = json!({"view":"calibration_profile",
-                                    "calibration_profile":{"id":request.id}});
-                                let evidence = self.publish_review_evidence(
-                                    "calibration-profile",
-                                    project,
-                                    revision,
-                                    replay,
-                                    serde_json::to_string_pretty(&report)?,
-                                )?;
-                                report["evidence"] = evidence;
-                            }
-                            return Ok(report);
+                            return self.inspect_calibration(
+                                project,
+                                revision,
+                                "calibration_profile",
+                                calibration_profile,
+                                crate::project::Project::calibration_profile_report,
+                            );
                         }
                         Some(InspectView::SimulationTolerance) => {
                             let request = simulation_tolerance
@@ -4439,6 +4414,42 @@ impl Engine {
             self.output_path(&format!("fabrication-evidence-r{revision}-{digest:x}.zip"))?;
         crate::fab::publish_binary_archive(&destination, &members)?;
         Ok(crate::native_path::encode(&destination))
+    }
+
+    fn inspect_calibration(
+        &self,
+        project: &crate::project::Project,
+        revision: u64,
+        view: &str,
+        request: Option<crate::test_results::CalibrationReviewRequest>,
+        evaluate: fn(&crate::project::Project, u64, &str) -> Result<Value>,
+    ) -> Result<Value> {
+        let request = request.ok_or_else(|| format!("inspection requires {view}"))?;
+        let mut report = evaluate(project, revision, &request.id)?;
+        report["source"] = project.snapshot_identity(revision)?;
+        if let Some(old) = request.against {
+            if request.evidence {
+                return Err(format!(
+                    "{} evidence requires one selected revision",
+                    view.replace('_', " ")
+                )
+                .into());
+            }
+            let mut previous = evaluate(project, old, &request.id)?;
+            previous["source"] = project.snapshot_identity(old)?;
+            return Ok(json!({"old":previous,"new":report}));
+        }
+        if request.evidence {
+            let replay = json!({"view":view,(view):{"id":request.id}});
+            report["evidence"] = self.publish_review_evidence(
+                &view.replace('_', "-"),
+                project,
+                revision,
+                replay,
+                serde_json::to_string_pretty(&report)?,
+            )?;
+        }
+        Ok(report)
     }
 
     fn publish_review_evidence(

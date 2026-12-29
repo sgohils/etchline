@@ -73,7 +73,7 @@ impl SetCalibrationFixtureProfile {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ProfileRequest {
+pub(crate) struct ReviewRequest {
     pub id: String,
     pub against: Option<u64>,
     #[serde(default)]
@@ -134,11 +134,4 @@ impl SetCalibrationReference {
             .insert(self.id, self.record);
         Ok(())
     }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ReferenceRequest {
-    pub id: String,
-    pub against: Option<u64>,
 }

@@ -29363,3 +29363,45 @@ fn calibration_reference_comparison_reverses_signed_values_and_revision_provenan
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_reference_evidence_replays_signed_correction_and_source_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("reference-evidence.etch");
+    apply_calibration_reference(&original, 0, 1000000);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"calibration_reference",
+        "calibration_reference":{"id":"calibration_02","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("reference-evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let replay = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    assert_eq!(replay["input_source"]["reference_id"], "REF-2");
+    assert_eq!(replay["input_source"], recorded["input_source"]);
+    assert_eq!(replay["correction_uv"], 4000);
+    assert_eq!(replay["correction_uv"], recorded["correction_uv"]);
+    std::fs::remove_dir_all(offline).unwrap();
+}
