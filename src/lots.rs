@@ -211,6 +211,18 @@ impl LotsFixture {
         !self.release_evidence.is_empty()
     }
 
+    pub(crate) fn genealogy_release_evidence_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .release_evidence
+            .get(name)
+            .ok_or_else(|| format!("unknown release evidence record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_genealogy_reel_edges(&self) -> bool {
         !self.reel_edges.is_empty() || !self.registered_reels.is_empty()
     }

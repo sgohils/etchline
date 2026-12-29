@@ -32889,3 +32889,38 @@ fn genealogy_release_missing_required_evidence_ids_is_named_without_accepting_pa
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_release_is_blocked_and_reports_missing_t9_even_with_signed_i9() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("release-completeness.etch");
+    apply_genealogy_release(&path, 0, false);
+    let read = || {
+        serde_json::from_slice::<etchline::project::Project>(&std::fs::read(&path).unwrap())
+            .unwrap()
+    };
+    let result = read()
+        .genealogy_release_evidence_report(1, "genealogy_05")
+        .unwrap();
+    assert_eq!(result["release_id"], "R9");
+    assert_eq!(result["outcome"], "release_blocked");
+    assert_eq!(result["missing_evidence_ids"], json!(["T9"]));
+    assert_eq!(result["invalid_evidence_ids"], json!([]));
+    let fixture = genealogy_release_fixture();
+    let mut wrong = fixture["edit"].clone();
+    wrong["record"]["evidence_records"]["T9"] = wrong["record"]["evidence_records"]["I9"].clone();
+    wrong["record"]["evidence_records"]["T9-other"] = fixture["retest"].clone();
+    assert_eq!(
+        Engine::new(&path, None)
+            .call("apply", json!({"revision":1,"edits":[wrong]}))
+            .unwrap()["revision"],
+        2
+    );
+    let invalid = read()
+        .genealogy_release_evidence_report(2, "genealogy_05")
+        .unwrap();
+    assert_eq!(invalid["outcome"], "release_blocked");
+    assert_eq!(invalid["invalid_evidence_ids"], json!(["T9"]));
+    std::fs::remove_dir_all(root).unwrap();
+}

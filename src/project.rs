@@ -6436,6 +6436,17 @@ impl Project {
             .genealogy_hold_timeline_report(revision, name)
     }
 
+    /// Evaluate completeness of the exact recorded material release evidence.
+    pub fn genealogy_release_evidence_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .lots_fixture
+            .genealogy_release_evidence_report(revision, name)
+    }
+
     /// Resolve a unit's placement genealogy back to its source reels.
     pub fn genealogy_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

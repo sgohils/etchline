@@ -559,6 +559,19 @@ enum RecordedReleaseEvidence {
 }
 
 impl RecordedReleaseEvidence {
+    fn satisfies(&self, kind: EvidenceKind) -> bool {
+        matches!(
+            (self, kind),
+            (
+                Self::SignedInspection { passed: true, .. },
+                EvidenceKind::SignedInspection
+            ) | (
+                Self::VerifiedRetest { passed: true, .. },
+                EvidenceKind::VerifiedRetest
+            )
+        )
+    }
+
     fn validate(&self) -> Result<()> {
         match self {
             Self::SignedInspection {
@@ -583,6 +596,22 @@ impl RecordedReleaseEvidence {
 }
 
 impl ReleaseEvidence {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut missing = Vec::new();
+        let mut invalid = Vec::new();
+        for (evidence_id, kind) in &self.required_evidence_ids {
+            match self.evidence_records.get(evidence_id) {
+                None => missing.push(evidence_id),
+                Some(record) if !record.satisfies(*kind) => invalid.push(evidence_id),
+                Some(_) => {}
+            }
+        }
+        let complete = missing.is_empty() && invalid.is_empty();
+        serde_json::json!({"revision":revision,"record_id":name,"release_id":self.release_id,
+            "outcome":if complete {"evidence_complete"} else {"release_blocked"},
+            "missing_evidence_ids":missing,"invalid_evidence_ids":invalid})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.release_id)?;
         if !(1..=64).contains(&self.required_evidence_ids.len())
