@@ -32994,3 +32994,52 @@ fn genealogy_retest_attachment_completes_only_the_selected_project_release() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_release_comparison_swaps_missing_and_verified_t9_with_i9_unchanged() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_genealogy_release(&path, 0, false);
+    apply_genealogy_release(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"genealogy_release_evidence","genealogy_release_evidence":{"id":"genealogy_05","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["release_id"], "R9");
+        assert_eq!(
+            report["outcome"],
+            if changed {
+                "evidence_complete"
+            } else {
+                "release_blocked"
+            }
+        );
+        assert_eq!(
+            report["evidence_sources"]["I9"]["record"]["signature_record_id"],
+            "signed-I9"
+        );
+        assert_eq!(report["evidence_sources"]["T9"]["evidence_id"], "T9");
+        assert_eq!(
+            report["evidence_sources"]["T9"]["status"],
+            if changed { "satisfied" } else { "missing" }
+        );
+        assert_eq!(
+            report["evidence_sources"]["T9"]["record"]["verification_id"],
+            if changed {
+                json!("verified-T9")
+            } else {
+                json!(null)
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
