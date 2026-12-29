@@ -29480,3 +29480,37 @@ fn calibration_uncertainty_round_trips_range_and_independent_contributor_inputs(
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_uncertainty_rejects_missing_contributor_value_without_partial_apply() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-uncertainty.etch");
+    apply_calibration_uncertainty(&path, 0, 2000);
+    let saved = std::fs::read(&path).unwrap();
+    let mut incomplete = calibration_uncertainty_fixture()["edit"].clone();
+    incomplete["id"] = json!("unaccepted-range");
+    incomplete["record"]["contributors"]["meter"]
+        .as_object_mut()
+        .unwrap()
+        .remove("standard_uncertainty_uv");
+    let engine = Engine::new(&path, None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},incomplete
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/contributors/meter/standard_uncertainty_uv"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
