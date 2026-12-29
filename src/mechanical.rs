@@ -520,6 +520,7 @@ pub(crate) struct DatumTraceRequest {
 
 pub(crate) fn datum_trace(board: &Board, request: &DatumTraceRequest) -> Result<serde_json::Value> {
     use serde_json::json;
+    use sha2::Digest;
     let source = DatumFrame::read(board, &request.source)?;
     let destination = DatumFrame::read(board, &request.destination)?;
     let input = crate::model::point(request.at_mm)?;
@@ -529,10 +530,20 @@ pub(crate) fn datum_trace(board: &Board, request: &DatumTraceRequest) -> Result<
     let error = input[0]
         .abs_diff(replay[0])
         .max(input[1].abs_diff(replay[1]));
+    let frames = json!({"source":source,"destination":destination});
+    let frame_identity = format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&json!({
+            "source":request.source,"destination":request.destination,"frames":frames,
+            "input_um":input,"tolerance_um":request.tolerance_um,
+        }))?)
+    );
     Ok(
         json!({"source":request.source,"destination":request.destination,"input_um":input,
         "native_um":native,"result_um":mapped,"round_trip_um":replay,"round_trip_error_um":error,
-        "tolerance_um":request.tolerance_um,"within_tolerance":error<=request.tolerance_um}),
+        "tolerance_um":request.tolerance_um,"within_tolerance":error<=request.tolerance_um,
+        "frames":frames,"frame_identity":frame_identity,"coordinate_units":"um",
+        "rule":"source_local_to_native_to_destination_local"}),
     )
 }
 

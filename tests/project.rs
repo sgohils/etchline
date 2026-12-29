@@ -26307,3 +26307,26 @@ fn mechanical_twelve_mm_datum_shift_maps_the_enclosure_point_and_round_trips_wit
     assert_eq!(report["within_tolerance"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_datum_inspection_explains_both_origins_axes_and_coordinate_trace() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("datum-trace-review.etch");
+    let fixture = mechanical_datum_fixture(&path);
+    let report = inspect_mechanical_datum(&Engine::new(path, None), &fixture["review"]);
+    assert_eq!(
+        report["rule"],
+        "source_local_to_native_to_destination_local"
+    );
+    assert_eq!(report["coordinate_units"], "um");
+    assert_eq!(
+        report["frames"],
+        json!({"source":{"origin_um":[0,0],"x_axis_deg":0},
+        "destination":{"origin_um":[12000,0],"x_axis_deg":0}})
+    );
+    assert_eq!(report["frame_identity"].as_str().unwrap().len(), 64);
+    assert_eq!(report["native_um"], json!([20000, 10000]));
+    assert_eq!(report["result_um"], json!([8000, 10000]));
+    std::fs::remove_dir_all(root).unwrap();
+}
