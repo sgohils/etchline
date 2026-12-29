@@ -2877,8 +2877,10 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("simulator_receipt"));
-    selected["properties"]["simulator_receipt"] =
-        object(json!({"receipt":{"type":"object"}}), &["receipt"]);
+    selected["properties"]["simulator_receipt"] = object(
+        json!({"receipt":{"type":"object"},"evidence":boolean}),
+        &["receipt"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

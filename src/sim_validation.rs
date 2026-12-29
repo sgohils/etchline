@@ -367,6 +367,8 @@ pub(crate) struct RunReceipt {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReceiptReviewRequest {
     pub(crate) receipt: RunReceipt,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn receipt_report(board: &Board, source: Value, receipt: &RunReceipt) -> Result<Value> {

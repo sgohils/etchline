@@ -1323,6 +1323,7 @@ impl Engine {
                     || input["spice_directives"]["evidence"] == true
                     || input["simulator_capture"]["evidence"] == true
                     || input["simulation_input_identity"]["evidence"] == true
+                    || input["simulator_receipt"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2570,11 +2571,28 @@ impl Engine {
                         Some(InspectView::SimulatorReceipt) => {
                             let request =
                                 simulator_receipt.ok_or("inspection requires simulator_receipt")?;
-                            return crate::sim_validation::receipt_report(
+                            let mut report = crate::sim_validation::receipt_report(
                                 board,
                                 project.snapshot_identity(revision)?,
                                 &request.receipt,
-                            );
+                            )?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing simulator receipt request for replay")?;
+                                replay["simulator_receipt"]
+                                    .as_object_mut()
+                                    .ok_or("missing simulator receipt options")?
+                                    .remove("evidence");
+                                replay["preserve_source_lineage"] = json!(true);
+                                report["evidence"] = self.publish_review_evidence(
+                                    "simulator-receipt",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::SimulationInputIdentity) => {
                             let request = simulation_input_identity
@@ -4338,7 +4356,10 @@ impl Engine {
         fields.remove("pour_evidence");
         fields.remove("route_evidence");
         fields.remove("rules_evidence");
-        let replay_lineage = fields.remove("assembly_variant_evidence") == Some(Value::Bool(true));
+        let assembly_lineage =
+            fields.remove("assembly_variant_evidence") == Some(Value::Bool(true));
+        let requested_lineage = fields.remove("preserve_source_lineage") == Some(Value::Bool(true));
+        let replay_lineage = assembly_lineage || requested_lineage;
         let against = fields.get("against").and_then(Value::as_u64);
         let (mut snapshot, revision_map) = if replay_lineage {
             if against.is_some() {
