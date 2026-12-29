@@ -225,12 +225,16 @@ pub(crate) fn capture_report(
         .get(&request.id)
         .ok_or_else(|| format!("unknown simulator capture {}", request.id))?;
     let diagnostic = format!("{}\n{}", capture.stdout, capture.stderr).to_ascii_lowercase();
-    let numeric = serde_json::from_str::<Value>(&capture.stdout)
-        .ok()
+    let numeric = (capture.exit_status == Some(0))
+        .then(|| serde_json::from_str::<Value>(&capture.stdout).ok())
+        .flatten()
         .filter(|reply| reply["outcome"] == "converged")
         .map(|mut reply| reply["numeric_result"].take())
         .filter(Value::is_object);
     let (outcome, mut numeric_result, rule, matched_phrase) = match capture.exit_status {
+        None if capture.timeout_ms.is_some() => {
+            ("incomplete", None, "captured_process_timeout", None)
+        }
         None => ("incomplete", None, "missing_exit_status", None),
         Some(0) if numeric.is_some() => {
             ("converged", numeric, "success_with_numeric_receipt", None)
@@ -444,6 +448,12 @@ fn validate_captured_waveform(
     capture: &crate::experiment::SimulatorCapture,
     request: &WaveformReviewRequest,
 ) -> Result<Value> {
+    if let Some(timeout_ms) = capture.timeout_ms {
+        return Ok(
+            json!({"id":request.id,"outcome":"incomplete","completion_reason":"timeout",
+            "timeout_ms":timeout_ms,"waveform":Value::Null}),
+        );
+    }
     if capture.exit_status != Some(0) {
         return Ok(
             json!({"id":request.id,"outcome":"capture_not_completed","waveform":Value::Null}),

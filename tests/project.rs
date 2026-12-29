@@ -28736,3 +28736,30 @@ fn simulator_timeout_fixture_reopens_the_exact_incomplete_capture_and_prior_succ
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_timeout_replay_is_incomplete_with_no_waveform_and_keeps_the_successful_capture() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("timeout-replay.etch");
+    let fixture = simulator_timeout_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let id = fixture["timeout_id"].as_str().unwrap();
+    let timeout = inspect_simulator_capture(&engine, 3, id);
+    assert_eq!(timeout["outcome"], "incomplete");
+    assert_eq!(timeout["rule"], "captured_process_timeout");
+    assert!(timeout["numeric_result"].is_null());
+    let waveform = inspect_simulation_waveform(&engine, 3, &json!({"id":id}));
+    assert_eq!(waveform["outcome"], "incomplete");
+    assert_eq!(waveform["completion_reason"], "timeout");
+    assert!(waveform["waveform"].is_null());
+    let success_id = fixture["previous_success"].as_str().unwrap();
+    let before = inspect_simulator_capture(&engine, 2, success_id);
+    let after = inspect_simulator_capture(&engine, 3, success_id);
+    assert_eq!(before["outcome"], "converged");
+    assert_eq!(before["capture_sha256"], after["capture_sha256"]);
+    assert_eq!(before["numeric_result"], after["numeric_result"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
