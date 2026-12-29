@@ -26499,3 +26499,26 @@ fn mechanical_directional_clearance_inspection_explains_both_faces_and_tolerance
     assert_eq!(report["interval_um"], json!([700, 1300]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_directional_clearance_boundary_shows_the_negative_lower_bound_without_saving() {
+    let root = cli_path_workspace();
+    let path = root.join("directional-tolerance-boundary.etch");
+    let fixture = mechanical_tolerance_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let original = inspect_directional_clearance(&engine, "normal");
+    let near = inspect_directional_clearance(&engine, "near");
+    assert_eq!(near["nominal_um"], 200);
+    assert_eq!(near["interval_um"], fixture["expected"]["near_interval_um"]);
+    assert_eq!(near["interference_possible"], true);
+    assert_eq!(near["interval_um"][0], -100);
+    assert_eq!(near["board"], original["board"]);
+    assert_eq!(near["wall"]["id"], "near-wall");
+    assert_eq!(
+        near["wall"]["tolerance_um"],
+        original["wall"]["tolerance_um"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
