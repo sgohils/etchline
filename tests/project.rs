@@ -34619,3 +34619,57 @@ fn service_case_inspection_traces_case_local_serial_assembly_identity_and_revisi
     assert_eq!(report["matched_unit_count"], 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn move_service_case_link(path: &std::path::Path, revision: u64) {
+    use serde_json::json;
+    let fixture = service_case_fixture();
+    let mut moved = fixture["edit"].clone();
+    moved["record"]["unit_serial"] = json!("S10");
+    assert_eq!(
+        Engine::new(path, None)
+            .call(
+                "apply",
+                json!({"revision":revision,
+        "edits":[moved,fixture["retained_case"]]})
+            )
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn service_case_move_only_changes_selected_project_and_preserves_an_independent_s9_case() {
+    let root = cli_path_workspace();
+    let baseline = root.join("service-case-baseline.etch");
+    let updated = root.join("service-case-updated.etch");
+    seed_service_case(&baseline, false);
+    seed_service_case(&updated, true);
+    let original = std::fs::read(&baseline).unwrap();
+    move_service_case_link(&updated, 1);
+    let updated: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&updated).unwrap()).unwrap();
+    let moved = updated.service_case_link_report(2, "service_01").unwrap();
+    let retained = updated
+        .service_case_link_report(2, "service_01_retained")
+        .unwrap();
+    assert_eq!(moved["case_id"], "C-17");
+    assert_eq!(moved["unit_serial"], "S10");
+    assert_eq!(retained["case_id"], "C-20");
+    assert_eq!(retained["unit_serial"], "S9");
+    assert_eq!(retained["unit"]["assembly_id"], "assembly-B");
+    let bytes = std::fs::read(baseline).unwrap();
+    assert_eq!(bytes, original);
+    let baseline: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let before = baseline.service_case_link_report(1, "service_01").unwrap();
+    assert_eq!(before["case_id"], "C-17");
+    assert_eq!(before["unit_serial"], "S9");
+    assert_eq!(before["unit"]["assembly_id"], "assembly-A");
+    assert_eq!(before["assembly_revision"], 4);
+    assert_eq!(before["matched_unit_count"], 1);
+    assert!(
+        baseline
+            .service_case_link_report(1, "service_01_retained")
+            .is_err()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
