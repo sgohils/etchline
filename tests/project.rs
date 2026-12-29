@@ -34203,3 +34203,34 @@ fn procurement_bid_evidence_replays_local_quote_currency_dates_and_rank_offline(
     assert_eq!(report["bids"]["S2"]["total_minor"], 11900);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_procurement_supplier_rank_reports_s2_first_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/procurement-review.md")
+        .split_once("## Supplier bid ranking")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
