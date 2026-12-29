@@ -135,7 +135,8 @@ impl StockScenario {
                 deductions.insert(
                     id,
                     serde_json::json!({"kind":exclusion.kind,"active":exclusion.active,
-                    "authored_units":exclusion.units,"applied_units":units}),
+                    "authored_units":exclusion.units,"applied_units":units,
+                    "input_source":{"item_id":self.item_id,"stock_lot_id":lot.stock_lot_id,"exclusion_id":id}}),
                 );
             }
             lot_results.insert(&lot.stock_lot_id,serde_json::json!({"on_hand_units":lot.on_hand_units,

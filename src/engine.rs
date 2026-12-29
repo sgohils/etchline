@@ -224,6 +224,7 @@ struct Selected {
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     procurement_demand: Option<RevisionRecordRequest>,
+    procurement_stock: Option<RevisionRecordRequest>,
     genealogy_release_evidence: Option<RevisionRecordRequest>,
     genealogy_hold_timeline: Option<RevisionRecordRequest>,
     genealogy_hold_scope: Option<RevisionRecordRequest>,
@@ -422,6 +423,8 @@ enum InspectView {
     GenealogyReelEdges,
     #[serde(rename = "procurement_demand")]
     ProcurementDemand,
+    #[serde(rename = "procurement_stock")]
+    ProcurementStock,
     #[serde(rename = "genealogy_release_evidence")]
     GenealogyReleaseEvidence,
     #[serde(rename = "genealogy_hold_timeline")]
@@ -1476,6 +1479,7 @@ impl Engine {
                     calibration_profile,
                     genealogy_reel_edges,
                     procurement_demand,
+                    procurement_stock,
                     genealogy_release_evidence,
                     genealogy_hold_timeline,
                     genealogy_hold_scope,
@@ -1811,6 +1815,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::GenealogyHoldTimeline)))
                     || (genealogy_release_evidence.is_some()
                         && !matches!(view, Some(InspectView::GenealogyReleaseEvidence)))
+                    || (procurement_stock.is_some()
+                        && !matches!(view, Some(InspectView::ProcurementStock)))
                     || (procurement_demand.is_some()
                         && !matches!(view, Some(InspectView::ProcurementDemand)))
                     || (genealogy_reel_edges.is_some()
@@ -2772,6 +2778,15 @@ impl Engine {
                                 "genealogy_release_evidence",
                                 genealogy_release_evidence,
                                 crate::project::Project::genealogy_release_evidence_report,
+                            );
+                        }
+                        Some(InspectView::ProcurementStock) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "procurement_stock",
+                                procurement_stock,
+                                crate::project::Project::procurement_stock_report,
                             );
                         }
                         Some(InspectView::ProcurementDemand) => {

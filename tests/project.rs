@@ -33491,3 +33491,32 @@ fn procurement_usable_stock_deducts_15_reserved_and_5_quarantined_from_100_units
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_stock_inspection_traces_reserved_and_quarantined_units_to_their_distinct_lots() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("stock-deduction-source.etch");
+    apply_procurement_stock(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_stock",
+        "procurement_stock":{"id":"procurement_02"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["usable_units"], 80);
+    for (lot, exclusion, kind) in [
+        ("lot-A", "reserve-A", "reserved"),
+        ("lot-B", "quarantine-B", "quarantined"),
+    ] {
+        let row = &report["lots"][lot]["deductions"][exclusion];
+        assert_eq!(row["kind"], kind);
+        assert_eq!(
+            row["input_source"],
+            json!({"item_id":"part-alpha","stock_lot_id":lot,"exclusion_id":exclusion})
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
