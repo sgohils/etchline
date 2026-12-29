@@ -34673,3 +34673,42 @@ fn service_case_move_only_changes_selected_project_and_preserves_an_independent_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_case_comparison_swaps_s9_and_s10_preserving_case_id_and_assembly_revision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-case-comparison.etch");
+    seed_service_case(&path, false);
+    move_service_case_link(&path, 1);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"service_case_link","service_case_link":{"id":"service_01","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, serial) in [("old", 1, "S9"), ("new", 2, "S10")] {
+        assert_eq!(forward[side]["source"]["revision"], revision);
+        assert_eq!(forward[side]["input_source"]["case_id"], "C-17");
+        assert_eq!(forward[side]["input_source"]["unit_serial"], serial);
+        assert_eq!(forward[side]["input_source"]["assembly_revision"], 4);
+    }
+    let retained = engine
+        .call(
+            "inspect",
+            json!({"revision":2,"view":"service_case_link",
+        "service_case_link":{"id":"service_01_retained"}}),
+        )
+        .unwrap();
+    assert_eq!(retained["case_id"], "C-20");
+    assert_eq!(retained["unit_serial"], "S9");
+    std::fs::remove_dir_all(root).unwrap();
+}
