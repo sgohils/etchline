@@ -30642,3 +30642,34 @@ fn measurement_conversion_inspection_connects_both_source_units_to_the_equal_can
     assert_eq!(report["comparison"]["canonical_unit"], "uV");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_unit_difference_changes_by_exactly_1000_uv_in_only_one_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_measurement_units(&baseline, 0, "1000");
+    apply_measurement_units(&updated, 0, "1000");
+    let original = std::fs::read(&baseline).unwrap();
+    apply_measurement_units(&updated, 1, "1001");
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .measurement_readings_report(revision, "measurement_02")
+            .unwrap();
+        assert_eq!(
+            report["comparison"]["difference"],
+            if changed { 1000 } else { 0 }
+        );
+        assert_eq!(report["comparison"]["canonical_unit"], "uV");
+        assert_eq!(
+            report["readings"]["millivolts"]["canonical_value"],
+            if changed { 1001000 } else { 1000000 }
+        );
+        assert_eq!(report["readings"]["volts"]["canonical_value"], 1000000);
+        assert_eq!(report["readings"]["current"]["dimension"], "current");
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
