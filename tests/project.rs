@@ -27349,3 +27349,53 @@ fn simulator_capability_inspection_explains_the_adapter_analysis_grid_limits_and
     assert!(report["stdout"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn simulator_adapter_capability_change_drops_transient_without_affecting_dc_or_saved_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-capability-boundary.etch");
+    simulator_capability_fixture(&path);
+    let executable = simulator_stub(&root);
+    let engine = Engine::new(&path, None);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[{"op":"set_simulator_adapter","id":"local_stub",
+        "adapter":{"analyses":["dc"],"timeout_ms":2000,"output_bytes":2048}}]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let marker = root.join("started");
+    let transient =
+        json!({"adapter":"local_stub","analysis":"transient","experiment":"transient_plan"});
+    let dc = json!({"adapter":"local_stub","analysis":"dc","experiment":"dc_plan"});
+    let refused = engine
+        .run_local_simulation(2, transient.clone(), &executable)
+        .unwrap();
+    assert_eq!(refused["started"], false);
+    assert_eq!(refused["outcome"], "unsupported_analysis");
+    assert!(!marker.exists());
+    assert_eq!(
+        inspect_simulator_capabilities(&engine, 1, &transient)["supported"],
+        true
+    );
+    let available = inspect_simulator_capabilities(&engine, 2, &dc);
+    assert_eq!(available["advertised_analyses"], json!(["dc"]));
+    assert_eq!(available["supported"], true);
+    assert_eq!(
+        available["inputs"],
+        inspect_simulator_capabilities(&engine, 1, &dc)["inputs"]
+    );
+    assert_eq!(
+        engine.run_local_simulation(2, dc, &executable).unwrap()["exit_status"],
+        0
+    );
+    assert_eq!(std::fs::read_to_string(marker).unwrap(), "dc\n");
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
