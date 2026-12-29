@@ -29865,3 +29865,49 @@ fn calibration_channel_mapping_comparison_swaps_endpoints_and_preserves_ch1() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_channel_evidence_reopens_fix_b_ch2_and_pad_u3_4_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_calibration_channel_mapping(&original, 0, "U3.4");
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"calibration_channel_mapping",
+        "calibration_channel_mapping":{"id":"calibration_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["input_source", "endpoint_id", "endpoint_center_um"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(
+        report["input_source"],
+        json!({"fixture_id":"FIX-B","channel_id":"CH2","endpoint_id":"U3.4"})
+    );
+    assert_eq!(report["endpoint_id"], "U3.4");
+    std::fs::remove_dir_all(offline).unwrap();
+}
