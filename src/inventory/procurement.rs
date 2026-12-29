@@ -273,6 +273,26 @@ struct JobShortage {
 }
 
 impl PackPlan {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let required_units: u64 = self
+            .shortages
+            .values()
+            .map(|job| u64::from(job.shortage_units))
+            .sum();
+        let (packs, order_units) = super::whole_pack_order(required_units, self.pack_quantity);
+        let mut jobs: Vec<_> = self.shortages.iter().collect();
+        jobs.sort_by_key(|(name, job)| (job.due_day, *name));
+        let mut remaining = order_units;
+        let allocations:Vec<_>=jobs.into_iter().map(|(id,job)|{
+            remaining-=u64::from(job.shortage_units);
+            serde_json::json!({"job_id":id,"due_day":job.due_day,"allocated_units":job.shortage_units,
+                "remaining_units":remaining})
+        }).collect();
+        serde_json::json!({"revision":revision,"record_id":name,"sku":self.sku,"pack_quantity":self.pack_quantity,
+            "shortage_units":required_units,"packs":packs,"planned_order_units":order_units,
+            "allocations":allocations,"retained_surplus_units":remaining})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.sku)?;
         if !(1..=1_000_000).contains(&self.pack_quantity)

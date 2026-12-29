@@ -7591,6 +7591,17 @@ impl Project {
             .procurement_bid_ranking_report(revision, name)
     }
 
+    /// Plan a shared whole-pack purchase and allocate units by due day.
+    pub fn procurement_pack_plan_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .procurement_pack_plan_report(revision, name)
+    }
+
     /// Resolve competing stock reservations against available on-hand parts.
     pub fn stock_reservation_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

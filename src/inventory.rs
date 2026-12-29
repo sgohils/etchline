@@ -52,6 +52,12 @@ impl UnitConversion {
     }
 }
 
+fn whole_pack_order(required_units: u64, pack_quantity: u32) -> (u64, u64) {
+    let units_per_pack = u64::from(pack_quantity);
+    let packs = required_units.div_ceil(units_per_pack);
+    (packs, packs * units_per_pack)
+}
+
 impl InventoryFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_conversions()
@@ -183,6 +189,18 @@ impl InventoryFixture {
         !self.pack_plans.is_empty()
     }
 
+    pub(crate) fn procurement_pack_plan_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .pack_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown pack plans record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_demand_scenarios(&self) -> bool {
         !self.demand_scenarios.is_empty()
     }
@@ -227,8 +245,8 @@ impl InventoryFixture {
             .multiples
             .get(name)
             .ok_or_else(|| format!("unknown minimum order multiple {name:?}"))?;
-        let packs = record.required_units.div_ceil(record.pack_size);
-        let order_units = u64::from(packs) * u64::from(record.pack_size);
+        let (packs, order_units) =
+            whole_pack_order(u64::from(record.required_units), record.pack_size);
         let rounded_up = record.required_units % record.pack_size != 0;
         Ok(serde_json::json!({
             "revision":revision,"multiple_id":name,"inputs":record,

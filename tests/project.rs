@@ -34309,3 +34309,24 @@ fn procurement_missing_pack_quantity_names_the_field_without_saving_any_edit() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_pack_allocation_combines_two_shortages_into_300_units_with_40_remaining() {
+    let root = cli_path_workspace();
+    let path = root.join("shared-pack-plan.etch");
+    apply_procurement_pack(&path, 0, 100);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .procurement_pack_plan_report(1, "procurement_05")
+        .unwrap();
+    assert_eq!(report["shortage_units"], 260);
+    assert_eq!(report["packs"], 3);
+    assert_eq!(report["planned_order_units"], 300);
+    assert_eq!(report["retained_surplus_units"], 40);
+    assert_eq!(report["allocations"][0]["job_id"], "job-Z");
+    assert_eq!(report["allocations"][0]["allocated_units"], 120);
+    assert_eq!(report["allocations"][1]["job_id"], "job-A");
+    assert_eq!(report["allocations"][1]["allocated_units"], 140);
+    std::fs::remove_dir_all(root).unwrap();
+}
