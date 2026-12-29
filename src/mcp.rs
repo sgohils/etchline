@@ -1707,7 +1707,11 @@ fn build_full_tools() -> Value {
         }), &["id","record"]),
         edit("set_measurement_readings",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,"required":["readings"],
-                "properties":{"comparison":{"type":"object","additionalProperties":false,
+                "properties":{"presentation":{"type":"object","additionalProperties":false,
+                    "required":["reading_id","increment_literal","rounding_mode"],
+                    "properties":{"reading_id":name,"increment_literal":{"type":"string","maxLength":40},
+                        "rounding_mode":{"enum":["half_up","half_even"]}}},
+                    "comparison":{"type":"object","additionalProperties":false,
                     "required":["left","right"],"properties":{"left":name,"right":name}},
                     "readings":{"type":"object","minProperties":1,"maxProperties":128,
                     "additionalProperties":{"type":"object","additionalProperties":false,

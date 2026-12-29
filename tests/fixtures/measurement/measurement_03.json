@@ -1,0 +1,21 @@
+{
+  "edit": {
+    "op": "set_measurement_readings",
+    "id": "measurement_03",
+    "record": {
+      "readings": {
+        "source": {
+          "run_id": "R-03",
+          "channel_id": "OUT",
+          "literal": "1.2345",
+          "unit": "V"
+        }
+      },
+      "presentation": {
+        "reading_id": "source",
+        "increment_literal": "0.001",
+        "rounding_mode": "half_up"
+      }
+    }
+  }
+}

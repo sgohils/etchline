@@ -211,6 +211,12 @@ impl TestResults {
             .report(revision, name)
     }
 
+    pub(crate) fn has_measurement_presentation(&self) -> bool {
+        self.measurement_readings
+            .values()
+            .any(measurement::ReadingSet::has_presentation)
+    }
+
     pub(crate) fn has_measurement_unit_conversions(&self) -> bool {
         self.measurement_readings
             .values()

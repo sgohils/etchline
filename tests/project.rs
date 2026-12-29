@@ -30787,3 +30787,48 @@ fn documented_unit_conversion_replays_voltage_equality_and_current_in_a_fresh_wo
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn measurement_presentation_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/measurement/measurement_03.json")).unwrap()
+}
+
+fn apply_measurement_presentation(path: &std::path::Path, revision: u64, rounding_mode: &str) {
+    use serde_json::json;
+    let mut edit = measurement_presentation_fixture()["edit"].clone();
+    edit["record"]["presentation"]["rounding_mode"] = json!(rounding_mode);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn measurement_presentation_fixture_preserves_exact_source_and_owned_rounding_rule() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("measurement-presentation.etch");
+    apply_measurement_presentation(&path, 0, "half_up");
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        317
+    );
+    let stored = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &stored["test_results"]["measurement_readings"]["measurement_03"];
+    assert_eq!(
+        inputs,
+        &measurement_presentation_fixture()["edit"]["record"]
+    );
+    assert_eq!(
+        inputs["readings"]["source"],
+        json!({"run_id":"R-03","channel_id":"OUT","literal":"1.2345","unit":"V"})
+    );
+    assert_eq!(
+        inputs["presentation"],
+        json!({"reading_id":"source","increment_literal":"0.001","rounding_mode":"half_up"})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

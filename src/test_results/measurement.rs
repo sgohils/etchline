@@ -8,6 +8,8 @@ pub(super) struct ReadingSet {
     readings: BTreeMap<String, Reading>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     comparison: Option<ReadingComparison>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    presentation: Option<PresentationRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -106,7 +108,42 @@ impl Reading {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PresentationRule {
+    reading_id: String,
+    increment_literal: String,
+    rounding_mode: RoundingMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RoundingMode {
+    HalfUp,
+    HalfEven,
+}
+
+impl PresentationRule {
+    fn increment(&self, unit: Unit) -> Result<i64> {
+        let increment = micro_units(&self.increment_literal, unit.decimal_places())?;
+        if increment <= 0 {
+            return Err("measurement presentation requires a positive increment".into());
+        }
+        Ok(increment)
+    }
+}
+
 impl ReadingSet {
+    pub(super) fn has_presentation(&self) -> bool {
+        self.presentation.is_some()
+    }
+
+    fn presentation_reading(&self, rule: &PresentationRule) -> Result<&Reading> {
+        self.readings
+            .get(&rule.reading_id)
+            .ok_or_else(|| format!("unknown presentation reading {:?}", rule.reading_id).into())
+    }
+
     fn compare(&self, selection: &ReadingComparison) -> Result<serde_json::Value> {
         let left = self
             .readings
@@ -181,6 +218,9 @@ impl ReadingSet {
             return Err(
                 "measurement comparison requires two distinct reading IDs in the same set".into(),
             );
+        }
+        if let Some(rule) = &self.presentation {
+            rule.increment(self.presentation_reading(rule)?.unit)?;
         }
         for (name, reading) in &self.readings {
             id(name)?;
