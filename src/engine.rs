@@ -213,6 +213,7 @@ struct Selected {
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     calibration_profile: Option<crate::test_results::CalibrationReviewRequest>,
+    calibration_uncertainty: Option<crate::test_results::CalibrationReviewRequest>,
     calibration_reference: Option<crate::test_results::CalibrationReviewRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
@@ -397,6 +398,8 @@ enum InspectView {
     SimulationTolerance,
     #[serde(rename = "calibration_profile")]
     CalibrationProfile,
+    #[serde(rename = "calibration_uncertainty")]
+    CalibrationUncertainty,
     #[serde(rename = "calibration_reference")]
     CalibrationReference,
     #[serde(rename = "interchange_netlist_crosscheck")]
@@ -1429,6 +1432,7 @@ impl Engine {
                     simulation_waveform,
                     simulation_tolerance,
                     calibration_profile,
+                    calibration_uncertainty,
                     calibration_reference,
                     fastener_access,
                     cable_access,
@@ -1734,6 +1738,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SimulationWaveform)))
                     || (calibration_reference.is_some()
                         && !matches!(view, Some(InspectView::CalibrationReference)))
+                    || (calibration_uncertainty.is_some()
+                        && !matches!(view, Some(InspectView::CalibrationUncertainty)))
                     || (calibration_profile.is_some()
                         && !matches!(view, Some(InspectView::CalibrationProfile)))
                     || (simulation_tolerance.is_some()
@@ -2601,6 +2607,15 @@ impl Engine {
                                 "calibration_reference",
                                 calibration_reference,
                                 crate::project::Project::calibration_reference_report,
+                            );
+                        }
+                        Some(InspectView::CalibrationUncertainty) => {
+                            return self.inspect_calibration(
+                                project,
+                                revision,
+                                "calibration_uncertainty",
+                                calibration_uncertainty,
+                                crate::project::Project::calibration_uncertainty_report,
                             );
                         }
                         Some(InspectView::CalibrationProfile) => {

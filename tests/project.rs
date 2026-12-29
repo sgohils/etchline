@@ -29530,3 +29530,26 @@ fn calibration_uncertainty_rounds_two_and_three_millivolts_to_3606_microvolts() 
     assert_eq!(report["combined_standard_uncertainty_uv"], 3606);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_uncertainty_inspection_names_both_contributors_and_microvolt_precision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("uncertainty-provenance.etch");
+    apply_calibration_uncertainty(&path, 0, 2000);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,
+        "view":"calibration_uncertainty","calibration_uncertainty":{"id":"calibration_03"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"range_id":"R-MV","contributors":["meter","reference"]})
+    );
+    assert_eq!(report["precision_uv"], 1);
+    assert_eq!(report["combined_standard_uncertainty_uv"], 3606);
+    std::fs::remove_dir_all(root).unwrap();
+}

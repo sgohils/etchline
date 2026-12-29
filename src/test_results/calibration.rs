@@ -162,6 +162,9 @@ impl UncertaintyBudget {
         let rounded_uv = u64::try_from(rounded)?;
         Ok(serde_json::json!({
             "revision":revision,"record_id":name,"inputs":self,
+            "input_source":{"range_id":self.range_id,
+                "contributors":self.contributors.keys().collect::<Vec<_>>()},
+            "rule":"root_sum_square_of_independent_standard_uncertainties",
             "combined_standard_uncertainty_uv":rounded_uv,"precision_uv":1,
         }))
     }

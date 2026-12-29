@@ -2938,6 +2938,12 @@ fn build_full_tools() -> Value {
         .push(json!("calibration_reference"));
     selected["properties"]["calibration_reference"] =
         selected["properties"]["calibration_profile"].clone();
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("calibration_uncertainty"));
+    selected["properties"]["calibration_uncertainty"] =
+        selected["properties"]["calibration_profile"].clone();
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
