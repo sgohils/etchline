@@ -33259,3 +33259,31 @@ fn procurement_demand_inspection_explains_each_job_contribution_in_s12() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_demand_alternate_changes_only_the_selected_scenario_instance() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_procurement_demand(&baseline, 0, false);
+    apply_procurement_demand(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_procurement_demand(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .procurement_demand_report(revision, "procurement_01")
+            .unwrap();
+        assert_eq!(report["scenario_id"], "S12");
+        assert_eq!(report["demand_units"], if changed { 250 } else { 200 });
+        assert_eq!(report["rows"]["job-a"]["contributed_units"], 80);
+        assert_eq!(report["rows"]["job-b"]["contributed_units"], 120);
+        assert_eq!(
+            report["rows"]["option"]["contributed_units"],
+            if changed { 50 } else { 0 }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
