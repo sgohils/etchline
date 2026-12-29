@@ -27763,3 +27763,45 @@ fn simulator_capture_inspection_names_exact_attempt_inputs_measurement_and_match
     assert!(success["matched_phrase"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_capture_without_exit_status_stays_incomplete_even_with_partial_solver_output() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-incomplete.etch");
+    let fixture = simulator_capture_fixture(&path);
+    let engine = Engine::new(&path, None);
+    let success = inspect_simulator_capture(&engine, 2, "converged");
+    let mut capture = fixture["singular"].clone();
+    capture["exit_status"] = serde_json::Value::Null;
+    capture["stdout"] = fixture["converged"]["stdout"].clone();
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[{"op":"set_simulator_capture",
+        "id":"partial-attempt","capture":capture}]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let result = inspect_simulator_capture(&engine, 3, "partial-attempt");
+    assert_eq!(result["outcome"], "incomplete");
+    assert_eq!(result["rule"], "missing_exit_status");
+    assert!(result["exit_status"].is_null());
+    assert!(result["numeric_result"].is_null());
+    assert!(result["matched_phrase"].is_null());
+    for id in ["converged", "iterations", "singular", "process"] {
+        assert_ne!(
+            inspect_simulator_capture(&engine, 3, id)["outcome"],
+            result["outcome"]
+        );
+    }
+    assert_eq!(
+        inspect_simulator_capture(&engine, 3, "converged")["capture_sha256"],
+        success["capture_sha256"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
