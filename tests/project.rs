@@ -33717,3 +33717,34 @@ fn procurement_lead_time_round_trip_keeps_job_supplier_due_day_and_both_duration
     assert_eq!(record["receiving_days"], 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_lead_time_missing_receiving_days_is_named_and_preserves_the_saved_project() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-lead-time.etch");
+    apply_procurement_lead(&path, 0, 1);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = procurement_lead_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-lead-time");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("receiving_days");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/receiving_days"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
