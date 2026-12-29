@@ -31833,3 +31833,50 @@ fn genealogy_reel_edge_comparison_swaps_registration_status_with_exact_source_id
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_reel_edge_evidence_reopens_sn_1_edge_and_unresolved_r_9_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_genealogy_edge(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_reel_edges",
+        "genealogy_reel_edges":{"id":"genealogy_01","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["serial_id", "edges", "verified_source_count"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(
+        report["edges"]["parent-reel"]["input_source"],
+        json!({"serial_id":"SN-1","edge_id":"parent-reel","parent_id":"R-9"})
+    );
+    assert_eq!(report["edges"]["parent-reel"]["status"], "unresolved");
+    assert_eq!(report["verified_source_count"], 0);
+    std::fs::remove_dir_all(offline).unwrap();
+}
