@@ -27577,3 +27577,35 @@ fn simulator_directive_inspection_retains_original_physical_bytes_identity_and_s
     assert_eq!(finding["supported"], false);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_supported_directive_replacement_keeps_the_source_line_without_project_mutation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("supported-directive.etch");
+    let source = simulator_directive_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = json!({"source":"directive-source"});
+    let rejected = inspect_spice_directives(&engine, &request);
+    assert_eq!(rejected["outcome"], "unsupported_directives");
+    let updated = SIM_VALIDATION_DIRECTIVE_SOURCE
+        .replace(".vendor_special convergence=forced", ".tran 1n 10n");
+    std::fs::write(source, &updated).unwrap();
+    let accepted = inspect_spice_directives(&engine, &request);
+    assert_eq!(accepted["outcome"], "accepted");
+    assert_eq!(accepted["findings"], json!([]));
+    let row = accepted["directives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["line"] == 12)
+        .unwrap();
+    assert_eq!(row["directive"], ".tran");
+    assert_eq!(row["supported"], true);
+    assert_eq!(row["source_text"], ".tran 1n 10n");
+    assert_eq!(accepted["source_revision"], rejected["source_revision"]);
+    assert_ne!(accepted["source_sha256"], rejected["source_sha256"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
