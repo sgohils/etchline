@@ -34841,3 +34841,31 @@ fn service_symptom_review_fixture_reopens_candidate_and_retired_check_ids_with_b
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_symptom_review_missing_symptom_id_names_the_field_and_preserves_project_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-symptom-review.etch");
+    apply_service_symptoms(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = service_symptom_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-symptom-review");
+    edit["record"].as_object_mut().unwrap().remove("symptom_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/symptom_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
