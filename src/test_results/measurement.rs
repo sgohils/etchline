@@ -158,6 +158,8 @@ impl PresentationRule {
         Ok(serde_json::json!({
             "reading_id":self.reading_id,"display_literal":display,"unit":reading.unit,
             "display_decimal_places":display_places,
+            "input_source":reading,"increment_literal":self.increment_literal,
+            "increment_canonical":increment,"rounding_mode":self.rounding_mode,
         }))
     }
 

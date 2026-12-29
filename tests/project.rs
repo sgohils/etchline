@@ -30913,3 +30913,31 @@ fn measurement_presentation_rounds_12345_volts_half_up_without_losing_raw_precis
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_presentation_inspection_names_original_literal_increment_and_rounding_policy() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("presentation-provenance.etch");
+    apply_measurement_presentation(&path, 0, "half_up");
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_readings",
+        "measurement_readings":{"id":"measurement_03"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    let display = &report["presentation"];
+    assert_eq!(display["reading_id"], "source");
+    assert_eq!(
+        display["input_source"],
+        json!({"run_id":"R-03","channel_id":"OUT","literal":"1.2345","unit":"V"})
+    );
+    assert_eq!(display["rounding_mode"], "half_up");
+    assert_eq!(display["increment_literal"], "0.001");
+    assert_eq!(display["increment_canonical"], 1000);
+    assert_eq!(display["display_literal"], "1.235");
+    assert_eq!(display["display_decimal_places"], 3);
+    std::fs::remove_dir_all(root).unwrap();
+}
