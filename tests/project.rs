@@ -28106,3 +28106,49 @@ fn simulator_input_identity_evidence_replays_reordering_and_ron_change_in_isolat
     assert_ne!(identities[1], identities[2]);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn simulator_receipt_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/sim_validation/sim_validation_05.json"
+    ))
+    .unwrap();
+    simulator_capability_fixture(path);
+    let engine = Engine::new(path, None);
+    for (index, edits) in fixture["revisions"].as_array().unwrap().iter().enumerate() {
+        let revision = index + 1;
+        assert_eq!(
+            engine
+                .call("apply", json!({"revision":revision,"edits":edits}))
+                .unwrap()["revision"],
+            revision + 1
+        );
+    }
+    fixture
+}
+
+#[test]
+fn simulator_receipt_fixture_reopens_revision_eight_with_exact_native_grid_and_adapter_limits() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-native-receipt.etch");
+    let fixture = simulator_receipt_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(json!(project.head()), fixture["expected"]["revision"]);
+    let board = project.board(8).unwrap();
+    assert_eq!(
+        json!(board.outline.unwrap().max),
+        fixture["expected"]["outline_max_um"]
+    );
+    let report = inspect_simulator_capabilities(&Engine::new(path, None), 8, &fixture["request"]);
+    assert_eq!(report["source"]["revision"], 8);
+    assert_eq!(report["source"]["parent"], 7);
+    assert_eq!(report["adapter"], "local_stub");
+    assert_eq!(report["timeout_ms"], fixture["expected"]["timeout_ms"]);
+    assert_eq!(
+        project.dc_sweep_report(8, "dc_plan").unwrap()["points_uv"],
+        fixture["expected"]["input_uv"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

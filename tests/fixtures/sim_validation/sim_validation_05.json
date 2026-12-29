@@ -1,0 +1,115 @@
+{
+  "initial_fixture": "sim_validation_01",
+  "revisions": [
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          21,
+          20
+        ]
+      }
+    ],
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          22,
+          20
+        ]
+      }
+    ],
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          23,
+          20
+        ]
+      }
+    ],
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          24,
+          20
+        ]
+      }
+    ],
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          25,
+          20
+        ]
+      }
+    ],
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          26,
+          20
+        ]
+      }
+    ],
+    [
+      {
+        "op": "outline",
+        "min": [
+          0,
+          0
+        ],
+        "max": [
+          27,
+          20
+        ]
+      }
+    ]
+  ],
+  "request": {
+    "adapter": "local_stub",
+    "analysis": "dc",
+    "experiment": "dc_plan"
+  },
+  "expected": {
+    "revision": 8,
+    "outline_max_um": [
+      27000,
+      20000
+    ],
+    "exit_status": 0,
+    "input_uv": [
+      0,
+      2500000,
+      5000000
+    ],
+    "timeout_ms": 2000
+  }
+}
