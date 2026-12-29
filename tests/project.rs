@@ -34385,3 +34385,32 @@ fn procurement_pack_size_update_changes_only_the_selected_project_and_preserves_
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_pack_plan_comparison_swaps_pack_counts_and_keeps_allocation_provenance() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_procurement_pack(&path, 0, 100);
+    apply_procurement_pack(&path, 1, 50);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"procurement_pack_plan","procurement_pack_plan":{"id":"procurement_05","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["sku"], "PACK-DEV");
+        assert_eq!(report["packs"], if changed { 6 } else { 3 });
+        assert_eq!(report["pack_quantity"], if changed { 50 } else { 100 });
+        assert_eq!(report["allocations"][0]["input_source"]["job_id"], "job-Z");
+        assert_eq!(report["allocations"][1]["input_source"]["job_id"], "job-A");
+        assert_eq!(report["retained_surplus_units"], 40);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
