@@ -1,0 +1,62 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        25,
+        20
+      ]
+    },
+    {
+      "op": "place",
+      "id": "B1",
+      "part": "C-0805",
+      "library_revision": 1,
+      "at": [
+        5,
+        6
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "C1",
+      "part": "C-0805",
+      "library_revision": 1,
+      "at": [
+        9,
+        6
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "set_removal_sequence",
+      "id": "replace-C1",
+      "record": {
+        "requires_removed": {
+          "B1": [],
+          "C1": [
+            "B1"
+          ]
+        }
+      }
+    }
+  ],
+  "expected": {
+    "sequence": "replace-C1",
+    "satisfied_order": [
+      "B1",
+      "C1"
+    ],
+    "blocked_order": [
+      "C1",
+      "B1"
+    ]
+  }
+}

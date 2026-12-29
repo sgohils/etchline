@@ -26051,3 +26051,41 @@ fn fastener_access_evidence_replays_the_clear_and_blocked_poses_offline() {
     assert_eq!(report["fastener_access"], recorded);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn service_removal_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_03.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_service_removal_fixture_round_trips_prerequisites_and_native_component_positions() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-removal.etch");
+    let fixture = service_removal_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = project.board(1).unwrap();
+    assert_eq!(board.outline.unwrap().max, [25000, 20000]);
+    assert_eq!(board.components["B1"].at, [5000, 6000]);
+    assert_eq!(board.components["C1"].at, [9000, 6000]);
+    let plan = fixture["expected"]["sequence"].as_str().unwrap();
+    let review = project.repair_removal_report(1, plan).unwrap();
+    assert_eq!(
+        review["inputs"]["requires_removed"],
+        json!({"B1":[],"C1":["B1"]})
+    );
+    assert_eq!(
+        review["removal_order"],
+        fixture["expected"]["satisfied_order"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
