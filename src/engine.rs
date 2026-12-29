@@ -200,6 +200,7 @@ struct Selected {
     interchange_capabilities: Option<crate::import::capabilities::Request>,
     interchange_local_geometry: Option<crate::import::local_geometry::Request>,
     interchange_board_import: Option<InterchangeBoardImport>,
+    connector_sweep: Option<crate::visual::mechanical::ConnectorSweepRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
     #[serde(default)]
     footprint_review_evidence: bool,
@@ -1341,6 +1342,7 @@ impl Engine {
                     interchange_capabilities,
                     interchange_local_geometry,
                     interchange_board_import,
+                    connector_sweep,
                     interchange_netlist_crosscheck,
                     footprint_review_evidence,
                     footprint_upgrade_evidence,
@@ -1618,6 +1620,7 @@ impl Engine {
                     || (footprint_review_evidence && footprint_review_profile.is_none())
                     || (interchange_netlist_crosscheck.is_some()
                         && !matches!(view, Some(InspectView::InterchangeNetlistCrosscheck)))
+                    || (connector_sweep.is_some() && !matches!(view, Some(InspectView::Mechanical)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2376,6 +2379,7 @@ impl Engine {
                                 board,
                                 &catalogs,
                                 variant.as_deref(),
+                                connector_sweep.as_ref(),
                             )?;
                             let report = self.write_report(
                                 "mechanical",

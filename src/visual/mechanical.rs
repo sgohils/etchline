@@ -654,7 +654,19 @@ fn first_contact(moving: Bounds, obstacle: Bounds, from: [f64; 3], to: [f64; 3])
     Some(enter)
 }
 
-fn connector_sweeps(board: &Board, clearances: &BTreeMap<&str, Bounds>) -> Vec<Value> {
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ConnectorSweepRequest {
+    path: String,
+    #[serde(default)]
+    reverse: bool,
+}
+
+fn connector_sweeps(
+    board: &Board,
+    clearances: &BTreeMap<&str, Bounds>,
+    selected: Option<&ConnectorSweepRequest>,
+) -> Vec<Value> {
     let walls = board
         .mechanical
         .enclosure_envelopes
@@ -671,20 +683,21 @@ fn connector_sweeps(board: &Board, clearances: &BTreeMap<&str, Bounds>) -> Vec<V
             )
         })
         .collect::<Vec<_>>();
-    board
-        .mechanical
-        .mating_approaches
-        .iter()
-        .filter_map(|(id, path)| {
+    board.mechanical.mating_approaches.iter()
+        .filter(|(id,_)|selected.is_none_or(|request| request.path.as_str() == id.as_str()))
+        .filter_map(|(id,path)| {
+            let reverse=selected.is_some_and(|request| request.reverse);
+            let mut offsets=path.offsets_um.clone();
+            if reverse {
+                offsets.reverse();
+            }
             let base = *clearances.get(path.clearance.as_str())?;
             let volume = &board.mechanical.mating_clearances[&path.clearance];
             let owner = &board.components[&volume.component];
             let transform = crate::model::ComponentTransform::from_component(owner);
             let direction = if owner.side == Side::Top { 1.0 } else { -1.0 };
             let origin = transform.point([0, 0]);
-            let mut shifts = path
-                .offsets_um
-                .iter()
+            let mut shifts = offsets.iter()
                 .map(|[x, y, z]| {
                     let xy = transform.point([*x, *y]);
                     [
@@ -730,14 +743,19 @@ fn connector_sweeps(board: &Board, clearances: &BTreeMap<&str, Bounds>) -> Vec<V
             Some(
                 json!({"path":id,"clearance":path.clearance,"component":volume.component,
             "rule":"continuous_axis_aligned_envelope_contact","clearance_board_bounds":base,
-            "local_offsets_um":path.offsets_um,"board_offsets_um":shifts,
+            "local_offsets_um":offsets,"board_offsets_um":shifts,"direction":if reverse {"reverse"} else {"forward"},
             "status":if hit.is_some() {"blocked"} else {"clear"},"travel_um":distance,"hit":hit}),
             )
         })
         .collect()
 }
 
-pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>) -> Result<Value> {
+pub(crate) fn report(
+    board: &Board,
+    catalogs: &[Catalog],
+    variant: Option<&str>,
+    connector_sweep: Option<&ConnectorSweepRequest>,
+) -> Result<Value> {
     let selected = crate::fab::assembly::Variant::select(board, variant)?;
     let mut selected_board = board.clone();
     if let Some(selected) = selected {
@@ -754,6 +772,10 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
     issues.extend(body_issues(&assembly, &candidates)?);
     issues.extend(substrate_issues(board, &assembly));
     let clearances = mating_bounds(board);
+    let connector_sweeps = connector_sweeps(board, &clearances, connector_sweep);
+    if connector_sweep.is_some() && connector_sweeps.is_empty() {
+        return Err("unknown connector sweep path on the selected board".into());
+    }
     issues.extend(blocked_mating_volumes(board, &assembly, &clearances));
     let insertion_approach_blocks = insertion_approach_issues(board, &assembly, &clearances);
     issues.extend(insertion_approach_blocks.iter().cloned());
@@ -811,7 +833,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         "insertion_approach_blocks":insertion_approach_blocks,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
-        "connector_sweeps":connector_sweeps(board,&clearances),
+        "connector_sweeps":connector_sweeps,
         "mating_clearances":clearances,
         "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
         "cable_approaches":cable_approach_report(board, components),

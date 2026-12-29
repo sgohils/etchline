@@ -2785,6 +2785,8 @@ fn build_full_tools() -> Value {
         json!({"path":text,"source_file":text,"evidence":boolean}),
         &["path"],
     );
+    selected["properties"]["connector_sweep"] =
+        object(json!({"path":name,"reverse":boolean}), &["path"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

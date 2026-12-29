@@ -25746,3 +25746,46 @@ fn connector_sweep_inspection_traces_physical_boxes_path_and_contact_coordinate(
     assert_eq!(forward["hit"]["witness_um"], json!([5500.0, -500.0, 800.0]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn connector_sweep_reverse_preserves_saved_state_changes_witness_and_keeps_selected_path() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("reverse-witness.etch");
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_01.json")).unwrap();
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let pre = inspect_mechanical_cases(&engine, 1);
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":1,
+        "connector_sweep":{"path":"x-forward","reverse":true}}),
+        )
+        .unwrap();
+    let post: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let paths = post["connector_sweeps"].as_array().unwrap();
+    assert_eq!(paths.len(), 1);
+    let reverse = &paths[0];
+    assert_eq!(reverse["direction"], "reverse");
+    assert_eq!(reverse["path"], pre["connector_sweeps"][0]["path"]);
+    assert_eq!(
+        reverse["board_offsets_um"],
+        json!([[8000.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    );
+    assert_eq!(reverse["hit"]["obstacle"], "C2");
+    assert_eq!(reverse["hit"]["travel_um"].as_f64(), Some(2000.0));
+    assert_eq!(reverse["hit"]["witness_um"], json!([6000.0, -500.0, 800.0]));
+    assert_ne!(
+        reverse["hit"]["witness_um"],
+        pre["connector_sweeps"][0]["hit"]["witness_um"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
