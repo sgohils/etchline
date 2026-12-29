@@ -932,8 +932,15 @@ fn cable_access_roles(
                 })
             }),
     );
+    use sha2::Digest;
+    let source = serde_json::to_vec(&json!({"variant":variant,"geometry":bounds,
+        "component_envelopes":components,"enclosures":board.mechanical.enclosure_envelopes,
+        "copper_keepouts":board.keepouts,"approach":approach}))?;
+    let input_identity = format!("{:x}", sha2::Sha256::digest(source));
+    let component_ids = components.keys().collect::<Vec<_>>();
     Ok(
-        json!({"approach":request.approach,"variant":variant,"status":if blockers.is_empty() {"clear"} else {"blocked"},
+        json!({ "approach":request.approach,"variant":variant,"input_identity":input_identity,
+            "evaluated_component_ids":component_ids,"status":if blockers.is_empty() {"clear"} else {"blocked"},
          "physical_blockers":blockers,"ignored_copper_overlaps":ignored,
             "volume_bounds_um":bounds,"datum":approach.datum,"width_um":approach.width_um,
             "height_um":approach.height_um,"rule":"physical_volume_overlap_with_copper_roles_reported_separately"}),

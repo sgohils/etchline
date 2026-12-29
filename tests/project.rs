@@ -26842,3 +26842,30 @@ fn mechanical_cable_clearance_selects_the_actual_shield_variant_and_measures_150
     assert_eq!(installed["components"]["U2"], service["components"]["U2"]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_assembly_clearance_inspection_explains_variant_population_and_shield_contact_length()
+{
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("cable-variant-review.etch");
+    mechanical_cable_variants_fixture(&path);
+    let engine = Engine::new(path, None);
+    let (_, installed) = inspect_cable_variant(&engine, 1, "installed", false);
+    let (_, service) = inspect_cable_variant(&engine, 1, "service", false);
+    let installed = &installed["cable_access"];
+    let service = &service["cable_access"];
+    assert_eq!(installed["evaluated_component_ids"], json!(["SH1", "U2"]));
+    assert_eq!(service["evaluated_component_ids"], json!(["U2"]));
+    let shield = &installed["physical_blockers"][0];
+    assert_eq!(shield["bounds_um"]["min_um"][0].as_f64(), Some(10500.0));
+    assert_eq!(
+        installed["volume_bounds_um"]["max_um"][0].as_f64(),
+        Some(12000.0)
+    );
+    assert_eq!(shield["overlap_um"][0].as_f64(), Some(1500.0));
+    assert_ne!(installed["input_identity"], service["input_identity"]);
+    assert_eq!(installed["input_identity"].as_str().unwrap().len(), 64);
+    assert_eq!(installed["volume_bounds_um"], service["volume_bounds_um"]);
+    std::fs::remove_dir_all(root).unwrap();
+}
