@@ -1181,6 +1181,13 @@ fn build_full_tools() -> Value {
                     "assembly_id":name,"assembly_revision":{"type":"integer","minimum":1,"maximum":4294967295u64}
                 }}
         }), &["id","record"]),
+        edit("set_service_symptom_review",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["symptom_id","tree_id","check_states"],"properties":{
+                "symptom_id":name,"tree_id":name,"check_states":{"type":"object","maxProperties":128,
+                    "additionalProperties":{"enum":["candidate","retired"]}}
+            }}
+        }), &["id","record"]),
         edit("set_service_case_link",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["case_id","unit_serial","assembly_revision"],"properties":{

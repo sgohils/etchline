@@ -340,6 +340,7 @@ const PROCUREMENT_LEAD_TIME_FORMAT: u32 = 327;
 const PROCUREMENT_BID_RANKING_FORMAT: u32 = 328;
 const PROCUREMENT_PACK_PLAN_FORMAT: u32 = 329;
 const SERVICE_CASE_LINK_FORMAT: u32 = 330;
+const SERVICE_SYMPTOM_REVIEW_FORMAT: u32 = 331;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -730,6 +731,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROCUREMENT_BID_RANKING_FORMAT
             | PROCUREMENT_PACK_PLAN_FORMAT
             | SERVICE_CASE_LINK_FORMAT
+            | SERVICE_SYMPTOM_REVIEW_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -765,7 +767,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 328] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 329] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1254,6 +1256,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 328] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            SERVICE_SYMPTOM_REVIEW_FORMAT,
+            "symptom_reviews",
+            board.service_fixture.has_symptom_reviews(),
         ),
         (
             SERVICE_CASE_LINK_FORMAT,
@@ -10109,6 +10116,7 @@ impl Project {
                 | PROCUREMENT_BID_RANKING_FORMAT
                 | PROCUREMENT_PACK_PLAN_FORMAT
                 | SERVICE_CASE_LINK_FORMAT
+                | SERVICE_SYMPTOM_REVIEW_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10447,6 +10455,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < SERVICE_SYMPTOM_REVIEW_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_symptom_reviews())
+        {
+            return Err("symptom reviews require Etchline project format 331".into());
+        }
         if project.format < SERVICE_CASE_LINK_FORMAT
             && project
                 .revisions

@@ -1,0 +1,40 @@
+{
+  "initial": [
+    {
+      "op": "set_service_symptom_tree",
+      "id": "service-diagnostics",
+      "tree": {
+        "steps": {
+          "reset-line": "Check the reset line during load changes.",
+          "supply-sag": "Measure the supply drop under load.",
+          "reset-legacy": "Inspect the old reset test point.",
+          "audio-loop": "Check the unrelated audio loop."
+        },
+        "routes": {
+          "reset-on-load": [
+            "reset-line",
+            "supply-sag",
+            "reset-legacy"
+          ],
+          "audio-noise": [
+            "audio-loop"
+          ]
+        }
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_service_symptom_review",
+    "id": "service_02",
+    "record": {
+      "symptom_id": "reset-on-load",
+      "tree_id": "service-diagnostics",
+      "check_states": {
+        "reset-line": "candidate",
+        "supply-sag": "candidate",
+        "reset-legacy": "retired",
+        "audio-loop": "candidate"
+      }
+    }
+  }
+}

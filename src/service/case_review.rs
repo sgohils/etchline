@@ -1,5 +1,6 @@
-use super::{Board, Result, id};
+use super::{Board, Result, ServiceFixture, id};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -96,6 +97,73 @@ impl SetServiceCaseLink {
         board
             .service_fixture
             .case_links
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SymptomReview {
+    symptom_id: String,
+    tree_id: String,
+    check_states: BTreeMap<String, CheckState>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CheckState {
+    Candidate,
+    Retired,
+}
+
+impl SymptomReview {
+    pub(super) fn validate(&self, service: &ServiceFixture) -> Result<()> {
+        id(&self.symptom_id)?;
+        id(&self.tree_id)?;
+        let tree = service
+            .symptom_trees
+            .get(&self.tree_id)
+            .ok_or_else(|| format!("unknown symptom tree {:?}", self.tree_id))?;
+        if !tree.routes.contains_key(&self.symptom_id) {
+            return Err(format!(
+                "unknown symptom {:?} on tree {:?}",
+                self.symptom_id, self.tree_id
+            )
+            .into());
+        }
+        if self.check_states.len() > 128 {
+            return Err("symptom review permits at most 128 explicit check states".into());
+        }
+        for check in self.check_states.keys() {
+            id(check)?;
+            if !tree.steps.contains_key(check) {
+                return Err(format!(
+                    "unrecognized check {check:?} in symptom tree {:?}",
+                    self.tree_id
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local symptom reviews record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceSymptomReview {
+    id: String,
+    record: SymptomReview,
+}
+
+impl SetServiceSymptomReview {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.service_fixture)?;
+        board
+            .service_fixture
+            .symptom_reviews
             .insert(self.id, self.record);
         Ok(())
     }

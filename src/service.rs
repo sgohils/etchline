@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 mod case_review;
-pub use case_review::{SetServiceAssemblyUnit, SetServiceCaseLink};
+pub use case_review::{SetServiceAssemblyUnit, SetServiceCaseLink, SetServiceSymptomReview};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,8 @@ pub struct ServiceFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     case_links: BTreeMap<String, case_review::ServiceCaseLink>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    symptom_reviews: BTreeMap<String, case_review::SymptomReview>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     measurement_callouts: BTreeMap<String, MeasurementCallout>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     revision_applicability: BTreeMap<String, ServiceRevisionApplicability>,
@@ -32,6 +34,7 @@ impl ServiceFixture {
         !self.has_field_replaceable_units()
             && !self.has_symptom_trees()
             && !self.has_service_case_links()
+            && !self.has_symptom_reviews()
             && !self.has_measurement_callouts()
             && !self.has_service_kits()
             && !self.has_procedures()
@@ -107,6 +110,10 @@ impl ServiceFixture {
             name,
             self.assembly_units.get(record.unit_serial()),
         ))
+    }
+
+    pub(crate) fn has_symptom_reviews(&self) -> bool {
+        !self.symptom_reviews.is_empty()
     }
 
     pub(crate) fn has_service_case_links(&self) -> bool {
@@ -259,6 +266,10 @@ impl ServiceFixture {
         for (serial, unit) in &self.assembly_units {
             id(serial)?;
             unit.validate()?;
+        }
+        for (name, record) in &self.symptom_reviews {
+            id(name)?;
+            record.validate(self)?;
         }
         for (name, record) in &self.case_links {
             id(name)?;
