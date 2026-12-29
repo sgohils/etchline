@@ -33520,3 +33520,31 @@ fn procurement_stock_inspection_traces_reserved_and_quarantined_units_to_their_d
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_stock_quarantine_release_changes_usable_units_in_only_one_saved_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_procurement_stock(&baseline, 0, false);
+    apply_procurement_stock(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_procurement_stock(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .procurement_stock_report(revision, "procurement_02")
+            .unwrap();
+        assert_eq!(report["on_hand_units"], 100);
+        assert_eq!(report["reserved_units"], 15);
+        assert_eq!(report["quarantined_units"], if changed { 0 } else { 5 });
+        assert_eq!(report["usable_units"], if changed { 85 } else { 80 });
+        assert_eq!(
+            report["lots"]["lot-B"]["deductions"]["quarantine-B"]["active"],
+            !changed
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
