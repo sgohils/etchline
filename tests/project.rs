@@ -30941,3 +30941,33 @@ fn measurement_presentation_inspection_names_original_literal_increment_and_roun
     assert_eq!(display["display_decimal_places"], 3);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_rounding_policy_changes_only_display_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_measurement_presentation(&baseline, 0, "half_up");
+    apply_measurement_presentation(&updated, 0, "half_up");
+    let original = std::fs::read(&baseline).unwrap();
+    apply_measurement_presentation(&updated, 1, "half_even");
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .measurement_readings_report(revision, "measurement_03")
+            .unwrap();
+        assert_eq!(
+            report["presentation"]["display_literal"],
+            if changed { "1.234" } else { "1.235" }
+        );
+        assert_eq!(
+            report["presentation"]["rounding_mode"],
+            if changed { "half_even" } else { "half_up" }
+        );
+        assert_eq!(report["presentation"]["input_source"]["literal"], "1.2345");
+        assert_eq!(report["readings"]["source"]["canonical_value"], 1234500);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
