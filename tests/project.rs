@@ -28604,3 +28604,23 @@ fn simulator_one_percent_voltage_boundary_includes_495_and_rejects_494_volts() {
     assert_eq!(report["results"][1]["accepted"], false);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_tolerance_inspection_explains_exact_authored_limit_and_inclusive_boundary() {
+    let root = cli_path_workspace();
+    let path = root.join("voltage-limit-review.etch");
+    let fixture = simulator_tolerance_fixture(&path);
+    let report = inspect_simulation_tolerance(&Engine::new(path, None), &fixture["request"]);
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["trace"], "voltage-observed");
+    assert_eq!(report["voltage_unit"], "uV");
+    assert_eq!(report["trace_source_unit"], "mV");
+    assert_eq!(report["rule"], "inclusive_relative_tolerance");
+    assert_eq!(report["relative_ppm"], 10000);
+    assert_eq!(report["declared_absolute_uv"], 50000);
+    assert_eq!(report["expected_uv"], 5000000);
+    assert_eq!(report["results"][0]["sample"], 1);
+    assert_eq!(report["results"][0]["boundary"], "at_limit");
+    assert_eq!(report["results"][1]["boundary"], "outside");
+    std::fs::remove_dir_all(root).unwrap();
+}

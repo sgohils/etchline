@@ -2584,7 +2584,10 @@ impl Engine {
                         Some(InspectView::SimulationTolerance) => {
                             let request = simulation_tolerance
                                 .ok_or("inspection requires simulation_tolerance")?;
-                            return crate::sim_validation::tolerance_report(board, &request);
+                            let mut report =
+                                crate::sim_validation::tolerance_report(board, &request)?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::SimulationWaveform) => {
                             let request = simulation_waveform

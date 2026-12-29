@@ -524,10 +524,14 @@ pub(crate) fn tolerance_report(board: &Board, request: &ToleranceRequest) -> Res
         let observed_uv = trace.unit.microvolts(sample.value)?;
         let error_uv = request.expected_uv.abs_diff(observed_uv);
         results.push(json!({"sample":index+1,"time_ns":sample.time_ns,
-            "observed_uv":observed_uv,"error_uv":error_uv,"accepted":error_uv<=limit_uv}));
+             "observed_uv":observed_uv,"error_uv":error_uv,"accepted":error_uv<=limit_uv,
+            "boundary":if error_uv==limit_uv {"at_limit"} else if error_uv<limit_uv {"inside"} else {"outside"}}));
     }
     Ok(
         json!({"trace":request.trace,"expected_uv":request.expected_uv,"limit_uv":limit_uv,
-        "comparison":if relative {"relative"} else {"absolute"},"results":results}),
+         "comparison":if relative {"relative"} else {"absolute"},"results":results,
+        "voltage_unit":"uV","trace_source_unit":trace.unit,
+        "relative_ppm":request.relative_ppm,"declared_absolute_uv":request.absolute_uv,
+        "rule":if relative {"inclusive_relative_tolerance"} else {"inclusive_absolute_tolerance_for_zero_expected"}}),
     )
 }
