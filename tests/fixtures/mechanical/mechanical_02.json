@@ -1,0 +1,111 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        24,
+        18
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "board",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "op": "set_mounting_feature",
+      "id": "M2",
+      "datum": "board",
+      "kind": "screw_head",
+      "at": [
+        10,
+        10,
+        1.4
+      ],
+      "diameter_mm": 4,
+      "height_mm": 0.8
+    },
+    {
+      "op": "place",
+      "id": "C7",
+      "part": "C-0805",
+      "library_revision": 1,
+      "at": [
+        13.45,
+        10
+      ],
+      "rotation": 0,
+      "side": "top"
+    }
+  ],
+  "access_case": {
+    "mounting_feature_id": "M2",
+    "datum": "board",
+    "shaft_axis_board": [
+      0,
+      0,
+      1
+    ],
+    "driver_length_mm": 8,
+    "driver_width_mm": 3,
+    "narrow_driver_width_mm": 1,
+    "poses": [
+      {
+        "id": "centered_clear",
+        "axis_origin_board_mm": [
+          10,
+          10,
+          9.4
+        ],
+        "axis_end_board_mm": [
+          10,
+          10,
+          1.4
+        ],
+        "expected": "clear",
+        "offset_mm": [
+          0,
+          0
+        ]
+      },
+      {
+        "id": "offset_c7_blocked",
+        "axis_origin_board_mm": [
+          11.7,
+          10,
+          9.4
+        ],
+        "axis_end_board_mm": [
+          11.7,
+          10,
+          1.4
+        ],
+        "expected": "blocked",
+        "blocking_component_id": "C7",
+        "narrow_width_expected": "clear",
+        "offset_mm": [
+          1.7,
+          0
+        ]
+      }
+    ],
+    "nominal_body_expectation": {
+      "component_id": "C7",
+      "part": "C-0805",
+      "library_revision": 1,
+      "side": "top",
+      "center_board_mm": [
+        13.45,
+        10
+      ],
+      "body_source": "native library nominal body"
+    }
+  }
+}

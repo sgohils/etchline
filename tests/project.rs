@@ -25837,3 +25837,49 @@ fn connector_sweep_evidence_reopens_with_the_same_wall_witness_after_relocation(
     assert_eq!(replay["connector_sweeps"], recorded);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const FASTENER_SWEEP_FIXTURE: &str = include_str!("fixtures/mechanical/mechanical_02.json");
+
+fn fastener_sweep_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(FASTENER_SWEEP_FIXTURE).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_02_fastener_access_native_inputs_survive_public_save_and_reopen() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("fastener-assembly.etch");
+    let fixture = fastener_sweep_fixture(&path);
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let board = reopened.board(1).unwrap();
+    let native = serde_json::to_value(board).unwrap();
+    let case = &fixture["access_case"];
+    assert_eq!(board.outline.unwrap().max, [24000, 18000]);
+    assert_eq!(native["assembly_datums"]["board"], json!([0, 0]));
+    assert_eq!(
+        native["mechanical"]["mounting_features"]["M2"],
+        json!({"datum":"board",
+        "kind":"screw_head","at_um":[10000,10000,1400],"diameter_um":4000,"height_um":800})
+    );
+    assert_eq!(board.components["C7"].at, [13450, 10000]);
+    assert_eq!(board.components["C7"].part, "C-0805");
+    assert_eq!(board.components["C7"].library_revision, 1);
+    assert_eq!(case["driver_length_mm"], 8);
+    assert_eq!(case["driver_width_mm"], 3);
+    assert_eq!(case["narrow_driver_width_mm"], 1);
+    assert_eq!(case["poses"][0]["axis_end_board_mm"], json!([10, 10, 1.4]));
+    assert_eq!(
+        case["poses"][1]["axis_origin_board_mm"],
+        json!([11.7, 10, 9.4])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
