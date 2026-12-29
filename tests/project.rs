@@ -33315,3 +33315,48 @@ fn procurement_demand_comparison_swaps_200_and_250_units_and_preserves_job_sourc
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_demand_evidence_replays_s12_and_both_included_jobs_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_procurement_demand(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_demand",
+        "procurement_demand":{"id":"procurement_01","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["scenario_id", "included_job_ids", "demand_units", "rows"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["scenario_id"], "S12");
+    assert_eq!(report["included_job_ids"], json!(["A", "B"]));
+    assert_eq!(report["demand_units"], 200);
+    assert_eq!(report["rows"]["option"]["contributed_units"], 0);
+    std::fs::remove_dir_all(offline).unwrap();
+}
