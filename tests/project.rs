@@ -30210,3 +30210,47 @@ fn documented_temperature_applicability_checks_hot_and_nominal_runs_in_a_fresh_w
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn measurement_reading_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/measurement/measurement_01.json")).unwrap()
+}
+
+fn apply_measurement_readings(path: &std::path::Path, revision: u64, second_literal: &str) {
+    use serde_json::json;
+    let mut edit = measurement_reading_fixture()["edit"].clone();
+    edit["record"]["readings"]["sample-two"]["literal"] = json!(second_literal);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn measurement_same_channel_in_two_runs_retains_original_literals_and_owning_ids() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("reading-provenance.etch");
+    apply_measurement_readings(&path, 0, "1002");
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        315
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let saved = &board["test_results"]["measurement_readings"]["measurement_01"];
+    assert_eq!(saved, &measurement_reading_fixture()["edit"]["record"]);
+    for (record, run, literal) in [
+        ("sample-one", "R-01", "999"),
+        ("sample-two", "R-02", "1002"),
+    ] {
+        assert_eq!(
+            saved["readings"][record],
+            serde_json::json!({
+            "run_id":run,"channel_id":"OUT","literal":literal,"unit":"mV"})
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

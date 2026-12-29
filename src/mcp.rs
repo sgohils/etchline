@@ -1705,6 +1705,17 @@ fn build_full_tools() -> Value {
                     "additionalProperties":{"type":"integer","minimum":-273150,"maximum":2147483647}}
             }},
         }), &["id","record"]),
+        edit("set_measurement_readings",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["readings"],
+                "properties":{"readings":{"type":"object","minProperties":1,"maxProperties":128,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["run_id","channel_id","literal","unit"],
+                        "properties":{"run_id":name,"channel_id":name,"literal":{"type":"string","maxLength":40},
+                            "unit":{"enum":["mV"]}}
+                    }
+                }}
+            }
+        }), &["id","record"]),
         edit("set_calibration_fixture_profile",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["fixture_id","channel_id","profile_id","raw_uv","profiles"],

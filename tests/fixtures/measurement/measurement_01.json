@@ -1,0 +1,22 @@
+{
+  "edit": {
+    "op": "set_measurement_readings",
+    "id": "measurement_01",
+    "record": {
+      "readings": {
+        "sample-one": {
+          "run_id": "R-01",
+          "channel_id": "OUT",
+          "literal": "999",
+          "unit": "mV"
+        },
+        "sample-two": {
+          "run_id": "R-02",
+          "channel_id": "OUT",
+          "literal": "1002",
+          "unit": "mV"
+        }
+      }
+    }
+  }
+}

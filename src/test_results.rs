@@ -2,11 +2,13 @@
 
 use crate::model::{Board, Result, id};
 mod calibration;
+mod measurement;
 pub(crate) use calibration::ReviewRequest as CalibrationReviewRequest;
 pub use calibration::{
     SetCalibrationApplicability, SetCalibrationChannelMapping, SetCalibrationFixtureProfile,
     SetCalibrationReference, SetCalibrationUncertainty,
 };
+pub use measurement::SetMeasurementReadings;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -19,6 +21,8 @@ pub struct TestResults {
     calibration_expiries: BTreeMap<String, CalibrationExpiry>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_profiles: BTreeMap<String, calibration::FixtureProfile>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    measurement_readings: BTreeMap<String, measurement::ReadingSet>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_applicabilities: BTreeMap<String, calibration::Applicability>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -68,6 +72,7 @@ impl TestResults {
         !self.has_station_identities()
             && !self.has_calibration_expiries()
             && !self.has_calibration_profiles()
+            && !self.has_measurement_readings()
             && !self.has_calibration_applicabilities()
             && !self.has_calibration_channel_mappings()
             && !self.has_calibration_uncertainties()
@@ -206,6 +211,10 @@ impl TestResults {
             .report(revision, name)
     }
 
+    pub(crate) fn has_measurement_readings(&self) -> bool {
+        !self.measurement_readings.is_empty()
+    }
+
     pub(crate) fn has_calibration_profiles(&self) -> bool {
         !self.calibration_profiles.is_empty()
     }
@@ -304,6 +313,10 @@ impl TestResults {
             record.validate(board)?;
         }
         for (name, record) in &self.calibration_applicabilities {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.measurement_readings {
             id(name)?;
             record.validate()?;
         }

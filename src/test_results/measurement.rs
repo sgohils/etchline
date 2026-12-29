@@ -1,0 +1,109 @@
+use super::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReadingSet {
+    readings: BTreeMap<String, Reading>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Reading {
+    run_id: String,
+    channel_id: String,
+    literal: String,
+    unit: Unit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+enum Unit {
+    #[serde(rename = "mV")]
+    Millivolt,
+}
+
+impl Unit {
+    fn decimal_places(self) -> u32 {
+        match self {
+            Self::Millivolt => 3,
+        }
+    }
+}
+
+fn micro_units(literal: &str, decimal_places: u32) -> Result<i64> {
+    if literal.len() > 40 {
+        return Err("measurement literal is too long".into());
+    }
+    let (negative, magnitude) = if let Some(digits) = literal.strip_prefix('-') {
+        (true, digits)
+    } else {
+        (false, literal.strip_prefix('+').unwrap_or(literal))
+    };
+    let (whole, fraction) = magnitude
+        .split_once('.')
+        .map_or((magnitude, None), |(whole, fraction)| {
+            (whole, Some(fraction))
+        });
+    if whole.is_empty()
+        || !whole.bytes().all(|byte| byte.is_ascii_digit())
+        || fraction.is_some_and(|digits| {
+            digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return Err(format!("invalid decimal measurement literal {literal:?}").into());
+    }
+    let integer = i128::from(whole.parse::<u64>()?) * 10_i128.pow(decimal_places);
+    let fraction = fraction.unwrap_or_default().trim_end_matches('0');
+    let places = u32::try_from(fraction.len())?;
+    if places > decimal_places {
+        return Err("measurement literal is more precise than the canonical micro-unit".into());
+    }
+    let fraction = if fraction.is_empty() {
+        0
+    } else {
+        i128::from(fraction.parse::<u64>()?) * 10_i128.pow(decimal_places - places)
+    };
+    let magnitude = integer + fraction;
+    Ok(i64::try_from(if negative {
+        -magnitude
+    } else {
+        magnitude
+    })?)
+}
+
+impl ReadingSet {
+    pub(super) fn validate(&self) -> Result<()> {
+        if !(1..=128).contains(&self.readings.len()) {
+            return Err("a measurement set requires 1 to 128 readings".into());
+        }
+        for (name, reading) in &self.readings {
+            id(name)?;
+            id(&reading.run_id)?;
+            id(&reading.channel_id)?;
+            micro_units(&reading.literal, reading.unit.decimal_places())
+                .map_err(|error| format!("measurement reading {name:?}: {error}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// Record original production readings without changing their source literals.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetMeasurementReadings {
+    id: String,
+    record: ReadingSet,
+}
+
+impl SetMeasurementReadings {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .measurement_readings
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
