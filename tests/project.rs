@@ -30287,3 +30287,29 @@ fn measurement_missing_run_id_names_the_sample_and_keeps_the_batch_unapplied() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_normalization_keeps_same_channel_samples_addressable_by_run() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("reading-normalization.etch");
+    apply_measurement_readings(&path, 0, "1002");
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .measurement_readings_report(1, "measurement_01")
+        .unwrap();
+    assert_eq!(
+        report["by_run"],
+        json!({"R-01":{"OUT":["sample-one"]},"R-02":{"OUT":["sample-two"]}})
+    );
+    assert_eq!(
+        report["readings"]["sample-one"],
+        json!({"canonical_value":999000,"canonical_unit":"uV"})
+    );
+    assert_eq!(
+        report["readings"]["sample-two"],
+        json!({"canonical_value":1002000,"canonical_unit":"uV"})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

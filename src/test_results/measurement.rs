@@ -73,6 +73,27 @@ fn micro_units(literal: &str, decimal_places: u32) -> Result<i64> {
 }
 
 impl ReadingSet {
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let mut by_run: BTreeMap<&str, BTreeMap<&str, Vec<&str>>> = BTreeMap::new();
+        let mut readings = BTreeMap::new();
+        for (id, reading) in &self.readings {
+            by_run
+                .entry(&reading.run_id)
+                .or_default()
+                .entry(&reading.channel_id)
+                .or_default()
+                .push(id);
+            let value = micro_units(&reading.literal, reading.unit.decimal_places())?;
+            readings.insert(
+                id,
+                serde_json::json!({"canonical_value":value,"canonical_unit":"uV"}),
+            );
+        }
+        Ok(
+            serde_json::json!({"record_id":name,"revision":revision,"by_run":by_run,"readings":readings}),
+        )
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         if !(1..=128).contains(&self.readings.len()) {
             return Err("a measurement set requires 1 to 128 readings".into());

@@ -5717,6 +5717,17 @@ impl Project {
             .calibration_applicability_report(revision, name)
     }
 
+    /// Normalize production readings while preserving run ownership.
+    pub fn measurement_readings_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .measurement_readings_report(revision, name)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,
