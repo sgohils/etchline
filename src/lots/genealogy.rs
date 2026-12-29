@@ -599,17 +599,30 @@ impl ReleaseEvidence {
     pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
         let mut missing = Vec::new();
         let mut invalid = Vec::new();
+        let mut sources = BTreeMap::new();
         for (evidence_id, kind) in &self.required_evidence_ids {
-            match self.evidence_records.get(evidence_id) {
-                None => missing.push(evidence_id),
-                Some(record) if !record.satisfies(*kind) => invalid.push(evidence_id),
-                Some(_) => {}
-            }
+            let record = self.evidence_records.get(evidence_id);
+            let status = match record {
+                None => {
+                    missing.push(evidence_id);
+                    "missing"
+                }
+                Some(record) if !record.satisfies(*kind) => {
+                    invalid.push(evidence_id);
+                    "invalid"
+                }
+                Some(_) => "satisfied",
+            };
+            sources.insert(
+                evidence_id,
+                serde_json::json!({"release_id":self.release_id,
+                "evidence_id":evidence_id,"required_kind":kind,"record":record,"status":status}),
+            );
         }
         let complete = missing.is_empty() && invalid.is_empty();
         serde_json::json!({"revision":revision,"record_id":name,"release_id":self.release_id,
             "outcome":if complete {"evidence_complete"} else {"release_blocked"},
-            "missing_evidence_ids":missing,"invalid_evidence_ids":invalid})
+            "missing_evidence_ids":missing,"invalid_evidence_ids":invalid,"evidence_sources":sources})
     }
 
     pub(super) fn validate(&self) -> Result<()> {

@@ -32924,3 +32924,31 @@ fn genealogy_release_is_blocked_and_reports_missing_t9_even_with_signed_i9() {
     assert_eq!(invalid["invalid_evidence_ids"], json!(["T9"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_release_inspection_traces_r9_to_the_i9_record_and_the_missing_t9_requirement() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("release-evidence-source.etch");
+    apply_genealogy_release(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_release_evidence",
+        "genealogy_release_evidence":{"id":"genealogy_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["evidence_sources"]["I9"]["release_id"], "R9");
+    assert_eq!(
+        report["evidence_sources"]["I9"]["record"]["signature_record_id"],
+        "signed-I9"
+    );
+    assert_eq!(report["evidence_sources"]["I9"]["status"], "satisfied");
+    assert_eq!(
+        report["evidence_sources"]["T9"],
+        json!({"release_id":"R9","evidence_id":"T9",
+        "required_kind":"verified_retest","record":null,"status":"missing"})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
