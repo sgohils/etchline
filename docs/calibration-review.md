@@ -141,3 +141,41 @@ assert report["endpoint_id"] == "U3.4"
 assert report["inputs"]["channels"]["CH1"]["endpoint_id"] == "U1.2"
 PYTHON
 ```
+
+
+## Calibration temperature range
+
+Use the range of the calibration to check whether it applies at the
+recorded temperature. The example has a 10–40 °C range for CH2.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/calibration/calibration_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "calibration_applicability",
+    "calibration_applicability": {"id": "calibration_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["input_source"]["range_id"] == "CH2-ambient"
+assert report["runs"]["hot-run"] == {
+    "temperature_millicelsius": 45000, "can_evaluate": False, "outcome": "outside_range",
+}
+assert report["runs"]["nominal-run"] == {
+    "temperature_millicelsius": 25000, "can_evaluate": True, "outcome": "within_range",
+}
+PYTHON
+```
