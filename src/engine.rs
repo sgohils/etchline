@@ -1264,6 +1264,7 @@ impl Engine {
                     || input["footprint_review_evidence"] == true
                     || input["interchange_capabilities"]["evidence"] == true
                     || input["interchange_local_geometry"]["evidence"] == true
+                    || input["connector_sweep"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2386,9 +2387,26 @@ impl Engine {
                                 revision,
                                 &serde_json::to_vec_pretty(&detail)?,
                             )?;
-                            return Ok(
-                                json!({"revision":revision,"report":crate::native_path::encode(&report)}),
-                            );
+                            let mut result = json!({"revision":revision,"report":crate::native_path::encode(&report)});
+                            if connector_sweep
+                                .as_ref()
+                                .is_some_and(|request| request.evidence)
+                            {
+                                let mut replay = replay_request
+                                    .ok_or("missing connector sweep request for replay")?;
+                                replay["connector_sweep"]
+                                    .as_object_mut()
+                                    .ok_or("missing connector sweep options")?
+                                    .remove("evidence");
+                                result["evidence"] = self.publish_review_evidence(
+                                    "connector-sweep",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&detail["connector_sweeps"])?,
+                                )?;
+                            }
+                            return Ok(result);
                         }
                         Some(InspectView::StencilCompare) => {
                             return Ok(

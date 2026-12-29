@@ -25789,3 +25789,51 @@ fn connector_sweep_reverse_preserves_saved_state_changes_witness_and_keeps_selec
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn connector_sweep_evidence_reopens_with_the_same_wall_witness_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("connector-evidence.etch");
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_01.json")).unwrap();
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+        .unwrap();
+    let receipt = engine
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":1,
+        "connector_sweep":{"path":"x-forward","evidence":true}}),
+        )
+        .unwrap();
+    let proof = offline.join("connector-review.zip");
+    std::fs::copy(receipt["evidence"].as_str().unwrap(), &proof).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(proof).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["connector_sweep"]["path"], "x-forward");
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(recorded[0]["component"], "J1");
+    assert_eq!(recorded[0]["hit"]["obstacle"], "C2");
+    assert_eq!(recorded[0]["hit"]["travel_um"].as_f64(), Some(5000.0));
+    let replay = offline.join("connector.etch");
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    let replay = Engine::new(replay, None).call("inspect", request).unwrap();
+    let replay: Value =
+        serde_json::from_slice(&std::fs::read(replay["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(replay["connector_sweeps"], recorded);
+    std::fs::remove_dir_all(offline).unwrap();
+}

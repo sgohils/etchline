@@ -660,6 +660,8 @@ pub(crate) struct ConnectorSweepRequest {
     path: String,
     #[serde(default)]
     reverse: bool,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 fn connector_sweeps(
