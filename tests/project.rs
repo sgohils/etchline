@@ -27954,3 +27954,39 @@ fn simulator_input_identity_changes_for_ron_value_but_not_reordered_independent_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_input_identity_inspection_links_the_project_source_raw_digest_and_canonical_values() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("simulator-identity-review.etch");
+    simulator_identity_fixture(&path);
+    let report = inspect_simulation_input_identity(
+        &Engine::new(path, None),
+        &json!({"source":"identity-source"}),
+    );
+    assert_eq!(report["source"], "identity-source");
+    assert_eq!(report["path"], "sim_validation_04.cir");
+    assert_eq!(report["source_revision"]["revision"], 1);
+    assert_eq!(report["source_bytes"], SIM_VALIDATION_IDENTITY_SOURCE.len());
+    assert_eq!(
+        report["source_sha256"],
+        format!("{:x}", Sha256::digest(SIM_VALIDATION_IDENTITY_SOURCE))
+    );
+    assert_eq!(
+        report["rule"],
+        "sort_only_independent_literal_parameters_in_contiguous_blocks"
+    );
+    assert_eq!(report["parameter_blocks"][0]["order_independent"], true);
+    assert_eq!(report["canonical_statements"][1], ".param RON=10k");
+    assert_eq!(report["canonical_statements"][2], ".param VBIAS=1");
+    assert_eq!(
+        report["input_identity"],
+        format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&report["canonical_statements"]).unwrap())
+        )
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -2563,11 +2563,13 @@ impl Engine {
                             let (path, bytes) = board
                                 .spice_models
                                 .local_source(&self.project, &request.source)?;
-                            return crate::sim_validation::input_identity_report(
+                            let mut report = crate::sim_validation::input_identity_report(
                                 &request.source,
                                 path,
                                 &bytes,
-                            );
+                            )?;
+                            report["source_revision"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::SimulatorCapture) => {
                             let request =

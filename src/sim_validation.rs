@@ -313,5 +313,7 @@ pub(crate) fn input_identity_report(source: &str, path: &str, bytes: &[u8]) -> R
     );
     Ok(json!({"source":source,"path":path,
         "source_sha256":format!("{:x}",sha2::Sha256::digest(bytes)),
-        "input_identity":input_identity,"parameter_blocks":parameter_blocks}))
+         "input_identity":input_identity,"parameter_blocks":parameter_blocks,
+        "rule":"sort_only_independent_literal_parameters_in_contiguous_blocks",
+        "source_bytes":bytes.len(),"canonical_statements":canonical}))
 }
