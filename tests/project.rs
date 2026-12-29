@@ -28482,3 +28482,47 @@ fn simulator_waveform_applies_the_declared_duplicate_time_policy_without_alterin
     assert_eq!(std::fs::read(path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_nonmonotonic_waveform_evidence_replays_the_same_sample_pair_without_publishing() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("simulator-waveform-proof.etch");
+    simulator_waveform_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let proof = inspect_simulation_waveform(
+        &Engine::new(&path, None),
+        2,
+        &json!({"id":"trace-attempt","evidence":true}),
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    let moved = offline.join("waveform-proof.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 2);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["simulation_waveform"]["id"], "trace-attempt");
+    let path = offline.join("waveform-source.etch");
+    std::fs::write(&path, member("project.etch")).unwrap();
+    let result = Engine::new(path, None).call("inspect", request).unwrap();
+    assert_eq!(result["finding"], recorded["finding"]);
+    assert_eq!(result["source_capture"], recorded["source_capture"]);
+    assert_eq!(
+        result["source_revision"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    assert_eq!(result["outcome"], "nonmonotonic");
+    assert!(result["waveform"].is_null());
+    std::fs::remove_dir_all(offline).unwrap();
+}

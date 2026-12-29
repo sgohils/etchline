@@ -1327,6 +1327,7 @@ impl Engine {
                     || input["simulator_capture"]["evidence"] == true
                     || input["simulation_input_identity"]["evidence"] == true
                     || input["simulator_receipt"]["evidence"] == true
+                    || input["simulation_waveform"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2580,6 +2581,21 @@ impl Engine {
                             let mut report =
                                 crate::sim_validation::waveform_report(board, &request)?;
                             report["source_revision"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing simulator waveform request for replay")?;
+                                replay["simulation_waveform"]
+                                    .as_object_mut()
+                                    .ok_or("missing simulator waveform options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "simulation-waveform",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::SimulatorReceipt) => {

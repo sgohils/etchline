@@ -2886,7 +2886,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("simulation_waveform"));
     selected["properties"]["simulation_waveform"] = object(
-        json!({"id":name,"duplicate_time_policy":{"enum":["reject","keep_first","keep_last"]}}),
+        json!({"id":name,"evidence":boolean,"duplicate_time_policy":{"enum":["reject","keep_first","keep_last"]}}),
         &["id"],
     );
     let mut find = object(

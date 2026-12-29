@@ -412,6 +412,8 @@ pub(crate) struct WaveformReviewRequest {
     id: String,
     #[serde(default)]
     duplicate_time_policy: DuplicateTimePolicy,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
