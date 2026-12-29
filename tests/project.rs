@@ -33859,3 +33859,50 @@ fn procurement_lead_time_comparison_swaps_deadlines_and_preserves_job_and_suppli
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_lead_time_evidence_replays_job_supplier_and_days_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_procurement_lead(&original, 0, 1);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_lead_time",
+        "procurement_lead_time":{"id":"procurement_03","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["input_source", "latest_order_by_day", "rule"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["latest_order_by_day"], 5);
+    assert_eq!(
+        report["input_source"],
+        json!({"job_id":"job-A","supplier_id":"supplier-A",
+        "due_day":11,"supplier_lead_days":5,"receiving_days":1})
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
