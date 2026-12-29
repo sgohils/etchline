@@ -1312,6 +1312,7 @@ impl Engine {
                     || input["enclosure_review"]["evidence"] == true
                     || input["simulator_capabilities"]["evidence"] == true
                     || input["spice_directives"]["evidence"] == true
+                    || input["simulator_capture"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2553,9 +2554,24 @@ impl Engine {
                         Some(InspectView::SimulatorCapture) => {
                             let request =
                                 simulator_capture.ok_or("inspection requires simulator_capture")?;
-                            return crate::sim_validation::capture_report(
-                                board, revision, &request,
-                            );
+                            let mut report =
+                                crate::sim_validation::capture_report(board, revision, &request)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing simulator capture request for replay")?;
+                                replay["simulator_capture"]
+                                    .as_object_mut()
+                                    .ok_or("missing simulator capture options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "simulator-capture",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::SpiceDirectives) => {
                             let request =

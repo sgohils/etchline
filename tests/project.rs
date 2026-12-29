@@ -27805,3 +27805,68 @@ fn simulator_capture_without_exit_status_stays_incomplete_even_with_partial_solv
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_capture_evidence_replays_each_recorded_outcome_and_identity_after_relocation() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("simulator-capture-evidence.etch");
+    simulator_capture_fixture(&path);
+    let engine = Engine::new(path, None);
+    let cases = [
+        ("converged", "converged"),
+        ("iterations", "iteration_limit"),
+        ("singular", "singular_matrix"),
+        ("process", "process_error"),
+    ];
+    for (id, _) in cases {
+        let proof = engine
+            .call(
+                "inspect",
+                json!({"view":"simulator_capture","revision":2,
+            "simulator_capture":{"id":id,"evidence":true}}),
+            )
+            .unwrap();
+        std::fs::copy(
+            proof["evidence"].as_str().unwrap(),
+            offline.join(format!("{id}.zip")),
+        )
+        .unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    for (id, expected) in cases {
+        let moved = offline.join(format!("{id}.zip"));
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+        let mut member = |name: &str| {
+            let mut bytes = Vec::new();
+            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+        let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+        let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+        assert_eq!(manifest["source"]["revision"], 2);
+        assert_eq!(request["revision"], manifest["replay_revision"]);
+        assert_eq!(request["simulator_capture"]["id"], id);
+        let path = offline.join(format!("{id}.etch"));
+        std::fs::write(&path, member("project.etch")).unwrap();
+        let result = Engine::new(path, None).call("inspect", request).unwrap();
+        assert_eq!(result["outcome"], expected);
+        for field in [
+            "adapter",
+            "analysis",
+            "experiment",
+            "id",
+            "outcome",
+            "rule",
+            "exit_status",
+            "numeric_result",
+            "capture_sha256",
+        ] {
+            assert_eq!(result[field], recorded[field]);
+        }
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

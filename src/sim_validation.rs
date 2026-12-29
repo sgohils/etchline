@@ -199,6 +199,8 @@ pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result
 #[serde(deny_unknown_fields)]
 pub(crate) struct CaptureRequest {
     id: String,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn capture_report(
