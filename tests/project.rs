@@ -33177,3 +33177,34 @@ fn procurement_demand_round_trip_keeps_s12_job_ids_authored_units_and_inactive_a
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_demand_missing_scenario_id_names_the_field_and_does_not_save_any_edit() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-demand.etch");
+    apply_procurement_demand(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = procurement_demand_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-demand");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("scenario_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/scenario_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
