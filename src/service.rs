@@ -93,6 +93,22 @@ impl ServiceFixture {
         }))
     }
 
+    pub(crate) fn service_case_link_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .case_links
+            .get(name)
+            .ok_or_else(|| format!("unknown service case link {name:?}"))?;
+        Ok(record.report(
+            revision,
+            name,
+            self.assembly_units.get(record.unit_serial()),
+        ))
+    }
+
     pub(crate) fn has_service_case_links(&self) -> bool {
         !self.assembly_units.is_empty() || !self.case_links.is_empty()
     }

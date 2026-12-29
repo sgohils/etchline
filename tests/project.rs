@@ -34577,3 +34577,22 @@ fn service_case_missing_unit_serial_is_named_and_the_partial_batch_is_rejected()
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_case_c17_resolves_one_unit_at_assembly_revision_four_in_each_owning_project() {
+    let root = cli_path_workspace();
+    for (second_project, assembly) in [(true, "assembly-B"), (false, "assembly-A")] {
+        let path = root.join(format!("{assembly}.etch"));
+        seed_service_case(&path, second_project);
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let report = project.service_case_link_report(1, "service_01").unwrap();
+        assert_eq!(report["case_id"], "C-17");
+        assert_eq!(report["unit_serial"], "S9");
+        assert_eq!(report["assembly_revision"], 4);
+        assert_eq!(report["matched_unit_count"], 1);
+        assert_eq!(report["unit"]["assembly_id"], assembly);
+        assert_eq!(report["outcome"], "resolved");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

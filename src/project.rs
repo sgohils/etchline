@@ -6420,6 +6420,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve a service case against its project-local assembly registry.
+    pub fn service_case_link_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .service_case_link_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

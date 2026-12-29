@@ -27,6 +27,28 @@ pub(super) struct ServiceCaseLink {
 }
 
 impl ServiceCaseLink {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        unit: Option<&ServiceUnit>,
+    ) -> serde_json::Value {
+        let (outcome, matched) = match unit {
+            Some(unit) if unit.assembly_revision == self.assembly_revision => {
+                ("resolved", Some(unit))
+            }
+            Some(_) => ("assembly_revision_mismatch", None),
+            None => ("unit_not_registered", None),
+        };
+        serde_json::json!({"revision":revision,"record_id":name,"case_id":self.case_id,
+            "unit_serial":self.unit_serial,"assembly_revision":self.assembly_revision,
+            "matched_unit_count":usize::from(matched.is_some()),"unit":matched,"outcome":outcome})
+    }
+
+    pub(super) fn unit_serial(&self) -> &str {
+        &self.unit_serial
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.case_id)?;
         id(&self.unit_serial)?;
