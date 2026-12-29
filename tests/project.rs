@@ -34414,3 +34414,56 @@ fn procurement_pack_plan_comparison_swaps_pack_counts_and_keeps_allocation_prove
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_pack_evidence_replays_both_jobs_and_retained_surplus_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_procurement_pack(&original, 0, 100);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_pack_plan",
+        "procurement_pack_plan":{"id":"procurement_05","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "sku",
+        "pack_quantity",
+        "planned_order_units",
+        "allocations",
+        "retained_surplus_units",
+        "surplus_source",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["planned_order_units"], 300);
+    assert_eq!(report["allocations"][0]["input_source"]["job_id"], "job-Z");
+    assert_eq!(report["allocations"][1]["input_source"]["job_id"], "job-A");
+    assert_eq!(report["retained_surplus_units"], 40);
+    assert_eq!(report["surplus_source"]["allocated_units"], 260);
+    std::fs::remove_dir_all(offline).unwrap();
+}
