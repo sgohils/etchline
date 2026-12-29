@@ -804,15 +804,22 @@ fn fastener_sweep(
                 && body.max_um[2] >= f64::from(target[2])
             {
                 let z = body.max_um[2].min(start_z);
-                blockers.push(json!({"component":reference,"travel_um":start_z-z}));
+                blockers.push(json!({"component":reference,"travel_um":start_z-z,
+                    "witness_um":[x,y,z],"body_bounds":body,"geometry":component.geometry,
+                    "axis_distance_um":distance}));
             }
         }
         rows.push(
             json!({"pose":id,"status":if blockers.is_empty() {"clear"} else {"blocked"},
-            "blockers":blockers}),
+            "offset_um":delta,"axis_start_um":[axis[0],axis[1],start_z],
+            "axis_end_um":[axis[0],axis[1],f64::from(target[2])],"blockers":blockers}),
         );
     }
-    Ok(json!({"feature":request.feature,"tool_width_um":width,"travel_um":travel,"poses":rows}))
+    Ok(
+        json!({"feature":request.feature,"datum":feature.datum,"mounting_point_um":target,
+        "tool_width_um":width,"travel_um":travel,"poses":rows,
+        "approach_axis":"+Z","rule":"vertical_cylindrical_approach_vs_native_body_envelopes"}),
+    )
 }
 
 pub(crate) fn report(

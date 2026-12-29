@@ -25942,3 +25942,33 @@ fn mechanical_fastener_sweep_checks_a_three_mm_driver_against_two_separate_poses
     assert_eq!(poses[1]["blockers"][0]["component"], "C7");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_fastener_inspection_explains_m2_pose_tool_and_c7_witness() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("fastener-witness.etch");
+    let fixture = fastener_sweep_fixture(&path);
+    let report = inspect_fastener_sweep(
+        &Engine::new(path, None),
+        fastener_access_request(&fixture, &fixture["access_case"]["driver_width_mm"]),
+    );
+    assert_eq!(
+        report["rule"],
+        "vertical_cylindrical_approach_vs_native_body_envelopes"
+    );
+    assert_eq!(report["approach_axis"], "+Z");
+    assert_eq!(report["datum"], "board");
+    assert_eq!(report["mounting_point_um"], json!([10000, 10000, 1400]));
+    let pose = &report["poses"][1];
+    assert_eq!(pose["offset_um"], json!([1700, 0]));
+    assert_eq!(pose["axis_start_um"], json!([11700.0, 10000.0, 9400.0]));
+    assert_eq!(pose["axis_end_um"], json!([11700.0, 10000.0, 1400.0]));
+    let witness = &pose["blockers"][0];
+    assert_eq!(witness["component"], "C7");
+    assert_eq!(witness["geometry"], "nominal_envelope");
+    assert_eq!(witness["axis_distance_um"].as_f64(), Some(750.0));
+    assert_eq!(witness["witness_um"], json!([12450.0, 10000.0, 1635.0]));
+    assert_eq!(witness["travel_um"].as_f64(), Some(7765.0));
+    std::fs::remove_dir_all(root).unwrap();
+}
