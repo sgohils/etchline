@@ -30536,3 +30536,36 @@ fn measurement_conversion_fixture_reopens_volt_millivolt_and_ampere_sources_exac
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_conversion_missing_unit_names_the_reading_and_preserves_project_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("unitless-reading.etch");
+    apply_measurement_units(&path, 0, "1000");
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = measurement_units_fixture()["edit"].clone();
+    edit["id"] = json!("unitless-reading");
+    edit["record"]["readings"]["millivolts"]
+        .as_object_mut()
+        .unwrap()
+        .remove("unit");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/readings/millivolts/unit"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
