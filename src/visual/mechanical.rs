@@ -953,6 +953,8 @@ fn cable_access_roles(
 pub(crate) struct EnclosureReviewRequest {
     approach: String,
     proposed: crate::mechanical::EnclosureEnvelopeEdit,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn enclosure_review(

@@ -27143,3 +27143,58 @@ fn mechanical_corrected_enclosure_publishes_one_new_clearance_evaluation() {
     assert_eq!(project.head(), 2);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_rejected_enclosure_evidence_replays_bad_geometry_without_replacing_the_approved_contour()
+ {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("enclosure-rejection-evidence.etch");
+    let fixture = mechanical_polygon_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let mut review = enclosure_review_request(&fixture["invalid"]);
+    review["evidence"] = json!(true);
+    let proof = inspect_enclosure_review(&Engine::new(&path, None), 1, &review);
+    assert_eq!(proof["outcome"]["status"], "rejected");
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    let moved = offline.join("rejected-enclosure.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(
+        request["enclosure_review"]["proposed"],
+        enclosure_review_request(&fixture["invalid"])["proposed"]
+    );
+    let path = offline.join("isolated.etch");
+    std::fs::write(&path, member("project.etch")).unwrap();
+    let isolated = std::fs::read(&path).unwrap();
+    let result = Engine::new(&path, None).call("inspect", request).unwrap();
+    for field in [
+        "enclosure",
+        "approach",
+        "proposed",
+        "current_enclosure",
+        "current_clearance",
+        "outcome",
+    ] {
+        assert_eq!(result[field], recorded[field]);
+    }
+    assert_eq!(
+        result["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), isolated);
+    std::fs::remove_dir_all(offline).unwrap();
+}

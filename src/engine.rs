@@ -1284,6 +1284,7 @@ impl Engine {
                     || input["datum_trace"]["evidence"] == true
                     || input["directional_clearance"]["evidence"] == true
                     || input["cable_access"]["evidence"] == true
+                    || input["enclosure_review"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2521,6 +2522,21 @@ impl Engine {
                                 board, &catalogs, &request,
                             )?;
                             report["source"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing enclosure review request for replay")?;
+                                replay["enclosure_review"]
+                                    .as_object_mut()
+                                    .ok_or("missing proposed enclosure options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "enclosure-review",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::DirectionalClearance) => {

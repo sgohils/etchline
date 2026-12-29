@@ -2829,7 +2829,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("enclosure_review"));
     selected["properties"]["enclosure_review"] = object(
-        json!({"approach":name,"proposed":object(json!({"id":name,"datum":name,
+        json!({"approach":name,"evidence":boolean,"proposed":object(json!({"id":name,"datum":name,
             "min":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
             "max":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
             "polygon":{"type":"array","minItems":3,"maxItems":128,"items":point},"enabled":boolean}),
