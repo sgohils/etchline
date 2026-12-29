@@ -1,0 +1,11 @@
+{
+  "edit": {
+    "op": "set_calibration_reference",
+    "id": "calibration_02",
+    "record": {
+      "reference_id": "REF-2",
+      "reference_voltage_uv": 1000000,
+      "measured_voltage_uv": 996000
+    }
+  }
+}

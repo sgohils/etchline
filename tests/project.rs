@@ -29195,3 +29195,41 @@ fn documented_calibration_profile_reviews_two_selections_in_a_fresh_workspace() 
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn calibration_reference_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/calibration/calibration_02.json")).unwrap()
+}
+
+fn apply_calibration_reference(path: &std::path::Path, revision: u64, target_uv: i64) {
+    use serde_json::json;
+    let mut edit = calibration_reference_fixture()["edit"].clone();
+    edit["record"]["reference_voltage_uv"] = json!(target_uv);
+    let engine = Engine::new(path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn calibration_reference_native_inputs_and_owner_survive_reopen() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("calibration-reference.etch");
+    apply_calibration_reference(&path, 0, 1000000);
+    let bytes = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        311
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &board["test_results"]["calibration_references"]["calibration_02"];
+    assert_eq!(inputs, &calibration_reference_fixture()["edit"]["record"]);
+    assert_eq!(inputs["reference_id"], "REF-2");
+    assert_eq!(inputs["reference_voltage_uv"], 1000000);
+    assert_eq!(inputs["measured_voltage_uv"], 996000);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -320,6 +320,7 @@ const SIMULATOR_ADAPTER_FORMAT: u32 = 307;
 const SIMULATOR_CAPTURE_FORMAT: u32 = 308;
 const SIMULATOR_CAPTURE_TIMEOUT_FORMAT: u32 = 309;
 const CALIBRATION_FIXTURE_PROFILE_FORMAT: u32 = 310;
+const CALIBRATION_REFERENCE_FORMAT: u32 = 311;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -690,6 +691,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SIMULATOR_CAPTURE_FORMAT
             | SIMULATOR_CAPTURE_TIMEOUT_FORMAT
             | CALIBRATION_FIXTURE_PROFILE_FORMAT
+            | CALIBRATION_REFERENCE_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -725,7 +727,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 308] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 309] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1214,6 +1216,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 308] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            CALIBRATION_REFERENCE_FORMAT,
+            "calibration_reference_points",
+            board.test_results.has_calibration_references(),
         ),
         (
             CALIBRATION_FIXTURE_PROFILE_FORMAT,
@@ -9766,6 +9773,7 @@ impl Project {
                 | SIMULATOR_CAPTURE_FORMAT
                 | SIMULATOR_CAPTURE_TIMEOUT_FORMAT
                 | CALIBRATION_FIXTURE_PROFILE_FORMAT
+                | CALIBRATION_REFERENCE_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10104,6 +10112,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < CALIBRATION_REFERENCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_calibration_references())
+        {
+            return Err("calibration reference points require Etchline project format 311".into());
+        }
         if project.format < CALIBRATION_FIXTURE_PROFILE_FORMAT
             && project
                 .revisions

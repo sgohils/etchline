@@ -1667,6 +1667,13 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_calibration_reference",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["reference_id","reference_voltage_uv","measured_voltage_uv"],
+                "properties":{"reference_id":name,"reference_voltage_uv":{"type":"integer"},
+                    "measured_voltage_uv":{"type":"integer"}}
+            }
+        }), &["id","record"]),
         edit("set_calibration_fixture_profile",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["fixture_id","channel_id","profile_id","raw_uv","profiles"],

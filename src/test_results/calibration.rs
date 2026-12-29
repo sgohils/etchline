@@ -79,3 +79,45 @@ pub(crate) struct ProfileRequest {
     #[serde(default)]
     pub evidence: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReferencePoint {
+    reference_id: String,
+    reference_voltage_uv: i64,
+    measured_voltage_uv: i64,
+}
+
+impl ReferencePoint {
+    fn correction_uv(&self) -> Result<i64> {
+        self.reference_voltage_uv
+            .checked_sub(self.measured_voltage_uv)
+            .ok_or_else(|| "reference correction exceeds the signed microvolt range".into())
+    }
+
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.reference_id)?;
+        self.correction_uv()?;
+        Ok(())
+    }
+}
+
+/// Record an authored calibration reference and its measured voltage.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCalibrationReference {
+    id: String,
+    record: ReferencePoint,
+}
+
+impl SetCalibrationReference {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .calibration_references
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

@@ -3,7 +3,7 @@
 use crate::model::{Board, Result, id};
 mod calibration;
 pub(crate) use calibration::ProfileRequest as CalibrationProfileRequest;
-pub use calibration::SetCalibrationFixtureProfile;
+pub use calibration::{SetCalibrationFixtureProfile, SetCalibrationReference};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -16,6 +16,8 @@ pub struct TestResults {
     calibration_expiries: BTreeMap<String, CalibrationExpiry>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_profiles: BTreeMap<String, calibration::FixtureProfile>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    calibration_references: BTreeMap<String, calibration::ReferencePoint>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     unit_results: BTreeMap<String, UnitResultIngestion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -57,6 +59,7 @@ impl TestResults {
         !self.has_station_identities()
             && !self.has_calibration_expiries()
             && !self.has_calibration_profiles()
+            && !self.has_calibration_references()
             && !self.has_unit_results()
             && !self.has_failure_localizations()
             && !self.has_retest_lineages()
@@ -128,6 +131,10 @@ impl TestResults {
             .get(name)
             .ok_or_else(|| format!("unknown calibration fixture record {name:?}"))?
             .report(revision, name)
+    }
+
+    pub(crate) fn has_calibration_references(&self) -> bool {
+        !self.calibration_references.is_empty()
     }
 
     pub(crate) fn has_calibration_profiles(&self) -> bool {
@@ -212,6 +219,10 @@ impl TestResults {
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, record) in &self.station_identities {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.calibration_references {
             id(name)?;
             record.validate()?;
         }
