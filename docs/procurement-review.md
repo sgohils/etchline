@@ -38,3 +38,40 @@ assert report["rows"]["option"]["authored_units"] == 50
 assert report["rows"]["option"]["contributed_units"] == 0
 PYTHON
 ```
+
+
+## Usable stock
+
+The scenario lists 100 units across two stock lots. Lot A has a
+reservation for 15 units, and lot B has a quarantine for 5 units.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/procurement/procurement_02.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "procurement_stock",
+    "procurement_stock": {"id": "procurement_02"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["on_hand_units"] == 100
+assert report["reserved_units"] == 15
+assert report["quarantined_units"] == 5
+assert report["usable_units"] == 80
+assert report["lots"]["lot-A"]["deductions"]["reserve-A"]["applied_units"] == 15
+assert report["lots"]["lot-B"]["deductions"]["quarantine-B"]["applied_units"] == 5
+PYTHON
+```
