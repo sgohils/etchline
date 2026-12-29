@@ -103,6 +103,13 @@ struct ReadingComparison {
 }
 
 impl Reading {
+    fn validate(&self) -> Result<()> {
+        id(&self.run_id)?;
+        id(&self.channel_id)?;
+        self.canonical_value()?;
+        Ok(())
+    }
+
     fn canonical_value(&self) -> Result<i64> {
         micro_units(&self.literal, self.unit.decimal_places())
     }
@@ -266,10 +273,8 @@ impl ReadingSet {
         }
         for (name, reading) in &self.readings {
             id(name)?;
-            id(&reading.run_id)?;
-            id(&reading.channel_id)?;
             reading
-                .canonical_value()
+                .validate()
                 .map_err(|error| format!("measurement reading {name:?}: {error}"))?;
         }
         Ok(())
@@ -356,6 +361,57 @@ impl SetMeasurementKeys {
         board
             .test_results
             .measurement_keys
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MeasurementBatch {
+    batch_id: String,
+    samples: BTreeMap<String, BatchSample>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BatchSample {
+    sample_time_us: u64,
+    reading: Reading,
+}
+
+impl MeasurementBatch {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.batch_id)?;
+        if !(1..=1024).contains(&self.samples.len()) {
+            return Err("a measurement batch requires 1 to 1024 samples".into());
+        }
+        for (sample_id, sample) in &self.samples {
+            id(sample_id)?;
+            sample
+                .reading
+                .validate()
+                .map_err(|error| format!("measurement sample {sample_id:?}: {error}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// Record a batch of production samples and their original timestamps.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetMeasurementBatch {
+    id: String,
+    record: MeasurementBatch,
+}
+
+impl SetMeasurementBatch {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .measurement_batches
             .insert(self.id, self.record);
         Ok(())
     }

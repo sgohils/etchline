@@ -1705,6 +1705,21 @@ fn build_full_tools() -> Value {
                     "additionalProperties":{"type":"integer","minimum":-273150,"maximum":2147483647}}
             }},
         }), &["id","record"]),
+        edit("set_measurement_batch",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["batch_id","samples"],
+                "properties":{"batch_id":name,"samples":{"type":"object","minProperties":1,"maxProperties":1024,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["sample_time_us","reading"],
+                        "properties":{"sample_time_us":{"type":"integer","minimum":0},
+                            "reading":{"type":"object","additionalProperties":false,
+                                "required":["run_id","channel_id","literal","unit"],
+                                "properties":{"run_id":name,"channel_id":name,
+                                    "literal":{"type":"string","maxLength":40},"unit":{"enum":["V","mV","A"]}}
+                            }}
+                    }
+                }}
+            }
+        }), &["id","record"]),
         edit("set_measurement_keys",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,"required":["aliases"],
                 "properties":{"aliases":{"type":"object","minProperties":1,"maxProperties":128,

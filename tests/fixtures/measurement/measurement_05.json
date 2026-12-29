@@ -1,0 +1,29 @@
+{
+  "edit": {
+    "op": "set_measurement_batch",
+    "id": "measurement_05",
+    "record": {
+      "batch_id": "B-13",
+      "samples": {
+        "sample-70": {
+          "sample_time_us": 15000,
+          "reading": {
+            "run_id": "R-13",
+            "channel_id": "OUT",
+            "literal": "70",
+            "unit": "mV"
+          }
+        },
+        "sample-71": {
+          "sample_time_us": 15000,
+          "reading": {
+            "run_id": "R-13",
+            "channel_id": "OUT",
+            "literal": "71",
+            "unit": "mV"
+          }
+        }
+      }
+    }
+  }
+}

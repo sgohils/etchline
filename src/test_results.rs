@@ -8,7 +8,7 @@ pub use calibration::{
     SetCalibrationApplicability, SetCalibrationChannelMapping, SetCalibrationFixtureProfile,
     SetCalibrationReference, SetCalibrationUncertainty,
 };
-pub use measurement::{SetMeasurementKeys, SetMeasurementReadings};
+pub use measurement::{SetMeasurementBatch, SetMeasurementKeys, SetMeasurementReadings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -25,6 +25,8 @@ pub struct TestResults {
     measurement_readings: BTreeMap<String, measurement::ReadingSet>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     measurement_keys: BTreeMap<String, measurement::MeasurementKeys>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    measurement_batches: BTreeMap<String, measurement::MeasurementBatch>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_applicabilities: BTreeMap<String, calibration::Applicability>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -76,6 +78,7 @@ impl TestResults {
             && !self.has_calibration_profiles()
             && !self.has_measurement_readings()
             && !self.has_measurement_keys()
+            && !self.has_measurement_batches()
             && !self.has_calibration_applicabilities()
             && !self.has_calibration_channel_mappings()
             && !self.has_calibration_uncertainties()
@@ -230,6 +233,10 @@ impl TestResults {
         !self.measurement_keys.is_empty()
     }
 
+    pub(crate) fn has_measurement_batches(&self) -> bool {
+        !self.measurement_batches.is_empty()
+    }
+
     pub(crate) fn has_measurement_readings(&self) -> bool {
         !self.measurement_readings.is_empty()
     }
@@ -354,6 +361,10 @@ impl TestResults {
             record.validate(board)?;
         }
         for (name, record) in &self.calibration_applicabilities {
+            id(name)?;
+            record.validate()?;
+        }
+        for (name, record) in &self.measurement_batches {
             id(name)?;
             record.validate()?;
         }

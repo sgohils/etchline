@@ -328,6 +328,7 @@ const MEASUREMENT_RAW_READINGS_FORMAT: u32 = 315;
 const MEASUREMENT_UNIT_CONVERSIONS_FORMAT: u32 = 316;
 const MEASUREMENT_PRESENTATION_FORMAT: u32 = 317;
 const MEASUREMENT_KEY_RESOLUTION_FORMAT: u32 = 318;
+const MEASUREMENT_BATCH_FORMAT: u32 = 319;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -706,6 +707,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | MEASUREMENT_UNIT_CONVERSIONS_FORMAT
             | MEASUREMENT_PRESENTATION_FORMAT
             | MEASUREMENT_KEY_RESOLUTION_FORMAT
+            | MEASUREMENT_BATCH_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -741,7 +743,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 316] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 317] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1230,6 +1232,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 316] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            MEASUREMENT_BATCH_FORMAT,
+            "measurement_batches",
+            board.test_results.has_measurement_batches(),
         ),
         (
             MEASUREMENT_KEY_RESOLUTION_FORMAT,
@@ -9893,6 +9900,7 @@ impl Project {
                 | MEASUREMENT_UNIT_CONVERSIONS_FORMAT
                 | MEASUREMENT_PRESENTATION_FORMAT
                 | MEASUREMENT_KEY_RESOLUTION_FORMAT
+                | MEASUREMENT_BATCH_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10231,6 +10239,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < MEASUREMENT_BATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_measurement_batches())
+        {
+            return Err("measurement batches require Etchline project format 319".into());
+        }
         if project.format < MEASUREMENT_KEY_RESOLUTION_FORMAT
             && project
                 .revisions

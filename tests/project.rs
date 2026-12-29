@@ -31355,3 +31355,44 @@ fn documented_measurement_keys_resolve_both_names_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn measurement_batch_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/measurement/measurement_05.json")).unwrap()
+}
+
+fn apply_measurement_batch(path: &std::path::Path, revision: u64, second_time_us: u64) {
+    use serde_json::json;
+    let mut edit = measurement_batch_fixture()["edit"].clone();
+    edit["record"]["samples"]["sample-71"]["sample_time_us"] = json!(second_time_us);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn measurement_batch_fixture_preserves_both_sample_ids_on_the_same_run_channel_and_time() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-batch.etch");
+    apply_measurement_batch(&path, 0, 15000);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        319
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let stored = &board["test_results"]["measurement_batches"]["measurement_05"];
+    assert_eq!(stored, &measurement_batch_fixture()["edit"]["record"]);
+    assert_eq!(stored["batch_id"], "B-13");
+    for (id, literal) in [("sample-70", "70"), ("sample-71", "71")] {
+        assert_eq!(stored["samples"][id]["sample_time_us"], 15000);
+        assert_eq!(stored["samples"][id]["reading"]["literal"], literal);
+        assert_eq!(stored["samples"][id]["reading"]["run_id"], "R-13");
+        assert_eq!(stored["samples"][id]["reading"]["channel_id"], "OUT");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
