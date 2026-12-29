@@ -133,7 +133,8 @@ impl SymptomReview {
                 continue;
             }
             let row = serde_json::json!({"check_id":id,"description":tree.steps[id],
-                "symptom_id":self.symptom_id,"association":"declared_symptom_route"});
+                "symptom_id":self.symptom_id,"association":"declared_symptom_route",
+                "input_source":{"tree_id":self.tree_id,"symptom_id":self.symptom_id,"check_id":id}});
             if self.check_states.get(id) == Some(&CheckState::Retired) {
                 retired.push(row);
             } else {

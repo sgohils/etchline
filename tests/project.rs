@@ -34892,3 +34892,35 @@ fn service_symptom_review_selects_reset_and_supply_checks_only_for_reset_on_load
     assert_eq!(result["retired_checks"][0]["check_id"], "reset-legacy");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_symptom_inspection_identifies_selected_and_retired_check_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("symptom-check-provenance.etch");
+    apply_service_symptoms(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_symptom_review",
+        "service_symptom_review":{"id":"service_02"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["symptom_id"], "reset-on-load");
+    assert_eq!(
+        report["selected_checks"][0]["input_source"],
+        json!({"tree_id":"service-diagnostics",
+        "symptom_id":"reset-on-load","check_id":"reset-line"})
+    );
+    assert_eq!(
+        report["selected_checks"][1]["input_source"]["check_id"],
+        "supply-sag"
+    );
+    assert_eq!(
+        report["retired_checks"][0]["input_source"],
+        json!({"tree_id":"service-diagnostics",
+        "symptom_id":"reset-on-load","check_id":"reset-legacy"})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

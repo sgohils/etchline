@@ -224,6 +224,7 @@ struct Selected {
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     service_case_link: Option<RevisionRecordRequest>,
+    service_symptom_review: Option<RevisionRecordRequest>,
     procurement_demand: Option<RevisionRecordRequest>,
     procurement_pack_plan: Option<RevisionRecordRequest>,
     procurement_bid_ranking: Option<RevisionRecordRequest>,
@@ -427,6 +428,8 @@ enum InspectView {
     GenealogyReelEdges,
     #[serde(rename = "service_case_link")]
     ServiceCaseLink,
+    #[serde(rename = "service_symptom_review")]
+    ServiceSymptomReview,
     #[serde(rename = "procurement_demand")]
     ProcurementDemand,
     #[serde(rename = "procurement_pack_plan")]
@@ -1491,6 +1494,7 @@ impl Engine {
                     calibration_profile,
                     genealogy_reel_edges,
                     service_case_link,
+                    service_symptom_review,
                     procurement_demand,
                     procurement_pack_plan,
                     procurement_bid_ranking,
@@ -1841,6 +1845,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ProcurementPackPlan)))
                     || (procurement_demand.is_some()
                         && !matches!(view, Some(InspectView::ProcurementDemand)))
+                    || (service_symptom_review.is_some()
+                        && !matches!(view, Some(InspectView::ServiceSymptomReview)))
                     || (service_case_link.is_some()
                         && !matches!(view, Some(InspectView::ServiceCaseLink)))
                     || (genealogy_reel_edges.is_some()
@@ -2847,6 +2853,15 @@ impl Engine {
                                 "procurement_demand",
                                 procurement_demand,
                                 crate::project::Project::procurement_demand_report,
+                            );
+                        }
+                        Some(InspectView::ServiceSymptomReview) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "service_symptom_review",
+                                service_symptom_review,
+                                crate::project::Project::service_symptom_review_report,
                             );
                         }
                         Some(InspectView::ServiceCaseLink) => {
