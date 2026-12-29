@@ -26475,3 +26475,27 @@ fn mechanical_directional_clearance_stacks_two_authored_half_widths_about_one_mm
     assert_eq!(report["interference_possible"], false);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_directional_clearance_inspection_explains_both_faces_and_tolerance_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("clearance-stack-review.etch");
+    mechanical_tolerance_fixture(&path);
+    let report = inspect_directional_clearance(&Engine::new(path, None), "normal");
+    assert_eq!(report["id"], "normal");
+    assert_eq!(report["direction"], "positive_x");
+    assert_eq!(report["axis"], "x");
+    assert_eq!(report["sign"], 1);
+    assert_eq!(report["rule"], "worst_case_directional_sum");
+    assert_eq!(
+        report["board"],
+        json!({"id":"board-outline","face_um":20000,"tolerance_um":100})
+    );
+    assert_eq!(
+        report["wall"],
+        json!({"id":"wall","datum":"case","face_um":21000,"tolerance_um":200})
+    );
+    assert_eq!(report["interval_um"], json!([700, 1300]));
+    std::fs::remove_dir_all(root).unwrap();
+}

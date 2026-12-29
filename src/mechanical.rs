@@ -646,18 +646,22 @@ pub(crate) fn directional_clearance_report(
         return Err(format!("enclosure {} is disabled", case.enclosure).into());
     }
     let [wall_min, wall_max] = enclosure_board_bounds(board, enclosure);
-    let nominal = match case.direction {
-        ClearanceDirection::PositiveX => wall_min[0] - outline.max[0],
-        ClearanceDirection::NegativeX => outline.min[0] - wall_max[0],
-        ClearanceDirection::PositiveY => wall_min[1] - outline.max[1],
-        ClearanceDirection::NegativeY => outline.min[1] - wall_max[1],
+    let (axis, board_face, wall_face, sign) = match case.direction {
+        ClearanceDirection::PositiveX => ("x", outline.max[0], wall_min[0], 1),
+        ClearanceDirection::NegativeX => ("x", outline.min[0], wall_max[0], -1),
+        ClearanceDirection::PositiveY => ("y", outline.max[1], wall_min[1], 1),
+        ClearanceDirection::NegativeY => ("y", outline.min[1], wall_max[1], -1),
     };
+    let nominal = (wall_face - board_face) * sign;
     let total = case.tolerance_um[0] + case.tolerance_um[1];
     let interval = [nominal - total, nominal + total];
     Ok(
         json!({"id":request.id,"enclosure":case.enclosure,"direction":case.direction,
         "nominal_um":nominal,"tolerance_half_width_um":total,"interval_um":interval,
-        "interference_possible":interval[0]<0}),
+         "interference_possible":interval[0]<0,
+        "rule":"worst_case_directional_sum","axis":axis,"sign":sign,
+        "board":{"id":"board-outline","face_um":board_face,"tolerance_um":case.tolerance_um[0]},
+        "wall":{"id":case.enclosure,"datum":enclosure.datum,"face_um":wall_face,"tolerance_um":case.tolerance_um[1]}}),
     )
 }
 
