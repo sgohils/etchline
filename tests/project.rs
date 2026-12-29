@@ -30061,3 +30061,39 @@ fn calibration_applicability_inspection_names_range_and_recorded_temperature_sou
     assert_eq!(report["runs"]["hot-run"]["outcome"], "outside_range");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_applicability_temperature_limit_changes_in_only_one_saved_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_calibration_applicability(&baseline, 0, 40000);
+    apply_calibration_applicability(&updated, 0, 40000);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_calibration_applicability(&updated, 1, 50000);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .calibration_applicability_report(revision, "calibration_05")
+            .unwrap();
+        assert_eq!(report["input_source"]["range_id"], "CH2-ambient");
+        assert_eq!(
+            report["inputs"]["max_temperature_millicelsius"],
+            if changed { 50000 } else { 40000 }
+        );
+        assert_eq!(report["runs"]["hot-run"]["temperature_millicelsius"], 45000);
+        assert_eq!(report["runs"]["hot-run"]["can_evaluate"], changed);
+        assert_eq!(
+            report["runs"]["hot-run"]["outcome"],
+            if changed {
+                "within_range"
+            } else {
+                "outside_range"
+            }
+        );
+        assert_eq!(report["runs"]["nominal-run"]["can_evaluate"], true);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
