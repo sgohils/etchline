@@ -44,7 +44,52 @@ impl RemovalSequence {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RemovalOrderRequest {
+    pub(crate) sequence: String,
+    pub(crate) order: Vec<String>,
+}
+
 impl RepairFixture {
+    pub(crate) fn removal_order_review(
+        &self,
+        revision: u64,
+        request: &RemovalOrderRequest,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let plan = self
+            .sequences
+            .get(&request.sequence)
+            .ok_or_else(|| format!("unknown repair sequence {:?}", request.sequence))?;
+        let targets = request.order.iter().collect::<BTreeSet<_>>();
+        if request.order.len() != plan.requires_removed.len()
+            || targets.len() != request.order.len()
+            || !plan.requires_removed.keys().all(|id| targets.contains(id))
+        {
+            return Err("removal review requires each stored target exactly once".into());
+        }
+        let mut removed = BTreeSet::new();
+        let mut steps = Vec::new();
+        let mut blocked = None;
+        for (index, target) in request.order.iter().enumerate() {
+            let waiting = plan.requires_removed[target]
+                .difference(&removed)
+                .collect::<Vec<_>>();
+            let row = json!({"target":target,"index":index,"missing_prerequisites":waiting});
+            if !waiting.is_empty() {
+                blocked = Some(row);
+                break;
+            }
+            steps.push(row);
+            removed.insert(target.clone());
+        }
+        Ok(
+            json!({"revision":revision,"sequence_id":request.sequence,"order":request.order,
+            "steps":steps,"status":if blocked.is_some() {"blocked"} else {"satisfied"},"blocked_step":blocked}),
+        )
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_sequences()
             && !self.has_access_regions()

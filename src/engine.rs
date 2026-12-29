@@ -201,6 +201,7 @@ struct Selected {
     interchange_local_geometry: Option<crate::import::local_geometry::Request>,
     interchange_board_import: Option<InterchangeBoardImport>,
     connector_sweep: Option<crate::visual::mechanical::ConnectorSweepRequest>,
+    service_removal: Option<crate::repair::RemovalOrderRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
     #[serde(default)]
@@ -359,6 +360,8 @@ enum InspectView {
     InterchangeLocalGeometry,
     #[serde(rename = "interchange_board_import")]
     InterchangeBoardImport,
+    #[serde(rename = "service_removal")]
+    ServiceRemoval,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1346,6 +1349,7 @@ impl Engine {
                     interchange_local_geometry,
                     interchange_board_import,
                     connector_sweep,
+                    service_removal,
                     fastener_access,
                     interchange_netlist_crosscheck,
                     footprint_review_evidence,
@@ -1626,6 +1630,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::InterchangeNetlistCrosscheck)))
                     || ((connector_sweep.is_some() || fastener_access.is_some())
                         && !matches!(view, Some(InspectView::Mechanical)))
+                    || (service_removal.is_some()
+                        && !matches!(view, Some(InspectView::ServiceRemoval)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2475,6 +2481,13 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::ServiceRemoval) => {
+                            let request = service_removal
+                                .ok_or("service removal inspection requires service_removal")?;
+                            return board
+                                .repair_fixture
+                                .removal_order_review(revision, &request);
                         }
                         Some(InspectView::InterchangeBoardImport) => {
                             let request = interchange_board_import.ok_or(

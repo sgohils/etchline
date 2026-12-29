@@ -26089,3 +26089,39 @@ fn mechanical_service_removal_fixture_round_trips_prerequisites_and_native_compo
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_service_removal(
+    engine: &Engine,
+    revision: u64,
+    order: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"revision":revision,"view":"service_removal",
+        "service_removal":{"sequence":"replace-C1","order":order}}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn mechanical_service_removal_identifies_the_exact_first_step_blocked_by_a_prerequisite() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-order.etch");
+    let fixture = service_removal_fixture(&path);
+    let engine = Engine::new(path, None);
+    let valid = inspect_service_removal(&engine, 1, &fixture["expected"]["satisfied_order"]);
+    assert_eq!(valid["status"], "satisfied");
+    assert_eq!(valid["steps"].as_array().unwrap().len(), 2);
+    assert!(valid["blocked_step"].is_null());
+    let invalid = inspect_service_removal(&engine, 1, &fixture["expected"]["blocked_order"]);
+    assert_eq!(invalid["status"], "blocked");
+    assert_eq!(invalid["steps"], json!([]));
+    assert_eq!(
+        invalid["blocked_step"],
+        json!({"target":"C1","index":0,"missing_prerequisites":["B1"]})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

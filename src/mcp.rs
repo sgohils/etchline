@@ -2795,6 +2795,14 @@ fn build_full_tools() -> Value {
             "poses":{"type":"object","minProperties":1,"maxProperties":64,"additionalProperties":point}}),
         &["feature", "width_mm", "travel_mm", "poses"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("service_removal"));
+    selected["properties"]["service_removal"] = object(
+        json!({"sequence":name,"order":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":name}}),
+        &["sequence", "order"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
