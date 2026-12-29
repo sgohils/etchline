@@ -2520,7 +2520,7 @@ fn build_full_tools() -> Value {
             &["id","edge_id","from","to","instruction"]),
         edit("set_height_region",json!({"id":name,"side":side,"min":point,"max":point,"max_height_mm":dimension}),
             &["id","side","min","max","max_height_mm"]),
-        edit("set_enclosure_envelope",json!({"id":name,"datum":name,"enabled":{"type":"boolean","default":true},
+        edit("set_enclosure_envelope",json!({"id":name,"datum":name,"polygon":{"type":"array","minItems":3,"maxItems":128,"items":point},"enabled":{"type":"boolean","default":true},
             "min":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
             "max":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),
             &["id","datum","min","max"]),

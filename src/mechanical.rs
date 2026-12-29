@@ -280,6 +280,8 @@ pub(crate) struct EnclosureEnvelope {
     pub(crate) max_um: [i32; 3],
     #[serde(default = "default_enabled")]
     pub(crate) enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) polygon: Option<crate::model::Polygon>,
 }
 
 fn default_enabled() -> bool {
@@ -297,6 +299,19 @@ impl EnclosureEnvelope {
         }) {
             return Err(format!("invalid enclosure envelope {name}").into());
         }
+        if let Some(polygon) = &self.polygon
+            && (polygon.points().len() > 128
+                || polygon.points().iter().any(|point| {
+                    (0..2).any(|axis| {
+                        point[axis] < self.min_um[axis] || point[axis] > self.max_um[axis]
+                    })
+                }))
+        {
+            return Err(format!(
+                "enclosure polygon {name} is outside its bounds or exceeds 128 vertices"
+            )
+            .into());
+        }
         Ok(())
     }
 }
@@ -310,6 +325,7 @@ pub struct EnclosureEnvelopeEdit {
     max: [f64; 3],
     #[serde(default = "default_enabled")]
     enabled: bool,
+    polygon: Option<Vec<[f64; 2]>>,
 }
 
 impl EnclosureEnvelopeEdit {
@@ -331,6 +347,15 @@ impl EnclosureEnvelopeEdit {
             min_um: native(self.min)?,
             max_um: native(self.max)?,
             enabled: self.enabled,
+            polygon: self
+                .polygon
+                .map(|points| -> Result<crate::model::Polygon> {
+                    if points.len() > 128 {
+                        return Err("enclosure polygon supports at most 128 vertices".into());
+                    }
+                    crate::model::Polygon::from_mm(points)
+                })
+                .transpose()?,
         };
         envelope.validate(&self.id)?;
         let mut rules = board.mechanical.clone();

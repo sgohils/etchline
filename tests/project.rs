@@ -26961,3 +26961,44 @@ fn mechanical_cable_variant_evidence_replays_presence_overlap_and_input_identity
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn mechanical_polygon_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_08.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_enclosure_polygon_fixture_round_trips_native_extent_and_current_contour() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("enclosure-polygon.etch");
+    let fixture = mechanical_polygon_fixture(&path);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    let native = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let envelope = &native["mechanical"]["enclosure_envelopes"]["cover"];
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap()["format"],
+        306
+    );
+    assert_eq!(envelope["min_um"], json!([7000, 7000, 0]));
+    assert_eq!(envelope["max_um"], json!([10000, 10000, 3000]));
+    assert_eq!(envelope["datum"], "case");
+    assert_eq!(
+        envelope["polygon"]["polygon"],
+        json!([[7000, 7000], [10000, 7000], [10000, 10000], [7000, 10000]])
+    );
+    assert_ne!(
+        fixture["initial"][3]["polygon"],
+        fixture["invalid"]["polygon"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -315,6 +315,7 @@ const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
 const FABRICATION_INSTRUCTIONS_FORMAT: u32 = 303;
 const KICAD_FOOTPRINT_PROPERTIES_FORMAT: u32 = 304;
 const MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT: u32 = 305;
+const MECHANICAL_ENCLOSURE_POLYGON_FORMAT: u32 = 306;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -680,6 +681,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
             | KICAD_FOOTPRINT_PROPERTIES_FORMAT
             | MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
+            | MECHANICAL_ENCLOSURE_POLYGON_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -715,7 +717,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 303] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 304] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1204,6 +1206,15 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 303] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            MECHANICAL_ENCLOSURE_POLYGON_FORMAT,
+            "mechanical_enclosure_polygons",
+            board
+                .mechanical
+                .enclosure_envelopes
+                .values()
+                .any(|envelope| envelope.polygon.is_some()),
         ),
         (
             MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT,
@@ -9707,6 +9718,7 @@ impl Project {
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
                 | KICAD_FOOTPRINT_PROPERTIES_FORMAT
                 | MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
+                | MECHANICAL_ENCLOSURE_POLYGON_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10045,6 +10057,18 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < MECHANICAL_ENCLOSURE_POLYGON_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .mechanical
+                    .enclosure_envelopes
+                    .values()
+                    .any(|envelope| envelope.polygon.is_some())
+            })
+        {
+            return Err("enclosure polygons require Etchline project format 306".into());
+        }
         if project.format < MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
             && project
                 .revisions

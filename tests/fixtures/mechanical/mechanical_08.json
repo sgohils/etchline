@@ -1,0 +1,143 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        20,
+        16
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "case",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "op": "set_cable_approach",
+      "id": "service",
+      "datum": "case",
+      "start": [
+        4,
+        8,
+        0
+      ],
+      "end": [
+        12,
+        8,
+        0
+      ],
+      "width_mm": 2,
+      "height_mm": 2
+    },
+    {
+      "op": "set_enclosure_envelope",
+      "id": "cover",
+      "datum": "case",
+      "min": [
+        7,
+        7,
+        0
+      ],
+      "max": [
+        10,
+        10,
+        3
+      ],
+      "polygon": [
+        [
+          7,
+          7
+        ],
+        [
+          10,
+          7
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          7,
+          10
+        ]
+      ]
+    }
+  ],
+  "invalid": {
+    "op": "set_enclosure_envelope",
+    "id": "cover",
+    "datum": "case",
+    "min": [
+      7,
+      7,
+      0
+    ],
+    "max": [
+      10,
+      10,
+      3
+    ],
+    "polygon": [
+      [
+        7,
+        7
+      ],
+      [
+        10,
+        10
+      ],
+      [
+        7,
+        10
+      ],
+      [
+        9,
+        7
+      ]
+    ]
+  },
+  "corrected": {
+    "op": "set_enclosure_envelope",
+    "id": "cover",
+    "datum": "case",
+    "min": [
+      7,
+      7,
+      0
+    ],
+    "max": [
+      10,
+      10,
+      3
+    ],
+    "polygon": [
+      [
+        7,
+        7
+      ],
+      [
+        10,
+        7
+      ],
+      [
+        10,
+        10
+      ],
+      [
+        8,
+        8.5
+      ],
+      [
+        7,
+        10
+      ]
+    ]
+  }
+}
