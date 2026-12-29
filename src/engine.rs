@@ -2689,6 +2689,7 @@ impl Engine {
                                 simulator_capture.ok_or("inspection requires simulator_capture")?;
                             let mut report =
                                 crate::sim_validation::capture_report(board, revision, &request)?;
+                            report["source"] = project.snapshot_identity(revision)?;
                             if request.evidence {
                                 let mut replay = replay_request
                                     .ok_or("missing simulator capture request for replay")?;

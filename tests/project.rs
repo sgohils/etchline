@@ -28763,3 +28763,39 @@ fn simulator_timeout_replay_is_incomplete_with_no_waveform_and_keeps_the_success
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_timeout_inspection_explains_the_exact_capture_deadline_partial_output_and_source() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("timeout-provenance.etch");
+    let fixture = simulator_timeout_fixture(&path);
+    let engine = Engine::new(path, None);
+    let id = fixture["timeout_id"].as_str().unwrap();
+    let report = inspect_simulator_capture(&engine, 3, id);
+    assert_eq!(report["id"], id);
+    assert_eq!(report["source"]["revision"], 3);
+    assert_eq!(report["adapter"], "local_stub");
+    assert_eq!(report["experiment"], "transient_plan");
+    assert_eq!(
+        report["completion"],
+        json!({"exit_status":null,"timeout_ms":2000,"reason":"timeout"})
+    );
+    assert_eq!(
+        report["stdout_sha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(fixture["capture"]["stdout"].as_str().unwrap())
+        )
+    );
+    assert_eq!(
+        report["stderr_sha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(fixture["capture"]["stderr"].as_str().unwrap())
+        )
+    );
+    assert!(report["numeric_result"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

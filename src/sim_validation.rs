@@ -262,7 +262,11 @@ pub(crate) fn capture_report(
         json!({"revision":revision,"id":request.id,"outcome":outcome,"rule":rule,
         "matched_phrase":matched_phrase,"exit_status":capture.exit_status,"numeric_result":numeric_result,
         "adapter":capture.adapter,"analysis":capture.analysis,"experiment":capture.experiment,
-        "stdout_bytes":capture.stdout.len(),"stderr_bytes":capture.stderr.len(),"capture_sha256":capture_sha256}),
+        "stdout_bytes":capture.stdout.len(),"stderr_bytes":capture.stderr.len(),"capture_sha256":capture_sha256,
+        "completion":{"exit_status":capture.exit_status,"timeout_ms":capture.timeout_ms,
+            "reason":if capture.timeout_ms.is_some() {"timeout"} else if capture.exit_status.is_none() {"missing_status"} else {"exited"}},
+        "stdout_sha256":format!("{:x}",sha2::Sha256::digest(&capture.stdout)),
+        "stderr_sha256":format!("{:x}",sha2::Sha256::digest(&capture.stderr))}),
     )
 }
 
