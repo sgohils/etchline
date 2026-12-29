@@ -31239,3 +31239,41 @@ fn measurement_key_remap_changes_only_vout_1_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_key_comparison_swaps_vout_1_endpoint_and_preserves_source_runs() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_measurement_keys(&path, 0, "U1.VOUT");
+    apply_measurement_keys(&path, 1, "U2.VOUT");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"measurement_keys","measurement_keys":{"id":"measurement_04","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["keys"]["OUT_V"],
+            json!({"input_name":"OUT_V","run_id":"R-01","canonical_endpoint":"U1.VOUT"})
+        );
+        assert_eq!(report["keys"]["vout_1"]["input_name"], "vout_1");
+        assert_eq!(report["keys"]["vout_1"]["run_id"], "R-02");
+        assert_eq!(
+            report["keys"]["vout_1"]["canonical_endpoint"],
+            if changed { "U2.VOUT" } else { "U1.VOUT" }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
