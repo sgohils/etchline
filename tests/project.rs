@@ -27097,3 +27097,49 @@ fn mechanical_rejected_polygon_inspection_traces_attempted_points_and_preexistin
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_corrected_enclosure_publishes_one_new_clearance_evaluation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("enclosure-corrected.etch");
+    let fixture = mechanical_polygon_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = enclosure_review_request(&fixture["corrected"]);
+    let preview = inspect_enclosure_review(&engine, 1, &request);
+    assert_eq!(preview["outcome"]["status"], "validated");
+    let before = &preview["current_clearance"];
+    let candidate = &preview["outcome"]["evaluation"];
+    assert_eq!(
+        before["physical_blockers"][0]["projected_overlap_um2"].as_f64(),
+        Some(6000000.0)
+    );
+    assert_eq!(
+        candidate["physical_blockers"][0]["projected_overlap_um2"].as_f64(),
+        Some(5750000.0)
+    );
+    assert_ne!(candidate["input_identity"], before["input_identity"]);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[fixture["corrected"]]})
+            )
+            .unwrap()["revision"],
+        2
+    );
+    assert_eq!(
+        &inspect_cable_access(&engine, 1, &json!({"approach":"service"})),
+        before
+    );
+    assert_eq!(
+        &inspect_cable_access(&engine, 2, &json!({"approach":"service"})),
+        candidate
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(project.head(), 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
