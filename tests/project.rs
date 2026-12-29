@@ -28937,3 +28937,46 @@ fn calibration_fixture_profile_inputs_and_owner_ids_survive_reopen() {
     assert_eq!(inputs["profiles"], json!({"CAL-A":2000,"CAL-B":5000}));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_profile_missing_selection_names_the_field_and_rejects_the_batch() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-calibration.etch");
+    let engine = Engine::new(&path, None);
+    let fixture = calibration_profile_fixture();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":0,"edits":[fixture["edit"]]}))
+            .unwrap()["revision"],
+        1
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let mut incomplete = fixture["edit"].clone();
+    incomplete["id"] = json!("unaccepted-calibration");
+    incomplete["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("profile_id");
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},incomplete
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    let report = serde_json::to_value(error).unwrap();
+    assert_eq!(report["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/profile_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(project.head(), 1);
+    assert!(serde_json::to_value(project.board(1).unwrap()).unwrap()["test_results"]
+        ["calibration_profiles"].get("unaccepted-calibration").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}
