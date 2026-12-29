@@ -28844,3 +28844,64 @@ fn simulator_completed_retry_retains_distinct_attempt_identities_and_the_origina
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_timeout_evidence_reopens_partial_capture_without_waveform_or_prior_receipt_changes() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("timeout-replay-proof.etch");
+    let fixture = simulator_timeout_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let timeout = fixture["timeout_id"].as_str().unwrap();
+    let success = fixture["previous_success"].as_str().unwrap();
+    let success_receipt = inspect_simulator_capture(&engine, 3, success);
+    let proof = engine
+        .call(
+            "inspect",
+            json!({"view":"simulator_capture","revision":3,
+        "simulator_capture":{"id":timeout,"evidence":true}}),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    let moved = offline.join("simulator-timeout.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 3);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["simulator_capture"]["id"], timeout);
+    let path = offline.join("timeout-source.etch");
+    std::fs::write(&path, member("project.etch")).unwrap();
+    let isolated = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let revision = request["revision"].as_u64().unwrap();
+    let replay = engine.call("inspect", request).unwrap();
+    assert_eq!(replay["outcome"], "incomplete");
+    assert_eq!(replay["capture_sha256"], recorded["capture_sha256"]);
+    assert_eq!(replay["completion"], recorded["completion"]);
+    assert_eq!(replay["stdout_sha256"], recorded["stdout_sha256"]);
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    assert!(
+        inspect_simulation_waveform(&engine, revision, &json!({"id":timeout}))["waveform"]
+            .is_null()
+    );
+    let earlier = inspect_simulator_capture(&engine, revision, success);
+    assert_eq!(earlier["capture_sha256"], success_receipt["capture_sha256"]);
+    assert_eq!(earlier["numeric_result"], success_receipt["numeric_result"]);
+    assert_eq!(std::fs::read(path).unwrap(), isolated);
+    std::fs::remove_dir_all(offline).unwrap();
+}
