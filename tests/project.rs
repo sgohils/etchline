@@ -29583,3 +29583,31 @@ fn calibration_uncertainty_contributor_changes_only_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_uncertainty_comparison_swaps_values_and_keeps_both_contributor_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("uncertainty-comparison.etch");
+    apply_calibration_uncertainty(&path, 0, 2000);
+    apply_calibration_uncertainty(&path, 1, 4000);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"calibration_uncertainty","calibration_uncertainty":{"id":"calibration_03","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, value) in [("old", 1, 3606), ("new", 2, 5000)] {
+        assert_eq!(forward[side]["source"]["revision"], revision);
+        assert_eq!(
+            forward[side]["input_source"],
+            json!({"range_id":"R-MV","contributors":["meter","reference"]})
+        );
+        assert_eq!(forward[side]["combined_standard_uncertainty_uv"], value);
+        assert_eq!(forward[side]["precision_uv"], 1);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
