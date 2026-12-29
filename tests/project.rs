@@ -29233,3 +29233,37 @@ fn calibration_reference_native_inputs_and_owner_survive_reopen() {
     assert_eq!(inputs["measured_voltage_uv"], 996000);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_reference_rejects_the_named_missing_voltage_without_saving_any_edits() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-reference.etch");
+    apply_calibration_reference(&path, 0, 1000000);
+    let saved = std::fs::read(&path).unwrap();
+    let mut incomplete = calibration_reference_fixture()["edit"].clone();
+    incomplete["id"] = json!("unaccepted-reference");
+    incomplete["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("reference_voltage_uv");
+    let engine = Engine::new(&path, None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},incomplete
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/reference_voltage_uv"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
