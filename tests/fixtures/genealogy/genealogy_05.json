@@ -1,0 +1,27 @@
+{
+  "edit": {
+    "op": "set_genealogy_release_evidence",
+    "id": "genealogy_05",
+    "record": {
+      "release_id": "R9",
+      "required_evidence_ids": {
+        "I9": "signed_inspection",
+        "T9": "verified_retest"
+      },
+      "evidence_records": {
+        "I9": {
+          "kind": "signed_inspection",
+          "signer_id": "QA-9",
+          "signature_record_id": "signed-I9",
+          "passed": true
+        }
+      }
+    }
+  },
+  "retest": {
+    "kind": "verified_retest",
+    "retest_run_id": "run-T9",
+    "verification_id": "verified-T9",
+    "passed": true
+  }
+}

@@ -1404,6 +1404,23 @@ fn build_full_tools() -> Value {
             }
         }}
         }), &["id","record"]),
+        edit("set_genealogy_release_evidence",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["release_id","required_evidence_ids","evidence_records"],
+            "properties":{"release_id":name,"required_evidence_ids":{"type":"object","minProperties":1,
+                "maxProperties":64,"additionalProperties":{"enum":["signed_inspection","verified_retest"]}},
+                "evidence_records":{"type":"object","maxProperties":128,"additionalProperties":{"oneOf":[
+                    {"type":"object","additionalProperties":false,
+                        "required":["kind","signer_id","signature_record_id","passed"],
+                        "properties":{"kind":{"const":"signed_inspection"},"signer_id":name,
+                            "signature_record_id":name,"passed":boolean}},
+                    {"type":"object","additionalProperties":false,
+                        "required":["kind","retest_run_id","verification_id","passed"],
+                        "properties":{"kind":{"const":"verified_retest"},"retest_run_id":name,
+                            "verification_id":name,"passed":boolean}}
+                ]}}
+            }}
+        }), &["id","record"]),
         edit("set_genealogy_reel_edges",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["serial_id","edges"],"properties":{"serial_id":name,

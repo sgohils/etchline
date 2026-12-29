@@ -32808,3 +32808,51 @@ fn documented_genealogy_hold_conflict_keeps_r7_held_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn genealogy_release_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/genealogy/genealogy_05.json")).unwrap()
+}
+
+fn apply_genealogy_release(path: &std::path::Path, revision: u64, attach_retest: bool) {
+    use serde_json::json;
+    let fixture = genealogy_release_fixture();
+    let mut edit = fixture["edit"].clone();
+    if attach_retest {
+        edit["record"]["evidence_records"]["T9"] = fixture["retest"].clone();
+    }
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn genealogy_release_round_trip_keeps_i9_and_t9_requirements_and_only_i9_evidence() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("release-evidence.etch");
+    apply_genealogy_release(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        324
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let release = &board["lots_fixture"]["release_evidence"]["genealogy_05"];
+    assert_eq!(release, &genealogy_release_fixture()["edit"]["record"]);
+    assert_eq!(release["release_id"], "R9");
+    assert_eq!(
+        release["required_evidence_ids"],
+        json!({"I9":"signed_inspection","T9":"verified_retest"})
+    );
+    assert_eq!(release["evidence_records"].as_object().unwrap().len(), 1);
+    assert_eq!(
+        release["evidence_records"]["I9"]["signature_record_id"],
+        "signed-I9"
+    );
+    assert!(release["evidence_records"].get("T9").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -527,3 +527,98 @@ impl SetGenealogyHoldTimeline {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReleaseEvidence {
+    release_id: String,
+    required_evidence_ids: BTreeMap<String, EvidenceKind>,
+    evidence_records: BTreeMap<String, RecordedReleaseEvidence>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EvidenceKind {
+    SignedInspection,
+    VerifiedRetest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum RecordedReleaseEvidence {
+    SignedInspection {
+        signer_id: String,
+        signature_record_id: String,
+        passed: bool,
+    },
+    VerifiedRetest {
+        retest_run_id: String,
+        verification_id: String,
+        passed: bool,
+    },
+}
+
+impl RecordedReleaseEvidence {
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::SignedInspection {
+                signer_id,
+                signature_record_id,
+                ..
+            } => {
+                id(signer_id)?;
+                id(signature_record_id)?;
+            }
+            Self::VerifiedRetest {
+                retest_run_id,
+                verification_id,
+                ..
+            } => {
+                id(retest_run_id)?;
+                id(verification_id)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl ReleaseEvidence {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.release_id)?;
+        if !(1..=64).contains(&self.required_evidence_ids.len())
+            || self.evidence_records.len() > 128
+        {
+            return Err(
+                "release requires 1 to 64 evidence IDs and at most 128 evidence records".into(),
+            );
+        }
+        for required in self.required_evidence_ids.keys() {
+            id(required)?;
+        }
+        for (record_id, record) in &self.evidence_records {
+            id(record_id)?;
+            record.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Store the local release evidence record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetGenealogyReleaseEvidence {
+    id: String,
+    record: ReleaseEvidence,
+}
+
+impl SetGenealogyReleaseEvidence {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .lots_fixture
+            .release_evidence
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

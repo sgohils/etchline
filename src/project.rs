@@ -333,6 +333,7 @@ const GENEALOGY_REEL_EDGES_FORMAT: u32 = 320;
 const GENEALOGY_PLACEMENT_HISTORY_FORMAT: u32 = 321;
 const GENEALOGY_HOLD_SCOPE_FORMAT: u32 = 322;
 const GENEALOGY_HOLD_TIMELINE_FORMAT: u32 = 323;
+const GENEALOGY_RELEASE_EVIDENCE_FORMAT: u32 = 324;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -716,6 +717,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | GENEALOGY_PLACEMENT_HISTORY_FORMAT
             | GENEALOGY_HOLD_SCOPE_FORMAT
             | GENEALOGY_HOLD_TIMELINE_FORMAT
+            | GENEALOGY_RELEASE_EVIDENCE_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -751,7 +753,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 321] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 322] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1240,6 +1242,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 321] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            GENEALOGY_RELEASE_EVIDENCE_FORMAT,
+            "release_evidence",
+            board.lots_fixture.has_release_evidence(),
         ),
         (
             GENEALOGY_HOLD_TIMELINE_FORMAT,
@@ -9984,6 +9991,7 @@ impl Project {
                 | GENEALOGY_PLACEMENT_HISTORY_FORMAT
                 | GENEALOGY_HOLD_SCOPE_FORMAT
                 | GENEALOGY_HOLD_TIMELINE_FORMAT
+                | GENEALOGY_RELEASE_EVIDENCE_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10322,6 +10330,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < GENEALOGY_RELEASE_EVIDENCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_release_evidence())
+        {
+            return Err("release evidence require Etchline project format 324".into());
+        }
         if project.format < GENEALOGY_HOLD_TIMELINE_FORMAT
             && project
                 .revisions
