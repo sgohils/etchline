@@ -213,6 +213,7 @@ struct Selected {
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     calibration_profile: Option<crate::test_results::CalibrationReviewRequest>,
+    measurement_keys: Option<crate::test_results::CalibrationReviewRequest>,
     measurement_readings: Option<crate::test_results::CalibrationReviewRequest>,
     calibration_applicability: Option<crate::test_results::CalibrationReviewRequest>,
     calibration_channel_mapping: Option<crate::test_results::CalibrationReviewRequest>,
@@ -401,6 +402,8 @@ enum InspectView {
     SimulationTolerance,
     #[serde(rename = "calibration_profile")]
     CalibrationProfile,
+    #[serde(rename = "measurement_keys")]
+    MeasurementKeys,
     #[serde(rename = "measurement_readings")]
     MeasurementReadings,
     #[serde(rename = "calibration_applicability")]
@@ -1441,6 +1444,7 @@ impl Engine {
                     simulation_waveform,
                     simulation_tolerance,
                     calibration_profile,
+                    measurement_keys,
                     measurement_readings,
                     calibration_applicability,
                     calibration_channel_mapping,
@@ -1758,6 +1762,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::CalibrationApplicability)))
                     || (measurement_readings.is_some()
                         && !matches!(view, Some(InspectView::MeasurementReadings)))
+                    || (measurement_keys.is_some()
+                        && !matches!(view, Some(InspectView::MeasurementKeys)))
                     || (calibration_profile.is_some()
                         && !matches!(view, Some(InspectView::CalibrationProfile)))
                     || (simulation_tolerance.is_some()
@@ -2661,6 +2667,15 @@ impl Engine {
                                 "measurement_readings",
                                 measurement_readings,
                                 crate::project::Project::measurement_readings_report,
+                            );
+                        }
+                        Some(InspectView::MeasurementKeys) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "measurement_keys",
+                                measurement_keys,
+                                crate::project::Project::measurement_keys_report,
                             );
                         }
                         Some(InspectView::CalibrationProfile) => {

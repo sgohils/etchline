@@ -31185,3 +31185,25 @@ fn measurement_key_resolution_keeps_both_authored_names_addressable_for_one_endp
     assert_eq!(report["keys"]["vout_1"]["canonical_endpoint"], "U1.VOUT");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_key_inspection_traces_vout_1_through_r_02_to_u1_vout() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-key-provenance.etch");
+    apply_measurement_keys(&path, 0, "U1.VOUT");
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_keys",
+        "measurement_keys":{"id":"measurement_04"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["keys"]["vout_1"],
+        json!({"input_name":"vout_1","run_id":"R-02","canonical_endpoint":"U1.VOUT"})
+    );
+    assert_eq!(report["by_endpoint"]["U1.VOUT"], json!(["OUT_V", "vout_1"]));
+    std::fs::remove_dir_all(root).unwrap();
+}

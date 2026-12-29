@@ -312,14 +312,20 @@ struct MeasurementKey {
 impl MeasurementKeys {
     pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let mut by_endpoint: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut keys = BTreeMap::new();
         for (alias, key) in &self.aliases {
             by_endpoint
                 .entry(&key.canonical_endpoint)
                 .or_default()
                 .push(alias);
+            keys.insert(
+                alias,
+                serde_json::json!({"input_name":alias,"run_id":key.run_id,
+                "canonical_endpoint":key.canonical_endpoint}),
+            );
         }
         Ok(serde_json::json!({"revision":revision,"record_id":name,
-            "keys":self.aliases,"by_endpoint":by_endpoint}))
+            "keys":keys,"by_endpoint":by_endpoint}))
     }
 
     pub(super) fn validate(&self, board: &Board) -> Result<()> {
