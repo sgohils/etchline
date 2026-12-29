@@ -33828,3 +33828,34 @@ fn procurement_receiving_time_changes_the_deadline_in_only_one_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_lead_time_comparison_swaps_deadlines_and_preserves_job_and_supplier() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_procurement_lead(&path, 0, 1);
+    apply_procurement_lead(&path, 1, 0);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"procurement_lead_time","procurement_lead_time":{"id":"procurement_03","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["latest_order_by_day"], if changed { 6 } else { 5 });
+        assert_eq!(report["input_source"]["job_id"], "job-A");
+        assert_eq!(report["input_source"]["supplier_id"], "supplier-A");
+        assert_eq!(report["input_source"]["due_day"], 11);
+        assert_eq!(
+            report["input_source"]["receiving_days"],
+            if changed { 0 } else { 1 }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
