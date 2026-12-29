@@ -1,0 +1,39 @@
+{
+  "initial": [
+    {
+      "op": "set_service_assembly_unit",
+      "id": "S9",
+      "record": {
+        "assembly_id": "assembly-A",
+        "assembly_revision": 4
+      }
+    },
+    {
+      "op": "set_service_assembly_unit",
+      "id": "S10",
+      "record": {
+        "assembly_id": "assembly-A-spare",
+        "assembly_revision": 4
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_service_case_link",
+    "id": "service_01",
+    "record": {
+      "case_id": "C-17",
+      "unit_serial": "S9",
+      "assembly_revision": 4
+    }
+  },
+  "second_project_assembly_id": "assembly-B",
+  "retained_case": {
+    "op": "set_service_case_link",
+    "id": "service_01_retained",
+    "record": {
+      "case_id": "C-20",
+      "unit_serial": "S9",
+      "assembly_revision": 4
+    }
+  }
+}

@@ -1,6 +1,8 @@
 //! Board-local serviceability inputs.
 
 use crate::model::{Board, Result, id};
+mod case_review;
+pub use case_review::{SetServiceAssemblyUnit, SetServiceCaseLink};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,6 +13,10 @@ pub struct ServiceFixture {
     field_replaceable_units: BTreeMap<String, FieldReplaceableUnit>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     symptom_trees: BTreeMap<String, SymptomTree>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    assembly_units: BTreeMap<String, case_review::ServiceUnit>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    case_links: BTreeMap<String, case_review::ServiceCaseLink>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     measurement_callouts: BTreeMap<String, MeasurementCallout>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -25,6 +31,7 @@ impl ServiceFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_field_replaceable_units()
             && !self.has_symptom_trees()
+            && !self.has_service_case_links()
             && !self.has_measurement_callouts()
             && !self.has_service_kits()
             && !self.has_procedures()
@@ -84,6 +91,10 @@ impl ServiceFixture {
             "revision":revision,"tree_id":name,"routes":tree.routes,
             "diagnostic_steps":steps,"outcome":"steps_resolved",
         }))
+    }
+
+    pub(crate) fn has_service_case_links(&self) -> bool {
+        !self.assembly_units.is_empty() || !self.case_links.is_empty()
     }
 
     pub(crate) fn has_symptom_trees(&self) -> bool {
@@ -229,6 +240,14 @@ impl ServiceFixture {
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (serial, unit) in &self.assembly_units {
+            id(serial)?;
+            unit.validate()?;
+        }
+        for (name, record) in &self.case_links {
+            id(name)?;
+            record.validate()?;
+        }
         for (name, tree) in &self.symptom_trees {
             id(name)?;
             tree.validate()?;

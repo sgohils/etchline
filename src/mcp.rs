@@ -1175,6 +1175,18 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","callout"]),
+        edit("set_service_assembly_unit",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["assembly_id","assembly_revision"],"properties":{
+                    "assembly_id":name,"assembly_revision":{"type":"integer","minimum":1,"maximum":4294967295u64}
+                }}
+        }), &["id","record"]),
+        edit("set_service_case_link",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["case_id","unit_serial","assembly_revision"],"properties":{
+                    "case_id":name,"unit_serial":name,"assembly_revision":{"type":"integer","minimum":1,"maximum":4294967295u64}
+                }}
+        }), &["id","record"]),
         edit("set_service_symptom_tree",json!({
             "id":name,"tree":{"type":"object","additionalProperties":false,
                 "required":["steps","routes"],"properties":{

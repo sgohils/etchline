@@ -34498,3 +34498,51 @@ fn documented_procurement_pack_plan_covers_both_jobs_and_retains_40_in_a_fresh_w
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn service_case_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/service/service_01.json")).unwrap()
+}
+
+fn seed_service_case(path: &std::path::Path, second_project: bool) {
+    use serde_json::json;
+    let fixture = service_case_fixture();
+    let mut edits = fixture["initial"].as_array().unwrap().clone();
+    if second_project {
+        edits[0]["record"]["assembly_id"] = fixture["second_project_assembly_id"].clone();
+    }
+    edits.push(fixture["edit"].clone());
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap()["revision"],
+        1
+    );
+}
+
+#[test]
+fn service_case_fixture_reopens_project_local_s9_and_its_recorded_assembly_revision() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let fixture = service_case_fixture();
+    for (second_project, assembly) in [(false, "assembly-A"), (true, "assembly-B")] {
+        let path = root.join(format!("{assembly}.etch"));
+        seed_service_case(&path, second_project);
+        let bytes = std::fs::read(path).unwrap();
+        let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+            330
+        );
+        let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+        let service = &board["service_fixture"];
+        assert_eq!(
+            service["case_links"]["service_01"],
+            fixture["edit"]["record"]
+        );
+        assert_eq!(service["case_links"]["service_01"]["case_id"], "C-17");
+        assert_eq!(service["case_links"]["service_01"]["unit_serial"], "S9");
+        assert_eq!(service["case_links"]["service_01"]["assembly_revision"], 4);
+        assert_eq!(service["assembly_units"]["S9"]["assembly_id"], assembly);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
