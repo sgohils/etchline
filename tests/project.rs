@@ -27468,3 +27468,46 @@ fn simulator_capability_archive_replays_dc_transient_and_ac_without_running_the_
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+const SIM_VALIDATION_DIRECTIVE_SOURCE: &str =
+    include_str!("fixtures/sim_validation/sim_validation_02.cir");
+
+fn simulator_directive_fixture(path: &std::path::Path) -> std::path::PathBuf {
+    use serde_json::json;
+    let source = path.parent().unwrap().join("sim_validation_02.cir");
+    std::fs::write(&source, SIM_VALIDATION_DIRECTIVE_SOURCE).unwrap();
+    let engine = Engine::new(path, None);
+    assert_eq!(engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"set_spice_local_model_file","id":"directive-source","model":{"relative_path":"sim_validation_02.cir"}},
+        {"op":"set_dc_sweep","id":"directives_dc","sweep":{"source":"V1","start_uv":0,"stop_uv":5000000,"step_uv":1000000}}
+    ]})).unwrap()["revision"],1);
+    source
+}
+
+#[test]
+fn simulator_directive_fixture_round_trips_source_identity_and_exact_physical_line() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("sim-directives.etch");
+    let source = simulator_directive_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let file = project
+        .spice_local_model_file_report(1, &path, "directive-source")
+        .unwrap();
+    assert_eq!(file["model_id"], "directive-source");
+    assert_eq!(file["relative_path"], "sim_validation_02.cir");
+    assert_eq!(file["outcome"], "resolved");
+    let actual = std::fs::read_to_string(source).unwrap();
+    assert_eq!(actual, SIM_VALIDATION_DIRECTIVE_SOURCE);
+    assert_eq!(
+        actual.lines().nth(11),
+        Some(".vendor_special convergence=forced")
+    );
+    let sweep = project.dc_sweep_report(1, "directives_dc").unwrap();
+    assert_eq!(
+        sweep["points_uv"],
+        json!([0, 1000000, 2000000, 3000000, 4000000, 5000000])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -1,0 +1,13 @@
+Synthetic directive validation deck
+* Source retains physical line numbers.
+.param RON=1000
+V1 in 0 DC 5
+R1 in out {RON}
+R2 out 0 1000
+C1 out 0 1n
+* Authored plan
+.dc V1 0 5 1
+* Additional operating point
+.op
+.vendor_special convergence=forced
+.end
