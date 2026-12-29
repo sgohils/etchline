@@ -113,3 +113,39 @@ assert path["root_reel_id"] == "R-PARENT"
 assert path["splits"] == [{"split_id":"split-A","from_reel_id":"R-PARENT","to_reel_id":"RA"}]
 PYTHON
 ```
+
+
+## Hold decision conflict
+
+Hold-H and release-J take effect at event 12. The release has no
+supersession link, so R7 remains held pending disposition.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/genealogy/genealogy_04.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "genealogy_hold_timeline",
+    "genealogy_hold_timeline": {"id": "genealogy_04"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["reel_id"] == "R7"
+assert report["selected_event"] == 12
+assert report["conflicting_decision_ids"] == ["hold-H", "release-J"]
+assert report["outcome"] == "held_pending_disposition"
+assert report["is_held"] is True
+PYTHON
+```
