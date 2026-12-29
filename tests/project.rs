@@ -32121,3 +32121,52 @@ fn genealogy_placement_comparison_swaps_u1_material_sources_with_r2_consistent()
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_placement_evidence_reopens_sn_12_original_component_and_reel_joins_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_genealogy_placement(&original, 0, 1);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_placement_history",
+        "genealogy_placement_history":{"id":"genealogy_02","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["serial_id", "selected_placement_revision", "placements"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["serial_id"], "SN-12");
+    assert_eq!(report["selected_placement_revision"], 1);
+    assert_eq!(report["placements"]["U1"]["reel_id"], "RA");
+    assert_eq!(report["placements"]["R2"]["reel_id"], "RB");
+    assert_eq!(
+        report["placements"]["U1"]["input_source"]["event_id"],
+        "u1-original"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
