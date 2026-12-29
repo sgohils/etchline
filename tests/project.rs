@@ -32639,3 +32639,42 @@ fn genealogy_hold_timeline_inspection_identifies_both_decisions_at_selected_even
     assert_eq!(report["outcome"], "held_pending_disposition");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_later_explicit_release_resolves_the_conflict_only_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_genealogy_timeline(&baseline, 0, false);
+    apply_genealogy_timeline(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_genealogy_timeline(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .genealogy_hold_timeline_report(revision, "genealogy_04")
+            .unwrap();
+        assert_eq!(report["reel_id"], "R7");
+        assert_eq!(report["selected_event"], if changed { 13 } else { 12 });
+        assert_eq!(
+            report["outcome"],
+            if changed {
+                "released"
+            } else {
+                "held_pending_disposition"
+            }
+        );
+        assert_eq!(report["is_held"], !changed);
+        assert_eq!(
+            report["decisions"]["release-J"]["supersedes"],
+            if changed {
+                serde_json::json!("hold-H")
+            } else {
+                serde_json::json!(null)
+            }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
