@@ -34070,3 +34070,38 @@ fn procurement_bid_inspection_connects_ranking_to_quote_currency_and_availabilit
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_supplier_expiry_promotes_s1_only_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_procurement_bid(&baseline, 0, false);
+    apply_procurement_bid(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_procurement_bid(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .procurement_bid_ranking_report(revision, "procurement_04")
+            .unwrap();
+        assert_eq!(
+            report["ranked_bid_ids"],
+            if changed {
+                serde_json::json!(["S1"])
+            } else {
+                serde_json::json!(["S2", "S1"])
+            }
+        );
+        assert_eq!(
+            report["bids"]["S2"]["status"],
+            if changed { "expired" } else { "eligible" }
+        );
+        assert_eq!(report["bids"]["S2"]["input_source"]["quote_id"], "quote-S2");
+        assert_eq!(report["bids"]["S2"]["total_minor"], 11900);
+        assert_eq!(report["bids"]["S1"]["total_minor"], 12500);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
