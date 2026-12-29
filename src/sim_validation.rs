@@ -410,6 +410,17 @@ pub(crate) fn receipt_report(board: &Board, source: Value, receipt: &RunReceipt)
 #[serde(deny_unknown_fields)]
 pub(crate) struct WaveformReviewRequest {
     id: String,
+    #[serde(default)]
+    duplicate_time_policy: DuplicateTimePolicy,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DuplicateTimePolicy {
+    #[default]
+    Reject,
+    KeepFirst,
+    KeepLast,
 }
 
 pub(crate) fn waveform_report(board: &Board, request: &WaveformReviewRequest) -> Result<Value> {
@@ -442,22 +453,43 @@ fn validate_captured_waveform(
             json!({"id":request.id,"outcome":"capture_not_converged","waveform":Value::Null}),
         );
     }
-    let trace: crate::waveform::VoltageTrace =
+    let mut trace: crate::waveform::VoltageTrace =
         serde_json::from_value(output["numeric_result"]["waveform"].clone())?;
-    if let Some((index, pair)) = trace
-        .samples
-        .windows(2)
-        .enumerate()
-        .find(|(_, pair)| pair[0].time_ns >= pair[1].time_ns)
-    {
+    if let Some((index, pair)) = trace.samples.windows(2).enumerate().find(|(_, pair)| {
+        pair[0].time_ns > pair[1].time_ns
+            || pair[0].time_ns == pair[1].time_ns
+                && matches!(request.duplicate_time_policy, DuplicateTimePolicy::Reject)
+    }) {
         return Ok(json!({"id":request.id,
             "outcome":if pair[0].time_ns==pair[1].time_ns {"duplicate_time"} else {"nonmonotonic"},
             "finding":{"previous_index":index+1,"offending_index":index+2,
                  "previous_time_ns":pair[0].time_ns,"offending_time_ns":pair[1].time_ns,
                 "previous_value":pair[0].value,"offending_value":pair[1].value,
                 "voltage_unit":trace.unit,"sample_count":trace.samples.len()},
-            "waveform":Value::Null}));
+            "duplicate_time_policy":request.duplicate_time_policy,"waveform":Value::Null}));
+    }
+    let source_sample_count = trace.samples.len();
+    if !matches!(request.duplicate_time_policy, DuplicateTimePolicy::Reject) {
+        let mut retained =
+            Vec::<crate::waveform::VoltageSample>::with_capacity(trace.samples.len());
+        for sample in trace.samples {
+            if let Some(previous) = retained
+                .last_mut()
+                .filter(|previous| previous.time_ns == sample.time_ns)
+            {
+                if matches!(request.duplicate_time_policy, DuplicateTimePolicy::KeepLast) {
+                    *previous = sample;
+                }
+            } else {
+                retained.push(sample);
+            }
+        }
+        trace.samples = retained;
     }
     trace.validate()?;
-    Ok(json!({"id":request.id,"outcome":"accepted","waveform":trace}))
+    Ok(
+        json!({"id":request.id,"outcome":"accepted","waveform":trace,
+        "duplicate_time_policy":request.duplicate_time_policy,
+        "source_sample_count":source_sample_count,"duplicate_samples_removed":source_sample_count-trace.samples.len()}),
+    )
 }

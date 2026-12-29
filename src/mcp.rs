@@ -2885,7 +2885,10 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("simulation_waveform"));
-    selected["properties"]["simulation_waveform"] = object(json!({"id":name}), &["id"]);
+    selected["properties"]["simulation_waveform"] = object(
+        json!({"id":name,"duplicate_time_policy":{"enum":["reject","keep_first","keep_last"]}}),
+        &["id"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

@@ -28434,3 +28434,51 @@ fn simulator_waveform_inspection_reports_source_capture_times_values_and_rejecti
     assert!(report["waveform"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_waveform_applies_the_declared_duplicate_time_policy_without_altering_the_capture() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("simulator-duplicate-time.etch");
+    let fixture = simulator_waveform_fixture(&path);
+    let engine = Engine::new(&path, None);
+    let mut capture = fixture["capture"].clone();
+    let mut output: Value = serde_json::from_str(capture["stdout"].as_str().unwrap()).unwrap();
+    output["numeric_result"]["waveform"]["samples"][3]["time_ns"] = json!(20);
+    capture["stdout"] = json!(serde_json::to_string(&output).unwrap());
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[{"op":"set_simulator_capture",
+        "id":"duplicate-attempt","capture":capture}]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    let original = std::fs::read(&path).unwrap();
+    let call = |policy| {
+        inspect_simulation_waveform(
+            &engine,
+            3,
+            &json!({"id":"duplicate-attempt","duplicate_time_policy":policy}),
+        )
+    };
+    let rejected = call("reject");
+    assert_eq!(rejected["outcome"], "duplicate_time");
+    assert!(rejected["waveform"].is_null());
+    for (policy, value) in [("keep_first", 2000000), ("keep_last", 3000000)] {
+        let report = call(policy);
+        assert_eq!(report["outcome"], "accepted");
+        assert_eq!(report["duplicate_time_policy"], policy);
+        assert_eq!(report["source_sample_count"], 5);
+        assert_eq!(report["duplicate_samples_removed"], 1);
+        assert_eq!(report["waveform"]["samples"].as_array().unwrap().len(), 4);
+        assert_eq!(
+            report["waveform"]["samples"][2],
+            json!({"time_ns":20,"value":value})
+        );
+    }
+    assert_eq!(std::fs::read(path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
