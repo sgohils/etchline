@@ -1,6 +1,6 @@
 use crate::experiment::{Analysis, SimulatorAdapter};
 use crate::model::{Board, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     io::Read,
@@ -10,13 +10,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RunRequest {
     adapter: String,
     analysis: Analysis,
     experiment: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub(crate) evidence: bool,
 }
 
@@ -55,6 +55,17 @@ fn preflight<'a>(
         "started":false,"outcome":if supported {"ready"} else {"unsupported_analysis"},
         "advertised_analyses":adapter.analyses,"timeout_ms":adapter.timeout_ms,"output_bytes":adapter.output_bytes,
         "rule":"requested_analysis_must_be_advertised_before_process_start"}),
+    ))
+}
+
+pub(crate) fn run_input_identity(report: &Value) -> Result<String> {
+    use sha2::Digest;
+    let spec = json!({"adapter":report["adapter"],"analysis":report["analysis"],"experiment":report["experiment"],
+        "inputs":report["inputs"],"advertised_analyses":report["advertised_analyses"],
+        "timeout_ms":report["timeout_ms"],"output_bytes":report["output_bytes"]});
+    Ok(format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&spec)?)
     ))
 }
 

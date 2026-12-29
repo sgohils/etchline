@@ -28152,3 +28152,31 @@ fn simulator_receipt_fixture_reopens_revision_eight_with_exact_native_grid_and_a
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn simulator_native_stub_receipt_binds_revision_eight_adapter_input_identity_and_success() {
+    let root = cli_path_workspace();
+    let path = root.join("simulator-run-receipt.etch");
+    let fixture = simulator_receipt_fixture(&path);
+    let executable = simulator_stub(&root);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let reply = engine
+        .run_local_simulation(8, fixture["request"].clone(), &executable)
+        .unwrap();
+    let receipt = &reply["receipt"];
+    assert_eq!(receipt["source"]["revision"], 8);
+    assert_eq!(receipt["source"]["parent"], 7);
+    assert_eq!(receipt["request"]["adapter"], "local_stub");
+    assert_eq!(receipt["request"]["experiment"], "dc_plan");
+    assert_eq!(receipt["exit_status"], fixture["expected"]["exit_status"]);
+    assert_eq!(receipt["outcome"], "completed");
+    assert_eq!(receipt["input_identity"].as_str().unwrap().len(), 64);
+    assert_eq!(
+        receipt["source"],
+        inspect_simulator_capabilities(&engine, 8, &fixture["request"])["source"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

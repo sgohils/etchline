@@ -981,12 +981,15 @@ impl Engine {
         executable: &Path,
     ) -> Result<Value> {
         let project = read_snapshot(&self.project)?;
-        crate::sim_validation::run(
-            project.board(revision)?,
-            revision,
-            &serde_json::from_value(request)?,
-            executable,
-        )
+        let request: crate::sim_validation::RunRequest = serde_json::from_value(request)?;
+        let mut report =
+            crate::sim_validation::run(project.board(revision)?, revision, &request, executable)?;
+        if report["started"] == true {
+            report["receipt"] = json!({"schema_version":1,"source":project.snapshot_identity(revision)?,
+                "request":request,"input_identity":crate::sim_validation::run_input_identity(&report)?,
+                "outcome":report["outcome"],"exit_status":report["exit_status"]});
+        }
+        Ok(report)
     }
 
     /// Render into a sibling staging directory and publish the files as a group.
