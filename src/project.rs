@@ -7555,6 +7555,17 @@ impl Project {
             .procurement_stock_report(revision, name)
     }
 
+    /// Calculate an order-by day from supplier delivery and receiving inspection durations.
+    pub fn procurement_lead_time_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .procurement_lead_time_report(revision, name)
+    }
+
     /// Resolve competing stock reservations against available on-hand parts.
     pub fn stock_reservation_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

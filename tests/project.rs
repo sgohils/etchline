@@ -33748,3 +33748,31 @@ fn procurement_lead_time_missing_receiving_days_is_named_and_preserves_the_saved
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_lead_time_subtracts_five_supplier_days_and_one_receiving_day() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("latest-order-day.etch");
+    apply_procurement_lead(&path, 0, 1);
+    let engine = Engine::new(&path, None);
+    let mut early = procurement_lead_fixture()["edit"].clone();
+    early["record"]["due_day"] = json!(4);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[early]}))
+            .unwrap()["revision"],
+        2
+    );
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let original = project
+        .procurement_lead_time_report(1, "procurement_03")
+        .unwrap();
+    let earlier = project
+        .procurement_lead_time_report(2, "procurement_03")
+        .unwrap();
+    assert_eq!(original["latest_order_by_day"], 5);
+    assert_eq!(earlier["latest_order_by_day"], -2);
+    std::fs::remove_dir_all(root).unwrap();
+}

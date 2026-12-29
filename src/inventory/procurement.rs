@@ -221,6 +221,14 @@ pub(super) struct LeadTime {
 }
 
 impl LeadTime {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let order_by_day = i64::from(self.due_day)
+            - i64::from(self.supplier_lead_days)
+            - i64::from(self.receiving_days);
+        serde_json::json!({"revision":revision,"record_id":name,"inputs":self,
+            "latest_order_by_day":order_by_day})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.job_id)?;
         id(&self.supplier_id)

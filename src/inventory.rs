@@ -162,6 +162,18 @@ impl InventoryFixture {
         !self.lead_times.is_empty()
     }
 
+    pub(crate) fn procurement_lead_time_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .lead_times
+            .get(name)
+            .ok_or_else(|| format!("unknown lead times record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_demand_scenarios(&self) -> bool {
         !self.demand_scenarios.is_empty()
     }
