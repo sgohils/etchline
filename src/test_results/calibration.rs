@@ -150,6 +150,22 @@ struct UncertaintyContributor {
 }
 
 impl UncertaintyBudget {
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let sum_squares: u128 = self
+            .contributors
+            .values()
+            .map(|contributor| u128::from(contributor.standard_uncertainty_uv).pow(2))
+            .sum();
+        let floor = sum_squares.isqrt();
+        // The nearest-integer cutoff is (floor + 1/2)^2. The squares sum is integral.
+        let rounded = floor + u128::from(sum_squares - floor * floor > floor);
+        let rounded_uv = u64::try_from(rounded)?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":self,
+            "combined_standard_uncertainty_uv":rounded_uv,"precision_uv":1,
+        }))
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.range_id)?;
         if !(1..=32).contains(&self.contributors.len()) {

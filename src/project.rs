@@ -5662,6 +5662,17 @@ impl Project {
             .calibration_reference_report(revision, name)
     }
 
+    /// Combine independent standard uncertainties at one-microvolt precision.
+    pub fn calibration_uncertainty_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .calibration_uncertainty_report(revision, name)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,

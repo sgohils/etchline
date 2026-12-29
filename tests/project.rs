@@ -29514,3 +29514,19 @@ fn calibration_uncertainty_rejects_missing_contributor_value_without_partial_app
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_uncertainty_rounds_two_and_three_millivolts_to_3606_microvolts() {
+    let root = cli_path_workspace();
+    let path = root.join("uncertainty-result.etch");
+    apply_calibration_uncertainty(&path, 0, 2000);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .calibration_uncertainty_report(1, "calibration_03")
+        .unwrap();
+    assert_eq!(report["inputs"]["range_id"], "R-MV");
+    assert_eq!(report["precision_uv"], 1);
+    assert_eq!(report["combined_standard_uncertainty_uv"], 3606);
+    std::fs::remove_dir_all(root).unwrap();
+}
