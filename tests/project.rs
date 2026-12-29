@@ -33590,3 +33590,60 @@ fn procurement_stock_comparison_swaps_80_and_85_usable_units_with_lot_provenance
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_stock_evidence_replays_both_lot_exclusions_and_usable_units_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_procurement_stock(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_stock",
+        "procurement_stock":{"id":"procurement_02","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "item_id",
+        "lots",
+        "on_hand_units",
+        "reserved_units",
+        "quarantined_units",
+        "usable_units",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["usable_units"], 80);
+    assert_eq!(
+        report["lots"]["lot-A"]["deductions"]["reserve-A"]["input_source"],
+        json!({"item_id":"part-alpha","stock_lot_id":"lot-A","exclusion_id":"reserve-A"})
+    );
+    assert_eq!(
+        report["lots"]["lot-B"]["deductions"]["quarantine-B"]["input_source"],
+        json!({"item_id":"part-alpha","stock_lot_id":"lot-B","exclusion_id":"quarantine-B"})
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
