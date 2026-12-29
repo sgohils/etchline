@@ -27541,3 +27541,39 @@ fn simulator_directive_evaluation_names_vendor_only_line_and_publishes_no_numeri
     assert!(result["numeric_result"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_directive_inspection_retains_original_physical_bytes_identity_and_support_rule() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("directive-review.etch");
+    simulator_directive_fixture(&path);
+    let engine = Engine::new(path, None);
+    let report = inspect_spice_directives(&engine, &json!({"source":"directive-source"}));
+    assert_eq!(report["source_revision"]["revision"], 1);
+    assert_eq!(
+        report["source_sha256"],
+        format!("{:x}", Sha256::digest(SIM_VALIDATION_DIRECTIVE_SOURCE))
+    );
+    assert_eq!(report["rule"], "offline_supported_directive_inventory");
+    assert_eq!(
+        report["source_bytes"],
+        SIM_VALIDATION_DIRECTIVE_SOURCE.len()
+    );
+    let finding = &report["findings"][0];
+    let start = finding["source_byte_range"][0].as_u64().unwrap() as usize;
+    let end = finding["source_byte_range"][1].as_u64().unwrap() as usize;
+    assert_eq!(
+        &SIM_VALIDATION_DIRECTIVE_SOURCE[start..end],
+        ".vendor_special convergence=forced"
+    );
+    assert_eq!(
+        finding["source_text"],
+        &SIM_VALIDATION_DIRECTIVE_SOURCE[start..end]
+    );
+    assert_eq!(finding["line"], 12);
+    assert_eq!(finding["column"], 1);
+    assert_eq!(finding["supported"], false);
+    std::fs::remove_dir_all(root).unwrap();
+}

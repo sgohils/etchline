@@ -155,12 +155,18 @@ pub(crate) struct DirectiveRequest {
 
 pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result<Value> {
     let text = std::str::from_utf8(bytes)?;
+    use sha2::Digest;
     let mut rows = Vec::new();
-    for (index, line) in text.lines().enumerate().skip(1) {
-        let Some(token) = line
+    let mut offset = 0;
+    for (index, segment) in text.split_inclusive('\n').enumerate() {
+        let start = offset;
+        offset += segment.len();
+        let line = segment.trim_end_matches(['\n', '\r']);
+        let directive = line.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        let Some(token) = directive
             .split_ascii_whitespace()
             .next()
-            .filter(|part| part.starts_with('.'))
+            .filter(|part| index > 0 && part.starts_with('.'))
         else {
             continue;
         };
@@ -169,7 +175,11 @@ pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result
             normalized.as_str(),
             ".op" | ".dc" | ".tran" | ".ac" | ".param" | ".end"
         );
-        rows.push(json!({"line":index+1,"directive":normalized,"supported":supported}));
+        let leading = line.len() - directive.len();
+        rows.push(
+            json!({"line":index+1,"column":leading+1,"directive":normalized,"supported":supported,
+            "source_text":line,"source_byte_range":[start+leading,start+line.len()]}),
+        );
     }
     let violations = rows
         .iter()
@@ -177,6 +187,8 @@ pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result
         .collect::<Vec<_>>();
     Ok(
         json!({"source":source,"path":path,"outcome":if violations.is_empty() {"accepted"} else {"unsupported_directives"},
-        "directives":rows,"findings":violations,"numeric_result":Value::Null}),
+         "directives":rows,"findings":violations,"numeric_result":Value::Null,
+        "rule":"offline_supported_directive_inventory","source_sha256":format!("{:x}",sha2::Sha256::digest(bytes)),
+        "source_bytes":bytes.len()}),
     )
 }

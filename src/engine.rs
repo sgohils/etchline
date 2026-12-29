@@ -2549,11 +2549,13 @@ impl Engine {
                             let (path, bytes) = board
                                 .spice_models
                                 .local_source(&self.project, &request.source)?;
-                            return crate::sim_validation::directive_report(
+                            let mut report = crate::sim_validation::directive_report(
                                 &request.source,
                                 path,
                                 &bytes,
-                            );
+                            )?;
+                            report["source_revision"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::SimulatorCapabilities) => {
                             let request = simulator_capabilities
