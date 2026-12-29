@@ -28624,3 +28624,30 @@ fn simulator_tolerance_inspection_explains_exact_authored_limit_and_inclusive_bo
     assert_eq!(report["results"][1]["boundary"], "outside");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_zero_expected_voltage_uses_the_declared_absolute_limit_without_saving() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("voltage-limit-zero.etch");
+    let fixture = simulator_tolerance_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let mut request = fixture["request"].clone();
+    request["trace"] = json!("zero-observed");
+    request["expected_uv"] = json!(0);
+    let report = inspect_simulation_tolerance(&engine, &request);
+    assert_eq!(
+        report["rule"],
+        "inclusive_absolute_tolerance_for_zero_expected"
+    );
+    assert_eq!(report["comparison"], "absolute");
+    assert_eq!(report["limit_uv"], 50000);
+    assert_eq!(report["results"][0]["observed_uv"], -50000);
+    assert_eq!(report["results"][0]["error_uv"], 50000);
+    assert_eq!(report["results"][0]["accepted"], true);
+    assert_eq!(report["results"][1]["observed_uv"], 50001);
+    assert_eq!(report["results"][1]["accepted"], false);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
