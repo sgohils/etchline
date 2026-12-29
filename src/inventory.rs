@@ -124,6 +124,18 @@ impl InventoryFixture {
         }))
     }
 
+    pub(crate) fn procurement_demand_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .demand_scenarios
+            .get(name)
+            .ok_or_else(|| format!("unknown demand scenarios record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_demand_scenarios(&self) -> bool {
         !self.demand_scenarios.is_empty()
     }

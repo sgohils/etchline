@@ -7523,6 +7523,17 @@ impl Project {
             .conversion_report(revision, name)
     }
 
+    /// Aggregate recorded active procurement demand without changing input rows.
+    pub fn procurement_demand_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .inventory_fixture
+            .procurement_demand_report(revision, name)
+    }
+
     /// Resolve competing stock reservations against available on-hand parts.
     pub fn stock_reservation_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

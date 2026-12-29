@@ -33208,3 +33208,24 @@ fn procurement_demand_missing_scenario_id_names_the_field_and_does_not_save_any_
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_s12_aggregates_200_units_and_keeps_the_inactive_50_unit_row_at_zero() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("demand-aggregation.etch");
+    apply_procurement_demand(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let result = project
+        .procurement_demand_report(1, "procurement_01")
+        .unwrap();
+    assert_eq!(result["scenario_id"], "S12");
+    assert_eq!(result["demand_units"], 200);
+    assert_eq!(result["included_job_ids"], json!(["A", "B"]));
+    assert_eq!(result["rows"]["job-a"]["contributed_units"], 80);
+    assert_eq!(result["rows"]["job-b"]["contributed_units"], 120);
+    assert_eq!(result["rows"]["option"]["authored_units"], 50);
+    assert_eq!(result["rows"]["option"]["contributed_units"], 0);
+    std::fs::remove_dir_all(root).unwrap();
+}

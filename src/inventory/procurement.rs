@@ -18,6 +18,26 @@ struct DemandRow {
 }
 
 impl DemandScenario {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut total = 0u64;
+        let mut included_jobs = std::collections::BTreeSet::new();
+        let mut rows = BTreeMap::new();
+        for (id, row) in &self.demand_rows {
+            let contribution = if row.active { row.units } else { 0 };
+            total += u64::from(contribution);
+            if row.active {
+                included_jobs.insert(&row.job_id);
+            }
+            rows.insert(
+                id,
+                serde_json::json!({"job_id":row.job_id,"active":row.active,
+                "authored_units":row.units,"contributed_units":contribution}),
+            );
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"scenario_id":self.scenario_id,
+            "demand_units":total,"included_job_ids":included_jobs,"rows":rows})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.scenario_id)?;
         if !(1..=256).contains(&self.demand_rows.len()) {
