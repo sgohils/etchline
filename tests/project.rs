@@ -28799,3 +28799,48 @@ fn simulator_timeout_inspection_explains_the_exact_capture_deadline_partial_outp
     assert!(report["numeric_result"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_completed_retry_retains_distinct_attempt_identities_and_the_original_timeout() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-timeout-retry.etch");
+    let fixture = simulator_timeout_fixture(&path);
+    let engine = Engine::new(&path, None);
+    let timeout = fixture["timeout_id"].as_str().unwrap();
+    let before = inspect_simulator_capture(&engine, 3, timeout);
+    let mut completed = fixture["capture"].clone();
+    completed.as_object_mut().unwrap().remove("timeout_ms");
+    completed["exit_status"] = json!(0);
+    completed["stderr"] = json!("");
+    completed["stdout"]=json!(json!({"outcome":"converged","numeric_result":{
+        "waveform":{"unit":"uV","samples":[{"time_ns":0,"value":1000000},{"time_ns":10,"value":4000000}]}
+    }}).to_string());
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":3,"edits":[{"op":"set_simulator_capture",
+        "id":"completed-transient-retry","capture":completed}]})
+            )
+            .unwrap()["revision"],
+        4
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let original = inspect_simulator_capture(&engine, 4, timeout);
+    let retry = inspect_simulator_capture(&engine, 4, "completed-transient-retry");
+    assert_eq!(original["outcome"], "incomplete");
+    assert_eq!(original["capture_sha256"], before["capture_sha256"]);
+    assert_eq!(retry["outcome"], "converged");
+    assert_ne!(retry["capture_sha256"], original["capture_sha256"]);
+    assert_eq!(retry["completion"]["exit_status"], 0);
+    let waveform =
+        inspect_simulation_waveform(&engine, 4, &json!({"id":"completed-transient-retry"}));
+    assert_eq!(waveform["outcome"], "accepted");
+    assert_eq!(
+        waveform["waveform"]["samples"][1],
+        json!({"time_ns":10,"value":4000000})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
