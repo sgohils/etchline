@@ -2822,6 +2822,7 @@ fn build_full_tools() -> Value {
         .push(json!("directional_clearance"));
     selected["properties"]["directional_clearance"] =
         object(json!({"id":name,"evidence":boolean}), &["id"]);
+    selected["properties"]["cable_access"] = object(json!({"approach":name}), &["approach"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

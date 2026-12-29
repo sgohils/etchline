@@ -596,28 +596,52 @@ fn mounting_fastener_clearances(
     json!(clearances)
 }
 
-fn cable_approach_report(board: &Board, components: &BTreeMap<String, ComponentEnvelope>) -> Value {
-    let approaches = board.mechanical.cable_approaches.iter().map(|(name, approach)| {
-        let datum = board.assembly_datums[&approach.datum];
-        let rotation = board.assembly_datum_x_axes_deg.get(&approach.datum).copied().unwrap_or(0);
-        let half_width = approach.width_um / 2;
-        let local_min = [approach.start_um[0].min(approach.end_um[0]) - half_width,
-            approach.start_um[1].min(approach.end_um[1]) - half_width, approach.start_um[2]];
-        let local_max = [approach.start_um[0].max(approach.end_um[0]) + half_width,
-            approach.start_um[1].max(approach.end_um[1]) + half_width, approach.start_um[2] + approach.height_um];
-        let mut points = Vec::with_capacity(8);
-        for x in [local_min[0], local_max[0]] {
-            for y in [local_min[1], local_max[1]] {
-                for z in [local_min[2], local_max[2]] {
-                    let [x, y] = match rotation { 0 => [x,y], 90 => [-y,x], 180 => [-x,-y], 270 => [y,-x], _ => unreachable!("saved datum axes are validated") };
-                    points.push([datum[0]+x,datum[1]+y,z]);
-                }
+fn cable_board_bounds(board: &Board, approach: &crate::mechanical::CableApproach) -> Bounds {
+    let datum = board.assembly_datums[&approach.datum];
+    let rotation = board
+        .assembly_datum_x_axes_deg
+        .get(&approach.datum)
+        .copied()
+        .unwrap_or(0);
+    let half_width = approach.width_um / 2;
+    let local_min = [
+        approach.start_um[0].min(approach.end_um[0]) - half_width,
+        approach.start_um[1].min(approach.end_um[1]) - half_width,
+        approach.start_um[2],
+    ];
+    let local_max = [
+        approach.start_um[0].max(approach.end_um[0]) + half_width,
+        approach.start_um[1].max(approach.end_um[1]) + half_width,
+        approach.start_um[2] + approach.height_um,
+    ];
+    let mut points = Vec::with_capacity(8);
+    for x in [local_min[0], local_max[0]] {
+        for y in [local_min[1], local_max[1]] {
+            for z in [local_min[2], local_max[2]] {
+                let [x, y] = match rotation {
+                    0 => [x, y],
+                    90 => [-y, x],
+                    180 => [-x, -y],
+                    270 => [y, -x],
+                    _ => unreachable!("saved datum axes are validated"),
+                };
+                points.push([datum[0] + x, datum[1] + y, z]);
             }
         }
-        let bounds = Bounds {
-            min_um: std::array::from_fn(|axis| f64::from(points.iter().map(|point| point[axis]).min().unwrap())),
-            max_um: std::array::from_fn(|axis| f64::from(points.iter().map(|point| point[axis]).max().unwrap())),
-        };
+    }
+    Bounds {
+        min_um: std::array::from_fn(|axis| {
+            f64::from(points.iter().map(|point| point[axis]).min().unwrap())
+        }),
+        max_um: std::array::from_fn(|axis| {
+            f64::from(points.iter().map(|point| point[axis]).max().unwrap())
+        }),
+    }
+}
+
+fn cable_approach_report(board: &Board, components: &BTreeMap<String, ComponentEnvelope>) -> Value {
+    let approaches = board.mechanical.cable_approaches.iter().map(|(name, approach)| {
+        let bounds=cable_board_bounds(board,approach);
         let blocked_by: Vec<_> = components.iter().filter_map(|(reference, component)| {
             component.bounds.filter(|body| overlaps(bounds, *body)).map(|_| reference)
         }).collect();
@@ -824,12 +848,84 @@ fn fastener_sweep(
     )
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CableAccessRequest {
+    approach: String,
+}
+
+fn cable_access_roles(
+    board: &Board,
+    components: &BTreeMap<String, ComponentEnvelope>,
+    request: &CableAccessRequest,
+) -> Result<Value> {
+    use crate::pour::polygon::{boolean, corners};
+    use i_overlay::core::overlay_rule::OverlayRule;
+    let approach = board
+        .mechanical
+        .cable_approaches
+        .get(&request.approach)
+        .ok_or_else(|| format!("unknown cable approach {}", request.approach))?;
+    let bounds = cable_board_bounds(board, approach);
+    let projection = corners(crate::model::Rect {
+        min: [bounds.min_um[0] as i32, bounds.min_um[1] as i32],
+        max: [bounds.max_um[0] as i32, bounds.max_um[1] as i32],
+    })
+    .to_vec();
+    let ignored = board
+        .keepouts
+        .iter()
+        .filter_map(|(id, keepout)| {
+            let restrictions = keepout.restrictions();
+            let copper =
+                restrictions.pads || restrictions.tracks || restrictions.vias || restrictions.pours;
+            if !copper {
+                return None;
+            }
+            let contours = keepout.contours();
+            (!boolean([&projection], &contours, OverlayRule::Intersect).is_empty())
+                .then(|| json!({"id":id,"role":"copper_keepout"}))
+        })
+        .collect::<Vec<_>>();
+    let mut blockers = components
+        .iter()
+        .filter_map(|(id, component)| {
+            component
+                .bounds
+                .filter(|body| overlaps(bounds, *body))
+                .map(|_| json!({"id":id,"role":"component_body"}))
+        })
+        .collect::<Vec<_>>();
+    blockers.extend(
+        board
+            .mechanical
+            .enclosure_envelopes
+            .iter()
+            .filter_map(|(id, wall)| {
+                if !wall.enabled {
+                    return None;
+                }
+                let [min, max] = crate::mechanical::enclosure_board_bounds(board, wall);
+                let wall = Bounds {
+                    min_um: min.map(f64::from),
+                    max_um: max.map(f64::from),
+                };
+                overlaps(bounds, wall).then(|| json!({"id":id,"role":"physical_enclosure"}))
+            }),
+    );
+    Ok(
+        json!({"approach":request.approach,"status":if blockers.is_empty() {"clear"} else {"blocked"},
+        "physical_blockers":blockers,"ignored_copper_overlaps":ignored}),
+    )
+}
+
 pub(crate) fn report(
     board: &Board,
     catalogs: &[Catalog],
     variant: Option<&str>,
     connector_sweep: Option<&ConnectorSweepRequest>,
     fastener_access: Option<&FastenerAccessRequest>,
+    cable_access: Option<&CableAccessRequest>,
 ) -> Result<Value> {
     let selected = crate::fab::assembly::Variant::select(board, variant)?;
     let mut selected_board = board.clone();
@@ -913,5 +1009,6 @@ pub(crate) fn report(
         "mating_clearances":clearances,
         "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
         "cable_approaches":cable_approach_report(board, components),
+        "cable_access":cable_access.map(|request|cable_access_roles(board,components,request)).transpose()?,
     }))
 }

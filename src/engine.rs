@@ -205,6 +205,7 @@ struct Selected {
     datum_trace: Option<crate::mechanical::DatumTraceRequest>,
     directional_clearance: Option<crate::mechanical::DirectionalClearanceRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
+    cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
     #[serde(default)]
     footprint_review_evidence: bool,
@@ -1362,6 +1363,7 @@ impl Engine {
                     datum_trace,
                     directional_clearance,
                     fastener_access,
+                    cable_access,
                     interchange_netlist_crosscheck,
                     footprint_review_evidence,
                     footprint_upgrade_evidence,
@@ -1639,7 +1641,9 @@ impl Engine {
                     || (footprint_review_evidence && footprint_review_profile.is_none())
                     || (interchange_netlist_crosscheck.is_some()
                         && !matches!(view, Some(InspectView::InterchangeNetlistCrosscheck)))
-                    || ((connector_sweep.is_some() || fastener_access.is_some())
+                    || ((connector_sweep.is_some()
+                        || fastener_access.is_some()
+                        || cable_access.is_some())
                         && !matches!(view, Some(InspectView::Mechanical)))
                     || (service_removal.is_some()
                         && !matches!(view, Some(InspectView::ServiceRemoval)))
@@ -2406,6 +2410,7 @@ impl Engine {
                                 variant.as_deref(),
                                 connector_sweep.as_ref(),
                                 fastener_access.as_ref(),
+                                cable_access.as_ref(),
                             )?;
                             let report = self.write_report(
                                 "mechanical",

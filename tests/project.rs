@@ -26600,3 +26600,43 @@ fn mechanical_service_volume_fixture_round_trips_tool_limits_keepout_and_body_re
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_cable_access(
+    engine: &Engine,
+    revision: u64,
+    case: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::json;
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":revision,"cable_access":case}),
+        )
+        .unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    report["cable_access"].clone()
+}
+
+#[test]
+fn mechanical_service_access_ignores_copper_overlap_but_reports_the_u2_body_collision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-role-review.etch");
+    mechanical_access_roles_fixture(&path);
+    let outcome = inspect_cable_access(&Engine::new(path, None), 1, &json!({"approach":"service"}));
+    assert_eq!(outcome["status"], "blocked");
+    assert_eq!(outcome["physical_blockers"].as_array().unwrap().len(), 1);
+    assert_eq!(outcome["physical_blockers"][0]["id"], "U2");
+    assert_eq!(outcome["physical_blockers"][0]["role"], "component_body");
+    assert_eq!(
+        outcome["ignored_copper_overlaps"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(outcome["ignored_copper_overlaps"][0]["id"], "K1");
+    assert_eq!(
+        outcome["ignored_copper_overlaps"][0]["role"],
+        "copper_keepout"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
