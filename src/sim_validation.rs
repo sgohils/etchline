@@ -418,6 +418,19 @@ pub(crate) fn waveform_report(board: &Board, request: &WaveformReviewRequest) ->
         .simulator_captures
         .get(&request.id)
         .ok_or_else(|| format!("unknown simulator capture {}", request.id))?;
+    use sha2::Digest;
+    let mut report = validate_captured_waveform(capture, request)?;
+    report["source_capture"] = json!({"id":request.id,"adapter":capture.adapter,"analysis":capture.analysis,
+        "experiment":capture.experiment,"output_sha256":format!("{:x}",sha2::Sha256::digest(&capture.stdout)),
+        "output_bytes":capture.stdout.len()});
+    report["rule"] = json!("strictly_increasing_native_waveform_timestamps");
+    Ok(report)
+}
+
+fn validate_captured_waveform(
+    capture: &crate::experiment::SimulatorCapture,
+    request: &WaveformReviewRequest,
+) -> Result<Value> {
     if capture.exit_status != Some(0) {
         return Ok(
             json!({"id":request.id,"outcome":"capture_not_completed","waveform":Value::Null}),
@@ -440,7 +453,9 @@ pub(crate) fn waveform_report(board: &Board, request: &WaveformReviewRequest) ->
         return Ok(json!({"id":request.id,
             "outcome":if pair[0].time_ns==pair[1].time_ns {"duplicate_time"} else {"nonmonotonic"},
             "finding":{"previous_index":index+1,"offending_index":index+2,
-                "previous_time_ns":pair[0].time_ns,"offending_time_ns":pair[1].time_ns},
+                 "previous_time_ns":pair[0].time_ns,"offending_time_ns":pair[1].time_ns,
+                "previous_value":pair[0].value,"offending_value":pair[1].value,
+                "voltage_unit":trace.unit,"sample_count":trace.samples.len()},
             "waveform":Value::Null}));
     }
     trace.validate()?;

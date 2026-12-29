@@ -28402,3 +28402,35 @@ fn simulator_waveform_rejects_decreasing_sample_four_before_publishing_waveform(
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_waveform_inspection_reports_source_capture_times_values_and_rejection_rule() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("simulator-waveform-review.etch");
+    let fixture = simulator_waveform_fixture(&path);
+    let report =
+        inspect_simulation_waveform(&Engine::new(path, None), 2, &json!({"id":"trace-attempt"}));
+    assert_eq!(report["source_revision"]["revision"], 2);
+    assert_eq!(report["source_capture"]["adapter"], "local_stub");
+    assert_eq!(report["source_capture"]["analysis"], "transient");
+    assert_eq!(report["source_capture"]["experiment"], "transient_plan");
+    assert_eq!(
+        report["source_capture"]["output_sha256"],
+        format!(
+            "{:x}",
+            Sha256::digest(fixture["capture"]["stdout"].as_str().unwrap())
+        )
+    );
+    assert_eq!(
+        report["rule"],
+        "strictly_increasing_native_waveform_timestamps"
+    );
+    assert_eq!(report["finding"]["voltage_unit"], "uV");
+    assert_eq!(report["finding"]["sample_count"], 5);
+    assert_eq!(report["finding"]["previous_value"], 2000000);
+    assert_eq!(report["finding"]["offending_value"], 3000000);
+    assert!(report["waveform"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

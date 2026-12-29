@@ -2577,7 +2577,10 @@ impl Engine {
                         Some(InspectView::SimulationWaveform) => {
                             let request = simulation_waveform
                                 .ok_or("inspection requires simulation_waveform")?;
-                            return crate::sim_validation::waveform_report(board, &request);
+                            let mut report =
+                                crate::sim_validation::waveform_report(board, &request)?;
+                            report["source_revision"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::SimulatorReceipt) => {
                             let request =
