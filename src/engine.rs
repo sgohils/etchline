@@ -1266,6 +1266,7 @@ impl Engine {
                     || input["interchange_capabilities"]["evidence"] == true
                     || input["interchange_local_geometry"]["evidence"] == true
                     || input["connector_sweep"]["evidence"] == true
+                    || input["fastener_access"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2392,22 +2393,39 @@ impl Engine {
                                 &serde_json::to_vec_pretty(&detail)?,
                             )?;
                             let mut result = json!({"revision":revision,"report":crate::native_path::encode(&report)});
-                            if connector_sweep
-                                .as_ref()
-                                .is_some_and(|request| request.evidence)
-                            {
+                            let evidence = [
+                                (
+                                    "connector_sweep",
+                                    "connector_sweeps",
+                                    connector_sweep.as_ref().is_some_and(|r| r.evidence),
+                                ),
+                                (
+                                    "fastener_access",
+                                    "fastener_access",
+                                    fastener_access.as_ref().is_some_and(|r| r.evidence),
+                                ),
+                            ]
+                            .into_iter()
+                            .filter(|(_, _, selected)| *selected)
+                            .collect::<Vec<_>>();
+                            if evidence.len() > 1 {
+                                return Err(
+                                    "select one mechanical evidence case per inspection".into()
+                                );
+                            }
+                            if let Some((option, section, _)) = evidence.first() {
                                 let mut replay = replay_request
-                                    .ok_or("missing connector sweep request for replay")?;
-                                replay["connector_sweep"]
+                                    .ok_or("missing mechanical inspection request for replay")?;
+                                replay[*option]
                                     .as_object_mut()
-                                    .ok_or("missing connector sweep options")?
+                                    .ok_or("missing mechanical case options")?
                                     .remove("evidence");
                                 result["evidence"] = self.publish_review_evidence(
-                                    "connector-sweep",
+                                    "mechanical-review",
                                     project,
                                     revision,
                                     replay,
-                                    serde_json::to_string_pretty(&detail["connector_sweeps"])?,
+                                    serde_json::to_string_pretty(&detail[*section])?,
                                 )?;
                             }
                             return Ok(result);

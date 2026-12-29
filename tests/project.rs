@@ -26007,3 +26007,47 @@ fn mechanical_fastener_narrower_driver_changes_only_the_blocked_pose_without_sav
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn fastener_access_evidence_replays_the_clear_and_blocked_poses_offline() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("fastener-proof.etch");
+    let fixture = fastener_sweep_fixture(&path);
+    let mut access = fastener_access_request(&fixture, &fixture["access_case"]["driver_width_mm"]);
+    access["evidence"] = json!(true);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":1,
+        "fastener_access":access}),
+        )
+        .unwrap();
+    let moved = offline.join("fastener-proof.zip");
+    std::fs::copy(report["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    assert_eq!(request["fastener_access"]["feature"], "M2");
+    assert_eq!(recorded["poses"][0]["status"], "clear");
+    assert_eq!(recorded["poses"][1]["blockers"][0]["component"], "C7");
+    let replay = offline.join("native.etch");
+    std::fs::write(&replay, member("project.etch")).unwrap();
+    let result = Engine::new(&replay, None).call("inspect", request).unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["fastener_access"], recorded);
+    std::fs::remove_dir_all(offline).unwrap();
+}

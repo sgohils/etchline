@@ -2790,7 +2790,7 @@ fn build_full_tools() -> Value {
         &["path"],
     );
     selected["properties"]["fastener_access"] = object(
-        json!({"feature":name,"width_mm":{"type":"number","exclusiveMinimum":0},
+        json!({"feature":name,"evidence":boolean,"width_mm":{"type":"number","exclusiveMinimum":0},
             "travel_mm":{"type":"number","exclusiveMinimum":0},
             "poses":{"type":"object","minProperties":1,"maxProperties":64,"additionalProperties":point}}),
         &["feature", "width_mm", "travel_mm", "poses"],

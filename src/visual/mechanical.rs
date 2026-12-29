@@ -759,6 +759,8 @@ pub(crate) struct FastenerAccessRequest {
     width_mm: f64,
     travel_mm: f64,
     poses: BTreeMap<String, [f64; 2]>,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 fn fastener_sweep(
