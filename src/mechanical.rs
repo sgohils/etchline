@@ -17,6 +17,59 @@ pub(crate) struct Rules {
     pub(crate) mounting_features: BTreeMap<String, MountingFeature>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) cable_approaches: BTreeMap<String, CableApproach>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) directional_clearances: BTreeMap<String, DirectionalClearance>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ClearanceDirection {
+    PositiveX,
+    NegativeX,
+    PositiveY,
+    NegativeY,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DirectionalClearance {
+    enclosure: String,
+    direction: ClearanceDirection,
+    tolerance_um: [i32; 2],
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirectionalClearanceEdit {
+    id: String,
+    enclosure: String,
+    direction: ClearanceDirection,
+    board_tolerance_mm: f64,
+    enclosure_tolerance_mm: f64,
+}
+
+impl DirectionalClearanceEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let tolerance = [self.board_tolerance_mm, self.enclosure_tolerance_mm];
+        if tolerance.into_iter().any(|value| value < 0.0) {
+            return Err("clearance tolerances must be non-negative".into());
+        }
+        let mut rules = board.mechanical.clone();
+        rules.directional_clearances.insert(
+            self.id,
+            DirectionalClearance {
+                enclosure: self.enclosure,
+                direction: self.direction,
+                tolerance_um: [
+                    crate::model::um(tolerance[0])?,
+                    crate::model::um(tolerance[1])?,
+                ],
+            },
+        );
+        rules.validate()?;
+        board.mechanical = rules;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -329,6 +382,7 @@ impl Rules {
             && self.mating_approaches.is_empty()
             && self.mounting_features.is_empty()
             && self.cable_approaches.is_empty()
+            && self.directional_clearances.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -410,6 +464,21 @@ impl Rules {
         }
         for (name, feature) in &self.mounting_features {
             feature.validate(name)?;
+        }
+        if self.directional_clearances.len() > 128 {
+            return Err("a board supports at most 128 directional clearance cases".into());
+        }
+        for (name, case) in &self.directional_clearances {
+            id(name)?;
+            id(&case.enclosure)?;
+            if !self.enclosure_envelopes.contains_key(&case.enclosure)
+                || case
+                    .tolerance_um
+                    .into_iter()
+                    .any(|half_width| !(0..=crate::model::LIMIT).contains(&half_width))
+            {
+                return Err(format!("invalid directional clearance case {name}").into());
+            }
         }
         if self.cable_approaches.len() > 128 {
             return Err("a board supports at most 128 cable approaches".into());

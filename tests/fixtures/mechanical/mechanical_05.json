@@ -1,0 +1,80 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        20,
+        16
+      ]
+    },
+    {
+      "op": "set_assembly_datum",
+      "name": "case",
+      "at": [
+        0,
+        0
+      ]
+    },
+    {
+      "op": "set_enclosure_envelope",
+      "id": "wall",
+      "datum": "case",
+      "min": [
+        21,
+        0,
+        0
+      ],
+      "max": [
+        22,
+        16,
+        4
+      ]
+    },
+    {
+      "op": "set_enclosure_envelope",
+      "id": "near-wall",
+      "datum": "case",
+      "min": [
+        20.2,
+        0,
+        0
+      ],
+      "max": [
+        21,
+        16,
+        4
+      ]
+    },
+    {
+      "op": "set_directional_clearance",
+      "id": "normal",
+      "enclosure": "wall",
+      "direction": "positive_x",
+      "board_tolerance_mm": 0.1,
+      "enclosure_tolerance_mm": 0.2
+    },
+    {
+      "op": "set_directional_clearance",
+      "id": "near",
+      "enclosure": "near-wall",
+      "direction": "positive_x",
+      "board_tolerance_mm": 0.1,
+      "enclosure_tolerance_mm": 0.2
+    }
+  ],
+  "expected": {
+    "normal_um": 1000,
+    "normal_interval_um": [
+      700,
+      1300
+    ],
+    "near_interval_um": [
+      -100,
+      500
+    ]
+  }
+}

@@ -26396,3 +26396,55 @@ fn mechanical_datum_trace_evidence_replays_the_original_two_frames_after_relocat
     assert_eq!(result["tolerance_um"], 1);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn mechanical_tolerance_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/mechanical/mechanical_05.json")).unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn mechanical_directional_clearance_fixture_round_trips_separate_tolerances_and_native_walls() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("directional-tolerance.etch");
+    mechanical_tolerance_fixture(&path);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap()["format"],
+        305
+    );
+    assert_eq!(
+        project.board(1).unwrap().outline.unwrap().max,
+        [20000, 16000]
+    );
+    let mechanics = &board["mechanical"];
+    assert_eq!(
+        mechanics["directional_clearances"]["normal"],
+        json!({"enclosure":"wall",
+        "direction":"positive_x","tolerance_um":[100,200]})
+    );
+    assert_eq!(
+        mechanics["directional_clearances"]["near"],
+        json!({"enclosure":"near-wall",
+        "direction":"positive_x","tolerance_um":[100,200]})
+    );
+    assert_eq!(
+        mechanics["enclosure_envelopes"]["wall"]["min_um"],
+        json!([21000, 0, 0])
+    );
+    assert_eq!(
+        mechanics["enclosure_envelopes"]["near-wall"]["min_um"],
+        json!([20200, 0, 0])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

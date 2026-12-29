@@ -314,6 +314,7 @@ const QUALIFICATION_NATIVE_FORMAT: u32 = 292;
 const QUALIFICATION_SOLVER_FORMAT: u32 = 293;
 const FABRICATION_INSTRUCTIONS_FORMAT: u32 = 303;
 const KICAD_FOOTPRINT_PROPERTIES_FORMAT: u32 = 304;
+const MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT: u32 = 305;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -678,6 +679,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REGIONAL_VIA_SPAN_FORMAT
             | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
             | KICAD_FOOTPRINT_PROPERTIES_FORMAT
+            | MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -713,7 +715,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 302] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 303] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1202,6 +1204,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 302] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT,
+            "mechanical_directional_clearances",
+            !board.mechanical.directional_clearances.is_empty(),
         ),
         (
             KICAD_FOOTPRINT_PROPERTIES_FORMAT,
@@ -9699,6 +9706,7 @@ impl Project {
                 | REGIONAL_VIA_SPAN_FORMAT
                 | REGIONAL_CLEARANCE_QUANTIZATION_FORMAT
                 | KICAD_FOOTPRINT_PROPERTIES_FORMAT
+                | MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10037,6 +10045,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < MECHANICAL_DIRECTIONAL_CLEARANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.directional_clearances.is_empty())
+        {
+            return Err("directional clearance requires Etchline project format 305".into());
+        }
         if project.format < KICAD_FOOTPRINT_PROPERTIES_FORMAT
             && project
                 .revisions
