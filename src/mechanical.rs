@@ -328,6 +328,20 @@ pub struct EnclosureEnvelopeEdit {
     polygon: Option<Vec<[f64; 2]>>,
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct EnclosurePolygonRejected {
+    pub(crate) envelope: String,
+    pub(crate) reason: String,
+}
+
+impl std::fmt::Display for EnclosurePolygonRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "enclosure {} polygon: {}", self.envelope, self.reason)
+    }
+}
+
+impl std::error::Error for EnclosurePolygonRejected {}
+
 impl EnclosureEnvelopeEdit {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
@@ -342,20 +356,27 @@ impl EnclosureEnvelopeEdit {
                 crate::model::um(values[2])?,
             ])
         };
+        let polygon = self
+            .polygon
+            .map(|points| {
+                if points.len() > 128 {
+                    return Err(EnclosurePolygonRejected {
+                        envelope: self.id.clone(),
+                        reason: "supports at most 128 vertices".to_owned(),
+                    });
+                }
+                crate::model::Polygon::from_mm(points).map_err(|error| EnclosurePolygonRejected {
+                    envelope: self.id.clone(),
+                    reason: error.to_string(),
+                })
+            })
+            .transpose()?;
         let envelope = EnclosureEnvelope {
             datum: self.datum,
             min_um: native(self.min)?,
             max_um: native(self.max)?,
             enabled: self.enabled,
-            polygon: self
-                .polygon
-                .map(|points| -> Result<crate::model::Polygon> {
-                    if points.len() > 128 {
-                        return Err("enclosure polygon supports at most 128 vertices".into());
-                    }
-                    crate::model::Polygon::from_mm(points)
-                })
-                .transpose()?,
+            polygon,
         };
         envelope.validate(&self.id)?;
         let mut rules = board.mechanical.clone();
@@ -692,7 +713,30 @@ pub(crate) fn directional_clearance_report(
     )
 }
 
+pub(crate) fn enclosure_board_polygon(
+    board: &Board,
+    envelope: &EnclosureEnvelope,
+) -> Option<Vec<[i32; 2]>> {
+    let polygon = envelope.polygon.as_ref()?;
+    let frame = DatumFrame::read(board, &envelope.datum).expect("validated enclosure datum");
+    Some(
+        polygon
+            .points()
+            .iter()
+            .copied()
+            .map(|point| frame.local_to_native(point))
+            .collect(),
+    )
+}
+
 pub(crate) fn enclosure_board_bounds(board: &Board, envelope: &EnclosureEnvelope) -> [[i32; 3]; 2] {
+    if let Some(polygon) = enclosure_board_polygon(board, envelope) {
+        let bounds = crate::pour::polygon::bounds(&polygon);
+        return [
+            [bounds.min[0], bounds.min[1], envelope.min_um[2]],
+            [bounds.max[0], bounds.max[1], envelope.max_um[2]],
+        ];
+    }
     let frame = DatumFrame::read(board, &envelope.datum).expect("validated enclosure datum");
     let mut points = Vec::with_capacity(8);
     for x in [envelope.min_um[0], envelope.max_um[0]] {

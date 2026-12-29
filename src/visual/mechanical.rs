@@ -921,15 +921,16 @@ fn cable_access_roles(
                 if !wall.enabled {
                     return None;
                 }
-                let [min, max] = crate::mechanical::enclosure_board_bounds(board, wall);
-                let wall = Bounds {
-                    min_um: min.map(f64::from),
-                    max_um: max.map(f64::from),
-                };
-                overlaps(bounds, wall).then(|| {
-                    json!({"id":id,"role":"physical_enclosure","bounds_um":wall,
-            "overlap_um":overlap_lengths(bounds,wall)})
-                })
+                let polygon=crate::mechanical::enclosure_board_polygon(board,wall);
+            let [min,max]=crate::mechanical::enclosure_board_bounds(board,wall);
+            let bounds_wall=Bounds{min_um:min.map(f64::from),max_um:max.map(f64::from)};
+            if !overlaps(bounds,bounds_wall) {return None}
+            let projected_area=polygon.map(|polygon|boolean([&projection],[&polygon],OverlayRule::Intersect)
+                .iter().map(crate::pour::polygon::shape_area2).sum::<i64>() as f64*0.5);
+            if projected_area==Some(0.0) {return None}
+            Some(json!({"id":id,"role":"physical_enclosure","bounds_um":bounds_wall,
+                "overlap_um":overlap_lengths(bounds,bounds_wall),"projected_overlap_um2":projected_area,
+                "geometry":if projected_area.is_some() {"polygon_prism"} else {"box"}}))
             }),
     );
     use sha2::Digest;

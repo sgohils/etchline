@@ -27002,3 +27002,34 @@ fn mechanical_enclosure_polygon_fixture_round_trips_native_extent_and_current_co
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_self_intersecting_enclosure_is_rejected_before_replacing_saved_clearance() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("invalid-polygon-apply.etch");
+    let fixture = mechanical_polygon_fixture(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let request = json!({"approach":"service"});
+    let prior = inspect_cable_access(&engine, 1, &request);
+    assert_eq!(prior["physical_blockers"][0]["id"], "cover");
+    assert_eq!(prior["physical_blockers"][0]["geometry"], "polygon_prism");
+    let error = engine
+        .call("apply", json!({"revision":1,"edits":[fixture["invalid"]]}))
+        .unwrap_err();
+    let diagnostic =
+        serde_json::to_value(error.downcast_ref::<etchline::error::CallError>().unwrap()).unwrap();
+    assert_eq!(diagnostic["path"], "/edits/0/polygon");
+    assert_eq!(
+        diagnostic["details"]["enclosure_polygon"]["envelope"],
+        "cover"
+    );
+    assert_eq!(
+        diagnostic["details"]["enclosure_polygon"]["reason"],
+        "self-intersecting profile contour"
+    );
+    assert_eq!(inspect_cable_access(&engine, 1, &request), prior);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

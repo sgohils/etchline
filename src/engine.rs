@@ -4616,7 +4616,12 @@ impl Engine {
                         error.details.get_or_insert_with(|| json!({}))["batch_validation"] = batch;
                     }
                 }
-                if let Some(locked) = cause.downcast_ref::<LockedMove>() {
+                if let Some(enclosure) =
+                    cause.downcast_ref::<crate::mechanical::EnclosurePolygonRejected>()
+                {
+                    error.path = Some(format!("/edits/{index}/polygon"));
+                    error.details = Some(json!({"enclosure_polygon":enclosure}));
+                } else if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));
                 } else if let Some(blocked) =
                     cause.downcast_ref::<placement::PlacementConstraintBlocked>()
