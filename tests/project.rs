@@ -30016,3 +30016,24 @@ fn calibration_applicability_rejects_missing_maximum_without_partial_apply() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_applicability_flags_hot_run_and_accepts_nominal_run() {
+    let root = cli_path_workspace();
+    let path = root.join("temperature-result.etch");
+    apply_calibration_applicability(&path, 0, 40000);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .calibration_applicability_report(1, "calibration_05")
+        .unwrap();
+    for (run, temperature, outcome, can_evaluate) in [
+        ("hot-run", 45000, "outside_range", false),
+        ("nominal-run", 25000, "within_range", true),
+    ] {
+        assert_eq!(report["runs"][run]["temperature_millicelsius"], temperature);
+        assert_eq!(report["runs"][run]["outcome"], outcome);
+        assert_eq!(report["runs"][run]["can_evaluate"], can_evaluate);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

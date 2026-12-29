@@ -294,6 +294,27 @@ pub(super) struct Applicability {
 }
 
 impl Applicability {
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let range = self.min_temperature_millicelsius..=self.max_temperature_millicelsius;
+        let runs = self
+            .run_temperatures_millicelsius
+            .iter()
+            .map(|(id, temperature)| {
+                let within_range = range.contains(temperature);
+                (
+                    id,
+                    serde_json::json!({
+                        "temperature_millicelsius":temperature,"can_evaluate":within_range,
+                        "outcome":if within_range {"within_range"} else {"outside_range"}
+                    }),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":self,"runs":runs,
+        }))
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.channel_id)?;
         id(&self.range_id)?;

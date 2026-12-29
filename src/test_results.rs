@@ -195,6 +195,17 @@ impl TestResults {
         !self.calibration_applicabilities.is_empty()
     }
 
+    pub(crate) fn calibration_applicability_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.calibration_applicabilities
+            .get(name)
+            .ok_or_else(|| format!("unknown calibration applicabilities record {name:?}"))?
+            .report(revision, name)
+    }
+
     pub(crate) fn has_calibration_profiles(&self) -> bool {
         !self.calibration_profiles.is_empty()
     }

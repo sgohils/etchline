@@ -5699,6 +5699,17 @@ impl Project {
             .calibration_channel_mapping_report(revision, name, board)
     }
 
+    /// Evaluate calibration applicability at each recorded run temperature.
+    pub fn calibration_applicability_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .calibration_applicability_report(revision, name)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,
