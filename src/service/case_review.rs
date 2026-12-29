@@ -118,6 +118,32 @@ enum CheckState {
 }
 
 impl SymptomReview {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        service: &ServiceFixture,
+    ) -> serde_json::Value {
+        let tree = &service.symptom_trees[&self.tree_id];
+        let mut selected = Vec::new();
+        let mut retired = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for id in &tree.routes[&self.symptom_id] {
+            if !seen.insert(id) {
+                continue;
+            }
+            let row = serde_json::json!({"check_id":id,"description":tree.steps[id],
+                "symptom_id":self.symptom_id,"association":"declared_symptom_route"});
+            if self.check_states.get(id) == Some(&CheckState::Retired) {
+                retired.push(row);
+            } else {
+                selected.push(row);
+            }
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"symptom_id":self.symptom_id,"tree_id":self.tree_id,
+            "selected_checks":selected,"retired_checks":retired})
+    }
+
     pub(super) fn validate(&self, service: &ServiceFixture) -> Result<()> {
         id(&self.symptom_id)?;
         id(&self.tree_id)?;

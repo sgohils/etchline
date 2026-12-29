@@ -34869,3 +34869,26 @@ fn service_symptom_review_missing_symptom_id_names_the_field_and_preserves_proje
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_symptom_review_selects_reset_and_supply_checks_only_for_reset_on_load() {
+    let root = cli_path_workspace();
+    let path = root.join("symptom-review-result.etch");
+    apply_service_symptoms(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let result = project
+        .service_symptom_review_report(1, "service_02")
+        .unwrap();
+    assert_eq!(result["symptom_id"], "reset-on-load");
+    let checks = result["selected_checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 2);
+    assert_eq!(checks[0]["check_id"], "reset-line");
+    assert_eq!(checks[1]["check_id"], "supply-sag");
+    for check in checks {
+        assert_eq!(check["association"], "declared_symptom_route");
+        assert_eq!(check["symptom_id"], "reset-on-load");
+    }
+    assert_eq!(result["retired_checks"][0]["check_id"], "reset-legacy");
+    std::fs::remove_dir_all(root).unwrap();
+}
