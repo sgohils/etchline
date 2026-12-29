@@ -76,4 +76,6 @@ impl SetCalibrationFixtureProfile {
 pub(crate) struct ProfileRequest {
     pub id: String,
     pub against: Option<u64>,
+    #[serde(default)]
+    pub evidence: bool,
 }

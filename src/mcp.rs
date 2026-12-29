@@ -2912,7 +2912,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("calibration_profile"));
     selected["properties"]["calibration_profile"] = object(
-        json!({"id":name,"against":{"type":"integer","minimum":0}}),
+        json!({"id":name,"against":{"type":"integer","minimum":0},"evidence":boolean}),
         &["id"],
     );
     let mut find = object(

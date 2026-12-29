@@ -29114,3 +29114,56 @@ fn calibration_profile_comparison_reverses_corrections_and_source_identities() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_profile_evidence_replays_after_relocation_without_the_source_project() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("profile-evidence.etch");
+    apply_calibration_profile(&path, 0, "CAL-A");
+    apply_calibration_profile(&path, 1, "CAL-B");
+    let engine = Engine::new(&path, None);
+    let saved = std::fs::read(&path).unwrap();
+    let proof = engine
+        .call(
+            "inspect",
+            json!({"revision":2,"view":"calibration_profile",
+        "calibration_profile":{"id":"calibration_01","evidence":true}}),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    let moved = offline.join("profile-evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let recorded: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"], recorded["source"]);
+    assert_eq!(manifest["source"]["revision"], 2);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let detached = offline.join("detached.etch");
+    std::fs::write(&detached, member("project.etch")).unwrap();
+    let replay = Engine::new(&detached, None)
+        .call("inspect", request)
+        .unwrap();
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    assert_eq!(replay["record_id"], "calibration_01");
+    assert_eq!(
+        replay["input_source"],
+        json!({"fixture_id":"F-17","channel_id":"CH2","profile_id":"CAL-B"})
+    );
+    assert_eq!(replay["corrected_uv"], recorded["corrected_uv"]);
+    assert_eq!(replay["corrected_uv"], 1005000);
+    std::fs::remove_dir_all(offline).unwrap();
+}

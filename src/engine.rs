@@ -2595,10 +2595,25 @@ impl Engine {
                                 project.calibration_profile_report(revision, &request.id)?;
                             report["source"] = project.snapshot_identity(revision)?;
                             if let Some(old) = request.against {
+                                if request.evidence {
+                                    return Err("calibration profile evidence requires one selected revision".into());
+                                }
                                 let mut previous =
                                     project.calibration_profile_report(old, &request.id)?;
                                 previous["source"] = project.snapshot_identity(old)?;
                                 return Ok(json!({"old":previous,"new":report}));
+                            }
+                            if request.evidence {
+                                let replay = json!({"view":"calibration_profile",
+                                    "calibration_profile":{"id":request.id}});
+                                let evidence = self.publish_review_evidence(
+                                    "calibration-profile",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                                report["evidence"] = evidence;
                             }
                             return Ok(report);
                         }
