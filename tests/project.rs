@@ -32201,3 +32201,63 @@ fn documented_genealogy_placement_history_resolves_original_reels_in_a_fresh_wor
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn genealogy_hold_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/genealogy/genealogy_03.json")).unwrap()
+}
+
+fn apply_genealogy_hold(path: &std::path::Path, revision: u64, add_affected: bool) {
+    use serde_json::json;
+    let fixture = genealogy_hold_fixture();
+    let mut edits = if revision == 0 {
+        fixture["initial"].as_array().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut edit = fixture["edit"].clone();
+    if add_affected {
+        edits.push(fixture["add_affected"].clone());
+        edit["record"]["genealogy_ids"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("unit-6"));
+    }
+    edits.push(edit);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn genealogy_hold_fixture_round_trips_hold_roots_split_and_owning_serials() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("genealogy-hold-scope.etch");
+    apply_genealogy_hold(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        322
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let lots = &board["lots_fixture"];
+    assert_eq!(
+        lots["hold_scopes"]["genealogy_03"],
+        genealogy_hold_fixture()["edit"]["record"]
+    );
+    assert_eq!(
+        lots["hold_scopes"]["genealogy_03"]["hold_roots"],
+        json!({"H-A":"R-PARENT","H-B":"R-OTHER"})
+    );
+    assert_eq!(lots["reel_splits"]["split-A"]["parent_reel"], "R-PARENT");
+    for (number, reel) in [(3, "RA"), (4, "RB"), (5, "RC")] {
+        let genealogy = &lots["reel_edges"][format!("unit-{number}")];
+        assert_eq!(genealogy["serial_id"], format!("SN-{number}"));
+        assert_eq!(genealogy["edges"]["material"]["parent_id"], reel);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

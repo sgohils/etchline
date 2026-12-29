@@ -1,0 +1,166 @@
+{
+  "initial": [
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-R-PARENT",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-R-PARENT",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "R-PARENT",
+      "record": {
+        "supplier_lot_id": "lot-R-PARENT"
+      }
+    },
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-RA",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-RA",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "RA",
+      "record": {
+        "supplier_lot_id": "lot-RA"
+      }
+    },
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-RB",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-RB",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "RB",
+      "record": {
+        "supplier_lot_id": "lot-RB"
+      }
+    },
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-RC",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-RC",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "RC",
+      "record": {
+        "supplier_lot_id": "lot-RC"
+      }
+    },
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-R-OTHER",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-R-OTHER",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "R-OTHER",
+      "record": {
+        "supplier_lot_id": "lot-R-OTHER"
+      }
+    },
+    {
+      "op": "set_reel_split",
+      "id": "split-A",
+      "record": {
+        "parent_reel": "R-PARENT",
+        "parent_quantity": 100,
+        "children": [
+          {
+            "reel": "RA",
+            "quantity": 40
+          },
+          {
+            "reel": "RB",
+            "quantity": 60
+          }
+        ]
+      }
+    },
+    {
+      "op": "set_genealogy_reel_edges",
+      "id": "unit-3",
+      "record": {
+        "serial_id": "SN-3",
+        "edges": {
+          "material": {
+            "parent_id": "RA"
+          }
+        }
+      }
+    },
+    {
+      "op": "set_genealogy_reel_edges",
+      "id": "unit-4",
+      "record": {
+        "serial_id": "SN-4",
+        "edges": {
+          "material": {
+            "parent_id": "RB"
+          }
+        }
+      }
+    },
+    {
+      "op": "set_genealogy_reel_edges",
+      "id": "unit-5",
+      "record": {
+        "serial_id": "SN-5",
+        "edges": {
+          "material": {
+            "parent_id": "RC"
+          }
+        }
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_genealogy_hold_scope",
+    "id": "genealogy_03",
+    "record": {
+      "hold_id": "H-A",
+      "hold_roots": {
+        "H-A": "R-PARENT",
+        "H-B": "R-OTHER"
+      },
+      "genealogy_ids": [
+        "unit-3",
+        "unit-4",
+        "unit-5"
+      ]
+    }
+  },
+  "add_affected": {
+    "op": "set_genealogy_reel_edges",
+    "id": "unit-6",
+    "record": {
+      "serial_id": "SN-6",
+      "edges": {
+        "material": {
+          "parent_id": "RB"
+        }
+      }
+    }
+  }
+}

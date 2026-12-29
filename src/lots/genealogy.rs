@@ -209,3 +209,64 @@ impl SetGenealogyPlacementHistory {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HoldScope {
+    hold_id: String,
+    hold_roots: BTreeMap<String, String>,
+    genealogy_ids: std::collections::BTreeSet<String>,
+}
+
+impl HoldScope {
+    pub(super) fn validate(&self, lots: &LotsFixture) -> Result<()> {
+        id(&self.hold_id)?;
+        if !(1..=32).contains(&self.hold_roots.len())
+            || !self.hold_roots.contains_key(&self.hold_id)
+        {
+            return Err("hold scope requires 1 to 32 hold roots and a known selected hold".into());
+        }
+        for (hold, reel) in &self.hold_roots {
+            id(hold)?;
+            id(reel)?;
+            if !lots.registered_reels.contains_key(reel) {
+                return Err(format!("hold {hold:?} references unregistered reel {reel:?}").into());
+            }
+        }
+        if !(1..=128).contains(&self.genealogy_ids.len()) {
+            return Err("hold scope requires 1 to 128 serial genealogies".into());
+        }
+        let mut serials = std::collections::BTreeSet::new();
+        for name in &self.genealogy_ids {
+            let genealogy = lots
+                .reel_edges
+                .get(name)
+                .ok_or_else(|| format!("unknown serial genealogy {name:?}"))?;
+            if !serials.insert(&genealogy.serial_id) {
+                return Err(format!(
+                    "hold scope has multiple records for serial {:?}",
+                    genealogy.serial_id
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local hold scopes record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetGenealogyHoldScope {
+    id: String,
+    record: HoldScope,
+}
+
+impl SetGenealogyHoldScope {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.lots_fixture)?;
+        board.lots_fixture.hold_scopes.insert(self.id, self.record);
+        Ok(())
+    }
+}

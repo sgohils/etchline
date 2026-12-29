@@ -1384,6 +1384,14 @@ fn build_full_tools() -> Value {
                 }
             }}
         }), &["id","record"]),
+        edit("set_genealogy_hold_scope",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["hold_id","hold_roots","genealogy_ids"],"properties":{
+                "hold_id":name,"hold_roots":{"type":"object","minProperties":1,"maxProperties":32,
+                    "additionalProperties":name},
+                "genealogy_ids":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":name}
+            }}
+        }), &["id","record"]),
         edit("set_genealogy_reel_edges",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["serial_id","edges"],"properties":{"serial_id":name,
