@@ -206,6 +206,7 @@ struct Selected {
     directional_clearance: Option<crate::mechanical::DirectionalClearanceRequest>,
     enclosure_review: Option<crate::visual::mechanical::EnclosureReviewRequest>,
     simulator_capabilities: Option<crate::sim_validation::RunRequest>,
+    spice_directives: Option<crate::sim_validation::DirectiveRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -375,6 +376,8 @@ enum InspectView {
     EnclosureReview,
     #[serde(rename = "simulator_capabilities")]
     SimulatorCapabilities,
+    #[serde(rename = "spice_directives")]
+    SpiceDirectives,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1389,6 +1392,7 @@ impl Engine {
                     directional_clearance,
                     enclosure_review,
                     simulator_capabilities,
+                    spice_directives,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1681,6 +1685,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::EnclosureReview)))
                     || (simulator_capabilities.is_some()
                         && !matches!(view, Some(InspectView::SimulatorCapabilities)))
+                    || (spice_directives.is_some()
+                        && !matches!(view, Some(InspectView::SpiceDirectives)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2536,6 +2542,18 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::SpiceDirectives) => {
+                            let request =
+                                spice_directives.ok_or("inspection requires spice_directives")?;
+                            let (path, bytes) = board
+                                .spice_models
+                                .local_source(&self.project, &request.source)?;
+                            return crate::sim_validation::directive_report(
+                                &request.source,
+                                path,
+                                &bytes,
+                            );
                         }
                         Some(InspectView::SimulatorCapabilities) => {
                             let request = simulator_capabilities

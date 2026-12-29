@@ -146,3 +146,37 @@ pub(crate) fn run(
     });
     Ok(report)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DirectiveRequest {
+    pub(crate) source: String,
+}
+
+pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result<Value> {
+    let text = std::str::from_utf8(bytes)?;
+    let mut rows = Vec::new();
+    for (index, line) in text.lines().enumerate().skip(1) {
+        let Some(token) = line
+            .split_ascii_whitespace()
+            .next()
+            .filter(|part| part.starts_with('.'))
+        else {
+            continue;
+        };
+        let normalized = token.to_ascii_lowercase();
+        let supported = matches!(
+            normalized.as_str(),
+            ".op" | ".dc" | ".tran" | ".ac" | ".param" | ".end"
+        );
+        rows.push(json!({"line":index+1,"directive":normalized,"supported":supported}));
+    }
+    let violations = rows
+        .iter()
+        .filter(|row| row["supported"] == false)
+        .collect::<Vec<_>>();
+    Ok(
+        json!({"source":source,"path":path,"outcome":if violations.is_empty() {"accepted"} else {"unsupported_directives"},
+        "directives":rows,"findings":violations,"numeric_result":Value::Null}),
+    )
+}

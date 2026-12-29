@@ -27511,3 +27511,33 @@ fn simulator_directive_fixture_round_trips_source_identity_and_exact_physical_li
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_spice_directives(engine: &Engine, request: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"spice_directives","revision":1,"spice_directives":request}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn simulator_directive_evaluation_names_vendor_only_line_and_publishes_no_numeric_result() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("unsupported-directive.etch");
+    simulator_directive_fixture(&path);
+    let result = inspect_spice_directives(
+        &Engine::new(path, None),
+        &json!({"source":"directive-source"}),
+    );
+    assert_eq!(result["source"], "directive-source");
+    assert_eq!(result["path"], "sim_validation_02.cir");
+    assert_eq!(result["outcome"], "unsupported_directives");
+    assert_eq!(result["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(result["findings"][0]["line"], 12);
+    assert_eq!(result["findings"][0]["directive"], ".vendor_special");
+    assert!(result["numeric_result"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

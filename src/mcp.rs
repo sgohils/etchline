@@ -2850,6 +2850,11 @@ fn build_full_tools() -> Value {
         json!({"adapter":name,"evidence":boolean,"experiment":name,"analysis":{"enum":["dc","transient","ac"]}}),
         &["adapter", "experiment", "analysis"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("spice_directives"));
+    selected["properties"]["spice_directives"] = object(json!({"source":name}), &["source"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

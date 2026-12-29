@@ -119,6 +119,13 @@ impl SpiceModels {
             .ok_or_else(|| format!("unknown local SPICE model {id:?}").into())
     }
 
+    pub(crate) fn local_source(&self, project: &Path, id: &str) -> Result<(&str, Vec<u8>)> {
+        let model = self.local_file(id)?;
+        let path = declarations::model_path(project, &model.relative_path)?
+            .ok_or_else(|| format!("local SPICE source {:?} is missing", model.relative_path))?;
+        Ok((&model.relative_path, declarations::read_model_bytes(&path)?))
+    }
+
     pub(crate) fn local_file_report(
         &self,
         revision: u64,
