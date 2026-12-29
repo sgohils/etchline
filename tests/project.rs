@@ -31396,3 +31396,36 @@ fn measurement_batch_fixture_preserves_both_sample_ids_on_the_same_run_channel_a
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_batch_missing_sample_time_names_the_sample_without_partial_apply() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-batch.etch");
+    apply_measurement_batch(&path, 0, 15000);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = measurement_batch_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-batch");
+    edit["record"]["samples"]["sample-71"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sample_time_us");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[30,20]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/samples/sample-71/sample_time_us"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
