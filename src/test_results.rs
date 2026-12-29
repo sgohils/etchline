@@ -118,6 +118,17 @@ impl TestResults {
         }))
     }
 
+    pub(crate) fn calibration_profile_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.calibration_profiles
+            .get(name)
+            .ok_or_else(|| format!("unknown calibration fixture record {name:?}"))?
+            .report(revision, name)
+    }
+
     pub(crate) fn has_calibration_profiles(&self) -> bool {
         !self.calibration_profiles.is_empty()
     }

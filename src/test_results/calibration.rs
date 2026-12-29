@@ -13,6 +13,27 @@ pub(super) struct FixtureProfile {
 }
 
 impl FixtureProfile {
+    fn correction_uv(&self) -> Result<i64> {
+        self.profiles
+            .get(&self.profile_id)
+            .copied()
+            .ok_or_else(|| format!("unknown calibration profile {:?}", self.profile_id).into())
+    }
+
+    fn corrected_uv(&self) -> Result<i64> {
+        self.raw_uv
+            .checked_add(self.correction_uv()?)
+            .ok_or_else(|| "corrected fixture voltage exceeds the signed microvolt range".into())
+    }
+
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":self,"unit":"uV",
+            "raw_uv":self.raw_uv,"correction_uv":self.correction_uv()?,
+            "corrected_uv":self.corrected_uv()?,
+        }))
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.fixture_id)?;
         id(&self.channel_id)?;
@@ -23,9 +44,7 @@ impl FixtureProfile {
         for name in self.profiles.keys() {
             id(name)?;
         }
-        if !self.profiles.contains_key(&self.profile_id) {
-            return Err(format!("unknown calibration profile {:?}", self.profile_id).into());
-        }
+        self.corrected_uv()?;
         Ok(())
     }
 }

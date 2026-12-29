@@ -5626,6 +5626,17 @@ impl Project {
             .station_identity_report(revision, name)
     }
 
+    /// Resolve the correction selected for a fixture channel.
+    pub fn calibration_profile_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .calibration_profile_report(revision, name)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,

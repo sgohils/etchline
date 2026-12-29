@@ -28980,3 +28980,38 @@ fn calibration_profile_missing_selection_names_the_field_and_rejects_the_batch()
         ["calibration_profiles"].get("unaccepted-calibration").is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn apply_calibration_profile(path: &std::path::Path, revision: u64, selection: &str) {
+    use serde_json::json;
+    let mut edit = calibration_profile_fixture()["edit"].clone();
+    edit["record"]["profile_id"] = json!(selection);
+    let engine = Engine::new(path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn calibration_selected_profiles_correct_the_same_raw_channel_to_distinct_readings() {
+    let root = cli_path_workspace();
+    let path = root.join("profile-readings.etch");
+    apply_calibration_profile(&path, 0, "CAL-A");
+    apply_calibration_profile(&path, 1, "CAL-B");
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for (revision, selection, offset, corrected) in
+        [(1, "CAL-A", 2000, 1002000), (2, "CAL-B", 5000, 1005000)]
+    {
+        let result = project
+            .calibration_profile_report(revision, "calibration_01")
+            .unwrap();
+        assert_eq!(result["inputs"]["profile_id"], selection);
+        assert_eq!(result["raw_uv"], 1000000);
+        assert_eq!(result["correction_uv"], offset);
+        assert_eq!(result["corrected_uv"], corrected);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
