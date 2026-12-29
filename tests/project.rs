@@ -31792,3 +31792,44 @@ fn genealogy_reel_registration_only_resolves_the_edge_in_the_selected_project() 
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_reel_edge_comparison_swaps_registration_status_with_exact_source_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_genealogy_edge(&path, 0, false);
+    apply_genealogy_edge(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"genealogy_reel_edges","genealogy_reel_edges":{"id":"genealogy_01","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let edge = &report["edges"]["parent-reel"];
+        assert_eq!(
+            edge["input_source"],
+            json!({"serial_id":"SN-1","edge_id":"parent-reel","parent_id":"R-9"})
+        );
+        assert_eq!(edge["source_verified"], changed);
+        assert_eq!(
+            edge["status"],
+            if changed { "resolved" } else { "unresolved" }
+        );
+        assert_eq!(
+            edge["supplier_lot_id"],
+            if changed {
+                json!("lot-local-9")
+            } else {
+                json!(null)
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
