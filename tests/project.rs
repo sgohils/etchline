@@ -32469,3 +32469,34 @@ fn genealogy_hold_evidence_replays_the_root_split_reel_and_serial_paths_offline(
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_genealogy_hold_path_reaches_only_affected_serials_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/genealogy-review.md")
+        .split_once("## Hold propagation")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

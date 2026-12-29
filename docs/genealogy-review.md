@@ -75,3 +75,41 @@ assert report["placements"]["U1"]["reel_id"] == "RA"
 assert report["placements"]["R2"]["reel_id"] == "RB"
 PYTHON
 ```
+
+
+## Hold propagation
+
+Hold H-A starts at reel R-PARENT. The recorded split connects it to the
+reels used by SN-3 and SN-4. The example also checks the independent serial
+SN-5, whose reel RC has no hold in the selected scope.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/genealogy/genealogy_03.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "genealogy_hold_scope",
+    "genealogy_hold_scope": {"id": "genealogy_03"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["hold_id"] == "H-A"
+assert report["affected_serials"] == ["SN-3", "SN-4"]
+assert report["eligible_serials"] == ["SN-5"]
+path = report["serials"]["SN-3"]["hold_paths"][0]
+assert path["root_reel_id"] == "R-PARENT"
+assert path["splits"] == [{"split_id":"split-A","from_reel_id":"R-PARENT","to_reel_id":"RA"}]
+PYTHON
+```
