@@ -28230,3 +28230,38 @@ fn simulator_receipt_inspection_matches_recorded_revision_snapshot_and_selected_
     assert_eq!(report["input_identity_matches"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[cfg(unix)]
+#[test]
+fn simulator_receipt_from_revision_eight_cannot_bind_to_equal_content_revision_nine() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-receipt-mismatch.etch");
+    let fixture = simulator_receipt_fixture(&path);
+    let engine = Engine::new(&path, None);
+    let run = engine
+        .run_local_simulation(8, fixture["request"].clone(), &simulator_stub(&root))
+        .unwrap();
+    let same = fixture["revisions"].as_array().unwrap().last().unwrap();
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":8,"edits":same}))
+            .unwrap()["revision"],
+        9
+    );
+    let saved = std::fs::read(&path).unwrap();
+    let review = inspect_simulator_receipt(&engine, 9, &run["receipt"]);
+    assert_eq!(review["outcome"], "revision_mismatch");
+    assert_eq!(review["selected_source"]["revision"], 9);
+    assert_eq!(
+        review["selected_source"]["snapshot_id"],
+        run["receipt"]["source"]["snapshot_id"]
+    );
+    assert_eq!(review["recorded"]["source"]["revision"], 8);
+    assert_eq!(review["input_identity_matches"], true);
+    assert_eq!(review["snapshot_matches"], true);
+    assert_eq!(review["revision_matches"], false);
+    assert_eq!(review["recorded"], run["receipt"]);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
