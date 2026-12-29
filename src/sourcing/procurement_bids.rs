@@ -57,7 +57,10 @@ impl BidScenario {
                 id,
                 serde_json::json!({"quote_id":bid.quote_id,"supplier_id":quote.supplier,
                 "quote_currency":bid.quote_currency,"available_day":bid.available_day,
-                "total_minor":total,"status":status}),
+                "total_minor":total,"status":status,"input_source":{"bid_id":id,
+                    "quote_id":bid.quote_id,"quote_currency":bid.quote_currency,"available_day":bid.available_day,
+                    "issued_day":quote.issued_day,"expires_day":quote.expires_day,
+                    "unit_price_minor":quote.unit_price_minor}}),
             );
         }
         ranked.sort_unstable();

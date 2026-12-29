@@ -34042,3 +34042,31 @@ fn procurement_bid_ranking_chooses_s2_at_exactly_11900_usd_cents_for_100_units()
     assert_eq!(report["bids"]["S2"]["status"], "eligible");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_bid_inspection_connects_ranking_to_quote_currency_and_availability_date() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("supplier-rank-provenance.etch");
+    apply_procurement_bid(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_bid_ranking",
+        "procurement_bid_ranking":{"id":"procurement_04"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["evaluation_day"], 6);
+    assert_eq!(report["due_day"], 11);
+    for (id_value, quote, available, price) in
+        [("S1", "quote-S1", 9, 125), ("S2", "quote-S2", 10, 119)]
+    {
+        assert_eq!(
+            report["bids"][id_value]["input_source"],
+            json!({"bid_id":id_value,"quote_id":quote,
+            "quote_currency":"USD","available_day":available,"issued_day":1,"expires_day":15,"unit_price_minor":price})
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
