@@ -30569,3 +30569,44 @@ fn measurement_conversion_missing_unit_names_the_reading_and_preserves_project_b
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_equal_voltages_compare_in_microvolts_and_amperes_stay_distinct() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-dimensions.etch");
+    apply_measurement_units(&path, 0, "1000");
+    let engine = Engine::new(&path, None);
+    let report_at = |revision| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,"view":"measurement_readings",
+        "measurement_readings":{"id":"measurement_02"}}),
+            )
+            .unwrap()
+    };
+    let report = report_at(1);
+    for reading in ["volts", "millivolts"] {
+        assert_eq!(report["readings"][reading]["canonical_value"], 1000000);
+        assert_eq!(report["readings"][reading]["canonical_unit"], "uV");
+        assert_eq!(report["readings"][reading]["dimension"], "voltage");
+    }
+    assert_eq!(report["readings"]["current"]["canonical_value"], 1000000);
+    assert_eq!(report["readings"]["current"]["canonical_unit"], "uA");
+    assert_eq!(report["readings"]["current"]["dimension"], "current");
+    assert_eq!(report["comparison"]["outcome"], "equal");
+    assert_eq!(report["comparison"]["difference"], 0);
+    let mut cross_dimension = measurement_units_fixture()["edit"].clone();
+    cross_dimension["record"]["comparison"]["right"] = json!("current");
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[cross_dimension]}))
+            .unwrap()["revision"],
+        2
+    );
+    let cross = report_at(2);
+    assert_eq!(cross["comparison"]["outcome"], "different_dimensions");
+    assert!(cross["comparison"].get("difference").is_none());
+    std::fs::remove_dir_all(root).unwrap();
+}

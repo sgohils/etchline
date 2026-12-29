@@ -100,7 +100,41 @@ struct ReadingComparison {
     right: String,
 }
 
+impl Reading {
+    fn canonical_value(&self) -> Result<i64> {
+        micro_units(&self.literal, self.unit.decimal_places())
+    }
+}
+
 impl ReadingSet {
+    fn compare(&self, selection: &ReadingComparison) -> Result<serde_json::Value> {
+        let left = self
+            .readings
+            .get(&selection.left)
+            .ok_or("unknown left measurement reading")?;
+        let right = self
+            .readings
+            .get(&selection.right)
+            .ok_or("unknown right measurement reading")?;
+        let mut comparison = serde_json::json!({"left":selection.left,"right":selection.right,
+            "left_dimension":left.unit.dimension(),"right_dimension":right.unit.dimension()});
+        if left.unit.dimension() != right.unit.dimension() {
+            comparison["outcome"] = serde_json::json!("different_dimensions");
+            return Ok(comparison);
+        }
+        let difference = right
+            .canonical_value()?
+            .checked_sub(left.canonical_value()?);
+        comparison["difference"] = serde_json::json!(difference);
+        comparison["canonical_unit"] = serde_json::json!(left.unit.canonical_unit());
+        comparison["outcome"] = serde_json::json!(match difference {
+            Some(0) => "equal",
+            Some(_) => "different",
+            None => "difference_out_of_range",
+        });
+        Ok(comparison)
+    }
+
     pub(super) fn has_unit_conversions(&self) -> bool {
         self.comparison.is_some()
             || self
@@ -119,7 +153,7 @@ impl ReadingSet {
                 .entry(&reading.channel_id)
                 .or_default()
                 .push(id);
-            let value = micro_units(&reading.literal, reading.unit.decimal_places())?;
+            let value = reading.canonical_value()?;
             readings.insert(
                 id,
                 serde_json::json!({"input_source":reading,
@@ -127,9 +161,11 @@ impl ReadingSet {
                 "dimension":reading.unit.dimension()}),
             );
         }
-        Ok(
-            serde_json::json!({"record_id":name,"revision":revision,"by_run":by_run,"readings":readings}),
-        )
+        let mut report = serde_json::json!({"record_id":name,"revision":revision,"by_run":by_run,"readings":readings});
+        if let Some(comparison) = &self.comparison {
+            report["comparison"] = self.compare(comparison)?;
+        }
+        Ok(report)
     }
 
     pub(super) fn validate(&self) -> Result<()> {
@@ -149,7 +185,8 @@ impl ReadingSet {
             id(name)?;
             id(&reading.run_id)?;
             id(&reading.channel_id)?;
-            micro_units(&reading.literal, reading.unit.decimal_places())
+            reading
+                .canonical_value()
                 .map_err(|error| format!("measurement reading {name:?}: {error}"))?;
         }
         Ok(())
