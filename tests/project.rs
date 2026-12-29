@@ -31133,3 +31133,36 @@ fn measurement_key_alias_fixture_round_trips_distinct_source_runs_on_the_same_en
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_key_missing_canonical_endpoint_is_named_and_keeps_all_edits_unapplied() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-alias.etch");
+    apply_measurement_keys(&path, 0, "U1.VOUT");
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = measurement_key_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-alias");
+    edit["record"]["aliases"]["vout_1"]
+        .as_object_mut()
+        .unwrap()
+        .remove("canonical_endpoint");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[31,21]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/aliases/vout_1/canonical_endpoint"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
