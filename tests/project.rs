@@ -34963,3 +34963,41 @@ fn service_symptom_check_retirement_is_local_to_the_edited_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_symptom_review_comparison_swaps_retired_checks_and_keeps_supply_sag() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_service_symptoms(&path, 0, false);
+    apply_service_symptoms(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"service_symptom_review","service_symptom_review":{"id":"service_02","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["symptom_id"], "reset-on-load");
+        let selected = report["selected_checks"].as_array().unwrap();
+        assert_eq!(selected.len(), if changed { 1 } else { 2 });
+        assert_eq!(
+            selected.last().unwrap()["input_source"]["check_id"],
+            "supply-sag"
+        );
+        assert_eq!(
+            selected.last().unwrap()["input_source"]["symptom_id"],
+            "reset-on-load"
+        );
+        assert_eq!(
+            report["retired_checks"].as_array().unwrap().len(),
+            if changed { 2 } else { 1 }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
