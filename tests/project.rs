@@ -30097,3 +30097,37 @@ fn calibration_applicability_temperature_limit_changes_in_only_one_saved_project
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_applicability_comparison_swaps_range_limits_and_run_decisions() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_calibration_applicability(&path, 0, 40000);
+    apply_calibration_applicability(&path, 1, 50000);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"calibration_applicability","calibration_applicability":{"id":"calibration_05","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["input_source"],
+            json!({"channel_id":"CH2","range_id":"CH2-ambient",
+            "run_temperatures_millicelsius":{"hot-run":45000,"nominal-run":25000}})
+        );
+        assert_eq!(
+            report["inputs"]["max_temperature_millicelsius"],
+            if changed { 50000 } else { 40000 }
+        );
+        assert_eq!(report["runs"]["hot-run"]["can_evaluate"], changed);
+        assert_eq!(report["runs"]["nominal-run"]["can_evaluate"], true);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
