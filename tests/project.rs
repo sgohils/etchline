@@ -32052,3 +32052,34 @@ fn genealogy_placement_inspection_explains_sn_12_component_and_registered_materi
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_move_to_placement_revision_two_changes_only_u1_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_genealogy_placement(&baseline, 0, 1);
+    apply_genealogy_placement(&updated, 0, 1);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_genealogy_placement(&updated, 1, 2);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .genealogy_placement_history_report(revision, "genealogy_02")
+            .unwrap();
+        assert_eq!(report["serial_id"], "SN-12");
+        assert_eq!(
+            report["placements"]["U1"]["reel_id"],
+            if changed { "RC" } else { "RA" }
+        );
+        assert_eq!(
+            report["placements"]["U1"]["placement_revision"],
+            if changed { 2 } else { 1 }
+        );
+        assert_eq!(report["placements"]["R2"]["reel_id"], "RB");
+        assert_eq!(report["placements"]["R2"]["placement_revision"], 1);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
