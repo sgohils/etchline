@@ -1,0 +1,13 @@
+{
+  "previous_success": "converged",
+  "timeout_id": "timed-out-transient",
+  "capture": {
+    "adapter": "local_stub",
+    "analysis": "transient",
+    "experiment": "transient_plan",
+    "timeout_ms": 2000,
+    "exit_status": null,
+    "stdout": "{\"outcome\":\"converged\",\"numeric_result\":{\"waveform\":",
+    "stderr": "captured adapter deadline elapsed"
+  }
+}

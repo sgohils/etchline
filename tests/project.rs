@@ -28691,3 +28691,48 @@ fn simulator_voltage_comparison_evidence_reopens_native_trace_and_boundary_decis
     assert_eq!(result["limit_uv"], 50000);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn simulator_timeout_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/sim_validation/sim_validation_08.json"
+    ))
+    .unwrap();
+    simulator_capture_fixture(path);
+    let engine = Engine::new(path, None);
+    assert_eq!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[{"op":"set_simulator_capture",
+        "id":fixture["timeout_id"],"capture":fixture["capture"]}]})
+            )
+            .unwrap()["revision"],
+        3
+    );
+    fixture
+}
+
+#[test]
+fn simulator_timeout_fixture_reopens_the_exact_incomplete_capture_and_prior_success() {
+    let root = cli_path_workspace();
+    let path = root.join("simulator-timeout-capture.etch");
+    let fixture = simulator_timeout_fixture(&path);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&saved).unwrap()["format"],
+        309
+    );
+    let before = serde_json::to_value(project.board(2).unwrap()).unwrap();
+    let after = serde_json::to_value(project.board(3).unwrap()).unwrap();
+    let records = &after["experiments"]["simulator_captures"];
+    assert_eq!(records["timed-out-transient"], fixture["capture"]);
+    assert_eq!(records["timed-out-transient"]["timeout_ms"], 2000);
+    assert!(records["timed-out-transient"]["exit_status"].is_null());
+    assert_eq!(
+        records["converged"],
+        before["experiments"]["simulator_captures"]["converged"]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

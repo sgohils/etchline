@@ -296,6 +296,8 @@ pub(crate) struct SimulatorCapture {
     pub(crate) analysis: Analysis,
     pub(crate) experiment: String,
     pub(crate) exit_status: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) timeout_ms: Option<u64>,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
 }
@@ -314,6 +316,12 @@ impl SimulatorCapture {
             return Err(
                 format!("unknown simulator capture experiment {:?}", self.experiment).into(),
             );
+        }
+        if self
+            .timeout_ms
+            .is_some_and(|limit| self.exit_status.is_some() || !(1..=30_000).contains(&limit))
+        {
+            return Err("a timed-out capture requires a finite timeout and no exit status".into());
         }
         if self.stdout.len().saturating_add(self.stderr.len()) > 262_144 {
             return Err("simulator capture exceeds 262144 bytes".into());
