@@ -286,11 +286,14 @@ impl PackPlan {
         let allocations:Vec<_>=jobs.into_iter().map(|(id,job)|{
             remaining-=u64::from(job.shortage_units);
             serde_json::json!({"job_id":id,"due_day":job.due_day,"allocated_units":job.shortage_units,
-                "remaining_units":remaining})
+                "remaining_units":remaining,"input_source":{"sku":self.sku,
+                    "job_id":id,"due_day":job.due_day,"shortage_units":job.shortage_units}})
         }).collect();
         serde_json::json!({"revision":revision,"record_id":name,"sku":self.sku,"pack_quantity":self.pack_quantity,
             "shortage_units":required_units,"packs":packs,"planned_order_units":order_units,
-            "allocations":allocations,"retained_surplus_units":remaining})
+            "allocations":allocations,"retained_surplus_units":remaining,
+            "surplus_source":{"sku":self.sku,"pack_quantity":self.pack_quantity,
+                "planned_order_units":order_units,"allocated_units":required_units}})
     }
 
     pub(super) fn validate(&self) -> Result<()> {

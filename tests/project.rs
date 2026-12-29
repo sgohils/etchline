@@ -34330,3 +34330,32 @@ fn procurement_pack_allocation_combines_two_shortages_into_300_units_with_40_rem
     assert_eq!(report["allocations"][1]["allocated_units"], 140);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_pack_inspection_explains_both_due_order_allocations_and_the_retained_surplus() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("pack-plan-source.etch");
+    apply_procurement_pack(&path, 0, 100);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_pack_plan",
+        "procurement_pack_plan":{"id":"procurement_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    for (index, job, day, shortage) in [(0, "job-Z", 10, 120), (1, "job-A", 12, 140)] {
+        assert_eq!(
+            report["allocations"][index]["input_source"],
+            json!({"sku":"PACK-DEV","job_id":job,"due_day":day,"shortage_units":shortage})
+        );
+    }
+    assert_eq!(report["retained_surplus_units"], 40);
+    assert_eq!(
+        report["surplus_source"],
+        json!({"sku":"PACK-DEV","pack_quantity":100,
+        "planned_order_units":300,"allocated_units":260})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
