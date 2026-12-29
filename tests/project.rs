@@ -32952,3 +32952,45 @@ fn genealogy_release_inspection_traces_r9_to_the_i9_record_and_the_missing_t9_re
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_retest_attachment_completes_only_the_selected_project_release() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_genealogy_release(&baseline, 0, false);
+    apply_genealogy_release(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_genealogy_release(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .genealogy_release_evidence_report(revision, "genealogy_05")
+            .unwrap();
+        assert_eq!(report["release_id"], "R9");
+        assert_eq!(
+            report["outcome"],
+            if changed {
+                "evidence_complete"
+            } else {
+                "release_blocked"
+            }
+        );
+        assert_eq!(report["evidence_sources"]["I9"]["status"], "satisfied");
+        assert_eq!(
+            report["evidence_sources"]["T9"]["status"],
+            if changed { "satisfied" } else { "missing" }
+        );
+        assert_eq!(
+            report["missing_evidence_ids"],
+            if changed {
+                serde_json::json!([])
+            } else {
+                serde_json::json!(["T9"])
+            }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
