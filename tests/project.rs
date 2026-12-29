@@ -26280,3 +26280,30 @@ fn mechanical_datum_fixture_round_trips_enclosure_board_origins_and_angular_cont
     assert_eq!(fixture["review"]["tolerance_um"], 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn inspect_mechanical_datum(engine: &Engine, review: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    engine
+        .call(
+            "inspect",
+            json!({"view":"datum_trace","revision":1,"datum_trace":review}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn mechanical_twelve_mm_datum_shift_maps_the_enclosure_point_and_round_trips_within_one_um() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("datum-map.etch");
+    let fixture = mechanical_datum_fixture(&path);
+    let report = inspect_mechanical_datum(&Engine::new(path, None), &fixture["review"]);
+    assert_eq!(report["input_um"], json!([20000, 10000]));
+    assert_eq!(report["native_um"], fixture["expected"]["native_um"]);
+    assert_eq!(report["result_um"], fixture["expected"]["board_um"]);
+    assert_eq!(report["round_trip_um"], report["input_um"]);
+    assert_eq!(report["round_trip_error_um"], 0);
+    assert_eq!(report["tolerance_um"], 1);
+    assert_eq!(report["within_tolerance"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -2803,6 +2803,15 @@ fn build_full_tools() -> Value {
         json!({"sequence":name,"evidence":boolean,"order":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":name}}),
         &["sequence", "order"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("datum_trace"));
+    selected["properties"]["datum_trace"] = object(
+        json!({"source":name,"destination":name,"at_mm":point,
+            "tolerance_um":{"type":"integer","minimum":0,"maximum":4294967295_u64}}),
+        &["source", "destination", "at_mm", "tolerance_um"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

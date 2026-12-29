@@ -465,25 +465,85 @@ impl MatingClearanceEdit {
     }
 }
 
+#[derive(Serialize)]
+struct DatumFrame {
+    origin_um: [i32; 2],
+    x_axis_deg: u16,
+}
+
+impl DatumFrame {
+    fn read(board: &Board, name: &str) -> Result<Self> {
+        let origin_um = *board
+            .assembly_datums
+            .get(name)
+            .ok_or_else(|| format!("unknown assembly datum {name}"))?;
+        let x_axis_deg = board
+            .assembly_datum_x_axes_deg
+            .get(name)
+            .copied()
+            .unwrap_or(0);
+        Ok(Self {
+            origin_um,
+            x_axis_deg,
+        })
+    }
+
+    fn local_to_native(&self, local: [i32; 2]) -> [i32; 2] {
+        let [x, y] = Self::rotate(self.x_axis_deg, local);
+        [self.origin_um[0] + x, self.origin_um[1] + y]
+    }
+
+    fn native_to_local(&self, native: [i32; 2]) -> [i32; 2] {
+        let delta = [native[0] - self.origin_um[0], native[1] - self.origin_um[1]];
+        Self::rotate((360 - self.x_axis_deg) % 360, delta)
+    }
+
+    fn rotate(angle: u16, [x, y]: [i32; 2]) -> [i32; 2] {
+        match angle {
+            0 => [x, y],
+            90 => [-y, x],
+            180 => [-x, -y],
+            270 => [y, -x],
+            _ => unreachable!("saved datum axes are validated"),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DatumTraceRequest {
+    source: String,
+    destination: String,
+    at_mm: [f64; 2],
+    tolerance_um: u32,
+}
+
+pub(crate) fn datum_trace(board: &Board, request: &DatumTraceRequest) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let source = DatumFrame::read(board, &request.source)?;
+    let destination = DatumFrame::read(board, &request.destination)?;
+    let input = crate::model::point(request.at_mm)?;
+    let native = source.local_to_native(input);
+    let mapped = destination.native_to_local(native);
+    let replay = source.native_to_local(destination.local_to_native(mapped));
+    let error = input[0]
+        .abs_diff(replay[0])
+        .max(input[1].abs_diff(replay[1]));
+    Ok(
+        json!({"source":request.source,"destination":request.destination,"input_um":input,
+        "native_um":native,"result_um":mapped,"round_trip_um":replay,"round_trip_error_um":error,
+        "tolerance_um":request.tolerance_um,"within_tolerance":error<=request.tolerance_um}),
+    )
+}
+
 pub(crate) fn enclosure_board_bounds(board: &Board, envelope: &EnclosureEnvelope) -> [[i32; 3]; 2] {
-    let origin = board.assembly_datums[&envelope.datum];
-    let rotation = board
-        .assembly_datum_x_axes_deg
-        .get(&envelope.datum)
-        .copied()
-        .unwrap_or(0);
+    let frame = DatumFrame::read(board, &envelope.datum).expect("validated enclosure datum");
     let mut points = Vec::with_capacity(8);
     for x in [envelope.min_um[0], envelope.max_um[0]] {
         for y in [envelope.min_um[1], envelope.max_um[1]] {
             for z in [envelope.min_um[2], envelope.max_um[2]] {
-                let [x, y] = match rotation {
-                    0 => [x, y],
-                    90 => [-y, x],
-                    180 => [-x, -y],
-                    270 => [y, -x],
-                    _ => unreachable!("saved datum axes are validated"),
-                };
-                points.push([origin[0] + x, origin[1] + y, z]);
+                let [x, y] = frame.local_to_native([x, y]);
+                points.push([x, y, z]);
             }
         }
     }
@@ -512,20 +572,10 @@ pub(crate) fn mounting_feature_board_position(
     board: &Board,
     feature: &MountingFeature,
 ) -> [i32; 3] {
-    let origin = board.assembly_datums[&feature.datum];
-    let rotation = board
-        .assembly_datum_x_axes_deg
-        .get(&feature.datum)
-        .copied()
-        .unwrap_or(0);
-    let [x, y] = match rotation {
-        0 => [feature.at_um[0], feature.at_um[1]],
-        90 => [-feature.at_um[1], feature.at_um[0]],
-        180 => [-feature.at_um[0], -feature.at_um[1]],
-        270 => [feature.at_um[1], -feature.at_um[0]],
-        _ => unreachable!("saved datum axes are validated"),
-    };
-    [origin[0] + x, origin[1] + y, feature.at_um[2]]
+    let frame = DatumFrame::read(board, &feature.datum).expect("validated mounting feature datum");
+    let [x, y, z] = feature.at_um;
+    let [x, y] = frame.local_to_native([x, y]);
+    [x, y, z]
 }
 
 pub(crate) fn mounting_feature_report(board: &Board) -> serde_json::Value {

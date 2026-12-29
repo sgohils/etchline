@@ -202,6 +202,7 @@ struct Selected {
     interchange_board_import: Option<InterchangeBoardImport>,
     connector_sweep: Option<crate::visual::mechanical::ConnectorSweepRequest>,
     service_removal: Option<crate::repair::RemovalOrderRequest>,
+    datum_trace: Option<crate::mechanical::DatumTraceRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
     #[serde(default)]
@@ -362,6 +363,8 @@ enum InspectView {
     InterchangeBoardImport,
     #[serde(rename = "service_removal")]
     ServiceRemoval,
+    #[serde(rename = "datum_trace")]
+    DatumTrace,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1351,6 +1354,7 @@ impl Engine {
                     interchange_board_import,
                     connector_sweep,
                     service_removal,
+                    datum_trace,
                     fastener_access,
                     interchange_netlist_crosscheck,
                     footprint_review_evidence,
@@ -1633,6 +1637,7 @@ impl Engine {
                         && !matches!(view, Some(InspectView::Mechanical)))
                     || (service_removal.is_some()
                         && !matches!(view, Some(InspectView::ServiceRemoval)))
+                    || (datum_trace.is_some() && !matches!(view, Some(InspectView::DatumTrace)))
                     || (interchange_board_import.is_some()
                         && !matches!(view, Some(InspectView::InterchangeBoardImport)))
                     || (interchange_local_geometry.is_some()
@@ -2482,6 +2487,11 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::DatumTrace) => {
+                            let request =
+                                datum_trace.ok_or("datum conversion requires datum_trace")?;
+                            return crate::mechanical::datum_trace(board, &request);
                         }
                         Some(InspectView::ServiceRemoval) => {
                             let request = service_removal
