@@ -32374,3 +32374,41 @@ fn genealogy_added_split_serial_is_held_only_in_the_edited_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_scope_comparison_swaps_affected_serials_and_keeps_the_healthy_control() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_genealogy_hold(&path, 0, false);
+    apply_genealogy_hold(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"genealogy_hold_scope","genealogy_hold_scope":{"id":"genealogy_03","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["hold_id"], "H-A");
+        assert_eq!(
+            report["affected_serials"],
+            if changed {
+                json!(["SN-3", "SN-4", "SN-6"])
+            } else {
+                json!(["SN-3", "SN-4"])
+            }
+        );
+        assert_eq!(report["eligible_serials"], json!(["SN-5"]));
+        assert_eq!(
+            report["serials"]["SN-3"]["hold_paths"][0]["splits"][0]["split_id"],
+            "split-A"
+        );
+        assert_eq!(report["serials"]["SN-4"]["hold_paths"][0]["reel_id"], "RB");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
