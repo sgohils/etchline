@@ -31005,3 +31005,49 @@ fn measurement_presentation_comparison_swaps_policies_with_source_reading_unchan
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_presentation_evidence_replays_raw_precision_increment_and_policy_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_measurement_presentation(&original, 0, "half_up");
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_readings",
+        "measurement_readings":{"id":"measurement_03","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["readings", "presentation"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["presentation"]["input_source"]["literal"], "1.2345");
+    assert_eq!(report["presentation"]["increment_literal"], "0.001");
+    assert_eq!(report["presentation"]["rounding_mode"], "half_up");
+    assert_eq!(report["presentation"]["display_literal"], "1.235");
+    assert_eq!(report["readings"]["source"]["canonical_value"], 1234500);
+    std::fs::remove_dir_all(offline).unwrap();
+}
