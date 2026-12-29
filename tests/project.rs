@@ -32500,3 +32500,61 @@ fn documented_genealogy_hold_path_reaches_only_affected_serials_in_a_fresh_works
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn genealogy_hold_timeline_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/genealogy/genealogy_04.json")).unwrap()
+}
+
+fn apply_genealogy_timeline(path: &std::path::Path, revision: u64, explicit_supersession: bool) {
+    use serde_json::json;
+    let fixture = genealogy_hold_timeline_fixture();
+    let mut edits = if revision == 0 {
+        fixture["initial"].as_array().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut edit = fixture["edit"].clone();
+    if explicit_supersession {
+        edit["record"]["selected_event"] = json!(13);
+        edit["record"]["decisions"]["release-J"]["effective_event"] = json!(13);
+        edit["record"]["decisions"]["release-J"]["supersedes"] = json!("hold-H");
+    }
+    edits.push(edit);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn genealogy_hold_timeline_round_trips_both_conflicting_decisions_and_recorded_event() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("hold-conflict.etch");
+    apply_genealogy_timeline(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        323
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let timeline = &board["lots_fixture"]["hold_timelines"]["genealogy_04"];
+    assert_eq!(
+        timeline,
+        &genealogy_hold_timeline_fixture()["edit"]["record"]
+    );
+    assert_eq!(timeline["selected_event"], 12);
+    assert_eq!(timeline["reel_id"], "R7");
+    assert_eq!(
+        timeline["decisions"]["hold-H"],
+        json!({"disposition":"hold","effective_event":12})
+    );
+    assert_eq!(
+        timeline["decisions"]["release-J"],
+        json!({"disposition":"release","effective_event":12})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

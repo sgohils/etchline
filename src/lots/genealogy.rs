@@ -388,3 +388,85 @@ impl SetGenealogyHoldScope {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HoldTimeline {
+    reel_id: String,
+    selected_event: u64,
+    decisions: BTreeMap<String, HoldDecision>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct HoldDecision {
+    disposition: HoldDisposition,
+    effective_event: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    supersedes: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum HoldDisposition {
+    Hold,
+    Release,
+}
+
+impl HoldTimeline {
+    pub(super) fn validate(&self, lots: &LotsFixture) -> Result<()> {
+        id(&self.reel_id)?;
+        if !lots.registered_reels.contains_key(&self.reel_id) {
+            return Err(format!("unknown reel {:?}", self.reel_id).into());
+        }
+        if self.selected_event == 0 || !(1..=128).contains(&self.decisions.len()) {
+            return Err(
+                "hold timeline requires a positive selected event and 1 to 128 decisions".into(),
+            );
+        }
+        for (decision_id, decision) in &self.decisions {
+            id(decision_id)?;
+            if decision.effective_event == 0 {
+                return Err(format!(
+                    "decision {decision_id:?} requires a positive effective_event"
+                )
+                .into());
+            }
+            if let Some(previous) = &decision.supersedes {
+                let prior = self.decisions.get(previous);
+                if decision.disposition != HoldDisposition::Release
+                    || !prior.is_some_and(|target| {
+                        target.disposition == HoldDisposition::Hold
+                            && target.effective_event < decision.effective_event
+                    })
+                {
+                    return Err(format!(
+                        "decision {decision_id:?} must supersede a named earlier hold"
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local hold timelines record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetGenealogyHoldTimeline {
+    id: String,
+    record: HoldTimeline,
+}
+
+impl SetGenealogyHoldTimeline {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.lots_fixture)?;
+        board
+            .lots_fixture
+            .hold_timelines
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

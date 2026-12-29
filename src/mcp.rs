@@ -1392,6 +1392,18 @@ fn build_full_tools() -> Value {
                 "genealogy_ids":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":name}
             }}
         }), &["id","record"]),
+        edit("set_genealogy_hold_timeline",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["reel_id","selected_event","decisions"],
+        "properties":{"reel_id":name,"selected_event":{"type":"integer","minimum":1},
+            "decisions":{"type":"object","minProperties":1,"maxProperties":128,
+                "additionalProperties":{"type":"object","additionalProperties":false,
+                    "required":["disposition","effective_event"],"properties":{
+                        "disposition":{"enum":["hold","release"]},
+                        "effective_event":{"type":"integer","minimum":1},"supersedes":name}
+                }
+            }
+        }}
+        }), &["id","record"]),
         edit("set_genealogy_reel_edges",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["serial_id","edges"],"properties":{"serial_id":name,

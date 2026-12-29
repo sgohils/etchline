@@ -1,0 +1,38 @@
+{
+  "initial": [
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-R7",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "LOT-R7",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "R7",
+      "record": {
+        "supplier_lot_id": "lot-R7"
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_genealogy_hold_timeline",
+    "id": "genealogy_04",
+    "record": {
+      "reel_id": "R7",
+      "selected_event": 12,
+      "decisions": {
+        "hold-H": {
+          "disposition": "hold",
+          "effective_event": 12
+        },
+        "release-J": {
+          "disposition": "release",
+          "effective_event": 12
+        }
+      }
+    }
+  }
+}
