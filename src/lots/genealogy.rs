@@ -271,6 +271,20 @@ impl<'a> SplitGraph<'a> {
     }
 }
 
+fn split_path<'a>(
+    reels: &BTreeMap<&'a str, Option<SplitHop<'a>>>,
+    target: &'a str,
+) -> Vec<SplitHop<'a>> {
+    let mut hops = Vec::new();
+    let mut reel = target;
+    while let Some(Some(hop)) = reels.get(reel) {
+        hops.push(*hop);
+        reel = hop.from_reel_id;
+    }
+    hops.reverse();
+    hops
+}
+
 impl HoldScope {
     pub(super) fn report(
         &self,
@@ -293,13 +307,17 @@ impl HoldScope {
             };
             let mut holds = std::collections::BTreeSet::new();
             let mut unresolved_reels = std::collections::BTreeSet::new();
-            for parent in genealogy.edges.values() {
+            let mut hold_paths = Vec::new();
+            for (edge_id, parent) in &genealogy.edges {
                 if !lots.registered_reels.contains_key(&parent.parent_id) {
                     unresolved_reels.insert(&parent.parent_id);
                 }
                 for (hold, reels) in &reachable {
                     if reels.contains_key(parent.parent_id.as_str()) {
                         holds.insert(*hold);
+                        hold_paths.push(serde_json::json!({"hold_id":hold,"root_reel_id":self.hold_roots[*hold],
+                            "edge_id":edge_id,"serial_id":genealogy.serial_id,"reel_id":parent.parent_id,
+                            "splits":split_path(reels,&parent.parent_id)}));
                     }
                 }
             }
@@ -310,7 +328,8 @@ impl HoldScope {
                 eligible.insert(&genealogy.serial_id);
             }
             serials.insert(&genealogy.serial_id,serde_json::json!({
-                "genealogy_id":genealogy_id,"hold_ids":holds,"unresolved_reel_ids":unresolved_reels
+                "genealogy_id":genealogy_id,"hold_ids":holds,"unresolved_reel_ids":unresolved_reels,
+                "hold_paths":hold_paths
             }));
         }
         serde_json::json!({"revision":revision,"record_id":name,"hold_id":self.hold_id,

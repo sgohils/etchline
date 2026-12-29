@@ -223,6 +223,7 @@ struct Selected {
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
+    genealogy_hold_scope: Option<RevisionRecordRequest>,
     genealogy_placement_history: Option<RevisionRecordRequest>,
     measurement_batch: Option<RevisionRecordRequest>,
     measurement_keys: Option<RevisionRecordRequest>,
@@ -416,6 +417,8 @@ enum InspectView {
     CalibrationProfile,
     #[serde(rename = "genealogy_reel_edges")]
     GenealogyReelEdges,
+    #[serde(rename = "genealogy_hold_scope")]
+    GenealogyHoldScope,
     #[serde(rename = "genealogy_placement_history")]
     GenealogyPlacementHistory,
     #[serde(rename = "measurement_batch")]
@@ -1463,6 +1466,7 @@ impl Engine {
                     simulation_tolerance,
                     calibration_profile,
                     genealogy_reel_edges,
+                    genealogy_hold_scope,
                     genealogy_placement_history,
                     measurement_batch,
                     measurement_keys,
@@ -1789,6 +1793,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::MeasurementBatch)))
                     || (genealogy_placement_history.is_some()
                         && !matches!(view, Some(InspectView::GenealogyPlacementHistory)))
+                    || (genealogy_hold_scope.is_some()
+                        && !matches!(view, Some(InspectView::GenealogyHoldScope)))
                     || (genealogy_reel_edges.is_some()
                         && !matches!(view, Some(InspectView::GenealogyReelEdges)))
                     || (calibration_profile.is_some()
@@ -2721,6 +2727,15 @@ impl Engine {
                                 "genealogy_placement_history",
                                 genealogy_placement_history,
                                 crate::project::Project::genealogy_placement_history_report,
+                            );
+                        }
+                        Some(InspectView::GenealogyHoldScope) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "genealogy_hold_scope",
+                                genealogy_hold_scope,
+                                crate::project::Project::genealogy_hold_scope_report,
                             );
                         }
                         Some(InspectView::GenealogyReelEdges) => {

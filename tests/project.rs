@@ -32308,3 +32308,36 @@ fn genealogy_hold_a_reaches_only_sn_3_and_sn_4_and_healthy_rc_remains_eligible()
     assert_eq!(report["serials"]["SN-5"]["hold_ids"], json!([]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_inspection_traces_the_registered_root_split_child_and_serial_edge() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("genealogy-hold-path.etch");
+    apply_genealogy_hold(&path, 0, false);
+    let result = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_hold_scope",
+        "genealogy_hold_scope":{"id":"genealogy_03"}}),
+        )
+        .unwrap();
+    assert_eq!(result["source"]["revision"], 1);
+    for (serial, reel) in [("SN-3", "RA"), ("SN-4", "RB")] {
+        assert_eq!(
+            result["serials"][serial]["hold_paths"],
+            json!([{
+                "hold_id":"H-A","root_reel_id":"R-PARENT","serial_id":serial,
+                "edge_id":"material","reel_id":reel,
+                "splits":[{"split_id":"split-A","from_reel_id":"R-PARENT","to_reel_id":reel}]
+            }])
+        );
+    }
+    assert!(
+        result["serials"]["SN-5"]["hold_paths"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
