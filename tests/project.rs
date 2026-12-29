@@ -29310,3 +29310,29 @@ fn calibration_reference_inspection_shows_ref_2_signed_correction_and_revision()
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_reference_target_changes_only_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("reference-baseline.etch");
+    let updated = root.join("reference-updated.etch");
+    apply_calibration_reference(&baseline, 0, 1000000);
+    apply_calibration_reference(&updated, 0, 1000000);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_calibration_reference(&updated, 1, 1001000);
+    for (path, revision, correction, result) in
+        [(&updated, 2, 5000, 1001000), (&baseline, 1, 4000, 1000000)]
+    {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .calibration_reference_report(revision, "calibration_02")
+            .unwrap();
+        assert_eq!(report["input_source"]["reference_id"], "REF-2");
+        assert_eq!(report["inputs"]["measured_voltage_uv"], 996000);
+        assert_eq!(report["correction_uv"], correction);
+        assert_eq!(report["corrected_uv"], result);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
