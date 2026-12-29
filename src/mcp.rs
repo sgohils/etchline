@@ -1372,6 +1372,18 @@ fn build_full_tools() -> Value {
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["supplier_lot_id"],"properties":{"supplier_lot_id":name}}
         }), &["id","record"]),
+        edit("set_genealogy_placement_history",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["serial_id","selected_placement_revision","placements"],
+            "properties":{"serial_id":name,"selected_placement_revision":{"type":"integer","minimum":1},
+                "placements":{"type":"object","minProperties":1,"maxProperties":256,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["reference","reel_id","placement_revision"],
+                        "properties":{"reference":name,"reel_id":name,"placement_revision":{"type":"integer","minimum":1}}
+                    }
+                }
+            }}
+        }), &["id","record"]),
         edit("set_genealogy_reel_edges",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["serial_id","edges"],"properties":{"serial_id":name,

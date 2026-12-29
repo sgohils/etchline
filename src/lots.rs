@@ -2,7 +2,9 @@
 
 use crate::model::{Board, Result, id};
 mod genealogy;
-pub use genealogy::{SetGenealogyReelEdges, SetRegisteredMaterialReel};
+pub use genealogy::{
+    SetGenealogyPlacementHistory, SetGenealogyReelEdges, SetRegisteredMaterialReel,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -19,6 +21,8 @@ pub struct LotsFixture {
     registered_reels: BTreeMap<String, genealogy::RegisteredReel>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reel_edges: BTreeMap<String, genealogy::ReelEdges>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    placement_histories: BTreeMap<String, genealogy::PlacementHistory>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     quarantines: BTreeMap<String, LotQuarantine>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -54,6 +58,7 @@ impl LotsFixture {
             && !self.has_reel_splits()
             && !self.has_genealogies()
             && !self.has_genealogy_reel_edges()
+            && !self.has_placement_histories()
             && !self.has_quarantines()
             && !self.has_recall_scopes()
     }
@@ -144,6 +149,10 @@ impl LotsFixture {
         Ok(edges.report(revision, name, self))
     }
 
+    pub(crate) fn has_placement_histories(&self) -> bool {
+        !self.placement_histories.is_empty()
+    }
+
     pub(crate) fn has_genealogy_reel_edges(&self) -> bool {
         !self.reel_edges.is_empty() || !self.registered_reels.is_empty()
     }
@@ -216,6 +225,10 @@ impl LotsFixture {
             record.validate()?;
         }
         for (name, record) in &self.registered_reels {
+            id(name)?;
+            record.validate(self)?;
+        }
+        for (name, record) in &self.placement_histories {
             id(name)?;
             record.validate(self)?;
         }

@@ -330,6 +330,7 @@ const MEASUREMENT_PRESENTATION_FORMAT: u32 = 317;
 const MEASUREMENT_KEY_RESOLUTION_FORMAT: u32 = 318;
 const MEASUREMENT_BATCH_FORMAT: u32 = 319;
 const GENEALOGY_REEL_EDGES_FORMAT: u32 = 320;
+const GENEALOGY_PLACEMENT_HISTORY_FORMAT: u32 = 321;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -710,6 +711,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | MEASUREMENT_KEY_RESOLUTION_FORMAT
             | MEASUREMENT_BATCH_FORMAT
             | GENEALOGY_REEL_EDGES_FORMAT
+            | GENEALOGY_PLACEMENT_HISTORY_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -745,7 +747,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 318] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 319] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1234,6 +1236,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 318] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            GENEALOGY_PLACEMENT_HISTORY_FORMAT,
+            "placement_histories",
+            board.lots_fixture.has_placement_histories(),
         ),
         (
             GENEALOGY_REEL_EDGES_FORMAT,
@@ -9927,6 +9934,7 @@ impl Project {
                 | MEASUREMENT_KEY_RESOLUTION_FORMAT
                 | MEASUREMENT_BATCH_FORMAT
                 | GENEALOGY_REEL_EDGES_FORMAT
+                | GENEALOGY_PLACEMENT_HISTORY_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10265,6 +10273,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < GENEALOGY_PLACEMENT_HISTORY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.lots_fixture.has_placement_histories())
+        {
+            return Err("placement histories require Etchline project format 321".into());
+        }
         if project.format < GENEALOGY_REEL_EDGES_FORMAT
             && project
                 .revisions

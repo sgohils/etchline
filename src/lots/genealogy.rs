@@ -106,3 +106,70 @@ impl SetGenealogyReelEdges {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PlacementHistory {
+    serial_id: String,
+    selected_placement_revision: u64,
+    placements: BTreeMap<String, RevisionedPlacement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RevisionedPlacement {
+    reference: String,
+    reel_id: String,
+    placement_revision: u64,
+}
+
+impl PlacementHistory {
+    pub(super) fn validate(&self, lots: &LotsFixture) -> Result<()> {
+        id(&self.serial_id)?;
+        if self.selected_placement_revision == 0 || !(1..=256).contains(&self.placements.len()) {
+            return Err("a placement genealogy requires a positive selected revision and 1 to 256 placements".into());
+        }
+        let mut revisions = std::collections::BTreeSet::new();
+        for (event, placement) in &self.placements {
+            id(event)?;
+            id(&placement.reference)?;
+            id(&placement.reel_id)?;
+            if !lots.registered_reels.contains_key(&placement.reel_id) {
+                return Err(format!(
+                    "placement {event:?} references unregistered reel {:?}",
+                    placement.reel_id
+                )
+                .into());
+            }
+            if placement.placement_revision == 0
+                || !revisions.insert((&placement.reference, placement.placement_revision))
+            {
+                return Err(format!(
+                    "placement {event:?} has an invalid or duplicate reference revision"
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local placement histories record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetGenealogyPlacementHistory {
+    id: String,
+    record: PlacementHistory,
+}
+
+impl SetGenealogyPlacementHistory {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.lots_fixture)?;
+        board
+            .lots_fixture
+            .placement_histories
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

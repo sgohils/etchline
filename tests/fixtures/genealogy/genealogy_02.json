@@ -1,0 +1,77 @@
+{
+  "initial": [
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-RA",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-RA",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "RA",
+      "record": {
+        "supplier_lot_id": "lot-RA"
+      }
+    },
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-RB",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-RB",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "RB",
+      "record": {
+        "supplier_lot_id": "lot-RB"
+      }
+    },
+    {
+      "op": "set_supplier_lot_identity",
+      "id": "lot-RC",
+      "record": {
+        "supplier": "recorded-supplier",
+        "lot_code": "lot-RC",
+        "received_units": 100
+      }
+    },
+    {
+      "op": "set_registered_material_reel",
+      "id": "RC",
+      "record": {
+        "supplier_lot_id": "lot-RC"
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_genealogy_placement_history",
+    "id": "genealogy_02",
+    "record": {
+      "serial_id": "SN-12",
+      "selected_placement_revision": 1,
+      "placements": {
+        "u1-original": {
+          "reference": "U1",
+          "reel_id": "RA",
+          "placement_revision": 1
+        },
+        "r2-original": {
+          "reference": "R2",
+          "reel_id": "RB",
+          "placement_revision": 1
+        },
+        "u1-rework": {
+          "reference": "U1",
+          "reel_id": "RC",
+          "placement_revision": 2
+        }
+      }
+    }
+  }
+}

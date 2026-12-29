@@ -31911,3 +31911,59 @@ fn documented_genealogy_reel_edges_keep_r_9_unresolved_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn genealogy_placement_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/genealogy/genealogy_02.json")).unwrap()
+}
+
+fn apply_genealogy_placement(path: &std::path::Path, revision: u64, selection: u64) {
+    use serde_json::json;
+    let fixture = genealogy_placement_fixture();
+    let mut edits = if revision == 0 {
+        fixture["initial"].as_array().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut edit = fixture["edit"].clone();
+    edit["record"]["selected_placement_revision"] = json!(selection);
+    edits.push(edit);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn genealogy_placement_history_round_trips_serial_references_reels_and_each_placement_revision() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("genealogy-placements.etch");
+    apply_genealogy_placement(&path, 0, 1);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        321
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["lots_fixture"]["placement_histories"]["genealogy_02"];
+    assert_eq!(record, &genealogy_placement_fixture()["edit"]["record"]);
+    assert_eq!(record["serial_id"], "SN-12");
+    for (event, reference, reel, revision) in [
+        ("u1-original", "U1", "RA", 1),
+        ("r2-original", "R2", "RB", 1),
+        ("u1-rework", "U1", "RC", 2),
+    ] {
+        assert_eq!(
+            record["placements"][event],
+            json!({"reference":reference,"reel_id":reel,"placement_revision":revision})
+        );
+        assert_eq!(
+            board["lots_fixture"]["registered_reels"][reel]["supplier_lot_id"],
+            format!("lot-{reel}")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
