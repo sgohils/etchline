@@ -30710,3 +30710,49 @@ fn measurement_unit_comparison_reverses_old_new_with_exact_deltas_and_owning_run
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_unit_conversion_evidence_replays_both_literals_and_integer_voltage_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_measurement_units(&original, 0, "1000");
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_readings",
+        "measurement_readings":{"id":"measurement_02","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["readings", "comparison", "by_run"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["comparison"]["input_source"]["left"]["unit"], "V");
+    assert_eq!(report["comparison"]["input_source"]["right"]["unit"], "mV");
+    assert_eq!(report["readings"]["volts"]["canonical_value"], 1000000);
+    assert_eq!(report["readings"]["millivolts"]["canonical_value"], 1000000);
+    assert_eq!(report["readings"]["current"]["dimension"], "current");
+    std::fs::remove_dir_all(offline).unwrap();
+}
