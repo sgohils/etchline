@@ -32678,3 +32678,47 @@ fn genealogy_later_explicit_release_resolves_the_conflict_only_in_the_selected_p
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_timeline_comparison_swaps_conflict_and_explicit_supersession() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_genealogy_timeline(&path, 0, false);
+    apply_genealogy_timeline(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"genealogy_hold_timeline","genealogy_hold_timeline":{"id":"genealogy_04","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["reel_id"], "R7");
+        assert_eq!(report["selected_event"], if changed { 13 } else { 12 });
+        assert_eq!(report["is_held"], !changed);
+        assert_eq!(
+            report["conflicting_decision_ids"],
+            if changed {
+                json!([])
+            } else {
+                json!(["hold-H", "release-J"])
+            }
+        );
+        assert_eq!(report["input_sources"][0]["decision_id"], "hold-H");
+        assert_eq!(report["input_sources"][1]["decision_id"], "release-J");
+        assert_eq!(
+            report["input_sources"][1]["supersedes"],
+            if changed {
+                json!("hold-H")
+            } else {
+                json!(null)
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
