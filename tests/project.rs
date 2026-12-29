@@ -29553,3 +29553,33 @@ fn calibration_uncertainty_inspection_names_both_contributors_and_microvolt_prec
     assert_eq!(report["combined_standard_uncertainty_uv"], 3606);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_uncertainty_contributor_changes_only_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("uncertainty-baseline.etch");
+    let updated = root.join("uncertainty-updated.etch");
+    apply_calibration_uncertainty(&baseline, 0, 2000);
+    apply_calibration_uncertainty(&updated, 0, 2000);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_calibration_uncertainty(&updated, 1, 4000);
+    for (path, revision, meter, result) in [(&updated, 2, 4000, 5000), (&baseline, 1, 2000, 3606)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .calibration_uncertainty_report(revision, "calibration_03")
+            .unwrap();
+        assert_eq!(report["inputs"]["range_id"], "R-MV");
+        assert_eq!(
+            report["inputs"]["contributors"]["meter"]["standard_uncertainty_uv"],
+            meter
+        );
+        assert_eq!(
+            report["inputs"]["contributors"]["reference"]["standard_uncertainty_uv"],
+            3000
+        );
+        assert_eq!(report["combined_standard_uncertainty_uv"], result);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
