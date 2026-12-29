@@ -26,6 +26,25 @@ struct RemovalSequence {
 }
 
 impl RemovalSequence {
+    fn cycle_participants(&self) -> Vec<&str> {
+        self.requires_removed
+            .iter()
+            .filter_map(|(root, prerequisites)| {
+                let mut unseen = prerequisites.iter().collect::<Vec<_>>();
+                let mut visited = BTreeSet::new();
+                while let Some(id) = unseen.pop() {
+                    if id == root {
+                        return Some(root.as_str());
+                    }
+                    if visited.insert(id) {
+                        unseen.extend(&self.requires_removed[id]);
+                    }
+                }
+                None
+            })
+            .collect()
+    }
+
     fn validate(&self) -> Result<()> {
         if !(1..=128).contains(&self.requires_removed.len()) {
             return Err("a repair sequence requires 1 to 128 targets".into());
@@ -85,6 +104,14 @@ impl RepairFixture {
             steps.push(row);
             removed.insert(target.clone());
         }
+        let cycle = plan.cycle_participants();
+        let status = if !cycle.is_empty() {
+            "blocked_by_cycle"
+        } else if blocked.is_some() {
+            "blocked"
+        } else {
+            "satisfied"
+        };
         let objects = plan
             .requires_removed
             .keys()
@@ -99,7 +126,7 @@ impl RepairFixture {
             .collect::<BTreeMap<_, _>>();
         Ok(
             json!({"revision":revision,"sequence_id":request.sequence,"order":request.order,
-            "steps":steps,"status":if blocked.is_some() {"blocked"} else {"satisfied"},"blocked_step":blocked,
+            "steps":steps,"status":status,"blocked_step":blocked,"cycle_participants":cycle,
             "objects":objects,"requires_removed":plan.requires_removed,
             "rule":"prerequisites_must_precede_the_dependent_step"}),
         )

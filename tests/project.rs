@@ -26157,3 +26157,33 @@ fn mechanical_service_removal_inspection_traces_both_objects_and_exact_order_rul
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn mechanical_service_removal_reports_the_three_actual_cycle_participants_without_saved_changes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let original = root.join("service-baseline.etch");
+    let fixture = service_removal_fixture(&original);
+    let original_bytes = std::fs::read(&original).unwrap();
+    let cycle = root.join("service-cycle.etch");
+    std::fs::copy(&original, &cycle).unwrap();
+    let engine = Engine::new(&cycle, None);
+    assert_eq!(engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"place","id":"C3","part":"C-0805","library_revision":1,"at":[13,6],"rotation":0,"side":"top"},
+        {"op":"set_removal_sequence","id":"replace-C1","record":{
+            "requires_removed":{"B1":["C3"],"C1":["B1"],"C3":["C1"]}}}
+    ]})).unwrap()["revision"],2);
+    let saved = std::fs::read(&cycle).unwrap();
+    let report = inspect_service_removal(&engine, 2, &json!(["B1", "C1", "C3"]));
+    assert_eq!(report["status"], "blocked_by_cycle");
+    assert_eq!(report["cycle_participants"], json!(["B1", "C1", "C3"]));
+    assert_eq!(report["steps"], json!([]));
+    assert_eq!(report["objects"]["C3"]["position_um"], json!([13000, 6000]));
+    assert_eq!(
+        inspect_service_removal(&engine, 1, &fixture["expected"]["satisfied_order"])["status"],
+        "satisfied"
+    );
+    assert_eq!(std::fs::read(cycle).unwrap(), saved);
+    assert_eq!(std::fs::read(original).unwrap(), original_bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}
