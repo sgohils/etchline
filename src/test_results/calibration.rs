@@ -202,3 +202,66 @@ impl SetCalibrationUncertainty {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ChannelMapping {
+    fixture_id: String,
+    channel_id: String,
+    channels: BTreeMap<String, ChannelEndpoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ChannelEndpoint {
+    endpoint_id: String,
+}
+
+impl ChannelMapping {
+    fn selected_endpoint(&self) -> Result<&str> {
+        self.channels
+            .get(&self.channel_id)
+            .map(|target| target.endpoint_id.as_str())
+            .ok_or_else(|| {
+                format!(
+                    "fixture {:?} has no channel {:?}",
+                    self.fixture_id, self.channel_id
+                )
+                .into()
+            })
+    }
+
+    pub(super) fn validate(&self, board: &Board) -> Result<()> {
+        id(&self.fixture_id)?;
+        id(&self.channel_id)?;
+        if !(1..=32).contains(&self.channels.len()) {
+            return Err("a calibration fixture mapping requires 1 to 32 channels".into());
+        }
+        for (channel, target) in &self.channels {
+            id(channel)?;
+            board.pad(&target.endpoint_id)?;
+        }
+        self.selected_endpoint()?;
+        Ok(())
+    }
+}
+
+/// Record the board-local calibration channel mappings inputs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCalibrationChannelMapping {
+    id: String,
+    record: ChannelMapping,
+}
+
+impl SetCalibrationChannelMapping {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(board)?;
+        board
+            .test_results
+            .calibration_channel_mappings
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

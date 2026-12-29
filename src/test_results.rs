@@ -4,7 +4,8 @@ use crate::model::{Board, Result, id};
 mod calibration;
 pub(crate) use calibration::ReviewRequest as CalibrationReviewRequest;
 pub use calibration::{
-    SetCalibrationFixtureProfile, SetCalibrationReference, SetCalibrationUncertainty,
+    SetCalibrationChannelMapping, SetCalibrationFixtureProfile, SetCalibrationReference,
+    SetCalibrationUncertainty,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,6 +19,8 @@ pub struct TestResults {
     calibration_expiries: BTreeMap<String, CalibrationExpiry>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_profiles: BTreeMap<String, calibration::FixtureProfile>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    calibration_channel_mappings: BTreeMap<String, calibration::ChannelMapping>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     calibration_uncertainties: BTreeMap<String, calibration::UncertaintyBudget>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -63,6 +66,7 @@ impl TestResults {
         !self.has_station_identities()
             && !self.has_calibration_expiries()
             && !self.has_calibration_profiles()
+            && !self.has_calibration_channel_mappings()
             && !self.has_calibration_uncertainties()
             && !self.has_calibration_references()
             && !self.has_unit_results()
@@ -168,6 +172,10 @@ impl TestResults {
             .report(revision, name)
     }
 
+    pub(crate) fn has_calibration_channel_mappings(&self) -> bool {
+        !self.calibration_channel_mappings.is_empty()
+    }
+
     pub(crate) fn has_calibration_profiles(&self) -> bool {
         !self.calibration_profiles.is_empty()
     }
@@ -260,6 +268,10 @@ impl TestResults {
         for (name, record) in &self.calibration_uncertainties {
             id(name)?;
             record.validate()?;
+        }
+        for (name, record) in &self.calibration_channel_mappings {
+            id(name)?;
+            record.validate(board)?;
         }
         for (name, record) in &self.calibration_profiles {
             id(name)?;

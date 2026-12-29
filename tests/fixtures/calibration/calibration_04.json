@@ -1,0 +1,55 @@
+{
+  "initial": [
+    {
+      "op": "outline",
+      "min": [
+        0,
+        0
+      ],
+      "max": [
+        50,
+        30
+      ]
+    },
+    {
+      "op": "place",
+      "id": "U1",
+      "part": "FT232RL",
+      "library_revision": 1,
+      "at": [
+        17,
+        13
+      ],
+      "rotation": 0,
+      "side": "top"
+    },
+    {
+      "op": "place",
+      "id": "U3",
+      "part": "FT232RL",
+      "library_revision": 1,
+      "at": [
+        30,
+        13
+      ],
+      "rotation": 0,
+      "side": "top"
+    }
+  ],
+  "edit": {
+    "op": "set_calibration_channel_mapping",
+    "id": "calibration_04",
+    "record": {
+      "fixture_id": "FIX-B",
+      "channel_id": "CH2",
+      "channels": {
+        "CH1": {
+          "endpoint_id": "U1.2"
+        },
+        "CH2": {
+          "endpoint_id": "U3.4"
+        }
+      }
+    }
+  }
+}

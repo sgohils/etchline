@@ -29693,3 +29693,50 @@ fn documented_uncertainty_calibration_replays_3606_microvolts_in_a_fresh_workspa
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn calibration_channel_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/calibration/calibration_04.json")).unwrap()
+}
+
+fn apply_calibration_channel_mapping(path: &std::path::Path, revision: u64, endpoint: &str) {
+    use serde_json::json;
+    let fixture = calibration_channel_fixture();
+    let mut edits = if revision == 0 {
+        fixture["initial"].as_array().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut edit = fixture["edit"].clone();
+    edit["record"]["channels"]["CH2"]["endpoint_id"] = json!(endpoint);
+    edits.push(edit);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn calibration_fixture_channel_round_trip_retains_live_board_endpoints_and_fixture_id() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("calibration-fixture-mapping.etch");
+    apply_calibration_channel_mapping(&path, 0, "U3.4");
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        313
+    );
+    let reopened = project.board(1).unwrap();
+    let board = serde_json::to_value(reopened).unwrap();
+    let mapping = &board["test_results"]["calibration_channel_mappings"]["calibration_04"];
+    assert_eq!(mapping, &calibration_channel_fixture()["edit"]["record"]);
+    assert_eq!(mapping["fixture_id"], "FIX-B");
+    for (channel, pad) in [("CH1", "U1.2"), ("CH2", "U3.4")] {
+        assert_eq!(mapping["channels"][channel]["endpoint_id"], pad);
+        assert!(reopened.pad(pad).is_ok());
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -1684,6 +1684,16 @@ fn build_full_tools() -> Value {
                 }
             }}},
         }), &["id","record"]),
+        edit("set_calibration_channel_mapping",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["fixture_id","channel_id","channels"],
+            "properties":{"fixture_id":name,"channel_id":name,
+                "channels":{"type":"object","minProperties":1,"maxProperties":32,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["endpoint_id"],"properties":{"endpoint_id":{"type":"string","minLength":3}}
+                    }
+                }
+            }},
+        }), &["id","record"]),
         edit("set_calibration_fixture_profile",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["fixture_id","channel_id","profile_id","raw_uv","profiles"],
