@@ -223,6 +223,7 @@ struct Selected {
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
+    procurement_demand: Option<RevisionRecordRequest>,
     genealogy_release_evidence: Option<RevisionRecordRequest>,
     genealogy_hold_timeline: Option<RevisionRecordRequest>,
     genealogy_hold_scope: Option<RevisionRecordRequest>,
@@ -419,6 +420,8 @@ enum InspectView {
     CalibrationProfile,
     #[serde(rename = "genealogy_reel_edges")]
     GenealogyReelEdges,
+    #[serde(rename = "procurement_demand")]
+    ProcurementDemand,
     #[serde(rename = "genealogy_release_evidence")]
     GenealogyReleaseEvidence,
     #[serde(rename = "genealogy_hold_timeline")]
@@ -1472,6 +1475,7 @@ impl Engine {
                     simulation_tolerance,
                     calibration_profile,
                     genealogy_reel_edges,
+                    procurement_demand,
                     genealogy_release_evidence,
                     genealogy_hold_timeline,
                     genealogy_hold_scope,
@@ -1807,6 +1811,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::GenealogyHoldTimeline)))
                     || (genealogy_release_evidence.is_some()
                         && !matches!(view, Some(InspectView::GenealogyReleaseEvidence)))
+                    || (procurement_demand.is_some()
+                        && !matches!(view, Some(InspectView::ProcurementDemand)))
                     || (genealogy_reel_edges.is_some()
                         && !matches!(view, Some(InspectView::GenealogyReelEdges)))
                     || (calibration_profile.is_some()
@@ -2766,6 +2772,15 @@ impl Engine {
                                 "genealogy_release_evidence",
                                 genealogy_release_evidence,
                                 crate::project::Project::genealogy_release_evidence_report,
+                            );
+                        }
+                        Some(InspectView::ProcurementDemand) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "procurement_demand",
+                                procurement_demand,
+                                crate::project::Project::procurement_demand_report,
                             );
                         }
                         Some(InspectView::GenealogyReelEdges) => {

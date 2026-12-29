@@ -33229,3 +33229,33 @@ fn procurement_s12_aggregates_200_units_and_keeps_the_inactive_50_unit_row_at_ze
     assert_eq!(result["rows"]["option"]["contributed_units"], 0);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_demand_inspection_explains_each_job_contribution_in_s12() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("demand-provenance.etch");
+    apply_procurement_demand(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"procurement_demand",
+        "procurement_demand":{"id":"procurement_01"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["scenario_id"], "S12");
+    assert_eq!(report["demand_units"], 200);
+    for (row, job, units) in [
+        ("job-a", "A", 80),
+        ("job-b", "B", 120),
+        ("option", "alternate", 0),
+    ] {
+        assert_eq!(
+            report["rows"][row]["input_source"],
+            json!({"scenario_id":"S12","job_id":job,"demand_row_id":row})
+        );
+        assert_eq!(report["rows"][row]["contributed_units"], units);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

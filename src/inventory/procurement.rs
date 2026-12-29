@@ -31,7 +31,8 @@ impl DemandScenario {
             rows.insert(
                 id,
                 serde_json::json!({"job_id":row.job_id,"active":row.active,
-                "authored_units":row.units,"contributed_units":contribution}),
+                "authored_units":row.units,"contributed_units":contribution,
+                "input_source":{"scenario_id":self.scenario_id,"job_id":row.job_id,"demand_row_id":id}}),
             );
         }
         serde_json::json!({"revision":revision,"record_id":name,"scenario_id":self.scenario_id,

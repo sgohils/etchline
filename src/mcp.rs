@@ -3138,6 +3138,12 @@ fn build_full_tools() -> Value {
         .push(json!("genealogy_release_evidence"));
     selected["properties"]["genealogy_release_evidence"] =
         selected["properties"]["calibration_profile"].clone();
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("procurement_demand"));
+    selected["properties"]["procurement_demand"] =
+        selected["properties"]["calibration_profile"].clone();
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
