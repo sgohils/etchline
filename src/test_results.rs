@@ -133,6 +133,17 @@ impl TestResults {
             .report(revision, name)
     }
 
+    pub(crate) fn calibration_reference_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.calibration_references
+            .get(name)
+            .ok_or_else(|| format!("unknown calibration reference record {name:?}"))?
+            .report(revision, name)
+    }
+
     pub(crate) fn has_calibration_references(&self) -> bool {
         !self.calibration_references.is_empty()
     }

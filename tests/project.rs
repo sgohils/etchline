@@ -29267,3 +29267,22 @@ fn calibration_reference_rejects_the_named_missing_voltage_without_saving_any_ed
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_reference_adds_positive_four_millivolts_to_the_measured_reference() {
+    let root = cli_path_workspace();
+    let path = root.join("reference-readings.etch");
+    apply_calibration_reference(&path, 0, 1000000);
+    apply_calibration_reference(&path, 1, 994000);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for (revision, correction, corrected) in [(1, 4000, 1000000), (2, -2000, 994000)] {
+        let report = project
+            .calibration_reference_report(revision, "calibration_02")
+            .unwrap();
+        assert_eq!(report["inputs"]["measured_voltage_uv"], 996000);
+        assert_eq!(report["correction_uv"], correction);
+        assert_eq!(report["corrected_uv"], corrected);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

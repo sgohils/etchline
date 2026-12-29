@@ -89,6 +89,18 @@ pub(super) struct ReferencePoint {
 }
 
 impl ReferencePoint {
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let correction_uv = self.correction_uv()?;
+        let corrected_uv = self
+            .measured_voltage_uv
+            .checked_add(correction_uv)
+            .ok_or("corrected reference voltage exceeds the signed microvolt range")?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":self,"unit":"uV",
+            "correction_uv":correction_uv,"corrected_uv":corrected_uv,
+        }))
+    }
+
     fn correction_uv(&self) -> Result<i64> {
         self.reference_voltage_uv
             .checked_sub(self.measured_voltage_uv)
