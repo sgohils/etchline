@@ -33433,3 +33433,36 @@ fn procurement_stock_round_trips_both_disjoint_lot_ids_and_authored_exclusions()
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_stock_lot_id_is_named_when_missing_and_no_edits_are_saved() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-stock.etch");
+    apply_procurement_stock(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = procurement_stock_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-stock");
+    edit["record"]["lots"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("stock_lot_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/lots/1/stock_lot_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
