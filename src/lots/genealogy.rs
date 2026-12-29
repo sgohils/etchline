@@ -124,6 +124,40 @@ struct RevisionedPlacement {
 }
 
 impl PlacementHistory {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        lots: &LotsFixture,
+    ) -> serde_json::Value {
+        let mut selected: BTreeMap<&str, (&str, &RevisionedPlacement)> = BTreeMap::new();
+        for (event, placement) in &self.placements {
+            if placement.placement_revision <= self.selected_placement_revision
+                && selected
+                    .get(placement.reference.as_str())
+                    .is_none_or(|(_, previous)| {
+                        placement.placement_revision > previous.placement_revision
+                    })
+            {
+                selected.insert(&placement.reference, (event, placement));
+            }
+        }
+        let resolved: BTreeMap<_, _> = selected
+            .into_iter()
+            .map(|(reference, (event, placement))| {
+                let reel = lots.registered_reels.get(&placement.reel_id);
+                (
+                    reference,
+                    serde_json::json!({"event_id":event,"reel_id":placement.reel_id,
+                "placement_revision":placement.placement_revision,
+                "supplier_lot_id":reel.map(|record|record.supplier_lot_id.as_str())}),
+                )
+            })
+            .collect();
+        serde_json::json!({"revision":revision,"record_id":name,"serial_id":self.serial_id,
+            "selected_placement_revision":self.selected_placement_revision,"placements":resolved})
+    }
+
     pub(super) fn validate(&self, lots: &LotsFixture) -> Result<()> {
         id(&self.serial_id)?;
         if self.selected_placement_revision == 0 || !(1..=256).contains(&self.placements.len()) {

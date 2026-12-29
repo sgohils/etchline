@@ -32000,3 +32000,28 @@ fn genealogy_missing_placement_revision_names_the_event_and_rejects_the_whole_ba
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_placement_revision_one_keeps_both_original_reels_and_excludes_future_rework() {
+    let root = cli_path_workspace();
+    let path = root.join("genealogy-placement-join.etch");
+    apply_genealogy_placement(&path, 0, 1);
+    apply_genealogy_placement(&path, 1, 2);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let baseline = project
+        .genealogy_placement_history_report(1, "genealogy_02")
+        .unwrap();
+    let updated = project
+        .genealogy_placement_history_report(2, "genealogy_02")
+        .unwrap();
+    assert_eq!(baseline["serial_id"], "SN-12");
+    assert_eq!(baseline["placements"].as_object().unwrap().len(), 2);
+    assert_eq!(baseline["placements"]["U1"]["reel_id"], "RA");
+    assert_eq!(baseline["placements"]["U1"]["placement_revision"], 1);
+    assert_eq!(baseline["placements"]["R2"]["reel_id"], "RB");
+    assert_eq!(updated["placements"]["U1"]["reel_id"], "RC");
+    assert_eq!(updated["placements"]["U1"]["placement_revision"], 2);
+    assert_eq!(baseline["placements"]["R2"], updated["placements"]["R2"]);
+    std::fs::remove_dir_all(root).unwrap();
+}

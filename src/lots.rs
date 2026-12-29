@@ -153,6 +153,18 @@ impl LotsFixture {
         !self.placement_histories.is_empty()
     }
 
+    pub(crate) fn genealogy_placement_history_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .placement_histories
+            .get(name)
+            .ok_or_else(|| format!("unknown placement histories record {name:?}"))?;
+        Ok(record.report(revision, name, self))
+    }
+
     pub(crate) fn has_genealogy_reel_edges(&self) -> bool {
         !self.reel_edges.is_empty() || !self.registered_reels.is_empty()
     }
