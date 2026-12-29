@@ -30254,3 +30254,36 @@ fn measurement_same_channel_in_two_runs_retains_original_literals_and_owning_ids
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_missing_run_id_names_the_sample_and_keeps_the_batch_unapplied() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-reading.etch");
+    apply_measurement_readings(&path, 0, "1002");
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = measurement_reading_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-measurement");
+    edit["record"]["readings"]["sample-two"]
+        .as_object_mut()
+        .unwrap()
+        .remove("run_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/readings/sample-two/run_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
