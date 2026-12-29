@@ -1,0 +1,69 @@
+{
+  "initial": [
+    {
+      "op": "set_voltage_trace",
+      "id": "voltage-observed",
+      "trace": {
+        "unit": "mV",
+        "samples": [
+          {
+            "time_ns": 0,
+            "value": 4950
+          },
+          {
+            "time_ns": 10,
+            "value": 4940
+          }
+        ]
+      }
+    },
+    {
+      "op": "set_voltage_trace",
+      "id": "zero-observed",
+      "trace": {
+        "unit": "uV",
+        "samples": [
+          {
+            "time_ns": 0,
+            "value": -50000
+          },
+          {
+            "time_ns": 10,
+            "value": 50001
+          }
+        ]
+      }
+    },
+    {
+      "op": "set_experiment_parameter_plan",
+      "id": "voltage-limit",
+      "plan": {
+        "parameter_values": {
+          "expected_uv": [
+            5000000
+          ],
+          "relative_ppm": [
+            10000
+          ],
+          "absolute_uv": [
+            50000
+          ]
+        },
+        "corners": [
+          "nominal"
+        ]
+      }
+    }
+  ],
+  "request": {
+    "trace": "voltage-observed",
+    "expected_uv": 5000000,
+    "relative_ppm": 10000,
+    "absolute_uv": 50000
+  },
+  "expected": {
+    "accepted_uv": 4950000,
+    "rejected_uv": 4940000,
+    "limit_uv": 50000
+  }
+}

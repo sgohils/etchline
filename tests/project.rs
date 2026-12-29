@@ -28526,3 +28526,47 @@ fn simulator_nonmonotonic_waveform_evidence_replays_the_same_sample_pair_without
     assert!(result["waveform"].is_null());
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+fn simulator_tolerance_fixture(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::json;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "fixtures/sim_validation/sim_validation_07.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":0,"edits":fixture["initial"]}))
+            .unwrap()["revision"],
+        1
+    );
+    fixture
+}
+
+#[test]
+fn simulator_voltage_tolerance_fixture_round_trips_native_measurements_and_limit_inputs() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("simulator-tolerance.etch");
+    let fixture = simulator_tolerance_fixture(&path);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let trace = project.voltage_trace_report(1, "voltage-observed").unwrap();
+    assert_eq!(trace["source_unit"], "mV");
+    assert_eq!(
+        trace["samples"][0]["value_uv"],
+        fixture["expected"]["accepted_uv"]
+    );
+    assert_eq!(
+        trace["samples"][1]["value_uv"],
+        fixture["expected"]["rejected_uv"]
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    assert_eq!(
+        board["experiments"]["parameter_plans"]["voltage-limit"]["parameter_values"],
+        json!({"expected_uv":[5000000],"relative_ppm":[10000],"absolute_uv":[50000]})
+    );
+    let zero = project.voltage_trace_report(1, "zero-observed").unwrap();
+    assert_eq!(zero["samples"][0]["value_uv"], -50000);
+    assert_eq!(zero["samples"][1]["value_uv"], 50001);
+    std::fs::remove_dir_all(root).unwrap();
+}
