@@ -30971,3 +30971,37 @@ fn measurement_rounding_policy_changes_only_display_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_presentation_comparison_swaps_policies_with_source_reading_unchanged() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_measurement_presentation(&path, 0, "half_up");
+    apply_measurement_presentation(&path, 1, "half_even");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"measurement_readings","measurement_readings":{"id":"measurement_03","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["presentation"]["display_literal"],
+            if changed { "1.234" } else { "1.235" }
+        );
+        assert_eq!(
+            report["presentation"]["rounding_mode"],
+            if changed { "half_even" } else { "half_up" }
+        );
+        assert_eq!(report["presentation"]["input_source"]["run_id"], "R-03");
+        assert_eq!(report["presentation"]["input_source"]["literal"], "1.2345");
+        assert_eq!(report["presentation"]["increment_literal"], "0.001");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
