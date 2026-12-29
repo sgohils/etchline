@@ -29740,3 +29740,37 @@ fn calibration_fixture_channel_round_trip_retains_live_board_endpoints_and_fixtu
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_channel_mapping_missing_endpoint_is_named_before_accepting_any_edit() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-channel-mapping.etch");
+    apply_calibration_channel_mapping(&path, 0, "U3.4");
+    let saved = std::fs::read(&path).unwrap();
+    let mut incomplete = calibration_channel_fixture()["edit"].clone();
+    incomplete["id"] = json!("unaccepted-mapping");
+    incomplete["record"]["channels"]["CH2"]
+        .as_object_mut()
+        .unwrap()
+        .remove("endpoint_id");
+    let engine = Engine::new(&path, None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[51,31]},incomplete
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/channels/CH2/endpoint_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
