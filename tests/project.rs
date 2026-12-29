@@ -33287,3 +33287,31 @@ fn procurement_demand_alternate_changes_only_the_selected_scenario_instance() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_demand_comparison_swaps_200_and_250_units_and_preserves_job_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_procurement_demand(&path, 0, false);
+    apply_procurement_demand(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"procurement_demand","procurement_demand":{"id":"procurement_01","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["scenario_id"], "S12");
+        assert_eq!(report["demand_units"], if changed { 250 } else { 200 });
+        assert_eq!(report["rows"]["option"]["active"], changed);
+        assert_eq!(report["rows"]["job-a"]["input_source"]["job_id"], "A");
+        assert_eq!(report["rows"]["job-b"]["input_source"]["job_id"], "B");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
