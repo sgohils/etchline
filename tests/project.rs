@@ -34546,3 +34546,34 @@ fn service_case_fixture_reopens_project_local_s9_and_its_recorded_assembly_revis
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_case_missing_unit_serial_is_named_and_the_partial_batch_is_rejected() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-service-case.etch");
+    seed_service_case(&path, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = service_case_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-service-case");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("unit_serial");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/unit_serial"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
