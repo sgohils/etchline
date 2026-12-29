@@ -1694,6 +1694,17 @@ fn build_full_tools() -> Value {
                 }
             }},
         }), &["id","record"]),
+        edit("set_calibration_applicability",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["channel_id","range_id","min_temperature_millicelsius",
+                "max_temperature_millicelsius","run_temperatures_millicelsius"],
+            "properties":{"channel_id":name,"range_id":name,
+                "min_temperature_millicelsius":{"type":"integer","minimum":-273150,"maximum":2147483647},
+                "max_temperature_millicelsius":{"type":"integer","minimum":-273150,"maximum":2147483647},
+                "run_temperatures_millicelsius":{"type":"object","minProperties":1,"maxProperties":32,
+                    "additionalProperties":{"type":"integer","minimum":-273150,"maximum":2147483647}}
+            }},
+        }), &["id","record"]),
         edit("set_calibration_fixture_profile",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["fixture_id","channel_id","profile_id","raw_uv","profiles"],

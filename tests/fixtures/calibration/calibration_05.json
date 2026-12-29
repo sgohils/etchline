@@ -1,0 +1,16 @@
+{
+  "edit": {
+    "op": "set_calibration_applicability",
+    "id": "calibration_05",
+    "record": {
+      "channel_id": "CH2",
+      "range_id": "CH2-ambient",
+      "min_temperature_millicelsius": 10000,
+      "max_temperature_millicelsius": 40000,
+      "run_temperatures_millicelsius": {
+        "hot-run": 45000,
+        "nominal-run": 25000
+      }
+    }
+  }
+}

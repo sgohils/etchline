@@ -323,6 +323,7 @@ const CALIBRATION_FIXTURE_PROFILE_FORMAT: u32 = 310;
 const CALIBRATION_REFERENCE_FORMAT: u32 = 311;
 const CALIBRATION_UNCERTAINTY_FORMAT: u32 = 312;
 const CALIBRATION_CHANNEL_MAPPING_FORMAT: u32 = 313;
+const CALIBRATION_APPLICABILITY_FORMAT: u32 = 314;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -696,6 +697,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CALIBRATION_REFERENCE_FORMAT
             | CALIBRATION_UNCERTAINTY_FORMAT
             | CALIBRATION_CHANNEL_MAPPING_FORMAT
+            | CALIBRATION_APPLICABILITY_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -731,7 +733,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 311] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 312] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1220,6 +1222,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 311] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            CALIBRATION_APPLICABILITY_FORMAT,
+            "calibration_applicabilities",
+            board.test_results.has_calibration_applicabilities(),
         ),
         (
             CALIBRATION_CHANNEL_MAPPING_FORMAT,
@@ -9824,6 +9831,7 @@ impl Project {
                 | CALIBRATION_REFERENCE_FORMAT
                 | CALIBRATION_UNCERTAINTY_FORMAT
                 | CALIBRATION_CHANNEL_MAPPING_FORMAT
+                | CALIBRATION_APPLICABILITY_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10162,6 +10170,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < CALIBRATION_APPLICABILITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_calibration_applicabilities())
+        {
+            return Err("calibration applicabilities require Etchline project format 314".into());
+        }
         if project.format < CALIBRATION_CHANNEL_MAPPING_FORMAT
             && project
                 .revisions

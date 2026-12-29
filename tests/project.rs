@@ -29942,3 +29942,44 @@ fn documented_channel_mapping_resolves_u3_4_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn calibration_applicability_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/calibration/calibration_05.json")).unwrap()
+}
+
+fn apply_calibration_applicability(path: &std::path::Path, revision: u64, maximum: i32) {
+    use serde_json::json;
+    let mut edit = calibration_applicability_fixture()["edit"].clone();
+    edit["record"]["max_temperature_millicelsius"] = json!(maximum);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn calibration_applicability_round_trips_channel_range_and_run_temperatures() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("calibration-applicability.etch");
+    apply_calibration_applicability(&path, 0, 40000);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        314
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let applicability = &board["test_results"]["calibration_applicabilities"]["calibration_05"];
+    assert_eq!(
+        applicability,
+        &calibration_applicability_fixture()["edit"]["record"]
+    );
+    assert_eq!(applicability["channel_id"], "CH2");
+    assert_eq!(applicability["range_id"], "CH2-ambient");
+    assert_eq!(applicability["min_temperature_millicelsius"], 10000);
+    assert_eq!(applicability["max_temperature_millicelsius"], 40000);
+    std::fs::remove_dir_all(root).unwrap();
+}

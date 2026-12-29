@@ -280,3 +280,59 @@ impl SetCalibrationChannelMapping {
         Ok(())
     }
 }
+
+const ABSOLUTE_ZERO_MILLICELSIUS: i32 = -273_150;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Applicability {
+    channel_id: String,
+    range_id: String,
+    min_temperature_millicelsius: i32,
+    max_temperature_millicelsius: i32,
+    run_temperatures_millicelsius: BTreeMap<String, i32>,
+}
+
+impl Applicability {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.channel_id)?;
+        id(&self.range_id)?;
+        if self.min_temperature_millicelsius < ABSOLUTE_ZERO_MILLICELSIUS
+            || self.min_temperature_millicelsius > self.max_temperature_millicelsius
+        {
+            return Err("invalid calibration temperature interval".into());
+        }
+        if !(1..=32).contains(&self.run_temperatures_millicelsius.len()) {
+            return Err("calibration applicability requires 1 to 32 run temperatures".into());
+        }
+        for (name, temperature) in &self.run_temperatures_millicelsius {
+            id(name)?;
+            if *temperature < ABSOLUTE_ZERO_MILLICELSIUS {
+                return Err(
+                    format!("run {name:?} records a temperature below absolute zero").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record the board-local calibration applicabilities inputs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCalibrationApplicability {
+    id: String,
+    record: Applicability,
+}
+
+impl SetCalibrationApplicability {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .calibration_applicabilities
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
