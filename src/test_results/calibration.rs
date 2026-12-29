@@ -228,6 +228,7 @@ impl ChannelMapping {
         let pad = board.pad(endpoint)?;
         Ok(serde_json::json!({
             "revision":revision,"record_id":name,"inputs":self,
+            "input_source":{"fixture_id":self.fixture_id,"channel_id":self.channel_id,"endpoint_id":endpoint},
             "channel_id":self.channel_id,"endpoint_id":endpoint,"endpoint_center_um":crate::placement::pad_center(pad),
         }))
     }

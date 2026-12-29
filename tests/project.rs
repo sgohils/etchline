@@ -29793,3 +29793,22 @@ fn calibration_channel_two_resolves_to_its_own_physical_pad_only() {
     assert_eq!(report["endpoint_center_um"], serde_json::json!(center));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_channel_inspection_traces_fix_b_ch2_and_its_electrical_pad() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("channel-mapping-provenance.etch");
+    apply_calibration_channel_mapping(&path, 0, "U3.4");
+    let saved = std::fs::read(&path).unwrap();
+    let report=Engine::new(&path,None).call("inspect",json!({"revision":1,
+        "view":"calibration_channel_mapping","calibration_channel_mapping":{"id":"calibration_04"}})).unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"fixture_id":"FIX-B","channel_id":"CH2","endpoint_id":"U3.4"})
+    );
+    assert_eq!(report["endpoint_id"], "U3.4");
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
