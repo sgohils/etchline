@@ -1308,6 +1308,7 @@ impl Engine {
                     || input["cable_access"]["evidence"] == true
                     || input["enclosure_review"]["evidence"] == true
                     || input["simulator_capabilities"]["evidence"] == true
+                    || input["spice_directives"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2555,6 +2556,22 @@ impl Engine {
                                 &bytes,
                             )?;
                             report["source_revision"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing SPICE source request for replay")?;
+                                replay["spice_directives"]
+                                    .as_object_mut()
+                                    .ok_or("missing SPICE directive options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence_with_source(
+                                    "spice-directives",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                    Some((path, bytes)),
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::SimulatorCapabilities) => {
@@ -4296,7 +4313,12 @@ impl Engine {
                 .into_iter()
                 .map(|(name, contents)| (name, contents.into_bytes()))
                 .collect();
-            binary.insert(name.into(), bytes);
+            if binary.insert(name.into(), bytes).is_some() {
+                return Err(format!(
+                    "local evidence source conflicts with reserved archive member {name:?}"
+                )
+                .into());
+            }
             crate::fab::publish_binary_archive(&destination, &binary)?;
         } else {
             crate::fab::publish_archive(&destination, &members)?;

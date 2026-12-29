@@ -27609,3 +27609,46 @@ fn simulator_supported_directive_replacement_keeps_the_source_line_without_proje
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_unsupported_directive_evidence_reopens_original_source_and_location_offline() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("spice-source-proof.etch");
+    simulator_directive_fixture(&path);
+    let proof = inspect_spice_directives(
+        &Engine::new(path, None),
+        &json!({"source":"directive-source","evidence":true}),
+    );
+    let moved = offline.join("directive-proof.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(moved).unwrap()).unwrap();
+    let mut member = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+    let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+    let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+    assert_eq!(manifest["source"]["revision"], 1);
+    assert_eq!(request["revision"], manifest["replay_revision"]);
+    let source_name = manifest["local_input"]["member"].as_str().unwrap();
+    assert_eq!(source_name, "sim_validation_02.cir");
+    let source = member(source_name);
+    let digest = format!("{:x}", Sha256::digest(&source));
+    assert_eq!(manifest["local_input"]["sha256"], digest);
+    let path = offline.join("native.etch");
+    std::fs::write(offline.join(source_name), source).unwrap();
+    std::fs::write(&path, member("project.etch")).unwrap();
+    let result = Engine::new(path, None).call("inspect", request).unwrap();
+    assert_eq!(result["source_sha256"], digest);
+    assert_eq!(result["findings"], original["findings"]);
+    assert_eq!(result["findings"][0]["line"], 12);
+    assert!(result["numeric_result"].is_null());
+    std::fs::remove_dir_all(offline).unwrap();
+}

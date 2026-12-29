@@ -151,6 +151,8 @@ pub(crate) fn run(
 #[serde(deny_unknown_fields)]
 pub(crate) struct DirectiveRequest {
     pub(crate) source: String,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 pub(crate) fn directive_report(source: &str, path: &str, bytes: &[u8]) -> Result<Value> {
