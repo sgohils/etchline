@@ -32613,3 +32613,29 @@ fn genealogy_same_event_release_and_hold_leave_r7_held_pending_disposition() {
     assert_eq!(result["outcome"], "held_pending_disposition");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_timeline_inspection_identifies_both_decisions_at_selected_event_twelve() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("hold-conflict-source.etch");
+    apply_genealogy_timeline(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"genealogy_hold_timeline",
+        "genealogy_hold_timeline":{"id":"genealogy_04"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["selected_event"], 12);
+    assert_eq!(
+        report["input_sources"],
+        json!([
+            {"decision_id":"hold-H","reel_id":"R7","disposition":"hold","effective_event":12,"supersedes":null},
+            {"decision_id":"release-J","reel_id":"R7","disposition":"release","effective_event":12,"supersedes":null},
+        ])
+    );
+    assert_eq!(report["outcome"], "held_pending_disposition");
+    std::fs::remove_dir_all(root).unwrap();
+}

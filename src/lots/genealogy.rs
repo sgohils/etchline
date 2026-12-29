@@ -457,8 +457,17 @@ impl HoldTimeline {
         } else {
             "no_effective_decision"
         };
+        let decision_sources: Vec<_> = effective
+            .iter()
+            .map(|(id, decision)| {
+                serde_json::json!({
+                    "decision_id":id,"reel_id":self.reel_id,"disposition":decision.disposition,
+                    "effective_event":decision.effective_event,"supersedes":decision.supersedes
+                })
+            })
+            .collect();
         serde_json::json!({"revision":revision,"record_id":name,"reel_id":self.reel_id,
-            "selected_event":self.selected_event,"decisions":effective,
+            "selected_event":self.selected_event,"decisions":effective,"input_sources":decision_sources,
             "is_held":!held.is_empty(),"conflicting_decision_ids":conflicting,"outcome":outcome})
     }
 
