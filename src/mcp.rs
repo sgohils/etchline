@@ -1283,6 +1283,24 @@ fn build_full_tools() -> Value {
                 }
             }
         }), &["id","record"]),
+        edit("set_procurement_bids",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["item_id","comparison_currency","evaluation_day","due_day","required_units","bids"],
+                "properties":{"item_id":name,"comparison_currency":{"type":"string","pattern":"^[A-Z]{3}$"},
+                    "evaluation_day":{"type":"integer","minimum":0,"maximum":4294967295u64},
+                    "due_day":{"type":"integer","minimum":0,"maximum":4294967295u64},
+                    "required_units":{"type":"integer","minimum":1,"maximum":1000000},
+                    "bids":{"type":"object","minProperties":1,"maxProperties":128,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["quote_id","quote_currency","available_day","available_units"],
+                            "properties":{"quote_id":name,"quote_currency":{"type":"string","pattern":"^[A-Z]{3}$"},
+                                "available_day":{"type":"integer","minimum":0,"maximum":4294967295u64},
+                                "available_units":{"type":"integer","minimum":0,"maximum":4294967295u64}
+                            }
+                        }
+                    }
+                }}
+        }), &["id","record"]),
         edit("set_dated_supplier_quote",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["item","supplier","issued_day","expires_day","evaluation_day","unit_price_minor"],

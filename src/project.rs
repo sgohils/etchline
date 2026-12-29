@@ -337,6 +337,7 @@ const GENEALOGY_RELEASE_EVIDENCE_FORMAT: u32 = 324;
 const PROCUREMENT_DEMAND_FORMAT: u32 = 325;
 const PROCUREMENT_STOCK_FORMAT: u32 = 326;
 const PROCUREMENT_LEAD_TIME_FORMAT: u32 = 327;
+const PROCUREMENT_BID_RANKING_FORMAT: u32 = 328;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -724,6 +725,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PROCUREMENT_DEMAND_FORMAT
             | PROCUREMENT_STOCK_FORMAT
             | PROCUREMENT_LEAD_TIME_FORMAT
+            | PROCUREMENT_BID_RANKING_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -759,7 +761,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 325] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 326] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1248,6 +1250,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 325] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            PROCUREMENT_BID_RANKING_FORMAT,
+            "procurement_bids",
+            board.sourcing_fixture.has_procurement_bids(),
         ),
         (
             PROCUREMENT_LEAD_TIME_FORMAT,
@@ -10056,6 +10063,7 @@ impl Project {
                 | PROCUREMENT_DEMAND_FORMAT
                 | PROCUREMENT_STOCK_FORMAT
                 | PROCUREMENT_LEAD_TIME_FORMAT
+                | PROCUREMENT_BID_RANKING_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10394,6 +10402,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < PROCUREMENT_BID_RANKING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.sourcing_fixture.has_procurement_bids())
+        {
+            return Err("procurement bids require Etchline project format 328".into());
+        }
         if project.format < PROCUREMENT_LEAD_TIME_FORMAT
             && project
                 .revisions

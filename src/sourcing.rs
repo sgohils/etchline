@@ -1,6 +1,8 @@
 //! Board-local procurement scenarios.
 
 use crate::model::{Board, Result, id};
+mod procurement_bids;
+pub use procurement_bids::SetProcurementBids;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -9,6 +11,8 @@ use std::collections::BTreeMap;
 pub struct SourcingFixture {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     quotes: BTreeMap<String, DatedSupplierQuote>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    procurement_bids: BTreeMap<String, procurement_bids::BidScenario>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     price_breaks: BTreeMap<String, QuantityPriceBreaks>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -47,6 +51,7 @@ impl DatedSupplierQuote {
 impl SourcingFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_quotes()
+            && !self.has_procurement_bids()
             && !self.has_price_breaks()
             && !self.has_currency_snapshots()
             && !self.has_split_orders()
@@ -69,6 +74,10 @@ impl SourcingFixture {
             "revision":revision,"quote_id":name,"inputs":quote,
             "eligible":status == "eligible","outcome":status,
         }))
+    }
+
+    pub(crate) fn has_procurement_bids(&self) -> bool {
+        !self.procurement_bids.is_empty()
     }
 
     pub(crate) fn has_quotes(&self) -> bool {
@@ -204,6 +213,10 @@ impl SourcingFixture {
         for (name, snapshot) in &self.currency_snapshots {
             id(name)?;
             snapshot.validate()?;
+        }
+        for (name, record) in &self.procurement_bids {
+            id(name)?;
+            record.validate(self)?;
         }
         for (name, record) in &self.quotes {
             id(name)?;

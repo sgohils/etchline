@@ -33937,3 +33937,55 @@ fn documented_procurement_lead_time_calculates_order_by_day_five_in_a_fresh_work
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn procurement_bid_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/procurement/procurement_04.json")).unwrap()
+}
+
+fn apply_procurement_bid(path: &std::path::Path, revision: u64, expire_second_bid: bool) {
+    use serde_json::json;
+    let fixture = procurement_bid_fixture();
+    let edits = if expire_second_bid {
+        let mut quote = fixture["initial"][1].clone();
+        quote["record"]["expires_day"] = json!(5);
+        vec![quote]
+    } else {
+        let mut edits = fixture["initial"].as_array().unwrap().clone();
+        edits.push(fixture["edit"].clone());
+        edits
+    };
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn procurement_bid_fixture_round_trip_keeps_source_quote_ids_currencies_and_availability() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("procurement-bids.etch");
+    apply_procurement_bid(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        328
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let sourcing = &board["sourcing_fixture"];
+    assert_eq!(
+        sourcing["procurement_bids"]["procurement_04"],
+        procurement_bid_fixture()["edit"]["record"]
+    );
+    let bids = &sourcing["procurement_bids"]["procurement_04"]["bids"];
+    for (supplier, quote, price, day) in [("S1", "quote-S1", 125, 9), ("S2", "quote-S2", 119, 10)] {
+        assert_eq!(bids[supplier]["quote_id"], quote);
+        assert_eq!(bids[supplier]["quote_currency"], "USD");
+        assert_eq!(bids[supplier]["available_day"], day);
+        assert_eq!(sourcing["quotes"][quote]["unit_price_minor"], price);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

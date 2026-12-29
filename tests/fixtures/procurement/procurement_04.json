@@ -1,0 +1,53 @@
+{
+  "initial": [
+    {
+      "op": "set_dated_supplier_quote",
+      "id": "quote-S1",
+      "record": {
+        "item": "part-alpha",
+        "supplier": "S1",
+        "issued_day": 1,
+        "expires_day": 15,
+        "evaluation_day": 6,
+        "unit_price_minor": 125
+      }
+    },
+    {
+      "op": "set_dated_supplier_quote",
+      "id": "quote-S2",
+      "record": {
+        "item": "part-alpha",
+        "supplier": "S2",
+        "issued_day": 1,
+        "expires_day": 15,
+        "evaluation_day": 6,
+        "unit_price_minor": 119
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_procurement_bids",
+    "id": "procurement_04",
+    "record": {
+      "item_id": "part-alpha",
+      "comparison_currency": "USD",
+      "evaluation_day": 6,
+      "due_day": 11,
+      "required_units": 100,
+      "bids": {
+        "S1": {
+          "quote_id": "quote-S1",
+          "quote_currency": "USD",
+          "available_day": 9,
+          "available_units": 100
+        },
+        "S2": {
+          "quote_id": "quote-S2",
+          "quote_currency": "USD",
+          "available_day": 10,
+          "available_units": 100
+        }
+      }
+    }
+  }
+}
