@@ -256,3 +256,58 @@ impl SetProcurementLeadTime {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PackPlan {
+    sku: String,
+    pack_quantity: u32,
+    shortages: BTreeMap<String, JobShortage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct JobShortage {
+    due_day: u32,
+    shortage_units: u32,
+}
+
+impl PackPlan {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.sku)?;
+        if !(1..=1_000_000).contains(&self.pack_quantity)
+            || !(1..=256).contains(&self.shortages.len())
+        {
+            return Err(
+                "pack plan requires a positive bounded pack quantity and 1 to 256 jobs".into(),
+            );
+        }
+        for (name, shortage) in &self.shortages {
+            id(name)?;
+            if !(1..=1_000_000).contains(&shortage.shortage_units) {
+                return Err(format!("job {name:?} requires 1 to 1000000 shortage units").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local pack plans record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetProcurementPackPlan {
+    id: String,
+    record: PackPlan,
+}
+
+impl SetProcurementPackPlan {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .inventory_fixture
+            .pack_plans
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

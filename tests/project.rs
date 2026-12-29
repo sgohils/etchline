@@ -34234,3 +34234,47 @@ fn documented_procurement_supplier_rank_reports_s2_first_in_a_fresh_workspace() 
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn procurement_pack_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/procurement/procurement_05.json")).unwrap()
+}
+
+fn apply_procurement_pack(path: &std::path::Path, revision: u64, pack_quantity: u32) {
+    use serde_json::json;
+    let mut edit = procurement_pack_fixture()["edit"].clone();
+    edit["record"]["pack_quantity"] = json!(pack_quantity);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn procurement_pack_fixture_reopens_shared_sku_pack_quantity_and_both_job_shortages() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("procurement-pack.etch");
+    apply_procurement_pack(&path, 0, 100);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        329
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let plan = &board["inventory_fixture"]["pack_plans"]["procurement_05"];
+    assert_eq!(plan, &procurement_pack_fixture()["edit"]["record"]);
+    assert_eq!(plan["sku"], "PACK-DEV");
+    assert_eq!(plan["pack_quantity"], 100);
+    assert_eq!(
+        plan["shortages"]["job-Z"],
+        json!({"due_day":10,"shortage_units":120})
+    );
+    assert_eq!(
+        plan["shortages"]["job-A"],
+        json!({"due_day":12,"shortage_units":140})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

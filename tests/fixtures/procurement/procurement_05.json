@@ -1,0 +1,20 @@
+{
+  "edit": {
+    "op": "set_procurement_pack_plan",
+    "id": "procurement_05",
+    "record": {
+      "sku": "PACK-DEV",
+      "pack_quantity": 100,
+      "shortages": {
+        "job-Z": {
+          "due_day": 10,
+          "shortage_units": 120
+        },
+        "job-A": {
+          "due_day": 12,
+          "shortage_units": 140
+        }
+      }
+    }
+  }
+}

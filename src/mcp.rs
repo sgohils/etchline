@@ -1362,6 +1362,20 @@ fn build_full_tools() -> Value {
                 "receiving_days":{"type":"integer","minimum":0,"maximum":4294967295u64}
             }}
         }), &["id","record"]),
+        edit("set_procurement_pack_plan",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["sku","pack_quantity","shortages"],"properties":{"sku":name,
+                "pack_quantity":{"type":"integer","minimum":1,"maximum":1000000},
+                "shortages":{"type":"object","minProperties":1,"maxProperties":256,
+                    "additionalProperties":{"type":"object","additionalProperties":false,
+                        "required":["due_day","shortage_units"],"properties":{
+                            "due_day":{"type":"integer","minimum":0,"maximum":4294967295u64},
+                            "shortage_units":{"type":"integer","minimum":1,"maximum":1000000}
+                        }
+                    }
+                }
+            }}
+        }), &["id","record"]),
         edit("set_procurement_demand",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["scenario_id","demand_rows"],"properties":{"scenario_id":name,
