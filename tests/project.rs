@@ -30378,3 +30378,39 @@ fn measurement_reading_update_changes_only_r_02_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_readings_comparison_swaps_r_02_values_and_preserves_r_01() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_measurement_readings(&path, 0, "1002");
+    apply_measurement_readings(&path, 1, "1003");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"measurement_readings","measurement_readings":{"id":"measurement_01","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["readings"]["sample-one"]["input_source"]["run_id"],
+            "R-01"
+        );
+        assert_eq!(report["readings"]["sample-one"]["canonical_value"], 999000);
+        assert_eq!(
+            report["readings"]["sample-two"]["input_source"]["run_id"],
+            "R-02"
+        );
+        assert_eq!(
+            report["readings"]["sample-two"]["canonical_value"],
+            if changed { 1003000 } else { 1002000 }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
