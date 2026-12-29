@@ -124,6 +124,43 @@ enum RoundingMode {
 }
 
 impl PresentationRule {
+    fn report(&self, reading: &Reading) -> Result<serde_json::Value> {
+        let canonical = i128::from(reading.canonical_value()?);
+        let magnitude = canonical.abs();
+        let increment = i128::from(self.increment(reading.unit)?);
+        let whole_steps = magnitude / increment;
+        let remainder = magnitude % increment;
+        let round_away = remainder * 2 > increment
+            || (remainder * 2 == increment
+                && (self.rounding_mode == RoundingMode::HalfUp || whole_steps % 2 != 0));
+        let rounded = (whole_steps + i128::from(round_away)) * increment;
+        let display_places = self
+            .increment_literal
+            .split_once('.')
+            .map_or(0, |(_, digits)| digits.len());
+        let decimal_places = reading.unit.decimal_places();
+        let scale = 10_i128.pow(decimal_places);
+        let whole = rounded / scale;
+        let sign = if canonical < 0 && rounded != 0 {
+            "-"
+        } else {
+            ""
+        };
+        let display = if display_places == 0 {
+            format!("{sign}{whole}")
+        } else {
+            let fraction = rounded % scale;
+            let mut fraction = format!("{fraction:0width$}", width = decimal_places as usize);
+            fraction.truncate(display_places);
+            fraction.extend(std::iter::repeat_n('0', display_places - fraction.len()));
+            format!("{sign}{whole}.{fraction}")
+        };
+        Ok(serde_json::json!({
+            "reading_id":self.reading_id,"display_literal":display,"unit":reading.unit,
+            "display_decimal_places":display_places,
+        }))
+    }
+
     fn increment(&self, unit: Unit) -> Result<i64> {
         let increment = micro_units(&self.increment_literal, unit.decimal_places())?;
         if increment <= 0 {
@@ -202,6 +239,9 @@ impl ReadingSet {
         let mut report = serde_json::json!({"record_id":name,"revision":revision,"by_run":by_run,"readings":readings});
         if let Some(comparison) = &self.comparison {
             report["comparison"] = self.compare(comparison)?;
+        }
+        if let Some(rule) = &self.presentation {
+            report["presentation"] = rule.report(self.presentation_reading(rule)?)?;
         }
         Ok(report)
     }

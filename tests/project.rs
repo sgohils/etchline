@@ -30865,3 +30865,51 @@ fn measurement_presentation_missing_rounding_mode_is_named_and_the_batch_is_reje
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_presentation_rounds_12345_volts_half_up_without_losing_raw_precision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("presentation-result.etch");
+    apply_measurement_presentation(&path, 0, "half_up");
+    let engine = Engine::new(&path, None);
+    let report_at = |revision| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,"view":"measurement_readings",
+        "measurement_readings":{"id":"measurement_03"}}),
+            )
+            .unwrap()
+    };
+    let report = report_at(1);
+    assert_eq!(report["presentation"]["display_literal"], "1.235");
+    assert_eq!(report["presentation"]["unit"], "V");
+    assert_eq!(report["presentation"]["display_decimal_places"], 3);
+    assert_eq!(
+        report["readings"]["source"]["input_source"]["literal"],
+        "1.2345"
+    );
+    assert_eq!(report["readings"]["source"]["canonical_value"], 1234500);
+    for (index, literal, shown) in [
+        (1, "-1.234499", "-1.234"),
+        (2, "-1.234500", "-1.235"),
+        (3, "-1.234501", "-1.235"),
+    ] {
+        let mut edit = measurement_presentation_fixture()["edit"].clone();
+        edit["record"]["readings"]["source"]["literal"] = json!(literal);
+        assert_eq!(
+            engine
+                .call("apply", json!({"revision":index,"edits":[edit]}))
+                .unwrap()["revision"],
+            index + 1
+        );
+        let result = report_at(index + 1);
+        assert_eq!(result["presentation"]["display_literal"], shown);
+        assert_eq!(
+            result["readings"]["source"]["input_source"]["literal"],
+            literal
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
