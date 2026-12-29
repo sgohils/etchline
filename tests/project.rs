@@ -30305,11 +30305,39 @@ fn measurement_normalization_keeps_same_channel_samples_addressable_by_run() {
     );
     assert_eq!(
         report["readings"]["sample-one"],
-        json!({"canonical_value":999000,"canonical_unit":"uV"})
+        json!({"input_source":{"run_id":"R-01","channel_id":"OUT","literal":"999","unit":"mV"},
+            "canonical_value":999000,"canonical_unit":"uV"})
     );
     assert_eq!(
         report["readings"]["sample-two"],
-        json!({"canonical_value":1002000,"canonical_unit":"uV"})
+        json!({"input_source":{"run_id":"R-02","channel_id":"OUT","literal":"1002","unit":"mV"},
+            "canonical_value":1002000,"canonical_unit":"uV"})
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn measurement_inspection_traces_r_02_out_to_its_original_literal_and_unit() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("reading-source.etch");
+    apply_measurement_readings(&path, 0, "1002");
+    let saved = std::fs::read(&path).unwrap();
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,
+        "view":"measurement_readings","measurement_readings":{"id":"measurement_01"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["by_run"]["R-02"]["OUT"], json!(["sample-two"]));
+    assert_eq!(
+        report["readings"]["sample-two"]["input_source"],
+        json!({
+        "run_id":"R-02","channel_id":"OUT","literal":"1002","unit":"mV"})
+    );
+    assert_eq!(report["readings"]["sample-two"]["canonical_value"], 1002000);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -86,7 +86,8 @@ impl ReadingSet {
             let value = micro_units(&reading.literal, reading.unit.decimal_places())?;
             readings.insert(
                 id,
-                serde_json::json!({"canonical_value":value,"canonical_unit":"uV"}),
+                serde_json::json!({"input_source":reading,
+                    "canonical_value":value,"canonical_unit":"uV"}),
             );
         }
         Ok(

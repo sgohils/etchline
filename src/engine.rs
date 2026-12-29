@@ -213,6 +213,7 @@ struct Selected {
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
     calibration_profile: Option<crate::test_results::CalibrationReviewRequest>,
+    measurement_readings: Option<crate::test_results::CalibrationReviewRequest>,
     calibration_applicability: Option<crate::test_results::CalibrationReviewRequest>,
     calibration_channel_mapping: Option<crate::test_results::CalibrationReviewRequest>,
     calibration_uncertainty: Option<crate::test_results::CalibrationReviewRequest>,
@@ -400,6 +401,8 @@ enum InspectView {
     SimulationTolerance,
     #[serde(rename = "calibration_profile")]
     CalibrationProfile,
+    #[serde(rename = "measurement_readings")]
+    MeasurementReadings,
     #[serde(rename = "calibration_applicability")]
     CalibrationApplicability,
     #[serde(rename = "calibration_channel_mapping")]
@@ -1438,6 +1441,7 @@ impl Engine {
                     simulation_waveform,
                     simulation_tolerance,
                     calibration_profile,
+                    measurement_readings,
                     calibration_applicability,
                     calibration_channel_mapping,
                     calibration_uncertainty,
@@ -1752,6 +1756,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::CalibrationChannelMapping)))
                     || (calibration_applicability.is_some()
                         && !matches!(view, Some(InspectView::CalibrationApplicability)))
+                    || (measurement_readings.is_some()
+                        && !matches!(view, Some(InspectView::MeasurementReadings)))
                     || (calibration_profile.is_some()
                         && !matches!(view, Some(InspectView::CalibrationProfile)))
                     || (simulation_tolerance.is_some()
@@ -2613,7 +2619,7 @@ impl Engine {
                             return Ok(result);
                         }
                         Some(InspectView::CalibrationReference) => {
-                            return self.inspect_calibration(
+                            return self.inspect_revision_record(
                                 project,
                                 revision,
                                 "calibration_reference",
@@ -2622,7 +2628,7 @@ impl Engine {
                             );
                         }
                         Some(InspectView::CalibrationUncertainty) => {
-                            return self.inspect_calibration(
+                            return self.inspect_revision_record(
                                 project,
                                 revision,
                                 "calibration_uncertainty",
@@ -2631,7 +2637,7 @@ impl Engine {
                             );
                         }
                         Some(InspectView::CalibrationChannelMapping) => {
-                            return self.inspect_calibration(
+                            return self.inspect_revision_record(
                                 project,
                                 revision,
                                 "calibration_channel_mapping",
@@ -2640,7 +2646,7 @@ impl Engine {
                             );
                         }
                         Some(InspectView::CalibrationApplicability) => {
-                            return self.inspect_calibration(
+                            return self.inspect_revision_record(
                                 project,
                                 revision,
                                 "calibration_applicability",
@@ -2648,8 +2654,17 @@ impl Engine {
                                 crate::project::Project::calibration_applicability_report,
                             );
                         }
+                        Some(InspectView::MeasurementReadings) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "measurement_readings",
+                                measurement_readings,
+                                crate::project::Project::measurement_readings_report,
+                            );
+                        }
                         Some(InspectView::CalibrationProfile) => {
-                            return self.inspect_calibration(
+                            return self.inspect_revision_record(
                                 project,
                                 revision,
                                 "calibration_profile",
@@ -4461,7 +4476,7 @@ impl Engine {
         Ok(crate::native_path::encode(&destination))
     }
 
-    fn inspect_calibration(
+    fn inspect_revision_record(
         &self,
         project: &crate::project::Project,
         revision: u64,
