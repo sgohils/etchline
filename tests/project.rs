@@ -32558,3 +32558,36 @@ fn genealogy_hold_timeline_round_trips_both_conflicting_decisions_and_recorded_e
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn genealogy_hold_timeline_missing_effective_event_names_the_decision_without_saving() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-hold-timeline.etch");
+    apply_genealogy_timeline(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = genealogy_hold_timeline_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-hold-timeline");
+    edit["record"]["decisions"]["release-J"]
+        .as_object_mut()
+        .unwrap()
+        .remove("effective_event");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/decisions/release-J/effective_event"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
