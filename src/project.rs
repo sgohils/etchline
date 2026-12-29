@@ -7573,6 +7573,17 @@ impl Project {
             .procurement_lead_time_report(revision, name)
     }
 
+    /// Rank locally recorded and currently eligible supplier bids.
+    pub fn procurement_bid_ranking_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .sourcing_fixture
+            .procurement_bid_ranking_report(revision, name)
+    }
+
     /// Resolve competing stock reservations against available on-hand parts.
     pub fn stock_reservation_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

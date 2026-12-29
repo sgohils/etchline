@@ -35,6 +35,16 @@ struct DatedSupplierQuote {
 }
 
 impl DatedSupplierQuote {
+    fn status_on(&self, day: u32) -> &'static str {
+        if day < self.issued_day {
+            "not_yet_valid"
+        } else if day > self.expires_day {
+            "expired"
+        } else {
+            "eligible"
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         id(&self.item)?;
         id(&self.supplier)?;
@@ -63,17 +73,23 @@ impl SourcingFixture {
             .quotes
             .get(name)
             .ok_or_else(|| format!("unknown supplier quote {name:?}"))?;
-        let status = if quote.evaluation_day < quote.issued_day {
-            "not_yet_valid"
-        } else if quote.evaluation_day > quote.expires_day {
-            "expired"
-        } else {
-            "eligible"
-        };
+        let status = quote.status_on(quote.evaluation_day);
         Ok(serde_json::json!({
             "revision":revision,"quote_id":name,"inputs":quote,
             "eligible":status == "eligible","outcome":status,
         }))
+    }
+
+    pub(crate) fn procurement_bid_ranking_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .procurement_bids
+            .get(name)
+            .ok_or_else(|| format!("unknown procurement bid scenario {name:?}"))?;
+        record.report(revision, name, self)
     }
 
     pub(crate) fn has_procurement_bids(&self) -> bool {

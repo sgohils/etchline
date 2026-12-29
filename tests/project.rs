@@ -34022,3 +34022,23 @@ fn procurement_bid_without_quote_currency_names_its_bid_path_and_leaves_no_parti
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_bid_ranking_chooses_s2_at_exactly_11900_usd_cents_for_100_units() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("supplier-ranking.etch");
+    apply_procurement_bid(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .procurement_bid_ranking_report(1, "procurement_04")
+        .unwrap();
+    assert_eq!(report["required_units"], 100);
+    assert_eq!(report["ranked_bid_ids"], json!(["S2", "S1"]));
+    assert_eq!(report["comparison_currency"], "USD");
+    assert_eq!(report["bids"]["S2"]["total_minor"], 11900);
+    assert_eq!(report["bids"]["S1"]["total_minor"], 12500);
+    assert_eq!(report["bids"]["S2"]["status"], "eligible");
+    std::fs::remove_dir_all(root).unwrap();
+}

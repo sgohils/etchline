@@ -30,6 +30,45 @@ fn validate_currency(code: &str) -> Result<()> {
 }
 
 impl BidScenario {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        sourcing: &SourcingFixture,
+    ) -> Result<serde_json::Value> {
+        let mut bids = BTreeMap::new();
+        let mut ranked = Vec::new();
+        for (id, bid) in &self.bids {
+            let quote = sourcing
+                .quotes
+                .get(&bid.quote_id)
+                .ok_or_else(|| format!("unknown quote {:?}", bid.quote_id))?;
+            let total = u64::from(self.required_units) * u64::from(quote.unit_price_minor);
+            let status = match quote.status_on(self.evaluation_day) {
+                "eligible" if bid.quote_currency != self.comparison_currency => "currency_mismatch",
+                "eligible" if bid.available_units < self.required_units => "insufficient_units",
+                "eligible" if bid.available_day > self.due_day => "after_due_day",
+                status => status,
+            };
+            if status == "eligible" {
+                ranked.push((total, id));
+            }
+            bids.insert(
+                id,
+                serde_json::json!({"quote_id":bid.quote_id,"supplier_id":quote.supplier,
+                "quote_currency":bid.quote_currency,"available_day":bid.available_day,
+                "total_minor":total,"status":status}),
+            );
+        }
+        ranked.sort_unstable();
+        let ranked_bid_ids: Vec<_> = ranked.into_iter().map(|(_, id)| id).collect();
+        Ok(
+            serde_json::json!({"revision":revision,"record_id":name,"item_id":self.item_id,
+            "comparison_currency":self.comparison_currency,"required_units":self.required_units,
+            "evaluation_day":self.evaluation_day,"due_day":self.due_day,"bids":bids,"ranked_bid_ids":ranked_bid_ids}),
+        )
+    }
+
     pub(super) fn validate(&self, sourcing: &SourcingFixture) -> Result<()> {
         id(&self.item_id)?;
         validate_currency(&self.comparison_currency)?;
