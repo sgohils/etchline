@@ -1674,6 +1674,16 @@ fn build_full_tools() -> Value {
                     "measured_voltage_uv":{"type":"integer"}}
             }
         }), &["id","record"]),
+        edit("set_calibration_uncertainty",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["range_id","contributors"],
+            "properties":{"range_id":name,"contributors":{"type":"object","minProperties":1,"maxProperties":32,
+                "additionalProperties":{"type":"object","additionalProperties":false,
+                    "required":["standard_uncertainty_uv"],"properties":{
+                        "standard_uncertainty_uv":{"type":"integer","minimum":0,"maximum":4294967295u64}
+                    }
+                }
+            }}},
+        }), &["id","record"]),
         edit("set_calibration_fixture_profile",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["fixture_id","channel_id","profile_id","raw_uv","profiles"],

@@ -135,3 +135,51 @@ impl SetCalibrationReference {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UncertaintyBudget {
+    range_id: String,
+    contributors: BTreeMap<String, UncertaintyContributor>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct UncertaintyContributor {
+    standard_uncertainty_uv: u32,
+}
+
+impl UncertaintyBudget {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.range_id)?;
+        if !(1..=32).contains(&self.contributors.len()) {
+            return Err(
+                "a calibration range requires 1 to 32 independent uncertainty contributors".into(),
+            );
+        }
+        for contributor in self.contributors.keys() {
+            id(contributor)?;
+        }
+        Ok(())
+    }
+}
+
+/// Record the board-local calibration uncertainties inputs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetCalibrationUncertainty {
+    id: String,
+    record: UncertaintyBudget,
+}
+
+impl SetCalibrationUncertainty {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .test_results
+            .calibration_uncertainties
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

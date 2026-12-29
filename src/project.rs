@@ -321,6 +321,7 @@ const SIMULATOR_CAPTURE_FORMAT: u32 = 308;
 const SIMULATOR_CAPTURE_TIMEOUT_FORMAT: u32 = 309;
 const CALIBRATION_FIXTURE_PROFILE_FORMAT: u32 = 310;
 const CALIBRATION_REFERENCE_FORMAT: u32 = 311;
+const CALIBRATION_UNCERTAINTY_FORMAT: u32 = 312;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -692,6 +693,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SIMULATOR_CAPTURE_TIMEOUT_FORMAT
             | CALIBRATION_FIXTURE_PROFILE_FORMAT
             | CALIBRATION_REFERENCE_FORMAT
+            | CALIBRATION_UNCERTAINTY_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -727,7 +729,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 309] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 310] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1216,6 +1218,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 309] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            CALIBRATION_UNCERTAINTY_FORMAT,
+            "calibration_uncertainties",
+            board.test_results.has_calibration_uncertainties(),
         ),
         (
             CALIBRATION_REFERENCE_FORMAT,
@@ -9785,6 +9792,7 @@ impl Project {
                 | SIMULATOR_CAPTURE_TIMEOUT_FORMAT
                 | CALIBRATION_FIXTURE_PROFILE_FORMAT
                 | CALIBRATION_REFERENCE_FORMAT
+                | CALIBRATION_UNCERTAINTY_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10123,6 +10131,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < CALIBRATION_UNCERTAINTY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.test_results.has_calibration_uncertainties())
+        {
+            return Err("calibration uncertainties require Etchline project format 312".into());
+        }
         if project.format < CALIBRATION_REFERENCE_FORMAT
             && project
                 .revisions

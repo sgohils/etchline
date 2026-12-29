@@ -1,0 +1,17 @@
+{
+  "edit": {
+    "op": "set_calibration_uncertainty",
+    "id": "calibration_03",
+    "record": {
+      "range_id": "R-MV",
+      "contributors": {
+        "meter": {
+          "standard_uncertainty_uv": 2000
+        },
+        "reference": {
+          "standard_uncertainty_uv": 3000
+        }
+      }
+    }
+  }
+}

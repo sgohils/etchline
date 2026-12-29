@@ -29436,3 +29436,47 @@ fn documented_reference_calibration_replays_the_positive_correction_in_a_fresh_w
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn calibration_uncertainty_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/calibration/calibration_03.json")).unwrap()
+}
+
+fn apply_calibration_uncertainty(path: &std::path::Path, revision: u64, meter_uv: u32) {
+    use serde_json::json;
+    let mut edit = calibration_uncertainty_fixture()["edit"].clone();
+    edit["record"]["contributors"]["meter"]["standard_uncertainty_uv"] = json!(meter_uv);
+    let engine = Engine::new(path, None);
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn calibration_uncertainty_round_trips_range_and_independent_contributor_inputs() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("calibration-uncertainty.etch");
+    apply_calibration_uncertainty(&path, 0, 2000);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        312
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let inputs = &board["test_results"]["calibration_uncertainties"]["calibration_03"];
+    assert_eq!(inputs, &calibration_uncertainty_fixture()["edit"]["record"]);
+    assert_eq!(inputs["range_id"], "R-MV");
+    assert_eq!(
+        inputs["contributors"]["meter"]["standard_uncertainty_uv"],
+        2000
+    );
+    assert_eq!(
+        inputs["contributors"]["reference"]["standard_uncertainty_uv"],
+        3000
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
