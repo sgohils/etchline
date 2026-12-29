@@ -30610,3 +30610,35 @@ fn measurement_equal_voltages_compare_in_microvolts_and_amperes_stay_distinct() 
     assert!(cross["comparison"].get("difference").is_none());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_conversion_inspection_connects_both_source_units_to_the_equal_canonical_integer() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("unit-conversion-source.etch");
+    apply_measurement_units(&path, 0, "1000");
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_readings",
+        "measurement_readings":{"id":"measurement_02"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["comparison"]["left"], "volts");
+    assert_eq!(report["comparison"]["right"], "millivolts");
+    assert_eq!(report["comparison"]["input_source"]["left"]["unit"], "V");
+    assert_eq!(
+        report["comparison"]["input_source"]["left"]["literal"],
+        "1.000"
+    );
+    assert_eq!(report["comparison"]["input_source"]["right"]["unit"], "mV");
+    assert_eq!(
+        report["comparison"]["input_source"]["right"]["literal"],
+        "1000"
+    );
+    assert_eq!(report["readings"]["volts"]["canonical_value"], 1000000);
+    assert_eq!(report["readings"]["millivolts"]["canonical_value"], 1000000);
+    assert_eq!(report["comparison"]["canonical_unit"], "uV");
+    std::fs::remove_dir_all(root).unwrap();
+}

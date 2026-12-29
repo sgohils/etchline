@@ -117,6 +117,7 @@ impl ReadingSet {
             .get(&selection.right)
             .ok_or("unknown right measurement reading")?;
         let mut comparison = serde_json::json!({"left":selection.left,"right":selection.right,
+            "input_source":{"left":left,"right":right},
             "left_dimension":left.unit.dimension(),"right_dimension":right.unit.dimension()});
         if left.unit.dimension() != right.unit.dimension() {
             comparison["outcome"] = serde_json::json!("different_dimensions");
