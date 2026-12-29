@@ -5763,6 +5763,13 @@ impl Project {
             .measurement_keys_report(revision, name)
     }
 
+    /// Find ambiguous measurement batch keys using canonical values.
+    pub fn measurement_batch_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .test_results
+            .measurement_batch_report(revision, name)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,

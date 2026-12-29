@@ -380,7 +380,54 @@ struct BatchSample {
     reading: Reading,
 }
 
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+struct BatchKey<'a> {
+    run_id: &'a str,
+    channel_id: &'a str,
+    sample_time_us: u64,
+}
+
+struct ComparedSample<'a> {
+    id: &'a str,
+    canonical_value: i64,
+    canonical_unit: &'static str,
+}
+
 impl MeasurementBatch {
+    pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let mut by_key: BTreeMap<BatchKey<'_>, Vec<ComparedSample<'_>>> = BTreeMap::new();
+        for (id, sample) in &self.samples {
+            let reading = &sample.reading;
+            let key = BatchKey {
+                run_id: &reading.run_id,
+                channel_id: &reading.channel_id,
+                sample_time_us: sample.sample_time_us,
+            };
+            by_key.entry(key).or_default().push(ComparedSample {
+                id,
+                canonical_value: reading.canonical_value()?,
+                canonical_unit: reading.unit.canonical_unit(),
+            });
+        }
+        let mut findings = Vec::new();
+        for (key, samples) in by_key {
+            let Some((first, others)) = samples.split_first() else {
+                continue;
+            };
+            if others.iter().any(|sample| {
+                sample.canonical_value != first.canonical_value
+                    || sample.canonical_unit != first.canonical_unit
+            }) {
+                findings.push(serde_json::json!({"kind":"conflicting_key","key":key,
+                    "sample_ids":samples.iter().map(|sample|sample.id).collect::<Vec<_>>()}));
+            }
+        }
+        Ok(
+            serde_json::json!({"revision":revision,"record_id":name,"batch_id":self.batch_id,
+            "samples":self.samples,"findings":findings}),
+        )
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.batch_id)?;
         if !(1..=1024).contains(&self.samples.len()) {

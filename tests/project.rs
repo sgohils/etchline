@@ -31429,3 +31429,24 @@ fn measurement_batch_missing_sample_time_names_the_sample_without_partial_apply(
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_batch_conflict_names_both_samples_at_the_same_run_channel_and_timestamp() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("measurement-batch-conflict.etch");
+    apply_measurement_batch(&path, 0, 15000);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .measurement_batch_report(1, "measurement_05")
+        .unwrap();
+    assert_eq!(report["batch_id"], "B-13");
+    assert_eq!(
+        report["findings"],
+        json!([{"kind":"conflicting_key",
+        "key":{"run_id":"R-13","channel_id":"OUT","sample_time_us":15000},
+        "sample_ids":["sample-70","sample-71"]}])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -263,6 +263,17 @@ impl TestResults {
             .report(revision, name)
     }
 
+    pub(crate) fn measurement_batch_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.measurement_batches
+            .get(name)
+            .ok_or_else(|| format!("unknown measurement batches record {name:?}"))?
+            .report(revision, name)
+    }
+
     pub(crate) fn has_calibration_profiles(&self) -> bool {
         !self.calibration_profiles.is_empty()
     }
