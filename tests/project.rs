@@ -31560,3 +31560,54 @@ fn measurement_batch_comparison_swaps_ambiguous_key_and_preserves_sample_identit
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_batch_evidence_replays_the_ambiguous_key_and_both_samples_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_measurement_batch(&original, 0, 15000);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"measurement_batch",
+        "measurement_batch":{"id":"measurement_05","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["batch_id", "samples", "findings"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["batch_id"], "B-13");
+    assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        report["findings"][0]["key"],
+        json!({"run_id":"R-13","channel_id":"OUT","sample_time_us":15000})
+    );
+    assert_eq!(
+        report["findings"][0]["sample_ids"],
+        json!(["sample-70", "sample-71"])
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
