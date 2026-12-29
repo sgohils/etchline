@@ -752,11 +752,75 @@ fn connector_sweeps(
         .collect()
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FastenerAccessRequest {
+    feature: String,
+    width_mm: f64,
+    travel_mm: f64,
+    poses: BTreeMap<String, [f64; 2]>,
+}
+
+fn fastener_sweep(
+    board: &Board,
+    components: &BTreeMap<String, ComponentEnvelope>,
+    request: &FastenerAccessRequest,
+) -> Result<Value> {
+    let feature = board
+        .mechanical
+        .mounting_features
+        .get(&request.feature)
+        .ok_or_else(|| format!("unknown mounting feature {}", request.feature))?;
+    if request.poses.is_empty() || request.poses.len() > 64 {
+        return Err("fastener access requires 1 to 64 identified poses".into());
+    }
+    let width = crate::model::size(request.width_mm)?;
+    let travel = crate::model::size(request.travel_mm)?;
+    let target = crate::mechanical::mounting_feature_board_position(board, feature);
+    let radius = f64::from(width) * 0.5;
+    let start_z = f64::from(target[2] + travel);
+    let mut rows = Vec::new();
+    for (id, offset) in &request.poses {
+        crate::model::id(id)?;
+        let delta = crate::model::point(*offset)?;
+        let target_radius = f64::from(feature.diameter_um) * 0.5;
+        if f64::from(delta[0]).hypot(f64::from(delta[1])) > target_radius {
+            return Err(format!("fastener pose {id} is outside the mounting head").into());
+        }
+        let axis = [
+            f64::from(target[0] + delta[0]),
+            f64::from(target[1] + delta[1]),
+        ];
+        let mut blockers = Vec::new();
+        for (reference, component) in components {
+            let Some(body) = component.bounds else {
+                continue;
+            };
+            let x = axis[0].clamp(body.min_um[0], body.max_um[0]);
+            let y = axis[1].clamp(body.min_um[1], body.max_um[1]);
+            let distance = (axis[0] - x).hypot(axis[1] - y);
+            if distance <= radius
+                && body.min_um[2] <= start_z
+                && body.max_um[2] >= f64::from(target[2])
+            {
+                let z = body.max_um[2].min(start_z);
+                blockers.push(json!({"component":reference,"travel_um":start_z-z}));
+            }
+        }
+        rows.push(
+            json!({"pose":id,"status":if blockers.is_empty() {"clear"} else {"blocked"},
+            "blockers":blockers}),
+        );
+    }
+    Ok(json!({"feature":request.feature,"tool_width_um":width,"travel_um":travel,"poses":rows}))
+}
+
 pub(crate) fn report(
     board: &Board,
     catalogs: &[Catalog],
     variant: Option<&str>,
     connector_sweep: Option<&ConnectorSweepRequest>,
+    fastener_access: Option<&FastenerAccessRequest>,
 ) -> Result<Value> {
     let selected = crate::fab::assembly::Variant::select(board, variant)?;
     let mut selected_board = board.clone();
@@ -836,6 +900,7 @@ pub(crate) fn report(
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
         "connector_sweeps":connector_sweeps,
+        "fastener_access":fastener_access.map(|request|fastener_sweep(board,components,request)).transpose()?,
         "mating_clearances":clearances,
         "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
         "cable_approaches":cable_approach_report(board, components),

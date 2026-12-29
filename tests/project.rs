@@ -25883,3 +25883,62 @@ fn mechanical_02_fastener_access_native_inputs_survive_public_save_and_reopen() 
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn fastener_access_request(
+    fixture: &serde_json::Value,
+    width: &serde_json::Value,
+) -> serde_json::Value {
+    use serde_json::{Map, Value, json};
+    let case = &fixture["access_case"];
+    let poses = case["poses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pose| {
+            (
+                pose["id"].as_str().unwrap().to_owned(),
+                pose["offset_mm"].clone(),
+            )
+        })
+        .collect::<Map<String, Value>>();
+    json!({"feature":case["mounting_feature_id"],"width_mm":width,"travel_mm":case["driver_length_mm"],
+        "poses":poses})
+}
+
+fn inspect_fastener_sweep(engine: &Engine, request: serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    let reply = engine
+        .call(
+            "inspect",
+            json!({"view":"mechanical","revision":1,
+        "fastener_access":request}),
+        )
+        .unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(reply["report"].as_str().unwrap()).unwrap()).unwrap();
+    report["fastener_access"].clone()
+}
+
+#[test]
+fn mechanical_fastener_sweep_checks_a_three_mm_driver_against_two_separate_poses() {
+    let root = cli_path_workspace();
+    let path = root.join("fastener-access.etch");
+    let fixture = fastener_sweep_fixture(&path);
+    let report = inspect_fastener_sweep(
+        &Engine::new(path, None),
+        fastener_access_request(&fixture, &fixture["access_case"]["driver_width_mm"]),
+    );
+    assert_eq!(report["feature"], "M2");
+    assert_eq!(report["tool_width_um"], 3000);
+    assert_eq!(report["travel_um"], 8000);
+    let poses = report["poses"].as_array().unwrap();
+    assert_eq!(poses.len(), 2);
+    assert_eq!(poses[0]["pose"], "centered_clear");
+    assert_eq!(poses[0]["status"], "clear");
+    assert!(poses[0]["blockers"].as_array().unwrap().is_empty());
+    assert_eq!(poses[1]["pose"], "offset_c7_blocked");
+    assert_eq!(poses[1]["status"], "blocked");
+    assert_eq!(poses[1]["blockers"].as_array().unwrap().len(), 1);
+    assert_eq!(poses[1]["blockers"][0]["component"], "C7");
+    std::fs::remove_dir_all(root).unwrap();
+}

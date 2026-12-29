@@ -508,27 +508,35 @@ pub(crate) fn enclosure_report(board: &Board) -> serde_json::Value {
     serde_json::json!(envelopes)
 }
 
+pub(crate) fn mounting_feature_board_position(
+    board: &Board,
+    feature: &MountingFeature,
+) -> [i32; 3] {
+    let origin = board.assembly_datums[&feature.datum];
+    let rotation = board
+        .assembly_datum_x_axes_deg
+        .get(&feature.datum)
+        .copied()
+        .unwrap_or(0);
+    let [x, y] = match rotation {
+        0 => [feature.at_um[0], feature.at_um[1]],
+        90 => [-feature.at_um[1], feature.at_um[0]],
+        180 => [-feature.at_um[0], -feature.at_um[1]],
+        270 => [feature.at_um[1], -feature.at_um[0]],
+        _ => unreachable!("saved datum axes are validated"),
+    };
+    [origin[0] + x, origin[1] + y, feature.at_um[2]]
+}
+
 pub(crate) fn mounting_feature_report(board: &Board) -> serde_json::Value {
     let features = board
         .mechanical
         .mounting_features
         .iter()
         .map(|(name, feature)| {
-            let origin = board.assembly_datums[&feature.datum];
-            let rotation = board
-                .assembly_datum_x_axes_deg
-                .get(&feature.datum)
-                .copied()
-                .unwrap_or(0);
-            let [x, y] = match rotation {
-                0 => [feature.at_um[0], feature.at_um[1]],
-                90 => [-feature.at_um[1], feature.at_um[0]],
-                180 => [-feature.at_um[0], -feature.at_um[1]],
-                270 => [feature.at_um[1], -feature.at_um[0]],
-                _ => unreachable!("saved datum axes are validated"),
-            };
+            let position = mounting_feature_board_position(board, feature);
             serde_json::json!({"id":name,"datum":feature.datum,"kind":feature.kind,
-            "local_at_um":feature.at_um,"board_at_um":[origin[0]+x,origin[1]+y,feature.at_um[2]],
+            "local_at_um":feature.at_um,"board_at_um":position,
             "diameter_um":feature.diameter_um,"height_um":feature.height_um})
         })
         .collect::<Vec<_>>();
