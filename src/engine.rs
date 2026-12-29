@@ -212,6 +212,7 @@ struct Selected {
     simulator_receipt: Option<crate::sim_validation::ReceiptReviewRequest>,
     simulation_waveform: Option<crate::sim_validation::WaveformReviewRequest>,
     simulation_tolerance: Option<crate::sim_validation::ToleranceRequest>,
+    calibration_profile: Option<crate::test_results::CalibrationProfileRequest>,
     fastener_access: Option<crate::visual::mechanical::FastenerAccessRequest>,
     cable_access: Option<crate::visual::mechanical::CableAccessRequest>,
     interchange_netlist_crosscheck: Option<crate::import::crosscheck::Request>,
@@ -393,6 +394,8 @@ enum InspectView {
     SimulationWaveform,
     #[serde(rename = "simulation_tolerance")]
     SimulationTolerance,
+    #[serde(rename = "calibration_profile")]
+    CalibrationProfile,
     #[serde(rename = "interchange_netlist_crosscheck")]
     InterchangeNetlistCrosscheck,
     #[serde(rename = "footprint_review")]
@@ -1422,6 +1425,7 @@ impl Engine {
                     simulator_receipt,
                     simulation_waveform,
                     simulation_tolerance,
+                    calibration_profile,
                     fastener_access,
                     cable_access,
                     interchange_netlist_crosscheck,
@@ -1724,6 +1728,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SimulatorReceipt)))
                     || (simulation_waveform.is_some()
                         && !matches!(view, Some(InspectView::SimulationWaveform)))
+                    || (calibration_profile.is_some()
+                        && !matches!(view, Some(InspectView::CalibrationProfile)))
                     || (simulation_tolerance.is_some()
                         && !matches!(view, Some(InspectView::SimulationTolerance)))
                     || (interchange_board_import.is_some()
@@ -2581,6 +2587,14 @@ impl Engine {
                                 )?;
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::CalibrationProfile) => {
+                            let request = calibration_profile
+                                .ok_or("inspection requires calibration_profile")?;
+                            let mut report =
+                                project.calibration_profile_report(revision, &request.id)?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::SimulationTolerance) => {
                             let request = simulation_tolerance

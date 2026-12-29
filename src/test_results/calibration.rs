@@ -29,6 +29,8 @@ impl FixtureProfile {
     pub(super) fn report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         Ok(serde_json::json!({
             "revision":revision,"record_id":name,"inputs":self,"unit":"uV",
+            "input_source":{"fixture_id":self.fixture_id,"channel_id":self.channel_id,
+                "profile_id":self.profile_id},
             "raw_uv":self.raw_uv,"correction_uv":self.correction_uv()?,
             "corrected_uv":self.corrected_uv()?,
         }))
@@ -67,4 +69,10 @@ impl SetCalibrationFixtureProfile {
             .insert(self.id, self.record);
         Ok(())
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProfileRequest {
+    pub id: String,
 }

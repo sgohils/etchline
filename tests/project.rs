@@ -29015,3 +29015,43 @@ fn calibration_selected_profiles_correct_the_same_raw_channel_to_distinct_readin
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_fixture_inspection_explains_fixture_channel_profile_and_revision() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("calibration-source.etch");
+    apply_calibration_profile(&path, 0, "CAL-A");
+    apply_calibration_profile(&path, 1, "CAL-B");
+    let bytes = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let report = engine
+        .call(
+            "inspect",
+            json!({"revision":2,"view":"calibration_profile",
+        "calibration_profile":{"id":"calibration_01"}}),
+        )
+        .unwrap();
+    let inspected = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        inspected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspected.stderr)
+    );
+    let expected: serde_json::Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert_eq!(report["source"], expected);
+    assert_eq!(
+        report["input_source"],
+        json!({"fixture_id":"F-17","channel_id":"CH2","profile_id":"CAL-B"})
+    );
+    assert_eq!(report["unit"], "uV");
+    assert_eq!(report["correction_uv"], 5000);
+    assert_eq!(report["corrected_uv"], 1005000);
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}

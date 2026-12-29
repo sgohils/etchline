@@ -2,6 +2,7 @@
 
 use crate::model::{Board, Result, id};
 mod calibration;
+pub(crate) use calibration::ProfileRequest as CalibrationProfileRequest;
 pub use calibration::SetCalibrationFixtureProfile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
