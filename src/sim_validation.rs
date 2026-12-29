@@ -16,6 +16,8 @@ pub(crate) struct RunRequest {
     adapter: String,
     analysis: Analysis,
     experiment: String,
+    #[serde(default)]
+    pub(crate) evidence: bool,
 }
 
 impl Analysis {

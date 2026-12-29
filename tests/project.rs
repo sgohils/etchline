@@ -27399,3 +27399,72 @@ fn simulator_adapter_capability_change_drops_transient_without_affecting_dc_or_s
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn simulator_capability_archive_replays_dc_transient_and_ac_without_running_the_adapter() {
+    use serde_json::{Value, json};
+    use std::io::Read;
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = root.join("simulator-capability-proof.etch");
+    simulator_capability_fixture(&path);
+    let engine = Engine::new(path, None);
+    let cases = [
+        ("dc", "dc_plan", true),
+        ("transient", "transient_plan", true),
+        ("ac", "ac_plan", false),
+    ];
+    for (analysis, experiment, supported) in cases {
+        let result = inspect_simulator_capabilities(
+            &engine,
+            1,
+            &json!({"adapter":"local_stub",
+            "analysis":analysis,"experiment":experiment,"evidence":true}),
+        );
+        assert_eq!(result["supported"], supported);
+        std::fs::copy(
+            result["evidence"].as_str().unwrap(),
+            offline.join(format!("{analysis}.zip")),
+        )
+        .unwrap();
+    }
+    std::fs::remove_dir_all(root).unwrap();
+    for (analysis, experiment, supported) in cases {
+        let mut zip = zip::ZipArchive::new(
+            std::fs::File::open(offline.join(format!("{analysis}.zip"))).unwrap(),
+        )
+        .unwrap();
+        let mut member = |name: &str| {
+            let mut bytes = Vec::new();
+            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        let manifest: Value = serde_json::from_slice(&member("manifest.json")).unwrap();
+        let request: Value = serde_json::from_slice(&member("request.json")).unwrap();
+        let original: Value = serde_json::from_slice(&member("review.json")).unwrap();
+        assert_eq!(manifest["source"]["revision"], 1);
+        assert_eq!(request["revision"], manifest["replay_revision"]);
+        assert_eq!(request["simulator_capabilities"]["experiment"], experiment);
+        let path = offline.join(format!("{analysis}.etch"));
+        std::fs::write(&path, member("project.etch")).unwrap();
+        let result = Engine::new(path, None).call("inspect", request).unwrap();
+        assert_eq!(result["started"], false);
+        assert_eq!(result["supported"], supported);
+        for field in [
+            "adapter",
+            "advertised_analyses",
+            "analysis",
+            "experiment",
+            "inputs",
+            "outcome",
+            "rule",
+        ] {
+            assert_eq!(result[field], original[field]);
+        }
+        assert_eq!(
+            result["source"]["snapshot_id"],
+            manifest["source"]["snapshot_id"]
+        );
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}

@@ -2847,7 +2847,7 @@ fn build_full_tools() -> Value {
         .expect("inspection view choices")
         .push(json!("simulator_capabilities"));
     selected["properties"]["simulator_capabilities"] = object(
-        json!({"adapter":name,"experiment":name,"analysis":{"enum":["dc","transient","ac"]}}),
+        json!({"adapter":name,"evidence":boolean,"experiment":name,"analysis":{"enum":["dc","transient","ac"]}}),
         &["adapter", "experiment", "analysis"],
     );
     let mut find = object(

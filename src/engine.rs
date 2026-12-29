@@ -1304,6 +1304,7 @@ impl Engine {
                     || input["directional_clearance"]["evidence"] == true
                     || input["cable_access"]["evidence"] == true
                     || input["enclosure_review"]["evidence"] == true
+                    || input["simulator_capabilities"]["evidence"] == true
                     || input["pin_remap_evidence"] == true
                     || input["rules_evidence"] == true
                     || input["fabrication_evidence"] == true
@@ -2543,6 +2544,21 @@ impl Engine {
                                 board, revision, &request,
                             )?;
                             report["source"] = project.snapshot_identity(revision)?;
+                            if request.evidence {
+                                let mut replay = replay_request
+                                    .ok_or("missing simulator capability request for replay")?;
+                                replay["simulator_capabilities"]
+                                    .as_object_mut()
+                                    .ok_or("missing simulator capability options")?
+                                    .remove("evidence");
+                                report["evidence"] = self.publish_review_evidence(
+                                    "simulator-capabilities",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                )?;
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::EnclosureReview) => {
