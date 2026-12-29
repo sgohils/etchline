@@ -34278,3 +34278,34 @@ fn procurement_pack_fixture_reopens_shared_sku_pack_quantity_and_both_job_shorta
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn procurement_missing_pack_quantity_names_the_field_without_saving_any_edit() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-pack.etch");
+    apply_procurement_pack(&path, 0, 100);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = procurement_pack_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-pack");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("pack_quantity");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/pack_quantity"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
