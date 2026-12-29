@@ -218,6 +218,20 @@ struct ChannelEndpoint {
 }
 
 impl ChannelMapping {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        board: &Board,
+    ) -> Result<serde_json::Value> {
+        let endpoint = self.selected_endpoint()?;
+        let pad = board.pad(endpoint)?;
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":self,
+            "channel_id":self.channel_id,"endpoint_id":endpoint,"endpoint_center_um":crate::placement::pad_center(pad),
+        }))
+    }
+
     fn selected_endpoint(&self) -> Result<&str> {
         self.channels
             .get(&self.channel_id)

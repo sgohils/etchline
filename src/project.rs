@@ -5680,6 +5680,18 @@ impl Project {
             .calibration_uncertainty_report(revision, name)
     }
 
+    /// Resolve the selected fixture channel to a physical board pad.
+    pub fn calibration_channel_mapping_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .test_results
+            .calibration_channel_mapping_report(revision, name, board)
+    }
+
     /// Compare a calibration measurement day with the validity period.
     pub fn calibration_expiry_report(
         &self,

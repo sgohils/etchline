@@ -29774,3 +29774,22 @@ fn calibration_channel_mapping_missing_endpoint_is_named_before_accepting_any_ed
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn calibration_channel_two_resolves_to_its_own_physical_pad_only() {
+    let root = cli_path_workspace();
+    let path = root.join("channel-mapping-result.etch");
+    apply_calibration_channel_mapping(&path, 0, "U3.4");
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .calibration_channel_mapping_report(1, "calibration_04")
+        .unwrap();
+    assert_eq!(report["channel_id"], "CH2");
+    assert_eq!(report["endpoint_id"], "U3.4");
+    assert_eq!(report["inputs"]["channels"]["CH1"]["endpoint_id"], "U1.2");
+    let pad = project.board(1).unwrap().pad("U3.4").unwrap();
+    let center = [(pad.a[0] + pad.b[0]) / 2, (pad.a[1] + pad.b[1]) / 2];
+    assert_eq!(report["endpoint_center_um"], serde_json::json!(center));
+    std::fs::remove_dir_all(root).unwrap();
+}
