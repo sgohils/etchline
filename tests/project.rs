@@ -30341,3 +30341,40 @@ fn measurement_inspection_traces_r_02_out_to_its_original_literal_and_unit() {
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn measurement_reading_update_changes_only_r_02_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_measurement_readings(&baseline, 0, "1002");
+    apply_measurement_readings(&updated, 0, "1002");
+    let original = std::fs::read(&baseline).unwrap();
+    apply_measurement_readings(&updated, 1, "1003");
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .measurement_readings_report(revision, "measurement_01")
+            .unwrap();
+        assert_eq!(
+            report["by_run"]["R-01"]["OUT"],
+            serde_json::json!(["sample-one"])
+        );
+        assert_eq!(
+            report["by_run"]["R-02"]["OUT"],
+            serde_json::json!(["sample-two"])
+        );
+        assert_eq!(report["readings"]["sample-one"]["canonical_value"], 999000);
+        assert_eq!(
+            report["readings"]["sample-two"]["canonical_value"],
+            if changed { 1003000 } else { 1002000 }
+        );
+        assert_eq!(
+            report["readings"]["sample-two"]["input_source"]["literal"],
+            if changed { "1003" } else { "1002" }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
