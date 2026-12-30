@@ -35426,3 +35426,36 @@ fn service_disposition_fixture_reopens_return_case_failure_class_and_pending_ver
     assert_eq!(record["verification_state"], "pending");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_disposition_missing_verification_id_names_the_field_and_rejects_all_edits() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-disposition.etch");
+    apply_service_disposition(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = service_disposition_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-disposition");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("verification_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/verification_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
