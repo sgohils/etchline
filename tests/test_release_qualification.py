@@ -234,3 +234,9 @@ class ReleaseQualificationTests(unittest.TestCase):
         result, status = qualification.canonical_summary({"orders":[a,b]})
         self.assertEqual(status, 0); self.assertTrue(result["canonical_equal"]); self.assertTrue(result["sha256_equal"])
         self.assertEqual([(x["gate_id"],x["host_id"]) for x in result["entries"]], [("a","c"),("z","b")])
+
+    def test_2980_dependency_closure(self):
+        doc = {"dependencies":{"publish":["package"],"package":["build"],"build":[],"tests":[]},"requested":["publish","tests"]}
+        result, status = qualification.dependency_closure(doc)
+        self.assertEqual(status, 0); self.assertEqual(result["closure"], ["build","package","publish","tests"])
+        self.assertEqual(result["undeclared_prerequisites"], [])

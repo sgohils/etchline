@@ -320,3 +320,21 @@ def canonical_summary(document, root=None):
     equal = all(value == encoded[0] for value in encoded[1:])
     return {"canonical_equal": equal, "sha256_equal": equal,
             "sha256": digest, "entries": json.loads(encoded[0])}, 0 if equal else 1
+
+
+def dependency_closure(document):
+    """Return the transitive closure of declared release prerequisites."""
+    graph = document["dependencies"]
+    pending = list(document["requested"])
+    seen = set()
+    undeclared = set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        if node not in graph:
+            undeclared.add(node)
+        else:
+            pending.extend(graph[node])
+    return {"closure": sorted(seen), "undeclared_prerequisites": sorted(undeclared)}, int(bool(undeclared))
