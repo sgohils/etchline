@@ -227,6 +227,7 @@ struct Selected {
     reliability_cohort_selection: Option<RevisionRecordRequest>,
     offline_manifest: Option<RevisionRecordRequest>,
     offline_note_merge: Option<RevisionRecordRequest>,
+    offline_portable_links: Option<RevisionRecordRequest>,
     reliability_stratified_comparison: Option<RevisionRecordRequest>,
     reliability_confidence_bound: Option<RevisionRecordRequest>,
     reliability_rate_estimate: Option<RevisionRecordRequest>,
@@ -444,6 +445,8 @@ enum InspectView {
     OfflineManifest,
     #[serde(rename = "offline_note_merge")]
     OfflineNoteMerge,
+    #[serde(rename = "offline_portable_links")]
+    OfflinePortableLinks,
     #[serde(rename = "reliability_stratified_comparison")]
     ReliabilityStratifiedComparison,
     #[serde(rename = "reliability_confidence_bound")]
@@ -1527,6 +1530,7 @@ impl Engine {
                     reliability_cohort_selection,
                     offline_manifest,
                     offline_note_merge,
+                    offline_portable_links,
                     reliability_stratified_comparison,
                     reliability_confidence_bound,
                     reliability_rate_estimate,
@@ -1901,6 +1905,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ReliabilityConfidenceBound)))
                     || (reliability_stratified_comparison.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityStratifiedComparison)))
+                    || (offline_portable_links.is_some()
+                        && !matches!(view, Some(InspectView::OfflinePortableLinks)))
                     || (offline_note_merge.is_some()
                         && !matches!(view, Some(InspectView::OfflineNoteMerge)))
                     || (offline_manifest.is_some()
@@ -2986,6 +2992,17 @@ impl Engine {
                                 reliability_stratified_comparison,
                                 crate::project::Project::reliability_stratified_comparison_report,
                             );
+                        }
+                        Some(InspectView::OfflinePortableLinks) => {
+                            let request = offline_portable_links
+                                .ok_or("inspection requires offline_portable_links")?;
+                            let mut report = project.offline_portable_links_report(
+                                revision,
+                                &request.id,
+                                &self.project,
+                            )?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::OfflineNoteMerge) => {
                             return self.inspect_revision_record(

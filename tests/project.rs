@@ -38710,3 +38710,30 @@ fn offline_portable_links_resolve_local_and_sibling_bytes_under_a_relocated_root
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_portable_link_inspection_exposes_source_target_role_and_exact_readings() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("links.etch");
+    apply_offline_links(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"offline_portable_links",
+        "offline_portable_links":{"id":"offline_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    for (id, target, role, bytes) in [
+        ("local", "nested/evidence.json", "evidence", 2),
+        ("sibling", "sibling/samples.csv", "measurement", 5),
+    ] {
+        assert_eq!(
+            report["links"][id],
+            json!({"status":"resolved","source_bytes":2,"target_bytes":bytes,
+            "input_source":{"link_id":id,"source_member":"nested/review.json","relative_target":target,"role":role}})
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

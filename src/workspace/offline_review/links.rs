@@ -78,7 +78,9 @@ impl PortableLinks {
                 (Some(_), None) => "missing_target",
                 (None, None) => "missing_source_and_target",
             };
-            links.insert(name,serde_json::json!({"status":status,"source_bytes":source_bytes,"target_bytes":target_bytes}));
+            links.insert(name,serde_json::json!({"status":status,"source_bytes":source_bytes,"target_bytes":target_bytes,
+                    "input_source":{"link_id":name,"source_member":link.source_member,
+                        "relative_target":link.relative_target,"role":link.role}}));
         }
         Ok(
             serde_json::json!({"revision":revision,"record_id":record_id,"relative_root":self.relative_root,"links":links}),
