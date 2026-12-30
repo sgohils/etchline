@@ -36669,3 +36669,36 @@ fn reliability_rate_inspection_names_the_qualifying_event_and_its_exposure_denom
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_reclassification_increases_rate_only_in_the_edited_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_reliability_rate(&baseline, 0, false);
+    apply_reliability_rate(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_reliability_rate(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .reliability_rate_estimate_report(revision, "reliability_03")
+            .unwrap();
+        assert_eq!(report["eligible_unit_hours"], 50);
+        assert_eq!(
+            report["qualifying_event_count"],
+            if changed { 2 } else { 1 }
+        );
+        assert_eq!(
+            report["rate_per_unit_hour"],
+            serde_json::json!(if changed { 0.04 } else { 0.02 })
+        );
+        assert_eq!(
+            report["event_sources"]["fixture-event"]["classification"],
+            if changed { "qualifying" } else { "non_product" }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
