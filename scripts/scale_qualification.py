@@ -499,3 +499,43 @@ def glb_budget(fixture):
             "binary_chunk_padded_bytes": padded_binary,
             "serialized_bytes": serialized, "within_budget": within,
             "passed": within}
+
+
+def export_hashes(fixture):
+    components = fixture["components"]
+    export_format = fixture["format"]
+    revision = fixture["revision"]
+    prefix = fixture["label_prefix"]
+    changed_index = fixture["changed_index"]
+    changed_label = fixture["changed_label"]
+    if type(components) is not int or components < 1:
+        raise ValueError("export hashes require a positive component count")
+    if not isinstance(export_format, str) or not export_format or type(revision) is not int or revision < 0:
+        raise ValueError("export hashes require a format and nonnegative revision")
+    if not isinstance(prefix, str) or not prefix:
+        raise ValueError("export hashes require a nonempty label prefix")
+    if type(changed_index) is not int or not 1 <= changed_index <= components:
+        raise ValueError("export hashes require an in-range changed component index")
+    if not isinstance(changed_label, str) or not changed_label:
+        raise ValueError("export hashes require a nonempty changed label")
+
+    def manifest(label_changed):
+        records = []
+        for index in range(1, components + 1):
+            label = f"{prefix}{index:04d}"
+            if label_changed and index == changed_index:
+                label = changed_label
+            records.append({"id": f"R{index:04d}", "label": label})
+        return {"format": export_format, "revision": revision, "components": records}
+
+    def digest(document):
+        encoded = json.dumps(document, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    first = digest(manifest(False))
+    second = digest(manifest(False))
+    changed = digest(manifest(True))
+    return {"components": components, "first_sha256": first, "second_sha256": second,
+            "changed_sha256": changed, "identical_hashes": first == second,
+            "changed_hash_differs": first != changed,
+            "passed": first == second and first != changed}

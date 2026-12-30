@@ -41188,3 +41188,27 @@ fn scale_qualification_glb_budget_reports_exact_serialized_bytes_under_eight_mib
     assert_eq!(report["within_budget"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_export_hashes_match_identical_input_and_change_with_one_label() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-export.json");
+    let output = scale_qualification_script(&["--export-hashes".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["components"], 400);
+    let first = report["first_sha256"].as_str().unwrap();
+    let second = report["second_sha256"].as_str().unwrap();
+    let changed = report["changed_sha256"].as_str().unwrap();
+    assert_eq!(first.len(), 64);
+    assert_eq!(first, second);
+    assert_ne!(first, changed);
+    assert_eq!(report["identical_hashes"], true);
+    assert_eq!(report["changed_hash_differs"], true);
+    assert_eq!(report["passed"], true);
+}
