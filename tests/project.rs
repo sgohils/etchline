@@ -38231,3 +38231,38 @@ fn offline_partial_bundle_comparison_exchanges_optional_and_required_gaps() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_partial_bundle_evidence_preserves_missing_requirements_after_relocation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("partial.etch");
+    apply_offline_membership(&path, 0, false);
+    let (offline, manifest, recorded, replay) =
+        reopen_offline_manifest_archive(&path, "offline_03", 1);
+    assert_eq!(recorded["membership"], replay["membership"]);
+    assert_eq!(replay["membership"]["required_missing"], json!(["index"]));
+    assert_eq!(
+        replay["membership"]["optional_missing"],
+        json!(["details", "photo"])
+    );
+    assert_eq!(
+        replay["members"]["index"]["input_source"]["relative_path"],
+        "evidence/index.json"
+    );
+    assert_eq!(
+        replay["members"]["index"]["input_source"]["membership_requirement"],
+        "required"
+    );
+    assert_eq!(
+        replay["members"]["details"]["input_source"]["membership_requirement"],
+        "optional"
+    );
+    let inventory = manifest["local_inputs"].as_object().unwrap();
+    assert_eq!(
+        inventory.keys().collect::<Vec<_>>(),
+        vec!["bundle-b9/metadata.json"]
+    );
+    assert!(!offline.join("bundle-b9/evidence/index.json").exists());
+    std::fs::remove_dir_all(offline).unwrap();
+}
