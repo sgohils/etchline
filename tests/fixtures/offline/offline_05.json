@@ -1,0 +1,26 @@
+{
+  "edit": {
+    "op": "set_offline_portable_links",
+    "id": "offline_05",
+    "record": {
+      "relative_root": "review-workspace",
+      "links": {
+        "local": {
+          "source_member": "nested/review.json",
+          "relative_target": "nested/evidence.json",
+          "role": "evidence"
+        },
+        "sibling": {
+          "source_member": "nested/review.json",
+          "relative_target": "sibling/samples.csv",
+          "role": "measurement"
+        }
+      }
+    }
+  },
+  "files": {
+    "nested/review.json": "[]",
+    "nested/evidence.json": "{}",
+    "sibling/samples.csv": "x\n10\n"
+  }
+}

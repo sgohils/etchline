@@ -1,5 +1,7 @@
+mod links;
 mod notes;
 
+pub use links::SetOfflinePortableLinks;
 pub use notes::SetOfflineNoteMerge;
 
 use crate::model::{Board, Result, id};
@@ -16,6 +18,8 @@ pub struct OfflineReview {
     manifests: BTreeMap<String, ArtifactManifest>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     note_merges: BTreeMap<String, notes::NoteMerge>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    portable_links: BTreeMap<String, links::PortableLinks>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -137,11 +141,19 @@ impl OfflineReview {
         !self.note_merges.is_empty()
     }
 
+    pub(crate) fn has_portable_links(&self) -> bool {
+        !self.portable_links.is_empty()
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_manifests() && !self.has_note_merges()
+        !self.has_manifests() && !self.has_note_merges() && !self.has_portable_links()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
+        for (id_value, record) in &self.portable_links {
+            id(id_value)?;
+            record.validate()?;
+        }
         for (id_value, record) in &self.note_merges {
             id(id_value)?;
             record.validate()?;

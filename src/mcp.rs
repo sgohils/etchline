@@ -1175,6 +1175,16 @@ fn build_full_tools() -> Value {
                 "required":["packet_id","left","right"],"properties":{
                 "packet_id":name,"left":packet,"right":packet}}})
         }, &["id","record"]),
+        edit("set_offline_portable_links",{
+            let path=json!({"type":"string","minLength":1,"maxLength":512});
+            json!({"id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["relative_root","links"],"properties":{"relative_root":path,
+                    "links":{"type":"object","minProperties":1,"maxProperties":128,"additionalProperties":{
+                        "type":"object","additionalProperties":false,"required":["source_member","relative_target","role"],
+                        "properties":{"source_member":path,"relative_target":path,"role":name}
+                    }}
+                }}})
+        }, &["id","record"]),
         edit("set_offline_artifact_manifest",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["bundle_id","relative_root","members"],"properties":{

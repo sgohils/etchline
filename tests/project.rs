@@ -38602,3 +38602,56 @@ fn documented_offline_note_merge_resolves_three_unique_notes_from_a_fresh_worksp
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn offline_link_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/offline/offline_05.json")).unwrap()
+}
+
+fn apply_offline_links(path: &std::path::Path, revision: u64, relocated: bool) {
+    use serde_json::json;
+    let mut fixture = offline_link_fixture();
+    if relocated {
+        fixture["edit"]["record"]["relative_root"] = json!("workspace with spaces");
+    }
+    let edit = &fixture["edit"];
+    stage_offline_files(
+        path,
+        edit["record"]["relative_root"].as_str().unwrap(),
+        &fixture["files"],
+    );
+    let reply = Engine::new(path, None)
+        .call("apply", json!({"revision":revision,"edits":[edit]}))
+        .unwrap();
+    assert_eq!(reply["revision"], revision + 1);
+}
+
+#[test]
+fn offline_portable_links_round_trip_both_links_and_their_stable_roles() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("links.etch");
+    apply_offline_links(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        344
+    );
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["offline_review"]["portable_links"]["offline_05"];
+    assert_eq!(record, &offline_link_fixture()["edit"]["record"]);
+    assert_eq!(
+        record["links"]["local"]["source_member"],
+        "nested/review.json"
+    );
+    assert_eq!(
+        record["links"]["local"]["relative_target"],
+        "nested/evidence.json"
+    );
+    assert_eq!(
+        record["links"]["sibling"]["relative_target"],
+        "sibling/samples.csv"
+    );
+    assert_eq!(record["links"]["sibling"]["role"], "measurement");
+    std::fs::remove_dir_all(root).unwrap();
+}

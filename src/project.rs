@@ -353,6 +353,7 @@ const OFFLINE_ARTIFACT_MANIFEST_FORMAT: u32 = 340;
 const OFFLINE_CONTENT_DIGEST_FORMAT: u32 = 341;
 const OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT: u32 = 342;
 const OFFLINE_NOTE_MERGE_FORMAT: u32 = 343;
+const OFFLINE_PORTABLE_LINKS_FORMAT: u32 = 344;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -756,6 +757,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OFFLINE_CONTENT_DIGEST_FORMAT
             | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
             | OFFLINE_NOTE_MERGE_FORMAT
+            | OFFLINE_PORTABLE_LINKS_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -791,7 +793,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 341] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 342] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1280,6 +1282,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 341] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            OFFLINE_PORTABLE_LINKS_FORMAT,
+            "offline_portable_links",
+            board.offline_review.has_portable_links(),
         ),
         (
             OFFLINE_NOTE_MERGE_FORMAT,
@@ -10336,6 +10343,7 @@ impl Project {
                 | OFFLINE_CONTENT_DIGEST_FORMAT
                 | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
                 | OFFLINE_NOTE_MERGE_FORMAT
+                | OFFLINE_PORTABLE_LINKS_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10674,6 +10682,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < OFFLINE_PORTABLE_LINKS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.offline_review.has_portable_links())
+        {
+            return Err("offline portable links require Etchline project format 344".into());
+        }
         if project.format < OFFLINE_NOTE_MERGE_FORMAT
             && project
                 .revisions
