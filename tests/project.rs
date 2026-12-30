@@ -37309,3 +37309,57 @@ fn reliability_stratified_comparison_swaps_25c_selection_with_50c_rates_unchange
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_stratified_evidence_replays_strata_revision_ids_and_denominators_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_reliability_strata(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_stratified_comparison",
+        "reliability_stratified_comparison":{"id":"reliability_05","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in ["comparison_id", "strata", "excluded_temperature_strata"] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["comparison_id"], "temperature-comparison");
+    for (label, hours) in [("temp-25C", 50), ("temp-50C", 100)] {
+        assert_eq!(
+            report["strata"][label]["input_source"]["design_revision_ids"],
+            json!([3, 4])
+        );
+        for rev in ["3", "4"] {
+            assert_eq!(
+                report["strata"][label]["revisions"][rev]["exposure_unit_hours"],
+                hours
+            );
+        }
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}
