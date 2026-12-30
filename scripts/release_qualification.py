@@ -381,3 +381,24 @@ def workflow_evidence_gate(document, root=None):
     blockers.extend("required_artifact_missing: " + kind for kind in missing)
     return {"revision": revision, "workflow_receipt_valid": workflow_ok, "missing": missing,
             "ready": not blockers, "blockers": blockers}, 0 if not blockers else 1
+
+from collections import defaultdict
+from typing import Any
+
+
+def _result(passed, **fields):
+    return {"passed": passed, **fields}, int(not passed)
+
+
+def budget_completion(document: dict[str, Any], root: str | Path | None = None):
+    rows = document.get("rows", [])
+    required = [row for row in rows if row.get("required") is True]
+    passed = sum(row.get("status") == "complete" for row in required)
+    skipped = [row for row in rows if row.get("status") == "skipped"]
+    explicit_skip_count = document.get("explicit_skip_count", len(skipped))
+    ratio = passed / len(required) if required else 0.0
+    ok = bool(required) and passed == len(required) and all(row.get("status") in {"complete", "skipped", "pending", "failed"} for row in rows)
+    ok = ok and len(skipped) == explicit_skip_count
+    return _result(ok, required_total=len(required), completion_numerator=passed,
+                   skip_count=len(skipped), required_pass_ratio=ratio,
+                   skips_inflate_ratio=False)

@@ -281,3 +281,12 @@ class ReleaseQualificationTests(unittest.TestCase):
         result, status = qualification.workflow_evidence_gate(doc)
         self.assertEqual(status, 1); self.assertFalse(result["ready"])
         self.assertEqual(result["blockers"], ["required_artifact_missing: drc-json"])
+
+    def test_2985_budget_completion_excludes_optional_skips(self):
+        doc = {"rows": [{"required": True, "status": "complete"} for _ in range(40)] +
+               [{"required": False, "status": "skipped"} for _ in range(2)]}
+        report, code = qualification.budget_completion(doc)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["completion_numerator"], 40)
+        self.assertEqual(report["skip_count"], 2)
+        self.assertEqual(report["required_pass_ratio"], 1.0)
