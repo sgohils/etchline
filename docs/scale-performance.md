@@ -96,3 +96,18 @@ report records the final artifact bytes, peak staging bytes, and their ratio.
 The CI summary reports the number of budgets that passed and names every
 failing budget. A summary with 3 passing budgets and 1 failing budget reports
 `3/4 passed`, names the failing budget, and exits nonzero.
+
+## Qualification procedure
+
+Run the corpus normalization step and then confirm the recorded qualification
+summary:
+
+```sh
+python3 scripts/scale_corpus.py
+python3 scripts/scale_benchmark.py --qualification-corpus fixtures/scale-workloads.json
+python3 scripts/scale_benchmark.py --qualification-procedure fixtures/scale-corpus-manifest.json
+```
+
+The documented procedure covers 100, 200, and 400 components, produces 20
+measured samples per size, and emits a machine-readable qualification summary
+with each workload's corpus digest.

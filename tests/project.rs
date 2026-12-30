@@ -41583,3 +41583,37 @@ fn scale_qualification_stale_baseline_cannot_pass_despite_meeting_limits() {
     assert_eq!(report["passing_qualification"], false);
     assert_eq!(report["passed"], false);
 }
+
+#[test]
+fn scale_qualification_documented_procedure_reports_twenty_samples_per_size() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-corpus-manifest.json");
+    let output =
+        scale_qualification_script(&["--qualification-procedure".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["sizes"], json!([100, 200, 400]));
+    assert_eq!(report["samples_per_size"], 20);
+    assert_eq!(report["measured_samples_per_size"], 20);
+    assert_eq!(report["machine_readable"], true);
+    let workloads = report["workloads"].as_array().unwrap();
+    assert_eq!(workloads.len(), 3);
+    for (row, size) in workloads.iter().zip([100, 200, 400]) {
+        assert_eq!(row["components"], size);
+        assert_eq!(row["measured_samples"], 20);
+        assert_eq!(row["sample_count"], 20);
+        assert!(!row["corpus_digest"].as_str().unwrap().is_empty());
+    }
+    assert_eq!(report["summary"]["measured_samples_per_size"], 20);
+    let documentation = include_str!("../docs/scale-performance.md");
+    assert!(documentation.contains("## Qualification procedure"));
+    assert!(documentation.contains("--qualification-corpus fixtures/scale-workloads.json"));
+    assert!(documentation.contains("100, 200, and 400 components"));
+    assert!(documentation.contains("20"));
+    assert!(documentation.contains("machine-readable qualification summary"));
+}

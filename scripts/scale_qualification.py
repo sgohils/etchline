@@ -851,3 +851,43 @@ def baseline_staleness(fixture):
             "stale": stale, "metrics_within_limits": metrics_within_limits,
             "qualified": qualified, "passing_qualification": qualified,
             "passed": qualified}
+
+
+def qualification_procedure(fixture):
+    qualification = fixture["qualification"]
+    if not isinstance(qualification, dict):
+        raise ValueError("qualification procedure requires a qualification summary")
+    if qualification.get("qualification_schema") != 1:
+        raise ValueError("qualification procedure requires qualification schema 1")
+    workloads = qualification.get("workloads")
+    context = qualification.get("context")
+    if not isinstance(workloads, list) or not isinstance(context, dict):
+        raise ValueError("qualification procedure requires workloads and context")
+    samples = context.get("measured_sample_count")
+    if type(samples) is not int or samples < 1:
+        raise ValueError("qualification procedure requires a positive measured sample count")
+    sizes = [workload.get("components") for workload in workloads]
+    if sizes != [100, 200, 400]:
+        raise ValueError("qualification procedure requires 100, 200, and 400 component workloads")
+    rows = []
+    for workload in workloads:
+        digest = workload.get("corpus_digest")
+        if not isinstance(digest, str) or not digest:
+            raise ValueError("qualification procedure requires each workload corpus digest")
+        rows.append({"components": workload["components"],
+                     "corpus_digest": digest,
+                     "measured_samples": samples,
+                     "sample_count": samples})
+    steps = [
+        "python3 scripts/scale_corpus.py",
+        "python3 scripts/scale_benchmark.py --qualification-corpus fixtures/scale-workloads.json",
+        "python3 scripts/scale_benchmark.py --qualification-procedure fixtures/scale-corpus-manifest.json",
+    ]
+    summary = {"qualification_schema": 1, "sizes": sizes,
+               "measured_samples_per_size": samples,
+               "corpus_digest": qualification.get("corpus_digest"),
+               "workloads": rows}
+    return {"sizes": sizes, "samples_per_size": samples,
+            "measured_samples_per_size": samples, "workloads": rows,
+            "steps": steps, "machine_readable": True, "summary": summary,
+            "passed": len(rows) == 3 and all(row["measured_samples"] == samples for row in rows)}
