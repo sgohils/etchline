@@ -610,3 +610,48 @@ def audit_post_receipt_phase(document: dict[str, Any], root: str | Path | None =
     ok = bool(receipt_revision and document.get("phases")) and not changed and not invalid
     return _result(ok, post_receipt_phase_incomplete=not ok, changed_revisions=changed,
                    invalid_phases=invalid, final_receipt_accepted=ok)
+
+
+def audit_closure(document: dict[str, Any], root: str | Path):
+    expected = document.get("expected_item_ids", [])
+    rows = document.get("items", [])
+    expected_set = set(expected)
+    by_id: dict[Any, list] = defaultdict(list)
+    for row in rows:
+        by_id[row.get("id")].append(row)
+    missing = [item_id for item_id in expected if not by_id.get(item_id)]
+    duplicate = [item_id for item_id in expected if len(by_id.get(item_id, [])) > 1]
+    invalid = [row.get("id") for row in rows if row.get("id") not in expected_set or row.get("status") not in {"complete", "pending", "failed", "skipped"}]
+    incomplete = [item_id for item_id in expected if len(by_id[item_id]) == 1 and
+                  by_id[item_id][0].get("status") != "complete"]
+    receipt_by_id: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for receipt in document.get("receipts", []):
+        receipt_by_id[receipt.get("receipt_id")].append(receipt)
+    unpaired = []
+    paired = []
+    for gate in document.get("gates", []):
+        rid = gate.get("receipt_id")
+        matches = receipt_by_id.get(rid, [])
+        fields = ("gate", "host_id", "artifact_kind")
+        if (not rid or len(matches) != 1 or matches[0].get("tested_revision") != document.get("receipt_revision")
+            or any(not _present(gate.get(field)) or matches[0].get(field) != gate[field] for field in fields)):
+            unpaired.append(gate.get("gate"))
+        else:
+            paired.append({**{field: gate[field] for field in fields}, "receipt_id": rid})
+    phase = audit_post_receipt_phase(document, root)[0]
+    bundle_doc = document.get("bundle")
+    bundle = verify_detached_bundle(bundle_doc, root)[0] if isinstance(bundle_doc, dict) else {"passed": False, "errors": ["bundle_missing"]}
+    errors = []
+    if missing: errors.append({"code": "missing_item_ids", "ids": missing})
+    if duplicate: errors.append({"code": "duplicate_item_ids", "ids": duplicate})
+    if invalid: errors.append({"code": "invalid_rows", "ids": invalid})
+    if incomplete: errors.append({"code": "incomplete_item_ids", "ids": incomplete})
+    if unpaired: errors.extend({"code": "unpaired_gate_receipt", "gate": gate} for gate in unpaired)
+    if not phase["passed"]: errors.append({"code": "phase_incomplete"})
+    if not bundle["passed"]: errors.append({"code": "bundle_invalid", "details": bundle.get("errors", [])})
+    complete = bool(expected and document.get("gates")) and not errors
+    completed_count = sum(len(by_id[item_id]) == 1 and by_id[item_id][0].get("status") == "complete" for item_id in expected if len(by_id[item_id]) == 1)
+    return _result(complete, actual_state="complete" if complete else "incomplete",
+                   completed_count=completed_count, missing_ids=missing, duplicate_ids=duplicate,
+                   invalid_ids=invalid, incomplete_ids=incomplete, unpaired_gates=unpaired, paired_gates=paired,
+                   errors=errors, closure_complete=complete)

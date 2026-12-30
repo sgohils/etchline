@@ -442,3 +442,36 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertTrue(report["post_receipt_phase_incomplete"])
         self.assertEqual(report["changed_revisions"], ["r3000-a2"])
         self.assertFalse(report["final_receipt_accepted"])
+
+    def test_2999_closure_pairs_exact_receipts_and_rejects_a_missing_package_pair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            payload = b"release archive"
+            Path(directory, "release.zip").write_bytes(payload)
+            revision = "r3000-a1"
+            host = "linux-x86_64"
+            gates = [
+                {"receipt_id": "rcpt-build-01", "gate": "build-linux", "host_id": host, "artifact_kind": "linux-gnu-zip"},
+                {"receipt_id": "rcpt-test-01", "gate": "tests", "host_id": host, "artifact_kind": "test-log"}
+            ]
+            document = {
+                "expected_item_ids": [2001, 2002],
+                "items": [{"id": item, "status": "complete"} for item in [2001, 2002]],
+                "receipts": [{**row, "tested_revision": revision} for row in gates],
+                "gates": gates,
+                "bundle": {
+                    "members": [{"name": "release.zip", "length": len(payload),
+                                 "sha256": hashlib.sha256(payload).hexdigest(), "host_id": host, "tested_revision": revision}],
+                    "receipts": [{"host_id": host, "tested_revision": revision}]
+                },
+                "receipt_revision": revision,
+                "phases": [{"phase": "closure", "revision": revision, "status": "complete"}]
+            }
+            report, code = qualification.audit_closure(document, directory)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["paired_gates"], gates)
+            self.assertTrue(report["closure_complete"])
+            gates.append({"gate": "package-linux", "receipt_id": "absent",
+                          "host_id": host, "artifact_kind": "linux-gnu-zip"})
+            report, code = qualification.audit_closure(document, directory)
+            self.assertEqual(code, 1)
+            self.assertIn({"code": "unpaired_gate_receipt", "gate": "package-linux"}, report["errors"])
