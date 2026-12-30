@@ -1,4 +1,11 @@
 {
   "samples": 20,
-  "minimum_samples": 30
+  "minimum_samples": 30,
+  "identity": {
+    "baseline_corpus_digest": "58aaaffa91dcdce4547f34fa35dfc6e92714eda860ffaf014d29330f0faddf20",
+    "baseline_tool_version": "0.4.0",
+    "candidate_corpus_digest": "58aaaffa91dcdce4547f34fa35dfc6e92714eda860ffaf014d29330f0faddf20",
+    "candidate_tool_version": "0.4.2",
+    "comparison_score": 0.91
+  }
 }

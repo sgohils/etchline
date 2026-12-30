@@ -722,3 +722,44 @@ def baseline_confidence(fixture):
     return {"sample_count": samples, "minimum_samples": minimum,
             "confidence": "qualified" if qualified else "low",
             "qualified": qualified, "passed": True}
+
+
+def tool_major(version):
+    if not isinstance(version, str) or not version:
+        raise ValueError("baseline identity requires a tool version string")
+    major = version.split(".", 1)[0]
+    if not major.isdigit():
+        raise ValueError("baseline identity requires a numeric tool major version")
+    return int(major)
+
+
+def identity_matching(fixture):
+    identity = fixture["identity"]
+    if not isinstance(identity, dict):
+        raise ValueError("baseline identity must be an object")
+    for key in ("baseline_corpus_digest", "baseline_tool_version",
+                "candidate_corpus_digest", "candidate_tool_version"):
+        if not isinstance(identity.get(key), str) or not identity[key]:
+            raise ValueError(f"baseline identity requires {key}")
+    score = identity["comparison_score"]
+    if type(score) not in (int, float):
+        raise ValueError("baseline identity requires a numeric comparison score")
+    digest_match = (
+        identity["candidate_corpus_digest"] == identity["baseline_corpus_digest"]
+    )
+    baseline_major = tool_major(identity["baseline_tool_version"])
+    candidate_major = tool_major(identity["candidate_tool_version"])
+    major_match = candidate_major == baseline_major
+    reasons = []
+    if not digest_match:
+        reasons.append("corpus_digest mismatch")
+    if not major_match:
+        reasons.append("tool major version mismatch")
+    matched = digest_match and major_match
+    return {"selected": matched, "identity_match": matched, "mismatch": not matched,
+            "corpus_digest_match": digest_match, "tool_major_match": major_match,
+            "baseline_tool_major": baseline_major,
+            "candidate_tool_major": candidate_major,
+            "mismatch_reasons": reasons,
+            "comparison_score": score if matched else None,
+            "passed": matched}

@@ -41419,3 +41419,49 @@ fn scale_qualification_baseline_confidence_labels_twenty_low_and_thirty_qualifie
     assert_eq!(report["qualified"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_identity_matching_selects_only_matching_digest_and_major() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-baseline.json");
+    let output = scale_qualification_script(&["--identity-matching".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["selected"], true);
+    assert_eq!(report["identity_match"], true);
+    assert_eq!(report["mismatch"], false);
+    assert_eq!(report["corpus_digest_match"], true);
+    assert_eq!(report["tool_major_match"], true);
+    assert_eq!(report["comparison_score"], 0.91);
+    assert_eq!(report["passed"], true);
+    let root = cli_path_workspace();
+    let mut digest: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    digest["identity"]["candidate_corpus_digest"] = serde_json::json!("different-digest");
+    let digest_path = root.join("digest-mismatch.json");
+    std::fs::write(&digest_path, serde_json::to_vec(&digest).unwrap()).unwrap();
+    let output =
+        scale_qualification_script(&["--identity-matching".as_ref(), digest_path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["selected"], false);
+    assert_eq!(report["mismatch"], true);
+    assert_eq!(report["corpus_digest_match"], false);
+    assert!(report["comparison_score"].is_null());
+    let mut version: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    version["identity"]["candidate_tool_version"] = serde_json::json!("1.0.0");
+    let version_path = root.join("version-mismatch.json");
+    std::fs::write(&version_path, serde_json::to_vec(&version).unwrap()).unwrap();
+    let output =
+        scale_qualification_script(&["--identity-matching".as_ref(), version_path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["selected"], false);
+    assert_eq!(report["tool_major_match"], false);
+    assert!(report["comparison_score"].is_null());
+    std::fs::remove_dir_all(root).unwrap();
+}

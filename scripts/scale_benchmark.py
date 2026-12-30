@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, baseline_confidence, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
+    from scale_qualification import allocation_growth, baseline_confidence, cache_byte_bound, identity_matching, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
 else:
-    from scripts.scale_qualification import allocation_growth, baseline_confidence, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
+    from scripts.scale_qualification import allocation_growth, baseline_confidence, cache_byte_bound, identity_matching, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,7 +103,18 @@ def main():
     parser.add_argument("--publication-disk-use", type=Path, help="check peak publication staging bytes against the final artifact size")
     parser.add_argument("--staging-cleanup", type=Path, help="verify failed publication cleanup and destination preservation")
     parser.add_argument("--baseline-confidence", type=Path, help="check recorded baseline sample confidence threshold")
+    parser.add_argument("--identity-matching", type=Path, help="verify baseline identity matching by digest and tool major version")
     args = parser.parse_args()
+    if args.identity_matching:
+        try:
+            fixture = json.loads(args.identity_matching.read_text(encoding="utf-8"))
+            result = identity_matching(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.baseline_confidence:
         try:
             fixture = json.loads(args.baseline_confidence.read_text(encoding="utf-8"))
