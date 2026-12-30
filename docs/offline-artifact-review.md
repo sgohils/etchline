@@ -126,3 +126,39 @@ assert report["membership"]["complete"] is False
 assert report["members"]["index"]["input_source"]["relative_path"] == "evidence/index.json"
 PYTHON
 ```
+
+
+## Detached note merge
+
+Save both detached revisions of packet B10 and inspect their
+explicit merge. Shared note N1 retains its originally authored revision.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/offline/offline_04.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "offline_note_merge",
+    "offline_note_merge": {"id": "offline_04"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["packet_id"] == "B10"
+assert report["complete"] is True
+assert set(report["notes"]) == {"N1", "N2", "N3"}
+assert report["notes"]["N1"]["originating_revision"] == 1
+assert not report["conflicts"]
+PYTHON
+```
