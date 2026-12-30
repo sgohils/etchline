@@ -253,3 +253,14 @@ def stage_release_artifacts(destination, write_archive, write_index):
         if not (stage / "candidate.zip").is_file() or not index.is_file():
             raise OSError("staging did not produce both required files")
         stage.rename(destination)
+
+
+def validate_artifact_names(document, root=None):
+    """Validate artifact names against caller-supplied extension allowlists."""
+    entries = []
+    for item in document["entries"]:
+        suffixes = document["allowed_extensions"].get(item["kind"], [])
+        accepted = any(item["name"].lower().endswith(suffix.lower()) for suffix in suffixes)
+        entries.append({"name": item["name"], "accepted": accepted,
+                        "error": None if accepted else "artifact_kind_extension_mismatch"})
+    return {"entries": entries}, 0 if all(item["accepted"] for item in entries) else 1

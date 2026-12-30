@@ -175,3 +175,11 @@ class ReleaseQualificationTests(unittest.TestCase):
                 )
             self.assertEqual(previous.read_bytes(), b"previous")
             self.assertEqual(list(root.iterdir()), [previous])
+
+    def test_2974_artifact_kind_extensions(self):
+        doc = {"allowed_extensions":{"linux-gnu-zip":[".zip"],"release-notes":[".txt"]},
+               "entries":[{"name":"etchline-linux.zip","kind":"linux-gnu-zip"},{"name":"notes.txt","kind":"release-notes"},{"name":"etchline-linux.exe","kind":"linux-gnu-zip"}]}
+        result, status = qualification.validate_artifact_names(doc)
+        self.assertEqual(status, 1)
+        self.assertEqual([x["accepted"] for x in result["entries"]], [True,True,False])
+        self.assertEqual(result["entries"][2]["error"], "artifact_kind_extension_mismatch")
