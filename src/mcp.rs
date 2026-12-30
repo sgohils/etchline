@@ -1201,6 +1201,13 @@ fn build_full_tools() -> Value {
                 }
             }}
         }), &["id","record"]),
+        edit("set_service_disposition_review",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["case_id","verification_id","verification_state"],"properties":{
+                "case_id":name,"failure_class":name,"verification_id":name,
+                "verification_state":{"enum":["pending","passed","failed"]}
+            }}
+        }), &["id","record"]),
         edit("set_service_case_link",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["case_id","unit_serial","assembly_revision"],"properties":{

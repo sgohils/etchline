@@ -1,0 +1,12 @@
+{
+  "edit": {
+    "op": "set_service_disposition_review",
+    "id": "service_04",
+    "record": {
+      "case_id": "R-9",
+      "failure_class": "dead-output",
+      "verification_id": "rework-R9",
+      "verification_state": "pending"
+    }
+  }
+}

@@ -35386,3 +35386,43 @@ fn documented_service_evidence_freshness_replays_saved_design_revisions_in_a_fre
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn service_disposition_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/service/service_04.json")).unwrap()
+}
+
+fn apply_service_disposition(path: &std::path::Path, revision: u64, passed: bool) {
+    use serde_json::json;
+    let mut edit = service_disposition_fixture()["edit"].clone();
+    if passed {
+        edit["record"]["verification_state"] = json!("passed");
+    }
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn service_disposition_fixture_reopens_return_case_failure_class_and_pending_verification() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("service-disposition.etch");
+    apply_service_disposition(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        333
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["service_fixture"]["disposition_reviews"]["service_04"];
+    assert_eq!(record, &service_disposition_fixture()["edit"]["record"]);
+    assert_eq!(record["case_id"], "R-9");
+    assert_eq!(record["failure_class"], "dead-output");
+    assert_eq!(record["verification_id"], "rework-R9");
+    assert_eq!(record["verification_state"], "pending");
+    std::fs::remove_dir_all(root).unwrap();
+}

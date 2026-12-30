@@ -275,3 +275,52 @@ impl SetServiceEvidenceFreshness {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DispositionReview {
+    case_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failure_class: Option<String>,
+    verification_id: String,
+    verification_state: VerificationState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum VerificationState {
+    Pending,
+    Passed,
+    Failed,
+}
+
+impl DispositionReview {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.case_id)?;
+        id(&self.verification_id)?;
+        if let Some(class) = &self.failure_class {
+            id(class)?;
+        }
+        Ok(())
+    }
+}
+
+/// Store the local disposition reviews record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceDispositionReview {
+    id: String,
+    record: DispositionReview,
+}
+
+impl SetServiceDispositionReview {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .service_fixture
+            .disposition_reviews
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
