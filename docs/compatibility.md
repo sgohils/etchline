@@ -61,3 +61,10 @@ Run `python3 scripts/compat_review.py approve-losses input.json --output
 converted.json` with one explicit entry in `approved_loss_paths` for each
 path reported by the converter. Missing approval blocks publication and
 names the unapproved path.
+
+## Native paths
+
+Quote native paths containing spaces or non-ASCII characters when invoking
+the CLI, for example `etchline inspect "Design café.etch" 1`. Keep the
+manifest beside its local package root. The relative evidence paths
+resolve from that location after a move.

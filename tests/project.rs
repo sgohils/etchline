@@ -42534,3 +42534,40 @@ fn compat_review_native_cli_replays_version_bytes_and_reads_format_one_fixture()
     assert_eq!(std::fs::read(path).unwrap(), bytes);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_native_cli_opens_cafe_space_path_and_resolves_four_member_files() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-native-path.json")).unwrap())
+            .unwrap();
+    stage_compat_package(&root, &fixture);
+    let path = root.join(fixture["project_name"].as_str().unwrap());
+    Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":0,
+        "edits":[{"op":"outline","min":[0,0],"max":[25,20]}]}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let cli = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("inspect")
+        .arg(&path)
+        .arg("1")
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let native: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(native["revision"], 1);
+    let (status, report) = run_compat_review("verify-package", &root.join("manifest.json"), &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["count"], 4);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
