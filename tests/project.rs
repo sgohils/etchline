@@ -36067,3 +36067,37 @@ fn reliability_cohort_inspection_reconstructs_each_included_unit_owning_run_and_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_profile_filter_changes_the_unit_population_only_in_the_edited_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_reliability_cohort_selection(&baseline, 0, "H");
+    apply_reliability_cohort_selection(&updated, 0, "H");
+    let original = std::fs::read(&baseline).unwrap();
+    apply_reliability_cohort_selection(&updated, 1, "L");
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .reliability_cohort_selection_report(revision, "reliability_01")
+            .unwrap();
+        assert_eq!(report["filters"]["design_revision"], 4);
+        assert_eq!(
+            report["filters"]["profile_id"],
+            if changed { "L" } else { "H" }
+        );
+        assert_eq!(
+            report["included_unit_ids"],
+            if changed {
+                serde_json::json!(["U-4L"])
+            } else {
+                serde_json::json!(["U-4H-A", "U-4H-B"])
+            }
+        );
+        assert_eq!(report["included_unit_count"], if changed { 1 } else { 2 });
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
