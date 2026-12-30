@@ -120,3 +120,10 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["reason"], "native_identity_mismatch")
         self.assertNotIn("archive_sha256", result)
+
+    def test_2969_exact_host_metadata_and_target_mismatch(self):
+        base = {"host": {"host_id": "linux-x86_64", "target": "x86_64-unknown-linux-gnu", "toolchain": "rustc 1.100.1"},
+                "required_host": {"host_id": "linux-x86_64", "target": "x86_64-unknown-linux-gnu", "toolchain": "rustc 1.100.1"}}
+        self.assertEqual(qualification.validate_host_metadata(base)[0], {"accepted": True, "mismatch_code": None})
+        base["host"]["target"] = "aarch64-apple-darwin"
+        self.assertEqual(qualification.validate_host_metadata(base)[0]["mismatch_code"], "host_target_mismatch")

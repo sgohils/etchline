@@ -177,3 +177,12 @@ def native_linux_package(tested_revision, manifest_path=None):
         return {**record, "reason": "native_package_evidence_incomplete"}
     return {**record, "status": "available", "archive_sha256": archive["sha256"],
             "log_sha256": log["sha256"]}
+
+
+def validate_host_metadata(document, root=None):
+    """Compare reported host metadata with caller-provided target requirements."""
+    host = document["host"]
+    required = document["required_host"]
+    accepted = all(host.get(key) == value for key, value in required.items())
+    mismatch = host.get("target") != required.get("target")
+    return {"accepted": accepted, "mismatch_code": "host_target_mismatch" if mismatch else None}, 0 if accepted else 1
