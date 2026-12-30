@@ -42205,3 +42205,17 @@ fn compat_review_negotiates_base_protocol_and_omits_unsupported_delta_pages() {
     assert_eq!(report["protocol"], "1.0");
     assert_eq!(report["extensions"], serde_json::json!(["paged_reads"]));
 }
+
+#[test]
+fn compat_review_legacy_diagnostics_keep_known_and_unknown_original_codes() {
+    let input = scale_fixture("compat-errors.json");
+    let (status, report) = run_compat_review("legacy-errors", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(
+        report["errors"],
+        serde_json::json!([
+    {"legacy_code":1001,"stable_code":"invalid_input"},
+    {"legacy_code":1002,"stable_code":"not_found"},
+    {"legacy_code":1099,"stable_code":"unknown_legacy_error"}])
+    );
+}

@@ -25,7 +25,17 @@ def protocol_negotiation(document, source, output):
             "extensions":extensions}, 0
 
 
+def legacy_errors(document, source, output):
+    stable = {1001: "invalid_input",1002: "not_found"}
+    codes = document["legacy_codes"]
+    if any(type(code) is not int for code in codes):
+        raise ValueError("legacy error codes must be integers")
+    return {"errors":[{"legacy_code":code,"stable_code":stable.get(code,"unknown_legacy_error")}
+                      for code in codes]},0
+
+
 OPERATIONS = {
+    "legacy-errors": legacy_errors,
     "negotiate": protocol_negotiation,
 }
 
