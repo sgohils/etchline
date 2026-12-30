@@ -108,3 +108,40 @@ assert report["qualifying_event_ids"] == ["product-event"]
 assert report["excluded_event_ids"] == ["fixture-event"]
 PYTHON
 ```
+
+
+## Zero-event confidence bound
+
+For zero events in T eligible unit-hours, the one-sided Poisson upper
+bound is `-ln(1 - confidence) / T`. At 95% confidence and 100 unit-hours,
+the result is approximately 0.02996 events per unit-hour.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/reliability/reliability_04.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "reliability_confidence_bound",
+    "reliability_confidence_bound": {"id": "reliability_04"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["observed_events"] == 0
+assert report["confidence_level_ppm"] == 950000
+assert report["eligible_unit_hours"] == 100
+assert report["lower_per_unit_hour"] == 0
+assert abs(report["upper_per_unit_hour"] - 0.02995732273553991) < 1e-12
+PYTHON
+```
