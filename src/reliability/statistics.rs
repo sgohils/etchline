@@ -81,3 +81,63 @@ impl SetReliabilityCohortSelection {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ExposureIntervals {
+    campaign_id: String,
+    intervals: BTreeMap<String, ExposureInterval>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExposureInterval {
+    exposure_unit_hours: u32,
+    completion_state: IntervalCompletionState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum IntervalCompletionState {
+    Completed,
+    Interrupted,
+    Canceled,
+}
+
+impl ExposureIntervals {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.campaign_id)?;
+        if !(1..=1024).contains(&self.intervals.len()) {
+            return Err("exposure aggregation requires 1 to 1024 recorded intervals".into());
+        }
+        for (name, interval) in &self.intervals {
+            id(name)?;
+            if interval.exposure_unit_hours == 0 {
+                return Err(
+                    format!("interval {name:?} requires positive exposure_unit_hours").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local exposure intervals record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityExposureIntervals {
+    id: String,
+    record: ExposureIntervals,
+}
+
+impl SetReliabilityExposureIntervals {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .reliability_fixture
+            .exposure_intervals
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

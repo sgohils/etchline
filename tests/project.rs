@@ -36233,3 +36233,48 @@ fn documented_reliability_cohort_resolves_two_revision_four_h_units_in_a_fresh_w
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn reliability_exposure_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/reliability/reliability_02.json")).unwrap()
+}
+
+fn apply_reliability_exposure(path: &std::path::Path, revision: u64, complete_canceled: bool) {
+    use serde_json::json;
+    let mut edit = reliability_exposure_fixture()["edit"].clone();
+    if complete_canceled {
+        edit["record"]["intervals"]["interval-D"]["completion_state"] = json!("completed");
+    }
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn reliability_exposure_round_trip_reopens_exact_hours_interval_ids_and_canceled_state() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("reliability-exposure.etch");
+    apply_reliability_exposure(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        336
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["reliability_fixture"]["exposure_intervals"]["reliability_02"];
+    assert_eq!(record, &reliability_exposure_fixture()["edit"]["record"]);
+    assert_eq!(record["campaign_id"], "campaign-02");
+    assert_eq!(
+        record["intervals"]["interval-A"],
+        json!({"exposure_unit_hours":20,"completion_state":"completed"})
+    );
+    assert_eq!(
+        record["intervals"]["interval-D"],
+        json!({"exposure_unit_hours":10,"completion_state":"canceled"})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

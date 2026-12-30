@@ -1,0 +1,27 @@
+{
+  "edit": {
+    "op": "set_reliability_exposure_intervals",
+    "id": "reliability_02",
+    "record": {
+      "campaign_id": "campaign-02",
+      "intervals": {
+        "interval-A": {
+          "exposure_unit_hours": 20,
+          "completion_state": "completed"
+        },
+        "interval-B": {
+          "exposure_unit_hours": 20,
+          "completion_state": "completed"
+        },
+        "interval-C": {
+          "exposure_unit_hours": 20,
+          "completion_state": "completed"
+        },
+        "interval-D": {
+          "exposure_unit_hours": 10,
+          "completion_state": "canceled"
+        }
+      }
+    }
+  }
+}

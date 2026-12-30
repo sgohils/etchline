@@ -345,6 +345,7 @@ const SERVICE_EVIDENCE_FRESHNESS_FORMAT: u32 = 332;
 const SERVICE_DISPOSITION_REVIEW_FORMAT: u32 = 333;
 const SERVICE_REVIEW_DECISION_FORMAT: u32 = 334;
 const RELIABILITY_COHORT_SELECTION_FORMAT: u32 = 335;
+const RELIABILITY_EXPOSURE_INTERVALS_FORMAT: u32 = 336;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -740,6 +741,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_DISPOSITION_REVIEW_FORMAT
             | SERVICE_REVIEW_DECISION_FORMAT
             | RELIABILITY_COHORT_SELECTION_FORMAT
+            | RELIABILITY_EXPOSURE_INTERVALS_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -775,7 +777,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 333] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 334] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1264,6 +1266,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 333] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            RELIABILITY_EXPOSURE_INTERVALS_FORMAT,
+            "exposure_intervals",
+            board.reliability_fixture.has_exposure_intervals(),
         ),
         (
             RELIABILITY_COHORT_SELECTION_FORMAT,
@@ -10204,6 +10211,7 @@ impl Project {
                 | SERVICE_DISPOSITION_REVIEW_FORMAT
                 | SERVICE_REVIEW_DECISION_FORMAT
                 | RELIABILITY_COHORT_SELECTION_FORMAT
+                | RELIABILITY_EXPOSURE_INTERVALS_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10542,6 +10550,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < RELIABILITY_EXPOSURE_INTERVALS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_exposure_intervals())
+        {
+            return Err("exposure intervals require Etchline project format 336".into());
+        }
         if project.format < RELIABILITY_COHORT_SELECTION_FORMAT
             && project
                 .revisions

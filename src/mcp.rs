@@ -1113,6 +1113,17 @@ fn build_full_tools() -> Value {
                             "failures":{"type":"integer","minimum":0},
                             "exposure_unit_hours":{"type":"integer","minimum":1}}}}}
         }), &["id","comparison"]),
+        edit("set_reliability_exposure_intervals",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,"required":["campaign_id","intervals"],
+            "properties":{"campaign_id":name,"intervals":{"type":"object","minProperties":1,"maxProperties":1024,
+                "additionalProperties":{"type":"object","additionalProperties":false,
+                    "required":["exposure_unit_hours","completion_state"],"properties":{
+                        "exposure_unit_hours":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                        "completion_state":{"enum":["completed","interrupted","canceled"]}
+                    }
+                }
+            }}}
+        }), &["id","record"]),
         edit("set_reliability_cohort_selection",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","design_revision","profile_id","runs"],"properties":{
