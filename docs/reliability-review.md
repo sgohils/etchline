@@ -72,3 +72,39 @@ assert report["excluded_interval_ids"] == ["interval-D"]
 assert report["excluded_unit_hours"] == 10
 PYTHON
 ```
+
+
+## Failure rate estimate
+
+This recorded campaign has one qualifying event over 50 eligible
+unit-hours. The separate fixture fault does not enter the numerator.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/reliability/reliability_03.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "reliability_rate_estimate",
+    "reliability_rate_estimate": {"id": "reliability_03"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["qualifying_event_count"] == 1
+assert report["eligible_unit_hours"] == 50
+assert report["rate_per_unit_hour"] == 0.02
+assert report["qualifying_event_ids"] == ["product-event"]
+assert report["excluded_event_ids"] == ["fixture-event"]
+PYTHON
+```
