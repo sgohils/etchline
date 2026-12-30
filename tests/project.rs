@@ -41382,3 +41382,40 @@ fn scale_qualification_staging_cleanup_preserves_destination_and_removes_staging
     assert_eq!(report["staging_directories_remaining"], 0);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_baseline_confidence_labels_twenty_low_and_thirty_qualified() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-baseline.json");
+    let output =
+        scale_qualification_script(&["--baseline-confidence".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["sample_count"], 20);
+    assert_eq!(report["minimum_samples"], 30);
+    assert_eq!(report["confidence"], "low");
+    assert_eq!(report["qualified"], false);
+    assert_eq!(report["passed"], true);
+    let root = cli_path_workspace();
+    let mut qualified: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    qualified["samples"] = serde_json::json!(30);
+    let qualified_path = root.join("qualified-baseline.json");
+    std::fs::write(&qualified_path, serde_json::to_vec(&qualified).unwrap()).unwrap();
+    let output =
+        scale_qualification_script(&["--baseline-confidence".as_ref(), qualified_path.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["sample_count"], 30);
+    assert_eq!(report["confidence"], "qualified");
+    assert_eq!(report["qualified"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}

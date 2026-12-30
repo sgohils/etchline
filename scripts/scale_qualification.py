@@ -709,3 +709,16 @@ def staging_cleanup(fixture):
             "staging_directories_remaining": staging_directories,
             "passed": injected_failure and destination_unchanged
                       and staging_directories == 0 and staged_files == fail_after}
+
+
+def baseline_confidence(fixture):
+    samples = fixture["samples"]
+    minimum = fixture["minimum_samples"]
+    if type(samples) is not int or samples < 1:
+        raise ValueError("baseline confidence requires a positive sample count")
+    if type(minimum) is not int or minimum < 1:
+        raise ValueError("baseline confidence requires a positive minimum sample count")
+    qualified = samples >= minimum
+    return {"sample_count": samples, "minimum_samples": minimum,
+            "confidence": "qualified" if qualified else "low",
+            "qualified": qualified, "passed": True}
