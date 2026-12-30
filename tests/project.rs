@@ -40668,3 +40668,17 @@ fn scale_qualification_nearest_rank_latency_uses_50_95_and_99_ms_for_100_samples
     );
     assert!(include_str!("../docs/scale-performance.md").contains("ceil(percent × count / 100)"));
 }
+
+#[test]
+fn scale_qualification_nineteen_of_twenty_samples_is_incomplete_even_below_latency_budget() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-incomplete-samples.json");
+    let measured = scale_qualification_script(&["--latency-samples".as_ref(), fixture.as_os_str()]);
+    assert_eq!(measured.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&measured.stdout).unwrap();
+    assert_eq!(report["samples"], 19);
+    assert_eq!(report["required_samples"], 20);
+    assert_eq!(report["status"], "incomplete");
+    assert_eq!(report["passed"], false);
+    assert!(report["p95"].as_u64().unwrap() < report["p95_limit_ms"].as_u64().unwrap());
+}

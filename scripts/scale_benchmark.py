@@ -84,11 +84,24 @@ def main():
     args = parser.parse_args()
     if args.latency_samples:
         try:
-            samples = json.loads(args.latency_samples.read_text(encoding="utf-8"))["samples_ms"]
+            capture = json.loads(args.latency_samples.read_text(encoding="utf-8"))
+            samples = capture["samples_ms"]
             if any(type(sample) is not int or sample < 0 for sample in samples):
                 raise ValueError("latency samples must be nonnegative integer milliseconds")
-            print(json.dumps({"units":"ms","samples":len(samples),
-                              **{f"p{rank}":nearest_rank(samples,rank) for rank in (50,95,99)}}))
+            result = {"units":"ms","samples":len(samples),
+                      **{f"p{rank}":nearest_rank(samples,rank) for rank in (50,95,99)}}
+            if "required_samples" in capture:
+                required = capture["required_samples"]
+                limit = capture["p95_limit_ms"]
+                if type(required) is not int or required < 1 or type(limit) is not int or limit < 0:
+                    raise ValueError("invalid latency sample count or p95 limit")
+                complete = len(samples) == required
+                passed = complete and result["p95"] <= limit
+                result.update(required_samples=required,p95_limit_ms=limit,
+                    status="pass" if passed else "over_budget" if complete else "incomplete", passed=passed)
+            print(json.dumps(result))
+            if result.get("passed") is False:
+                raise SystemExit(2)
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
         return
