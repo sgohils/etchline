@@ -37936,3 +37936,33 @@ fn offline_content_digest_comparison_exchanges_restored_and_altered_source_obser
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_content_digest_evidence_replays_same_length_mismatch_without_original_files() {
+    let root = cli_path_workspace();
+    let path = root.join("digest.etch");
+    apply_offline_digest(&path, 0, false);
+    let (offline, manifest, _, replay) = reopen_offline_manifest_archive(&path, "offline_02", 1);
+    let members = &replay["members"];
+    let csv = &members["csv-member"]["integrity"];
+    let metadata = &members["json-member"]["integrity"];
+    assert_eq!(csv["member_id"], "csv-member");
+    assert_eq!(csv["status"], "digest_mismatch");
+    assert_ne!(csv["declared"], csv["observed"]);
+    assert_eq!(
+        manifest["local_inputs"]["bundle-b8/samples.csv"]["sha256"],
+        csv["observed"]
+    );
+    assert_eq!(metadata["member_id"], "json-member");
+    assert_eq!(metadata["status"], "matches");
+    assert_eq!(metadata["declared"], metadata["observed"]);
+    assert_eq!(
+        manifest["local_inputs"]["bundle-b8/metadata.json"]["sha256"],
+        metadata["observed"]
+    );
+    assert_eq!(
+        std::fs::read(offline.join("bundle-b8/samples.csv")).unwrap(),
+        b"x\n11\n"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
