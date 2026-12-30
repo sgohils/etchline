@@ -1261,6 +1261,46 @@ pub(crate) fn verify_assembly_sources(
     Ok(())
 }
 
+pub(crate) fn verify_archive(path: &Path) -> Result<Value> {
+    let bundle = BundleContents::read(path)?;
+    let inventory = bundle.inventory()?;
+    let digests = bundle.digests()?;
+    let expected = &bundle.manifest["member_bytes"];
+    let mut found = BTreeMap::new();
+    for (name, bytes) in &bundle.entries {
+        if name == MANIFEST {
+            continue;
+        }
+        let digest = member_digest(bytes);
+        if expected[name].as_u64() != Some(bytes.len() as u64)
+            || bundle.manifest["member_sha256"][name] != digest
+        {
+            return Err(crate::error::CallError::new(
+                "artifact_hash_mismatch",
+                format!("Fabrication archive length or digest differs for {name}"),
+            )
+            .at("bundle")
+            .into());
+        }
+        found.insert(name, json!({"bytes":bytes.len(),"sha256":digest}));
+    }
+    if inventory["matches"] != true
+        || digests["matches"] != true
+        || expected.as_object().map(serde_json::Map::len) != Some(found.len())
+    {
+        return Err(crate::error::CallError::new(
+            "artifact_hash_mismatch",
+            format!("Fabrication archive inventory differs: {inventory} {digests}"),
+        )
+        .at("bundle")
+        .into());
+    }
+    Ok(
+        json!({"verified":true,"source_revision":bundle.manifest["source_revision"],
+        "board_sha256":bundle.manifest["board_sha256"],"members":found}),
+    )
+}
+
 #[cfg(test)]
 mod budget_tests {
     use super::*;

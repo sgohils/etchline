@@ -51,7 +51,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     route PROJECT REVISION pair ID [--coupled] [--search-nodes N] [--search-stats] [--dry-run]\n\
     reroute PROJECT REVISION NET [NET ...] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     fab-compare LEFT_BUNDLE RIGHT_BUNDLE\n\
-    fab-inspect BUNDLE\n\
+    fab-inspect BUNDLE [--verify]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--electrical-contracts|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--plane-continuity|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REVISION --report-output [--] FILE\n\
@@ -286,6 +286,7 @@ fn import_source_argument(args: &[&str]) -> Option<usize> {
 fn request_file_argument(args: &[&str]) -> Option<usize> {
     match args {
         ["library" | "replay", _, _, ..] => Some(2),
+        ["fab-inspect", _, "--verify"] => Some(1),
         ["tx", _, "restore-publication", _, _]
         | ["tx", _, "verify-publication" | "workflow-verify", _] => Some(3),
         [
@@ -751,6 +752,11 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .at("workspace")
         })?;
         let report = descriptor.write_snapshot(std::path::Path::new(&native[3]))?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["fab-inspect", _, "--verify"] = args {
+        let report = Engine::verify_fabrication_archive(std::path::Path::new(&native[1]))?;
         writeln!(output, "{report}")?;
         return Ok(());
     }

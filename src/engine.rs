@@ -1399,6 +1399,10 @@ impl Engine {
         Ok(json!({"revision":revision,"native":crate::native_path::encode(&destination)}))
     }
 
+    pub fn verify_fabrication_archive(path: &Path) -> Result<Value> {
+        crate::fab::assurance::verify_archive(path)
+    }
+
     pub fn verify_publication(directory: &Path) -> Result<Value> {
         Ok(serde_json::to_value(
             crate::workspace::publication::verify_manifest(directory)?,

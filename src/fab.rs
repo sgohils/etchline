@@ -636,6 +636,12 @@ impl Bundle {
         if options.verification_report {
             let source =
                 json!({"source_revision":revision,"board_sha256":manifest["board_sha256"]});
+            manifest["member_bytes"] = json!(
+                files
+                    .iter()
+                    .map(|(name, text)| (name, text.len()))
+                    .collect::<BTreeMap<_, _>>()
+            );
             manifest["assembly"]["member_sources"] =
                 json!({"bom.csv":source,"placement.csv":source});
             manifest["artwork_verification"] = json!({

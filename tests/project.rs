@@ -44545,3 +44545,50 @@ fn workflow_detached_completion_verifies_source_receipts_and_requires_the_svg() 
     assert!(error.contains("board-r3.svg"), "{error}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_cli_verifies_detached_fab_member_lengths_and_rejects_changed_gerber_byte() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    let archive = workflow_export_fab(&root, &path);
+    let verify = |archive: &std::path::Path| {
+        workflow_cli(
+            &root,
+            &[
+                "fab-inspect".as_ref(),
+                archive.as_os_str(),
+                "--verify".as_ref(),
+            ],
+        )
+    };
+    let report = workflow_reply(verify(&archive));
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(report["source_revision"], 2);
+    assert_eq!(report["verified"], true);
+    let members = manifest["member_sha256"].as_object().unwrap();
+    assert_eq!(report["members"].as_object().unwrap().len(), members.len());
+    for (name, digest) in members {
+        assert_eq!(
+            report["members"][name],
+            json!({"bytes":zip.by_name(name).unwrap().size(),"sha256":digest})
+        );
+    }
+    let damaged = root.join("tampered.zip");
+    workflow_rewrite_archive(&archive, &damaged, |name, bytes| {
+        if name == "copper-top.gbr" {
+            bytes[0] ^= 1;
+        }
+    });
+    let rejected = verify(&damaged);
+    assert!(!rejected.status.success());
+    let diagnostic = String::from_utf8_lossy(&rejected.stderr);
+    assert!(
+        diagnostic.contains("artifact_hash_mismatch") && diagnostic.contains("copper-top.gbr"),
+        "{diagnostic}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
