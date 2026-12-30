@@ -144,3 +144,40 @@ assert report["blocked_by"] == ["completed_rework_verification"]
 assert report["predicate_sources"]["completed_rework_verification"]["verification_id"] == "rework-R9"
 PYTHON
 ```
+
+
+## Review rationale
+
+RV-4 has confirmed recorded evidence. The review still requires a
+rationale and exposes that field in the inspection report.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/service/service_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "service_review_decision",
+    "service_review_decision": {"id": "service_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["decision_id"] == "RV-4"
+assert report["inputs"]["evidence_confirmed"] is True
+assert report["outcome"] == "pending"
+assert report["pending_requirements"] == ["rationale"]
+assert report["input_source"]["rationale_pointer"] == "/inputs/rationale"
+assert report["inputs"]["rationale"] == ""
+PYTHON
+```
