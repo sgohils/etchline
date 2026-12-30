@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "id": "format",
+      "passed": true
+    },
+    {
+      "id": "migration",
+      "passed": true
+    },
+    {
+      "id": "ancestry",
+      "passed": true
+    },
+    {
+      "id": "package",
+      "passed": false
+    },
+    {
+      "id": "profile",
+      "passed": true
+    }
+  ]
+}

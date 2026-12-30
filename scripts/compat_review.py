@@ -328,7 +328,18 @@ def resume_migration(document, source, output):
     return state | {"status":"interrupted","applied_steps":completed},1
 
 
+def gate_summary(document, source, output):
+    checks = document["checks"]
+    ids = {row["id"] for row in checks}
+    if not checks or len(ids)!=len(checks) or any(type(row["passed"]) is not bool for row in checks):
+        raise ValueError("compatibility gate needs unique checks with boolean results")
+    failed = [row["id"] for row in checks if not row["passed"]]
+    return {"passed":len(checks)-len(failed),"failed":len(failed),
+            "failed_check_ids":failed,"total":len(checks)},1 if failed else 0
+
+
 OPERATIONS = {
+    "gate": gate_summary,
     "resume": resume_migration,
     "rollback": rollback,
     "profile-resolution": profile_resolution,

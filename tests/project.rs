@@ -42613,3 +42613,15 @@ fn compat_review_interruption_resumes_exact_remaining_steps_and_is_idempotent_af
     assert_eq!(std::fs::read(checkpoint).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_gate_reports_four_passed_one_failed_and_names_package() {
+    let input = scale_fixture("compat-gate.json");
+    let (status, report) = run_compat_review("gate", &input, &[]);
+    assert_eq!(status, 1, "{report}");
+    assert_eq!(
+        report,
+        serde_json::json!({"passed":4,"failed":1,
+    "failed_check_ids":["package"],"total":5})
+    );
+}
