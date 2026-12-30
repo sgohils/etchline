@@ -335,6 +335,11 @@ fn serve(
         let identity = review::project_identity(engine);
         let bytes = serde_json::to_vec(&json!({"identity":identity})).unwrap_or_default();
         respond(&mut stream, 200, "application/json; charset=utf-8", &bytes)
+    } else if let Some(query) = path.strip_prefix("/placement-compare.json?") {
+        match review::placement_compare_frame(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(error) => respond(&mut stream, 400, "text/plain", error.to_string().as_bytes()),
+        }
     } else if let Some(query) = path.strip_prefix("/fit-review.json?") {
         match review::selected_datum_fit(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),

@@ -617,3 +617,87 @@ pub(super) fn selected_datum_fit(engine: &Engine, raw: &str) -> Result<Vec<u8>> 
         Ok(serde_json::to_vec(&fit)?)
     })
 }
+
+pub(super) fn placement_compare_frame(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "against", "layer", "width", "height"])?;
+    let revision = query.get("revision").parse()?;
+    let against = query.get("against").parse()?;
+    let width = query.get("width").parse::<u32>()?;
+    let height = query.get("height").parse::<u32>()?;
+    if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
+        return Err("viewer dimensions must be in 1 to 4096 pixels".into());
+    }
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let before = project.board(against)?;
+        let after = project.board(revision)?;
+        let old = before
+            .outline
+            .ok_or("comparison requires a baseline board outline")?;
+        let new = after
+            .outline
+            .ok_or("comparison requires a target board outline")?;
+        let shared = crate::model::Rect {
+            min: [0, 1].map(|axis| old.min[axis].min(new.min[axis])),
+            max: [0, 1].map(|axis| old.max[axis].max(new.max[axis])),
+        };
+        let (side, inner) = view_layer(after, query.get("layer"))?;
+        let [width_um, height_um] = [0, 1].map(|axis| shared.max[axis] - shared.min[axis]);
+        let render = |board| -> Result<String> {
+            let svg = crate::visual::svg::render_in_frame(
+                board,
+                side,
+                inner,
+                false,
+                Default::default(),
+                None,
+                Some(shared),
+            )?;
+            let (_, contents) = svg.split_once(">\n").ok_or("review SVG has no root")?;
+            let contents = contents
+                .strip_suffix("</svg>\n")
+                .ok_or("review SVG has no closing root")?;
+            Ok(format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width_um} {height_um}"><g transform="scale(1000)">{contents}</g></svg>"#
+            ))
+        };
+        let before_svg = render(before)?;
+        let after_svg = render(after)?;
+        let moves = before
+            .components
+            .iter()
+            .filter_map(|(id, old)| {
+                let new = after.components.get(id)?;
+                (old.at != new.at).then_some((id, json!({"before_um":old.at,"after_um":new.at})))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let size = [0, 1].map(|axis| shared.max[axis] - shared.min[axis]);
+        let mut overlay = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {} {}">"#,
+            size[0], size[1]
+        );
+        for (id, change) in &moves {
+            let (a, b) = (&change["before_um"], &change["after_um"]);
+            let x = |value: &serde_json::Value| {
+                value[0].as_i64().unwrap_or_default() - i64::from(shared.min[0])
+            };
+            let y = |value: &serde_json::Value| {
+                value[1].as_i64().unwrap_or_default() - i64::from(shared.min[1])
+            };
+            use std::fmt::Write as _;
+            write!(
+                overlay,
+                r#"<path data-component-ref="{id}" d="M{} {} L{} {}" stroke="orange" stroke-width="100"/>"#,
+                x(a),
+                y(a),
+                x(b),
+                y(b)
+            )?;
+        }
+        overlay.push_str("</svg>");
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"against":against,"viewport_px":[width,height],
+            "before_svg":before_svg,"after_svg":after_svg,"overlay_svg":overlay,"moves":moves,
+            "outline_before_um":{"min":old.min,"max":old.max},"outline_after_um":{"min":new.min,"max":new.max}}),
+        )?)
+    })
+}

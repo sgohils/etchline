@@ -281,3 +281,10 @@ find-part.json` with a request such as `{"queries":["FT232RL"],"exact":true,"ver
 Check the qualified part identity and manufacturer in the result. The
 lookup reads the local catalog and leaves the selected project revision
 unchanged.
+
+## Compare placement visuals in one frame
+
+The viewer's placement comparison accepts baseline and target revisions,
+a copper layer, and viewport dimensions. For the fit fixture at 1200 ×
+900 pixels, both layers use the same 28 × 27 mm native viewBox and the
+overlay marks the moved C1.

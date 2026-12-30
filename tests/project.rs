@@ -44123,3 +44123,49 @@ fn workflow_cli_fit_gate_blocks_missing_case_origin_and_does_not_publish_output(
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_viewer_placement_overlay_marks_c1_with_two_identical_outline_frames() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("fit.etch");
+    workflow_fit_board(&path, true);
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+        {"op":"move_component","id":"C1","at":[14,15],"rotation":0,"side":"top"}]}),
+        )
+        .unwrap();
+    let started = engine
+        .call("viewer", json!({"action":"start","revision":3,"port":0}))
+        .unwrap();
+    let report = get_workflow_view(
+        started["url"].as_str().unwrap(),
+        "/placement-compare.json?revision=3&against=2&layer=top&width=1200&height=900",
+    );
+    assert_eq!(report["viewport_px"], json!([1200, 900]));
+    assert_eq!(report["outline_before_um"], report["outline_after_um"]);
+    assert_eq!(report["outline_after_um"]["max"], json!([28000, 27000]));
+    assert_eq!(
+        report["moves"],
+        json!({"C1":{"before_um":[12000,15000],"after_um":[14000,15000]}})
+    );
+    for entry in ["before_svg", "after_svg", "overlay_svg"] {
+        assert!(
+            report[entry]
+                .as_str()
+                .unwrap()
+                .contains("viewBox=\"0 0 28000 27000\"")
+        );
+    }
+    assert!(
+        report["overlay_svg"]
+            .as_str()
+            .unwrap()
+            .contains("data-component-ref=\"C1\"")
+    );
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
