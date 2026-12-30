@@ -41789,3 +41789,36 @@ fn compat_migration_preview_lists_three_transformations_without_modifying_source
     assert_eq!(report["source_mtime_unchanged"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_preview_purity_repeats_identical_json_without_writing_outputs() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let fixture = compat_fixture("compat-v1-project.json");
+    let output_directory = root.join("preview-output");
+    std::fs::create_dir(&output_directory).unwrap();
+    let mut altered: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    altered["output_directory"] = Value::String(output_directory.to_string_lossy().into_owned());
+    let fixture_path = root.join("compat-v1-project.json");
+    std::fs::write(&fixture_path, serde_json::to_vec(&altered).unwrap()).unwrap();
+    let output = compat_qualification_script(&[
+        "--compat-preview-purity".as_ref(),
+        fixture_path.as_os_str(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["previews_identical"], true);
+    assert_eq!(report["first_preview_json"], report["second_preview_json"]);
+    assert_eq!(report["first_preview"]["planned_transform_count"], 3);
+    assert_eq!(report["second_preview"]["planned_transform_count"], 3);
+    assert_eq!(report["output_file_count"], 0);
+    assert_eq!(report["files_created"], json!([]));
+    assert_eq!(std::fs::read_dir(&output_directory).unwrap().count(), 0);
+    assert_eq!(report["passed"], true);
+    std::fs::remove_dir_all(root).unwrap();
+}

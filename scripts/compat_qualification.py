@@ -171,3 +171,30 @@ def migration_preview(path):
             "passed": len(transformations) == 3
                       and after_bytes == source_bytes
                       and after.st_mtime_ns == before.st_mtime_ns}
+
+
+def preview_purity(path, output_directory=None):
+    if output_directory is not None and not isinstance(output_directory, str):
+        raise ValueError("preview purity output directory must be a string")
+    output_path = Path(output_directory) if output_directory is not None else None
+    if output_path is not None and not output_path.exists():
+        output_path.mkdir(parents=True)
+    first = migration_preview(path)
+    second = migration_preview(path)
+    first_json = json.dumps(first, sort_keys=True)
+    second_json = json.dumps(second, sort_keys=True)
+    files_created = []
+    if output_path is not None:
+        files_created = sorted(
+            str(entry.relative_to(output_path))
+            for entry in output_path.rglob("*")
+            if entry.is_file()
+        )
+    return {"first_preview": first, "second_preview": second,
+            "first_preview_json": first_json,
+            "second_preview_json": second_json,
+            "previews_identical": first_json == second_json,
+            "output_directory": output_directory,
+            "files_created": files_created,
+            "output_file_count": len(files_created),
+            "passed": first_json == second_json and not files_created}
