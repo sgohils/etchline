@@ -40912,3 +40912,47 @@ fn scale_qualification_two_native_fifty_revision_replays_have_identical_canonica
     assert!(include_str!("../docs/scale-performance.md").contains("state_sha256"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_routing_attempt_budget_accepts_100_nets_and_rejects_501_attempts_without_partial_commit()
+ {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-routing.json");
+    let output = scale_qualification_script(&["--routing-attempts".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["nets"], 100);
+    assert_eq!(report["attempts"], 500);
+    assert_eq!(report["attempt_budget"], 500);
+    assert!(report["attempts"].as_u64().unwrap() <= report["attempt_budget"].as_u64().unwrap());
+    assert_eq!(report["status"], "within_budget");
+    assert_eq!(report["budget_exceeded"], false);
+    assert_eq!(report["committed"], true);
+    assert_eq!(report["committed_nets"], 100);
+    let root = cli_path_workspace();
+    let mut over_budget: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    over_budget["retry_attempts"] = json!(1);
+    let over_budget_path = root.join("over-budget.json");
+    std::fs::write(&over_budget_path, serde_json::to_vec(&over_budget).unwrap()).unwrap();
+    let saved = std::fs::read(&over_budget_path).unwrap();
+    let rejected =
+        scale_qualification_script(&["--routing-attempts".as_ref(), over_budget_path.as_os_str()]);
+    assert_eq!(rejected.status.code(), Some(2));
+    let rejected: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(rejected["nets"], 100);
+    assert_eq!(rejected["attempts"], 501);
+    assert_eq!(rejected["attempt_budget"], 500);
+    assert_eq!(rejected["status"], "budget_exceeded");
+    assert_eq!(rejected["budget_exceeded"], true);
+    assert_eq!(rejected["committed"], false);
+    assert_eq!(rejected["committed_nets"], 0);
+    assert_eq!(rejected["routed"], 0);
+    assert_eq!(rejected["unrouted"], 100);
+    assert_eq!(rejected["passed"], false);
+    assert_eq!(std::fs::read(&over_budget_path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

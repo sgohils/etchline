@@ -1,0 +1,10 @@
+{
+  "sizes": [
+    100,
+    200,
+    400
+  ],
+  "attempts_per_net": 5,
+  "attempt_budget": 500,
+  "retry_attempts": 0
+}

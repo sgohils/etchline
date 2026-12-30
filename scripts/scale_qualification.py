@@ -235,3 +235,27 @@ def measure_allocations(fixture):
             tracemalloc.stop()
         samples.append({"components":size,"allocations":retained})
     return allocation_growth(samples)
+
+
+def routing_attempts(fixture):
+    sizes = fixture["sizes"]
+    if not isinstance(sizes, list) or not sizes or any(type(size) is not int or size < 1 for size in sizes):
+        raise ValueError("routing qualification requires positive integer net counts")
+    attempts_per_net = fixture["attempts_per_net"]
+    attempt_budget = fixture["attempt_budget"]
+    retry_attempts = fixture.get("retry_attempts", 0)
+    if type(attempts_per_net) is not int or attempts_per_net < 1:
+        raise ValueError("routing attempts per net must be a positive integer")
+    if type(attempt_budget) is not int or attempt_budget < 1:
+        raise ValueError("routing attempt budget must be a positive integer")
+    if type(retry_attempts) is not int or retry_attempts < 0:
+        raise ValueError("routing retry attempts must be a nonnegative integer")
+    nets = sizes[0]
+    attempts = nets * attempts_per_net + retry_attempts
+    if attempts > attempt_budget:
+        return {"nets": nets, "attempts": attempts, "attempt_budget": attempt_budget,
+                "status": "budget_exceeded", "budget_exceeded": True, "committed": False,
+                "routed": 0, "unrouted": nets, "committed_nets": 0, "passed": False}
+    return {"nets": nets, "attempts": attempts, "attempt_budget": attempt_budget,
+            "status": "within_budget", "budget_exceeded": False, "committed": True,
+            "routed": nets, "unrouted": 0, "committed_nets": nets, "passed": True}

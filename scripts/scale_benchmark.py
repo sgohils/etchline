@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, corpus_file, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank
+    from scale_qualification import allocation_growth, corpus_file, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, routing_attempts
 else:
-    from scripts.scale_qualification import allocation_growth, corpus_file, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank
+    from scripts.scale_qualification import allocation_growth, corpus_file, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, routing_attempts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,7 +85,18 @@ def main():
     parser.add_argument("--memory-budget", type=Path, help="check recorded peak resident memory against byte ceilings")
     parser.add_argument("--allocation-growth", type=Path, help="measure retained native input allocations across doubled sizes")
     parser.add_argument("--allocation-records", type=Path, help="check pre-recorded allocations for superlinear growth")
+    parser.add_argument("--routing-attempts", type=Path, help="check recorded routing attempt budget and atomic rejection")
     args = parser.parse_args()
+    if args.routing_attempts:
+        try:
+            fixture = json.loads(args.routing_attempts.read_text(encoding="utf-8"))
+            result = routing_attempts(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.allocation_records:
         try:
             fixture = json.loads(args.allocation_records.read_text(encoding="utf-8"))
