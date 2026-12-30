@@ -115,17 +115,7 @@ impl Engine {
                 return Err("Workflow inspection names an unexpected artifact".into());
             }
             fs::copy(directory.join(&report), stage.join(report))?;
-            let mut engine = self.clone();
-            engine.artifacts = stage.to_owned();
-            engine.call(
-                "export",
-                json!({"revision":revision,"format":"fab","release":true,"member_digests":true}),
-            )?;
-            engine.call("export", json!({"revision":revision,"format":"svg"}))?;
-            let mut exported = json!({"id":"export","state":"passed","source_revision":revision,
-                "source_hash":source,"artifact_kind":"fab-zip","member":format!("board-r{revision}-fab.zip"),
-                "preview":format!("board-r{revision}.svg")});
-            exported["receipt_id"] = json!(step_id(&exported)?);
+            let exported = export_step(self, revision, &source, stage)?;
             record(
                 stage,
                 json!({"status":"complete","base_revision":base,"revision":revision,
@@ -134,6 +124,21 @@ impl Engine {
             )
         })
     }
+}
+
+fn export_step(engine: &Engine, revision: u64, source: &str, stage: &Path) -> Result<Value> {
+    let mut engine = engine.clone();
+    engine.artifacts = stage.to_owned();
+    engine.call(
+        "export",
+        json!({"revision":revision,"format":"fab","release":true,"member_digests":true}),
+    )?;
+    engine.call("export", json!({"revision":revision,"format":"svg"}))?;
+    let mut exported = json!({"id":"export","state":"passed","source_revision":revision,
+                "source_hash":source,"artifact_kind":"fab-zip","member":format!("board-r{revision}-fab.zip"),
+                "preview":format!("board-r{revision}.svg")});
+    exported["receipt_id"] = json!(step_id(&exported)?);
+    Ok(exported)
 }
 
 impl Engine {
@@ -170,5 +175,23 @@ impl Engine {
             return Err("Workflow receipt has inconsistent evidence or source identity".into());
         }
         Ok(receipt)
+    }
+}
+
+impl Engine {
+    pub(super) fn complete_workflow(&self, revision: u64, directory: &Path) -> Result<Value> {
+        let directory = self.publication_destination(directory)?;
+        let project = read_snapshot(&self.project)?;
+        let source = snapshot_digest(project.board(revision)?)?;
+        publication::publish(&directory, &[], false, |stage| {
+            let inspected = inspection(self, revision, &source, stage)?;
+            let exported = export_step(self, revision, &source, stage)?;
+            record(
+                stage,
+                json!({"status":"complete","base_revision":revision,"revision":revision,
+                "source_hash":source,"publication_board_sha256":source,"unresolved_nets":[],
+                "steps":[inspected,exported]}),
+            )
+        })
     }
 }

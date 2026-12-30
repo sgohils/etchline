@@ -44626,3 +44626,43 @@ fn workflow_design_guide_links_selected_u1_and_tx_at_exact_revision_without_writ
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_mcp_completes_inspect_then_export_with_an_ordered_two_step_receipt() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let directory = root.join("review");
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("out"),
+        None,
+    );
+    let result = session
+        .tool(
+            "export",
+            json!({"format":"fab","revision":2,"workflow_directory":directory}),
+        )
+        .0;
+    assert_eq!(result["status"], "complete");
+    assert_eq!(result["revision"], 2);
+    let verified = Engine::verify_workflow(&directory).unwrap();
+    assert_eq!(verified["source_hash"], result["source_hash"]);
+    let steps = verified["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2);
+    for (stage, (id, kind)) in steps
+        .iter()
+        .zip([("inspect", "drc-json"), ("export", "fab-zip")])
+    {
+        assert_eq!(stage["id"], id);
+        assert_eq!(stage["artifact_kind"], kind);
+        assert_eq!(stage["source_revision"], 2);
+        assert_eq!(stage["source_hash"], result["source_hash"]);
+    }
+    session.close();
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

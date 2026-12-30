@@ -4483,6 +4483,24 @@ impl Engine {
                 let mut input = input;
                 if let Some(directory) = input
                     .as_object_mut()
+                    .and_then(|fields| fields.remove("workflow_directory"))
+                {
+                    if input["format"] != "fab"
+                        || input.as_object().is_none_or(|fields| {
+                            fields
+                                .keys()
+                                .any(|key| !matches!(key.as_str(), "format" | "revision"))
+                        })
+                    {
+                        return Err("workflow_directory requires only fabrication format and explicit revision".into());
+                    }
+                    let revision = input["revision"]
+                        .as_u64()
+                        .ok_or("workflow_directory requires an explicit revision")?;
+                    return self.complete_workflow(revision, &args::<PathBuf>(directory)?);
+                }
+                if let Some(directory) = input
+                    .as_object_mut()
                     .and_then(|fields| fields.remove("publish_directory"))
                 {
                     return self.publish_export(input, &args::<PathBuf>(directory)?);
