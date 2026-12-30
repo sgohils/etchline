@@ -35642,3 +35642,34 @@ fn service_disposition_evidence_replays_return_case_and_pending_verification_off
     );
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_service_disposition_remains_blocked_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/service-evidence-review.md")
+        .split_once("## Disposition prerequisites")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
