@@ -44255,3 +44255,83 @@ fn workflow_mcp_publishes_assembly_tables_and_receipt_bound_to_the_same_board() 
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_publish_assembly(
+    path: &std::path::Path,
+    destination: &std::path::Path,
+) -> serde_json::Value {
+    Engine::new(path, None)
+        .call(
+            "export",
+            serde_json::json!({
+                "format":"fab","release":true,"revision":2,"member_digests":true,
+                "verification_report":true,"publish_directory":destination
+            }),
+        )
+        .unwrap()
+}
+
+fn workflow_rewrite_archive(
+    source: &std::path::Path,
+    target: &std::path::Path,
+    mut edit: impl FnMut(&str, &mut Vec<u8>),
+) {
+    use std::io::{Read, Write};
+    let mut input = zip::ZipArchive::new(std::fs::File::open(source).unwrap()).unwrap();
+    let mut output = zip::ZipWriter::new(std::fs::File::create(target).unwrap());
+    for index in 0..input.len() {
+        let mut member = input.by_index(index).unwrap();
+        let name = member.name().to_owned();
+        let mut bytes = Vec::new();
+        member.read_to_end(&mut bytes).unwrap();
+        edit(&name, &mut bytes);
+        output
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        output.write_all(&bytes).unwrap();
+    }
+    output.finish().unwrap();
+}
+
+#[test]
+fn workflow_publication_rejects_revision_three_bom_in_revision_two_archive() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    let original = root.join("release");
+    workflow_publish_assembly(&path, &original);
+    let archive = original.join("board-r2-fab.zip");
+    let mixed = root.join("mixed.zip");
+    workflow_rewrite_archive(&archive, &mixed, |name, bytes| {
+        if name == "manifest.json" {
+            let mut manifest: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            manifest["assembly"]["member_sources"]["bom.csv"]["source_revision"] = json!(3);
+            *bytes = serde_json::to_vec(&manifest).unwrap();
+        }
+    });
+    let engine = Engine::new(&path, None);
+    let accepted = root.join("accepted");
+    let destination = root.join("rejected");
+    let run = |input: &std::path::Path, output: &std::path::Path| {
+        engine.call(
+            "export",
+            json!({
+                "format":"fab","revision":2,"assembly_archive":input,"publish_directory":output
+            }),
+        )
+    };
+    run(&archive, &accepted).unwrap();
+    assert_eq!(
+        std::fs::read(archive).unwrap(),
+        std::fs::read(accepted.join("board-r2-fab.zip")).unwrap()
+    );
+    let failure = run(&mixed, &destination).unwrap_err();
+    let error = failure
+        .downcast_ref::<etchline::error::CallError>()
+        .unwrap();
+    assert_eq!(error.code(), "mixed_source_revision");
+    assert!(error.to_string().contains("bom.csv"));
+    assert!(!destination.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}

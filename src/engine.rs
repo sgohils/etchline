@@ -1260,8 +1260,45 @@ impl Engine {
             .unwrap_or_default();
         let destination = self.publication_destination(directory)?;
         let fabrication = input["format"] == "fab";
+        let assembly_archive = input
+            .as_object_mut()
+            .and_then(|fields| fields.remove("assembly_archive"))
+            .map(args::<PathBuf>)
+            .transpose()?;
+        let assembly = if let Some(path) = assembly_archive {
+            if !fabrication
+                || input.as_object().is_none_or(|fields| {
+                    fields
+                        .keys()
+                        .any(|key| !matches!(key.as_str(), "format" | "revision"))
+                })
+            {
+                return Err(
+                    "assembly_archive requires only fabrication format and explicit revision"
+                        .into(),
+                );
+            }
+            let revision = input["revision"]
+                .as_u64()
+                .ok_or("assembly_archive requires an explicit revision")?;
+            let snapshot = read_snapshot(&self.project)?;
+            let board_sha256 = crate::project::snapshot_digest(snapshot.board(revision)?)?;
+            let archive = crate::fab::assurance::read_archive_bytes(&path)?;
+            crate::fab::assurance::verify_assembly_sources(&archive, revision, &board_sha256)?;
+            Some((revision, board_sha256, archive))
+        } else {
+            None
+        };
         let mut output =
             crate::workspace::publication::publish(&destination, &members, replace, |stage| {
+                if let Some((revision, board_sha256, archive)) = assembly {
+                    let output = stage.join(format!("board-r{revision}-fab.zip"));
+                    std::fs::write(&output, archive)?;
+                    return Ok(
+                        json!({"revision":revision,"zip":crate::native_path::encode(&output),
+                        "publication_board_sha256":board_sha256}),
+                    );
+                }
                 let mut engine = self.clone();
                 engine.artifacts = stage.to_owned();
                 let mut output = engine.call("export", input)?;

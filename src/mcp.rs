@@ -3537,7 +3537,7 @@ fn build_full_tools() -> Value {
     );
     find["not"] = json!({"required":["query","queries"]});
     let export_input = object(
-        json!({"revision":revision,"publish_directory":text,
+        json!({"revision":revision,"publish_directory":text,"assembly_archive":text,
                 "publication_members":{"type":"array","items":text},"replace_publication":boolean,"kicad_version":{"enum":["legacy","modern"]},"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","electrical_contracts","electrical_contract_evidence","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,"member_digests":boolean,"issue_ledger":boolean,"verification_report":boolean,"release":boolean,
             "sheet":name,
@@ -3702,7 +3702,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 Some("export") => {
                     tool["inputSchema"] = object(
                         json!({"revision":{"type":"integer"},"panel":{"type":"object"},"format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","electrical_contracts","electrical_contract_evidence","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
-                            "render":{"type":"object"},"kicad_version":{"enum":["legacy","modern"]},"variant":{"type":"string"},"member_digests":{"type":"boolean"},"issue_ledger":{"type":"boolean"},"verification_report":{"type":"boolean"},"publish_directory":{"type":"string"},"release":{"type":"boolean"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
+                            "render":{"type":"object"},"kicad_version":{"enum":["legacy","modern"]},"variant":{"type":"string"},"member_digests":{"type":"boolean"},"issue_ledger":{"type":"boolean"},"verification_report":{"type":"boolean"},"publish_directory":{"type":"string"},"assembly_archive":{"type":"string"},"release":{"type":"boolean"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
                         &[],
                     );
                 }

@@ -1228,6 +1228,39 @@ fn copper_operations(members: &[(&str, &[u8])]) -> Result<BTreeSet<String>> {
     Ok(signatures)
 }
 
+pub(crate) fn verify_assembly_sources(
+    bytes: &[u8],
+    revision: u64,
+    board_sha256: &str,
+) -> Result<()> {
+    let bundle = BundleContents::from_archive(bytes, MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES)?;
+    for (name, source) in std::iter::once(("manifest.json", &bundle.manifest)).chain(
+        ["bom.csv", "placement.csv"]
+            .map(|name| (name, &bundle.manifest["assembly"]["member_sources"][name])),
+    ) {
+        if !bundle.entries.contains_key(name)
+            || source["source_revision"] != revision
+            || source["board_sha256"] != board_sha256
+        {
+            return Err(crate::error::CallError::new(
+                "mixed_source_revision",
+                format!("{name} does not bind to board revision {revision} and its source hash"),
+            )
+            .at("assembly_archive")
+            .into());
+        }
+    }
+    if bundle.inventory()?["matches"] != true || bundle.digests()?["matches"] != true {
+        return Err(crate::error::CallError::new(
+            "artifact_hash_mismatch",
+            "Assembly archive inventory or member digests do not match",
+        )
+        .at("assembly_archive")
+        .into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod budget_tests {
     use super::*;
