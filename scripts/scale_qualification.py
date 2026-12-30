@@ -338,3 +338,28 @@ def congestion_buckets(fixture):
                for value in utilization]
     return {"samples": samples, "buckets": [sample["bucket"] for sample in samples],
             "thresholds": {"low": "0 to 49", "moderate": "50 to 79", "high": "80 to 100"}}
+
+
+def cache_counters(fixture):
+    queries = fixture["queries"]
+    if not isinstance(queries, list) or not queries or any(
+        not isinstance(query, str) or not query for query in queries
+    ):
+        raise ValueError("cache counters require nonempty string queries")
+    present = set()
+    outcomes = []
+    counters = {"requests": 0, "hits": 0, "misses": 0}
+    for query in queries:
+        counters["requests"] += 1
+        if query in present:
+            outcomes.append("hit")
+            counters["hits"] += 1
+        else:
+            outcomes.append("miss")
+            counters["misses"] += 1
+            present.add(query)
+    expected = {"requests": len(queries), "hits": len(queries) - len(present),
+                "misses": len(present)}
+    return {"queries": queries, "outcomes": outcomes, "counters": counters,
+            "requests": counters["requests"], "hits": counters["hits"],
+            "misses": counters["misses"], "passed": counters == expected}

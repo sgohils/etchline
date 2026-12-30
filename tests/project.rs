@@ -41046,3 +41046,24 @@ fn scale_qualification_congestion_buckets_map_utilization_boundaries_to_low_mode
     assert!(documentation.contains("`moderate` covers 50% through 79%"));
     assert!(documentation.contains("`high` covers 80% through 100%"));
 }
+
+#[test]
+fn scale_qualification_cache_counters_report_one_miss_one_hit_for_identical_queries() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-cache.json");
+    let output = scale_qualification_script(&["--cache-counters".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["outcomes"], json!(["miss", "hit"]));
+    assert_eq!(report["counters"]["requests"], 2);
+    assert_eq!(report["counters"]["hits"], 1);
+    assert_eq!(report["counters"]["misses"], 1);
+    assert_eq!(report["requests"], 2);
+    assert_eq!(report["hits"], 1);
+    assert_eq!(report["passed"], true);
+}
