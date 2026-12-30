@@ -35291,3 +35291,67 @@ fn service_freshness_comparison_swaps_current_observation_without_rewriting_orig
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_freshness_evidence_replays_both_recorded_design_revisions_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_service_freshness(&original, 0, 10);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_evidence_freshness",
+        "service_evidence_freshness":{"id":"service_03","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "case_id",
+        "design_revision",
+        "observations",
+        "current_observation_ids",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["case_id"], "C-18");
+    assert_eq!(report["design_revision"], 10);
+    assert_eq!(
+        report["observations"]["measurement-8"]["input_source"]["observed_revision"],
+        8
+    );
+    assert_eq!(
+        report["observations"]["measurement-8"]["status"],
+        "historical"
+    );
+    assert_eq!(
+        report["observations"]["measurement-10"]["input_source"]["observed_revision"],
+        10
+    );
+    assert_eq!(
+        report["observations"]["measurement-10"]["status"],
+        "current"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
