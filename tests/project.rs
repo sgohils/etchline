@@ -39462,3 +39462,64 @@ fn accessible_review_keyboard_sort_reversal_changes_path_only_in_the_selected_pr
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn accessible_review_keyboard_comparison_exchanges_sort_and_preserves_finding_control_identity() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_keyboard_review(&path, 0, false);
+    apply_keyboard_review(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"accessible_review","accessible_review":{"id":"review_02","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let ids = report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["finding_id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            if changed {
+                vec!["F-2", "F-1"]
+            } else {
+                vec!["F-1", "F-2"]
+            }
+        );
+        assert_eq!(
+            report["finding_sort"],
+            if changed { "reverse" } else { "authored" }
+        );
+        let f2 = &report["findings"][usize::from(!changed)];
+        assert_eq!(f2["control_id"], "finding-F-2");
+        assert_eq!(f2["details_heading_id"], "detail-heading-F-2");
+        let selected = inspect_accessible_review(&path, revision, "review_02");
+        let mut actions = vec![json!({"keypress":"Tab"}), json!({"keypress":"Tab"})];
+        if !changed {
+            actions.push(json!({"keypress":"ArrowDown"}));
+        }
+        actions.push(json!({"keypress":"Enter"}));
+        if let Some(browser) =
+            capture_accessible_review(selected["document"].as_str().unwrap(), &json!(actions))
+        {
+            assert_eq!(browser["state"]["openFinding"], "F-2");
+            assert_eq!(browser["dom"]["active"]["id"], f2["details_heading_id"]);
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
