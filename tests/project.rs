@@ -42170,3 +42170,38 @@ fn compat_profile_rejection_lists_missing_fabrication_v3_version() {
     assert!(documentation.contains("missing profile version"));
     assert!(documentation.contains("`v3`"));
 }
+
+fn run_compat_review(
+    operation: &str,
+    input: &std::path::Path,
+    args: &[&std::ffi::OsStr],
+) -> (i32, serde_json::Value) {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/compat_review.py");
+    let output = std::process::Command::new("python3")
+        .arg(source)
+        .arg(operation)
+        .arg(input)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    (
+        output.status.code().unwrap(),
+        serde_json::from_slice(&output.stdout).unwrap(),
+    )
+}
+
+#[test]
+fn compat_review_negotiates_base_protocol_and_omits_unsupported_delta_pages() {
+    let input = scale_fixture("compat-mcp.json");
+    let (status, report) = run_compat_review("negotiate", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["client_version"], "1.2");
+    assert_eq!(report["server_version"], "1.3");
+    assert_eq!(report["protocol"], "1.0");
+    assert_eq!(report["extensions"], serde_json::json!(["paged_reads"]));
+}
