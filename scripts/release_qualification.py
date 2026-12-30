@@ -420,3 +420,22 @@ def skip_gate_prevention(document: dict[str, Any], root: str | Path | None = Non
             blockers.append({"gate": gate.get("gate"), "code": code})
     ready = not blockers and document.get("release_ready") is True
     return _result(ready, release_ready=ready, blockers=blockers)
+
+def candidate_tree_digest(root, tracked_paths):
+    entries = []
+    for name in sorted(set(tracked_paths)):
+        path = _evidence_file(root, name)
+        entries.append({"path": name, "sha256": _file_sha256(path)})
+    if not entries:
+        raise ValueError("candidate has no tracked inputs")
+    return hashlib.sha256(json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def candidate_tree_check(document, root):
+    captured = document["captured_tree_hash"]
+    current = candidate_tree_digest(root, document["tracked_paths"])
+    drift = current != captured
+    return _result(not drift, candidate=document["candidate"],
+                   captured_tree_hash=captured, current_tree_hash=current,
+                   tree_drift=[captured, current] if drift else [],
+                   package_gate_valid=not drift)

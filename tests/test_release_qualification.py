@@ -304,3 +304,20 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(report["release_ready"])
         self.assertEqual(report["blockers"][0]["code"], "skip_not_pass")
+
+    def test_2988_tracked_file_drift_invalidates_package_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "src" / "main.rs"
+            path.parent.mkdir()
+            path.write_text("fn main() {}", encoding="utf-8")
+            tracked = ["src/main.rs"]
+            captured = qualification.candidate_tree_digest(root, tracked)
+            doc = {"candidate": "r3000-a1", "tracked_paths": tracked, "captured_tree_hash": captured}
+            self.assertEqual(qualification.candidate_tree_check(doc, root)[1], 0)
+            path.write_text("fn main() { println!(\"changed\"); }", encoding="utf-8")
+            report, code = qualification.candidate_tree_check(doc, root)
+            self.assertEqual(code, 1)
+            self.assertFalse(report["package_gate_valid"])
+            self.assertEqual(report["tree_drift"], [
+                captured, qualification.candidate_tree_digest(root, tracked)])
