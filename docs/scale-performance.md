@@ -64,3 +64,10 @@ visits snapshots in the selected ancestry and returns the canonical
 `state_sha256` of the final board. Component, pad, track, via, and net records
 contribute to the object count. Identical saved histories replay to the same
 canonical identity.
+
+## Congestion buckets
+
+Routing utilization percentage maps to three buckets: `low` covers 0% through
+49%, `moderate` covers 50% through 79%, and `high` covers 80% through 100%.
+The 50% and 80% boundaries belong to the higher bucket, and utilization outside
+0% to 100% is rejected.

@@ -318,3 +318,23 @@ def diagnostic_volume(fixture):
             "summary_count": 1, "truncation_summary": summary,
             "emitted_count": len(primary) + 1,
             "passed": len(primary) <= limit and len(primary) + 1 <= limit + 1}
+
+
+def congestion_bucket(utilization_percent):
+    if type(utilization_percent) is not int or not 0 <= utilization_percent <= 100:
+        raise ValueError("congestion utilization must be an integer percentage from 0 to 100")
+    if utilization_percent < 50:
+        return "low"
+    if utilization_percent < 80:
+        return "moderate"
+    return "high"
+
+
+def congestion_buckets(fixture):
+    utilization = fixture["congestion_utilization_percent"]
+    if not isinstance(utilization, list) or not utilization:
+        raise ValueError("congestion buckets require utilization percentages")
+    samples = [{"utilization_percent": value, "bucket": congestion_bucket(value)}
+               for value in utilization]
+    return {"samples": samples, "buckets": [sample["bucket"] for sample in samples],
+            "thresholds": {"low": "0 to 49", "moderate": "50 to 79", "high": "80 to 100"}}

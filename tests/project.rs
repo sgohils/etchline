@@ -41013,3 +41013,36 @@ fn scale_qualification_four_hundred_component_run_caps_primary_diagnostics_and_e
     assert_eq!(report["emitted_count"], 401);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_congestion_buckets_map_utilization_boundaries_to_low_moderate_and_high() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-routing.json");
+    let output =
+        scale_qualification_script(&["--congestion-buckets".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["buckets"],
+        json!(["low", "low", "moderate", "moderate", "high", "high"])
+    );
+    let samples = report["samples"].as_array().unwrap();
+    let utilization: Vec<_> = samples
+        .iter()
+        .map(|sample| sample["utilization_percent"].as_u64().unwrap())
+        .collect();
+    assert_eq!(utilization, [0, 49, 50, 79, 80, 100]);
+    let documentation = include_str!("../docs/scale-performance.md");
+    assert!(documentation.contains("## Congestion buckets"));
+    let documentation = documentation
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(documentation.contains("`low` covers 0% through 49%"));
+    assert!(documentation.contains("`moderate` covers 50% through 79%"));
+    assert!(documentation.contains("`high` covers 80% through 100%"));
+}
