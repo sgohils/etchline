@@ -213,3 +213,8 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(qualification.qualify_readers(doc)[0]["reader_counts"], {"svg":1,"fab-zip":1})
         doc["readers"].pop()
         self.assertEqual(qualification.qualify_readers(doc)[0]["errors"], ["reader_unqualified: fab-zip"])
+
+    def test_2977_reader_completeness(self):
+        result, status = qualification.evidence_completeness({"required":["test-log","linux-gnu-zip","release-manifest"],"provided":["test-log","linux-gnu-zip"]})
+        self.assertEqual(status, 1)
+        self.assertEqual(result, {"missing":["release-manifest"],"ready":False})

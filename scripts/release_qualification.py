@@ -287,3 +287,9 @@ def qualify_readers(document, root=None):
     missing = [kind for kind, count in counts.items() if count != 1]
     return {"reader_counts": counts, "unqualified": missing,
             "errors": ["reader_unqualified: " + kind for kind in missing]}, 0 if not missing else 1
+
+
+def evidence_completeness(document, root=None):
+    """Report missing required evidence kinds."""
+    missing = sorted(set(document["required"]) - set(document["provided"]))
+    return {"missing": missing, "ready": not missing}, 0 if not missing else 1
