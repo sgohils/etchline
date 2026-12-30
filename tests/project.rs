@@ -43413,3 +43413,59 @@ fn workflow_usb_uart_cli_drc_summary_is_clean_deterministic_and_read_only_at_two
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_drc_gate_names_point_one_mm_clearance_pair_and_writes_no_gerber() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("clearance.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":workflow_named_tx_seed()}),
+        )
+        .unwrap();
+    let result=engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"track","id":"TX-clearance","net":"TX","side":"top","from":[30,4],"to":[34,4],"width":0.2},
+        {"op":"track","id":"GND-clearance","net":"GND","side":"top","from":[30,4.3],"to":[34,4.3],"width":0.2}
+    ]})).unwrap();
+    assert_eq!(result["revision"], 2);
+    let saved = std::fs::read(&path).unwrap();
+    let project = workflow_read_project(&path).unwrap();
+    let board = project.board(2).unwrap();
+    let copper = etchline::geometry::items(board);
+    let track = |id: &str| &copper.iter().find(|item| item.id == id).unwrap().copper;
+    assert_eq!(
+        track("track/TX-clearance").gap(track("track/GND-clearance")),
+        100.0
+    );
+    let check = etchline::geometry::check(board);
+    assert!(check.iter().any(|issue| issue.code == "clearance"
+        && issue.items.iter().any(|id| id == "track/TX-clearance")
+        && issue.items.iter().any(|id| id == "track/GND-clearance")));
+    let out = root.join("out");
+    std::fs::create_dir(&out).unwrap();
+    let export = workflow_cli(
+        &root,
+        &[
+            "export".as_ref(),
+            path.as_os_str(),
+            "2".as_ref(),
+            out.as_os_str(),
+            "--fab".as_ref(),
+            "--release".as_ref(),
+        ],
+    );
+    assert!(!export.status.success());
+    let message = String::from_utf8_lossy(&export.stderr);
+    assert!(
+        message.contains("clearance")
+            && message.contains("TX-clearance")
+            && message.contains("GND-clearance"),
+        "{message}"
+    );
+    assert_eq!(std::fs::read_dir(out).unwrap().count(), 0);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

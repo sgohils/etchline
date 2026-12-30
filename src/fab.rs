@@ -682,6 +682,15 @@ impl Bundle {
                 message.push_str(": incomplete nets ");
                 message.push_str(&nets.into_iter().take(16).collect::<Vec<_>>().join(", "));
             }
+            for issue in self
+                .issues
+                .iter()
+                .filter(|issue| issue.code == "clearance")
+                .take(4)
+            {
+                message.push_str("; clearance between ");
+                message.push_str(&issue.items.join(" and "));
+            }
             return Err(message.into());
         }
         Ok(())
