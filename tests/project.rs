@@ -40540,3 +40540,17 @@ fn scale_qualification_missing_member_exits_nonzero_and_names_the_absent_path_on
     );
     assert!(error.contains("missing qualification members"), "{error}");
 }
+
+#[test]
+fn scale_qualification_context_records_corpus_revision_tool_and_exact_sample_plan() {
+    let report = scale_qualification_corpus(&scale_fixture("scale-workloads.json"));
+    assert_eq!(report["corpus_digest"].as_str().unwrap().len(), 64);
+    assert_eq!(report["context"]["revision"], 1);
+    assert_eq!(report["context"]["tool_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(report["context"]["warmup_count"], 3);
+    assert_eq!(report["context"]["measured_sample_count"], 20);
+    assert!(
+        include_str!("../docs/scale-performance.md")
+            .contains("three warmups, and twenty measured samples")
+    );
+}

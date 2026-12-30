@@ -26,3 +26,11 @@ The runner creates a fresh project twice from `fixtures/dense-render.json`, star
 ## Reading the results
 
 The row and byte counters describe work and output size for this fixture. They do not estimate peak resident memory or promise throughput on another machine. The viewer result confirms startup and shutdown, but does not automate browser rendering. Native platform packaging, external-reader behavior, and machine-specific memory measurements require their own configured environments and evidence.
+
+## Qualification context
+
+`python3 scripts/scale_benchmark.py --qualification-corpus fixtures/scale-workloads.json`
+prints the normalized corpus digest for the declared native workloads at 100,
+200, and 400 components. The report includes the intended project revision,
+tool version, three warmups, and twenty measured samples per size. These are
+the sampling requirements for qualification.

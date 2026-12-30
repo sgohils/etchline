@@ -42,7 +42,13 @@ def corpus(specification):
         digest = normalized_digest(sorted(records, key=lambda record: record["id"]))
         composition = dict(sorted(Counter(record["kind"] for record in records).items()))
         workloads.append({"components": len(records), "corpus_digest": digest, "composition": composition})
-    return {"qualification_schema": 1, "workloads": workloads}
+    return {
+        "qualification_schema": 1,
+        "corpus_digest": normalized_digest(workloads),
+        "workloads": workloads,
+        "context": {"revision": 1, "tool_version": specification["tool_version"],
+                    "warmup_count": 3, "measured_sample_count": 20},
+    }
 
 
 def corpus_file(path):
