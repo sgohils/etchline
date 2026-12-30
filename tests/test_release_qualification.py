@@ -1,0 +1,29 @@
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import tempfile
+from unittest import mock
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_qualification.py"
+SPEC = importlib.util.spec_from_file_location("release_qualification", SCRIPT)
+qualification = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(qualification)
+
+
+class ReleaseQualificationTests(unittest.TestCase):
+
+    def test_2961_required_inventory_reports_each_unpaired_gate_once(self):
+        gates = [{"name": name, "required": True, "host_id": "linux-x86_64"}
+                 for name in ("build-linux", "tests", "artifact-index")]
+        receipts = [{"gate": "tests", "host_id": "linux-x86_64", "artifact_kind": "test-log"}]
+        report = qualification.gate_inventory("r3000-a1", gates, receipts)
+        self.assertEqual(report["candidate"], "r3000-a1")
+        self.assertEqual([row["gate"] for row in report["gates"]],
+                         ["build-linux", "tests", "artifact-index"])
+        self.assertEqual([row["paired"] for row in report["gates"]], [False, True, False])
+        self.assertFalse(report["ready"])
+        with self.assertRaisesRegex(ValueError, "duplicate or invalid release gate"):
+            qualification.gate_inventory("r3000-a1", gates + gates[:1], receipts)
