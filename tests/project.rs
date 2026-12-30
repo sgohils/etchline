@@ -35865,3 +35865,59 @@ fn service_review_decision_comparison_swaps_rationale_outcome_and_preserves_deci
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_decision_evidence_replays_rv4_revision_and_rationale_link_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_service_decision(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_review_decision",
+        "service_review_decision":{"id":"service_05","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "decision_id",
+        "decision_revision",
+        "input_source",
+        "inputs",
+        "outcome",
+        "pending_requirements",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["decision_id"], "RV-4");
+    assert_eq!(report["decision_revision"], 4);
+    assert_eq!(report["outcome"], "pending");
+    assert_eq!(report["pending_requirements"], json!(["rationale"]));
+    let link = report["input_source"]["rationale_pointer"]
+        .as_str()
+        .unwrap();
+    assert_eq!(report.pointer(link).unwrap(), "");
+    std::fs::remove_dir_all(offline).unwrap();
+}
