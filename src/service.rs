@@ -138,6 +138,18 @@ impl ServiceFixture {
         !self.evidence_freshness.is_empty()
     }
 
+    pub(crate) fn service_evidence_freshness_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .evidence_freshness
+            .get(name)
+            .ok_or_else(|| format!("unknown evidence freshness record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_service_case_links(&self) -> bool {
         !self.assembly_units.is_empty() || !self.case_links.is_empty()
     }

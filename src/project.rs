@@ -6452,6 +6452,17 @@ impl Project {
             .service_symptom_review_report(revision, name)
     }
 
+    /// Classify service evidence by the exact recorded design revision.
+    pub fn service_evidence_freshness_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .service_evidence_freshness_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

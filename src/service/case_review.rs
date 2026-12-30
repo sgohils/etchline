@@ -212,6 +212,28 @@ struct ServiceObservation {
 }
 
 impl EvidenceFreshness {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut current = Vec::new();
+        let mut observations = BTreeMap::new();
+        for (id, value) in &self.observations {
+            let status = match value.observed_revision.cmp(&self.design_revision) {
+                std::cmp::Ordering::Less => "historical",
+                std::cmp::Ordering::Equal => {
+                    current.push(id);
+                    "current"
+                }
+                std::cmp::Ordering::Greater => "later_revision",
+            };
+            observations.insert(
+                id,
+                serde_json::json!({"observed_revision":value.observed_revision,
+                "measured_uv":value.measured_uv,"status":status}),
+            );
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"case_id":self.case_id,
+            "design_revision":self.design_revision,"observations":observations,"current_observation_ids":current})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.case_id)?;
         if self.design_revision == 0 || !(1..=128).contains(&self.observations.len()) {

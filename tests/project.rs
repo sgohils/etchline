@@ -35163,3 +35163,28 @@ fn service_freshness_missing_observed_revision_names_the_measurement_without_par
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_at_design_revision_ten_marks_revision_eight_historical_and_ten_current() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-freshness-result.etch");
+    apply_service_freshness(&path, 0, 10);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let result = project
+        .service_evidence_freshness_report(1, "service_03")
+        .unwrap();
+    assert_eq!(result["case_id"], "C-18");
+    assert_eq!(result["design_revision"], 10);
+    assert_eq!(
+        result["observations"]["measurement-8"]["status"],
+        "historical"
+    );
+    assert_eq!(
+        result["observations"]["measurement-10"]["status"],
+        "current"
+    );
+    assert_eq!(result["current_observation_ids"], json!(["measurement-10"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
