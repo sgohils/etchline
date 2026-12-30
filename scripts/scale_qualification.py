@@ -793,3 +793,22 @@ def ci_summary(fixture):
             "exited_nonzero": bool(failing),
             "budgets": rows,
             "passed": not failing}
+
+
+def envelope_schema(fixture):
+    required = ["schema_version", "corpus_digest", "sample_count"]
+    missing = [name for name in required if name not in fixture]
+    if missing:
+        raise ValueError("envelope schema requires fields: " + ", ".join(missing))
+    if type(fixture["schema_version"]) is not int or fixture["schema_version"] != 1:
+        raise ValueError("envelope schema version must be integer 1")
+    if not isinstance(fixture["corpus_digest"], str) or not fixture["corpus_digest"]:
+        raise ValueError("envelope corpus_digest must be a nonempty string")
+    if type(fixture["sample_count"]) is not int:
+        raise ValueError("envelope sample_count must be an integer")
+    if fixture["sample_count"] < 1:
+        raise ValueError("envelope sample_count must be positive")
+    return {"schema_version": 1, "required_fields": required,
+            "corpus_digest": fixture["corpus_digest"],
+            "sample_count": fixture["sample_count"],
+            "valid": True, "passed": True}

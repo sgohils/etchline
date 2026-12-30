@@ -41488,3 +41488,50 @@ fn scale_qualification_ci_summary_reports_three_of_four_passed_and_failing_budge
     assert!(documentation.contains("names the failing budget"));
     assert!(documentation.contains("exits nonzero"));
 }
+
+#[test]
+fn scale_qualification_envelope_schema_accepts_fields_and_rejects_bad_members() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-envelope.json");
+    let output = scale_qualification_script(&["--envelope-schema".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["schema_version"], 1);
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["sample_count"], 20);
+    assert_eq!(
+        report["required_fields"],
+        json!(["schema_version", "corpus_digest", "sample_count"])
+    );
+    let root = cli_path_workspace();
+    let mut missing: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    missing.as_object_mut().unwrap().remove("corpus_digest");
+    let missing_path = root.join("missing-digest.json");
+    std::fs::write(&missing_path, serde_json::to_vec(&missing).unwrap()).unwrap();
+    let output =
+        scale_qualification_script(&["--envelope-schema".as_ref(), missing_path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("corpus_digest"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut wrong_type: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    wrong_type["sample_count"] = json!("20");
+    let wrong_type_path = root.join("string-sample-count.json");
+    std::fs::write(&wrong_type_path, serde_json::to_vec(&wrong_type).unwrap()).unwrap();
+    let output =
+        scale_qualification_script(&["--envelope-schema".as_ref(), wrong_type_path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("sample_count"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
