@@ -43322,3 +43322,59 @@ fn workflow_usb_uart_cli_routes_only_tx_between_u1_3_and_j1_1_at_two_hundred_fif
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_mcp_reroutes_tx_around_keepout_without_changing_any_other_track() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("uart-route.etch");
+    workflow_seed_tx_route(&path);
+    let first = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":2,"route":"route TX --checkpoint"}),
+        )
+        .unwrap();
+    assert_eq!(first["unresolved"], json!([]));
+    let original = workflow_read_project(&path).unwrap();
+    let before = original.board(3).unwrap();
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("artifacts"),
+        None,
+    );
+    let result = session
+        .tool(
+            "apply",
+            json!({"revision":3,"edits":[
+        {"op":"keepout","id":"tx-path-block","min":[10.6,9.6],"max":[12.0,10.5]},
+        {"op":"clear_route","net":"TX"}],
+        "route":"reroute TX --checkpoint"}),
+        )
+        .0;
+    assert_eq!(result["revision"], 4, "{result}");
+    assert_eq!(result["unresolved"], json!([]), "{result}");
+    session.close();
+    let reopened = workflow_read_project(&path).unwrap();
+    let after = reopened.board(4).unwrap();
+    let tracks = |board: &etchline::model::Board, selected: bool| {
+        board
+            .tracks
+            .iter()
+            .filter(|(_, track)| (track.net == "TX") == selected)
+            .map(|(id, track)| (id.clone(), track.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert_eq!(tracks(before, false), tracks(after, false));
+    assert_ne!(tracks(before, true), tracks(after, true));
+    assert_eq!(after.nets["TX"], before.nets["TX"]);
+    assert!(
+        !etchline::geometry::check(after)
+            .iter()
+            .any(|finding| finding.code == "keepout" || finding.code == "unconnected"),
+        "{:?}",
+        etchline::geometry::check(after)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
