@@ -41981,3 +41981,47 @@ fn compat_loss_report_reports_two_field_paths_and_total_loss_count() {
     );
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_strict_loss_gate_rejects_one_loss_while_permissive_reports_it() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-loss-v1-v2.json");
+    let strict =
+        compat_qualification_script(&["--compat-strict-conversion".as_ref(), fixture.as_os_str()]);
+    assert_eq!(strict.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&strict.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["mode"], "strict");
+    assert_eq!(report["loss_count"], 1);
+    let losses = report["loss_details"].as_array().unwrap();
+    assert_eq!(losses.len(), 1);
+    assert_eq!(losses[0]["path"], "annotations[0]");
+    assert_eq!(report["accepted"], false);
+    assert_eq!(report["rejected"], true);
+    assert_eq!(report["exit_code"], 2);
+    assert_eq!(report["passed"], false);
+    let permissive = compat_qualification_script(&[
+        "--compat-permissive-conversion".as_ref(),
+        fixture.as_os_str(),
+    ]);
+    assert!(
+        permissive.status.success(),
+        "{}",
+        String::from_utf8_lossy(&permissive.stderr)
+    );
+    let report: Value = serde_json::from_slice(&permissive.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["mode"], "permissive");
+    assert_eq!(report["loss_count"], 1);
+    assert_eq!(report["lost_field_paths"], json!(["annotations[0]"]));
+    assert_eq!(report["accepted"], true);
+    assert_eq!(report["rejected"], false);
+    assert_eq!(report["exit_code"], 0);
+    assert_eq!(report["passed"], true);
+    let documentation = include_str!("../docs/compatibility.md");
+    assert!(documentation.contains("## Strict loss gate"));
+    assert!(documentation.contains("Strict mode conversion exits nonzero"));
+    assert!(documentation.contains("loss count is 1"));
+    assert!(documentation.contains("permissive mode exits zero"));
+    assert!(documentation.contains("one loss for operator review"));
+}

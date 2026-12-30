@@ -383,3 +383,21 @@ def loss_report(fixture):
             "converted": converted,
             "passed": converted["format_version"] == 2
                       and len(losses) == len(lost_field_paths)}
+
+
+def loss_gate(fixture, strict):
+    if not isinstance(fixture, dict):
+        raise ValueError("loss gate requires a fixture object")
+    document = fixture.get("single_loss_document", fixture.get("document"))
+    converted, losses = convert_v1_document(document)
+    rejected = bool(strict and losses)
+    accepted = not rejected
+    return {"mode": "strict" if strict else "permissive",
+            "source_format": 1, "target_format": 2,
+            "loss_count": len(losses),
+            "lost_field_paths": [loss["path"] for loss in losses],
+            "loss_details": losses,
+            "accepted": accepted, "rejected": rejected,
+            "exit_code": 2 if rejected else 0,
+            "converted": converted if accepted else None,
+            "passed": not rejected}

@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 
 if __name__ == '__main__':
-    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report
+    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate
 else:
-    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report
+    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate
 
 
 def main():
@@ -24,7 +24,29 @@ def main():
     parser.add_argument("--compat-history-migration", type=Path, help="check v1 history migration preserves revision ids and parent links")
     parser.add_argument("--compat-broken-history", type=Path, help="check broken ancestry rejection identifies missing parents and children")
     parser.add_argument("--compat-loss-report", type=Path, help="check conversion loss report field paths and total loss count")
+    parser.add_argument("--compat-strict-conversion", type=Path, help="check strict conversion rejects any reported loss")
+    parser.add_argument("--compat-permissive-conversion", type=Path, help="check permissive conversion reports losses and succeeds")
     args = parser.parse_args()
+    if args.compat_strict_conversion:
+        try:
+            fixture = json.loads(args.compat_strict_conversion.read_text(encoding="utf-8"))
+            result = loss_gate(fixture, True) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
+    if args.compat_permissive_conversion:
+        try:
+            fixture = json.loads(args.compat_permissive_conversion.read_text(encoding="utf-8"))
+            result = loss_gate(fixture, False) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.compat_loss_report:
         try:
             fixture = json.loads(args.compat_loss_report.read_text(encoding="utf-8"))

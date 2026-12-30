@@ -19,3 +19,11 @@ metadata and bumps `format_version` to 2. Migrating the resulting v2 output
 again yields byte-identical canonical JSON with zero second-pass changes.
 Canonical migration output sorts keys deterministically and ends with one
 newline.
+
+
+## Strict loss gate
+
+Converting a v1 project to v2 reports every dropped unsupported field with its
+field path. Strict mode conversion exits nonzero whenever any loss occurs,
+including when the loss count is 1; permissive mode exits zero and reports the
+one loss for operator review.
