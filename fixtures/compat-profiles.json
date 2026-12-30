@@ -1,0 +1,30 @@
+{
+  "profiles": {
+    "basic-v1": [
+      "project.open",
+      "inspect",
+      "compare",
+      "history"
+    ],
+    "pcb-v2": [
+      "project.open",
+      "inspect",
+      "compare",
+      "history",
+      "placement",
+      "routing",
+      "drc"
+    ],
+    "fabrication-v3": [
+      "project.open",
+      "inspect",
+      "compare",
+      "history",
+      "placement",
+      "routing",
+      "drc",
+      "fabrication",
+      "assembly"
+    ]
+  }
+}

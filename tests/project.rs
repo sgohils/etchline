@@ -42475,3 +42475,20 @@ fn compat_review_loss_approval_keeps_output_absent_until_both_paths_are_exactly_
     assert_eq!(saved["annotations"].as_array().unwrap().len(), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_profile_inventory_counts_each_named_profiles_four_seven_and_nine_features() {
+    let input = scale_fixture("compat-profiles.json");
+    let (status, report) = run_compat_review("profiles", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    let rows = report["profiles"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for (name, count) in [("basic-v1", 4), ("pcb-v2", 7), ("fabrication-v3", 9)] {
+        let profile = rows
+            .iter()
+            .find(|profile| profile["profile_id"] == name)
+            .unwrap();
+        assert_eq!(profile["feature_count"], count);
+        assert_eq!(profile["features"].as_array().unwrap().len(), count);
+    }
+}

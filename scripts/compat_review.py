@@ -243,7 +243,17 @@ def approve_losses(document, source, output):
     return result | {"accepted":True},0
 
 
+def profile_inventory(document, source, output):
+    rows = []
+    for name, features in document["profiles"].items():
+        if not isinstance(features,list) or len(set(features))!=len(features) or any(not item for item in features):
+            raise ValueError(f"profile {name!r} requires unique feature names")
+        rows.append({"profile_id":name,"features":features,"feature_count":len(features)})
+    return {"profiles":sorted(rows,key=lambda row:row["profile_id"])},0
+
+
 OPERATIONS = {
+    "profiles": profile_inventory,
     "approve-losses": approve_losses,
     "decisions": decisions,
     "legacy-label": legacy_label,
