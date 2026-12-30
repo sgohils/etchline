@@ -200,6 +200,22 @@ impl ReviewDocument {
                 "finding_id":form.finding_id,"reason":form.reason,"accepted":form.accepted,"form_dom_id":dom_id,
                 "reason_id":format!("{dom_id}-reason"),"error_id":format!("{dom_id}-error")});
         }
+        if let Some(context) = &self.focus_context {
+            let ids = report["findings"].as_array().expect("finding rows");
+            let fallback = context
+                .focus_return_id
+                .as_deref()
+                .and_then(|id| {
+                    let index = ids.iter().position(|row| row["finding_id"] == id)?;
+                    ids.get(index + 1)
+                        .or_else(|| index.checked_sub(1).and_then(|previous| ids.get(previous)))
+                        .and_then(|row| row["control_id"].as_str())
+                })
+                .unwrap_or("link-findings");
+            report["focus_context"] = serde_json::json!({"initiating_finding_id":context.focus_return_id,
+                "focus_return_control":context.focus_return_id.as_ref().map(|id|format!("finding-{id}")),
+                "fallback_focus_target":fallback});
+        }
         report
     }
 

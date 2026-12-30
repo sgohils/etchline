@@ -53,7 +53,10 @@ let openReview = null;
 function openFinding(control) {
     const list = document.getElementById("finding-list");
     const id = control.dataset.findingChoice;
-    openReview = {id, scroll:list.scrollTop};
+    const controls = [...list.querySelectorAll("[data-finding-choice]")];
+    const index = controls.indexOf(control);
+    const fallback = controls[index + 1] ?? controls[index - 1] ?? document.querySelector("#review-navigation a");
+    openReview = {id, scroll:list.scrollTop, fallback:fallback?.id};
     for (const choice of document.querySelectorAll("[data-finding-choice]")) {
         const details = document.getElementById(choice.getAttribute("aria-controls"));
         const open = control === choice;
@@ -69,17 +72,18 @@ function openFinding(control) {
 
 function closeFinding() {
     if (!openReview) return;
-    const {id, scroll} = openReview;
+    const {id, scroll, fallback} = openReview;
     const panel = document.getElementById("details-" + id);
     panel.hidden = true;
     const control = document.getElementById("finding-" + id);
-    const target = control ?? document.querySelector("#review-navigation a");
+    const target = control ?? document.getElementById(fallback) ?? document.querySelector("#review-navigation a");
     control?.setAttribute("aria-expanded", "false");
     target?.focus({preventScroll: true});
     document.getElementById("finding-list").scrollTop = scroll;
     delete document.body.dataset.openFinding;
     document.body.dataset.focusTarget = target?.id ?? "";
-    reviewEvents.push({event:"close_finding", finding_id:id, focus_target:target?.id ?? null});
+    reviewEvents.push({event:"close_finding", finding_id:id, focus_target:target?.id ?? null,
+        fallback_focus_target:fallback ?? null});
     openReview = null;
 }
 

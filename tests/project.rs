@@ -40261,3 +40261,31 @@ fn accessible_review_focus_close_returns_to_f5_and_retains_active_sort_and_scrol
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_focus_provenance_joins_initiator_actual_focus_and_visible_fallback() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_05")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_05");
+    let context = &report["focus_context"];
+    assert_eq!(context["initiating_finding_id"], "F-5");
+    assert_eq!(context["focus_return_control"], "finding-F-5");
+    assert_eq!(context["fallback_focus_target"], "finding-F-6");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"finding-F-5"},{"keypress":"Enter"},{"keypress":"Escape"}
+        ]),
+    ) {
+        let event = &browser["state"]["events"][1];
+        assert_eq!(event["finding_id"], context["initiating_finding_id"]);
+        assert_eq!(event["focus_target"], context["focus_return_control"]);
+        assert_eq!(
+            event["fallback_focus_target"],
+            context["fallback_focus_target"]
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
