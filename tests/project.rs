@@ -35188,3 +35188,27 @@ fn service_review_at_design_revision_ten_marks_revision_eight_historical_and_ten
     assert_eq!(result["current_observation_ids"], json!(["measurement-10"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_evidence_inspection_names_the_original_design_revision_for_each_observation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-observation-source.etch");
+    apply_service_freshness(&path, 0, 10);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_evidence_freshness",
+        "service_evidence_freshness":{"id":"service_03"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["design_revision"], 10);
+    for (id, revision) in [("measurement-8", 8), ("measurement-10", 10)] {
+        assert_eq!(
+            report["observations"][id]["input_source"],
+            json!({"case_id":"C-18","observation_id":id,"observed_revision":revision})
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

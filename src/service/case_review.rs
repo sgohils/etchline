@@ -227,7 +227,8 @@ impl EvidenceFreshness {
             observations.insert(
                 id,
                 serde_json::json!({"observed_revision":value.observed_revision,
-                "measured_uv":value.measured_uv,"status":status}),
+                "measured_uv":value.measured_uv,"status":status,"input_source":{
+                    "case_id":self.case_id,"observation_id":id,"observed_revision":value.observed_revision}}),
             );
         }
         serde_json::json!({"revision":revision,"record_id":name,"case_id":self.case_id,
