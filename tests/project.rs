@@ -37149,3 +37149,36 @@ fn reliability_strata_round_trip_retains_both_temperatures_revision_ids_counts_a
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_strata_missing_temperature_stratum_names_the_observation_and_preserves_saved_data() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-strata.etch");
+    apply_reliability_strata(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = reliability_strata_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-stratified-comparison");
+    edit["record"]["observations"]["r4-25c"]
+        .as_object_mut()
+        .unwrap()
+        .remove("temperature_stratum");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/observations/r4-25c/temperature_stratum"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
