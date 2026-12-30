@@ -1,0 +1,23 @@
+{
+  "columns": 20,
+  "patterns": [
+    {
+      "kind": "resistor",
+      "part": "R-0805",
+      "prefix": "R"
+    },
+    {
+      "kind": "capacitor",
+      "part": "C-0805",
+      "prefix": "C"
+    }
+  ],
+  "pitch_mm": 3,
+  "sizes": [
+    200
+  ],
+  "default_member": "scale-workloads.json",
+  "member_paths": {
+    "R0037": "missing-component-0037.json"
+  }
+}

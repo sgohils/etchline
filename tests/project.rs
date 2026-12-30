@@ -40524,3 +40524,19 @@ fn scale_qualification_composition_totals_equal_each_declared_workload_size() {
         );
     }
 }
+
+#[test]
+fn scale_qualification_missing_member_exits_nonzero_and_names_the_absent_path_once() {
+    let input = scale_fixture("scale-missing-member.json");
+    let output =
+        scale_qualification_script(&["--qualification-corpus".as_ref(), input.as_os_str()]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        error.matches("missing-component-0037.json").count(),
+        1,
+        "{error}"
+    );
+    assert!(error.contains("missing qualification members"), "{error}");
+}

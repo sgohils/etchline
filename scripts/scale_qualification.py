@@ -3,7 +3,7 @@
 from collections import Counter
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 def normalized_digest(value):
@@ -46,4 +46,25 @@ def corpus(specification):
 
 
 def corpus_file(path):
-    return corpus(json.loads(Path(path).read_text(encoding="utf-8")))
+    path = Path(path).resolve()
+    specification = json.loads(path.read_text(encoding="utf-8"))
+    defaults = specification.get("default_member")
+    replacements = specification.get("member_paths", {})
+    seen = set()
+    if defaults is not None or replacements:
+        for size in specification["sizes"]:
+            for record in component_records(specification, size):
+                member = replacements.get(record["id"], defaults)
+                if member is None:
+                    continue
+                relative = PurePosixPath(member)
+                if not relative.parts or relative.is_absolute() or ".." in relative.parts or chr(92) in member:
+                    raise ValueError(f"invalid qualification member path: {member}")
+                source = (path.parent / relative).resolve()
+                if not source.is_relative_to(path.parent):
+                    raise ValueError(f"qualification member escapes the corpus root: {member}")
+                if not source.is_file():
+                    seen.add(relative.as_posix())
+        if seen:
+            raise ValueError("missing qualification members: " + ", ".join(sorted(seen)))
+    return corpus(specification)
