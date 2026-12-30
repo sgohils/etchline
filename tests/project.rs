@@ -37455,3 +37455,36 @@ fn offline_manifest_round_trip_keeps_b7_member_roles_paths_and_precise_lengths()
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_manifest_missing_member_role_names_the_member_and_preserves_saved_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-offline-manifest.etch");
+    apply_offline_manifest(&path, 0, 5);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = offline_manifest_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-manifest");
+    edit["record"]["members"]["csv-member"]
+        .as_object_mut()
+        .unwrap()
+        .remove("member_role");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/members/csv-member/member_role"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
