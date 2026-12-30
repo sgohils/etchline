@@ -8,6 +8,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+if __name__ == '__main__':
+    from scale_qualification import corpus_file
+else:
+    from scripts.scale_qualification import corpus_file
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = 1
@@ -70,10 +75,20 @@ def compare_envelope(actual, envelope, input_identity):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--binary", type=Path)
+    parser.add_argument("--qualification-corpus", type=Path, help="describe normalized native qualification input")
     parser.add_argument("--fixture", default=DEFAULT_FIXTURE)
     parser.add_argument("--envelope", type=Path, default=ROOT / DEFAULT_ENVELOPE)
     args = parser.parse_args()
+    if args.qualification_corpus:
+        try:
+            report = corpus_file(args.qualification_corpus)
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(str(error))
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return
+    if not args.binary:
+        parser.error("--binary is required for native benchmark workloads")
     binary = args.binary.resolve()
     fixture_path = (ROOT / args.fixture).resolve()
     if not fixture_path.is_relative_to(ROOT) or not fixture_path.is_file():

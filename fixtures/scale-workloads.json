@@ -1,0 +1,21 @@
+{
+  "columns": 20,
+  "patterns": [
+    {
+      "kind": "resistor",
+      "part": "R-0805",
+      "prefix": "R"
+    },
+    {
+      "kind": "capacitor",
+      "part": "C-0805",
+      "prefix": "C"
+    }
+  ],
+  "pitch_mm": 3,
+  "sizes": [
+    100,
+    200,
+    400
+  ]
+}

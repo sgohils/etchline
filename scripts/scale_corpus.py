@@ -6,6 +6,11 @@ import json
 from pathlib import Path
 import argparse
 
+if __name__ == '__main__':
+    from scale_qualification import corpus_file
+else:
+    from scripts.scale_qualification import corpus_file
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURES = (
@@ -50,7 +55,10 @@ def inspect_fixture(relative_path):
 
 
 def build_manifest(paths=DEFAULT_FIXTURES):
-    return {"format": 1, "fixtures": [inspect_fixture(path) for path in paths]}
+    manifest = {"format": 1, "fixtures": [inspect_fixture(path) for path in paths]}
+    if tuple(paths) == DEFAULT_FIXTURES:
+        manifest["qualification"] = corpus_file(ROOT / "fixtures/scale-workloads.json")
+    return manifest
 
 
 def main():

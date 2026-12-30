@@ -40448,3 +40448,56 @@ fn documented_accessible_review_restores_f5_focus_and_sort_in_a_fresh_workspace(
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn scale_qualification_script(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    std::process::Command::new("python3")
+        .arg(source.join("scripts/scale_benchmark.py"))
+        .args(args)
+        .current_dir(source)
+        .output()
+        .unwrap()
+}
+
+fn scale_qualification_corpus(path: &std::path::Path) -> serde_json::Value {
+    let output = scale_qualification_script(&["--qualification-corpus".as_ref(), path.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn scale_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name)
+}
+
+#[test]
+fn scale_qualification_corpus_normalizes_each_native_size_and_detects_changed_component() {
+    use serde_json::{Value, json};
+    let input = scale_fixture("scale-workloads.json");
+    let initial = scale_qualification_corpus(&input);
+    assert_eq!(initial, scale_qualification_corpus(&input));
+    let manifest: Value = serde_json::from_slice(
+        &std::fs::read(scale_fixture("scale-corpus-manifest.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(initial, manifest["qualification"]);
+    let root = cli_path_workspace();
+    let altered = root.join("scale.json");
+    let mut specification: Value = serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap();
+    specification["overrides"] = json!({"R0001":{"at":[4,3]}});
+    std::fs::write(&altered, serde_json::to_vec(&specification).unwrap()).unwrap();
+    let changed = scale_qualification_corpus(&altered);
+    for (index, size) in [100, 200, 400].into_iter().enumerate() {
+        assert_eq!(initial["workloads"][index]["components"], size);
+        assert_ne!(
+            initial["workloads"][index]["corpus_digest"],
+            changed["workloads"][index]["corpus_digest"]
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

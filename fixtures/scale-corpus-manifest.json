@@ -96,5 +96,22 @@
       "stable_counters": {}
     }
   ],
-  "format": 1
+  "format": 1,
+  "qualification": {
+    "qualification_schema": 1,
+    "workloads": [
+      {
+        "components": 100,
+        "corpus_digest": "6bc18d51942673b73a23d962597df45c602b717a24e128cbeb58dcd82add329d"
+      },
+      {
+        "components": 200,
+        "corpus_digest": "704d19cc2fa15947b1935f4c07b11064334ccc030e11cfc47da7a0cd487d67cf"
+      },
+      {
+        "components": 400,
+        "corpus_digest": "1c0c9103877a18b831f9739cc49e8e5843c4209f5e09241ab0692db03f42cdaf"
+      }
+    ]
+  }
 }
