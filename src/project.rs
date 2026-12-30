@@ -356,6 +356,7 @@ const OFFLINE_NOTE_MERGE_FORMAT: u32 = 343;
 const OFFLINE_PORTABLE_LINKS_FORMAT: u32 = 344;
 const ACCESSIBLE_REVIEW_FORMAT: u32 = 345;
 const SCHEMATIC_PIN_LABEL_TEXT_FORMAT: u32 = 346;
+const BLOCK_INSTANCE_ORIGIN_FORMAT: u32 = 347;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -762,6 +763,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OFFLINE_PORTABLE_LINKS_FORMAT
             | ACCESSIBLE_REVIEW_FORMAT
             | SCHEMATIC_PIN_LABEL_TEXT_FORMAT
+            | BLOCK_INSTANCE_ORIGIN_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -797,7 +799,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 344] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 345] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1286,6 +1288,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 344] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            BLOCK_INSTANCE_ORIGIN_FORMAT,
+            "block_instance_origins",
+            board.schematic.has_block_instance_origins(),
         ),
         (
             SCHEMATIC_PIN_LABEL_TEXT_FORMAT,
@@ -10432,6 +10439,7 @@ impl Project {
                 | OFFLINE_PORTABLE_LINKS_FORMAT
                 | ACCESSIBLE_REVIEW_FORMAT
                 | SCHEMATIC_PIN_LABEL_TEXT_FORMAT
+                | BLOCK_INSTANCE_ORIGIN_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10770,6 +10778,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < BLOCK_INSTANCE_ORIGIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_block_instance_origins())
+        {
+            return Err("block instance origins require Etchline project format 347".into());
+        }
         if project.format < SCHEMATIC_PIN_LABEL_TEXT_FORMAT
             && project
                 .revisions

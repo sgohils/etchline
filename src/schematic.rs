@@ -89,6 +89,8 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_instances: BTreeMap<templates::QualifiedSheetPath, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    block_instance_origins: BTreeMap<String, Point>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     nested_block_selections: BTreeMap<String, templates::NestedBlockSelection>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     block_isolation_policies: BTreeMap<String, templates::BlockIsolationPolicy>,
@@ -408,6 +410,10 @@ impl Schematic {
         self == &Self::default()
     }
 
+    pub(crate) fn has_block_instance_origins(&self) -> bool {
+        !self.block_instance_origins.is_empty()
+    }
+
     pub(crate) fn has_pin_label_texts(&self) -> bool {
         !self.pin_label_texts.is_empty()
     }
@@ -463,6 +469,15 @@ impl Schematic {
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         self.validate_bus_ranges()?;
+        if self.has_block_instance_origins() {
+            let instances = navigation::instance_targets(self)?;
+            for (instance, origin) in &self.block_instance_origins {
+                if instance == "root" || !instances.contains_key(instance) {
+                    return Err(format!("unknown block origin owner {instance:?}").into());
+                }
+                check_point(*origin)?;
+            }
+        }
         for (endpoint, label) in &self.pin_label_texts {
             with_pin(board, endpoint, |_, _| Ok(()))?;
             check_text(label)?;
@@ -1933,4 +1948,24 @@ impl Schematic {
             .collect();
         Ok(())
     }
+}
+
+pub(crate) fn set_block_instance_origin(
+    board: &mut Board,
+    instance: String,
+    at: Option<[f64; 2]>,
+) -> Result<()> {
+    if let Some(at) = at {
+        let targets = navigation::instance_targets(&board.schematic)?;
+        if instance == "root" || !targets.contains_key(&instance) {
+            return Err(format!("unknown block origin owner {instance:?}").into());
+        }
+        board
+            .schematic
+            .block_instance_origins
+            .insert(instance, crate::model::point(at)?);
+    } else {
+        board.schematic.block_instance_origins.remove(&instance);
+    }
+    Ok(())
 }

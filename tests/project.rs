@@ -43825,3 +43825,84 @@ fn workflow_usb_uart_mcp_authors_power_entry_and_reopens_two_stable_ordered_port
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_cli_upgrades_power_entry_at_its_origin_and_names_open_en() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":workflow_usb_uart_seed()}),
+        )
+        .unwrap();
+    let seed = json!([
+        {"op":"define_sheet_template","id":"host","name":"Host","ports":[
+            {"name":"FEED","net":"supply","direction":"input"},{"name":"RETURN","net":"return","direction":"input"}]},
+        {"op":"define_sheet_template","id":"power_entry-v1","name":"Power entry 1","ports":[
+            {"name":"VIN","net":"vin","direction":"input"},{"name":"GND","net":"gnd","direction":"input"}]},
+        {"op":"define_sheet_template","id":"power_entry-v2","name":"Power entry 2","ports":[
+            {"name":"VIN","net":"vin","direction":"input"},{"name":"GND","net":"gnd","direction":"input"},
+            {"name":"EN","net":"enable","direction":"input"}]},
+        {"op":"set_sheet_template_children","id":"host","children":[{"name":"power_entry","template":"power_entry-v1"}]},
+        {"op":"set_sheet_template_bindings","id":"host","bindings":[
+            {"child":"power_entry","port":"VIN","parent_net":"supply"},{"child":"power_entry","port":"GND","parent_net":"return"}]},
+        {"op":"instantiate_sheet_template","path":"root/assembly","template":"host"},
+        {"op":"set_block_instance_origin","instance":"root/assembly/power_entry","at":[5,4]},
+        {"op":"set_block_port_migration","id":"upgrade-power-entry","migration":{
+            "parent_template":"host","child":"power_entry","source_template":"power_entry-v1","target_template":"power_entry-v2",
+            "port_map":{"VIN":"VIN","GND":"GND"}}}
+    ]);
+    engine
+        .call("apply", json!({"revision":1,"edits":seed}))
+        .unwrap();
+    let edit = root.join("upgrade.json");
+    std::fs::write(
+        &edit,
+        serde_json::to_vec(&json!([
+        {"op":"apply_block_port_migration","id":"upgrade-power-entry"}]))
+        .unwrap(),
+    )
+    .unwrap();
+    let applied = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "apply".as_ref(),
+            path.as_os_str(),
+            "2".as_ref(),
+            edit.as_os_str(),
+        ],
+    ));
+    assert_eq!(applied["revision"], 3);
+    let report = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "tx".as_ref(),
+            path.as_os_str(),
+            "block-port-migration".as_ref(),
+            "3".as_ref(),
+            "upgrade-power-entry".as_ref(),
+        ],
+    ));
+    assert_eq!(report["current_template"], "power_entry-v2");
+    assert_eq!(
+        report["current_bindings"],
+        json!({"VIN":"supply","GND":"return"})
+    );
+    assert_eq!(report["unconnected_ports"], json!(["EN"]));
+    let project = workflow_read_project(&path).unwrap();
+    let ports = project
+        .block_port_report(3, "root/assembly/power_entry")
+        .unwrap();
+    assert_eq!(ports["origin_um"], json!([5000, 4000]));
+    let en = ports["ports"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["port"] == "EN")
+        .unwrap();
+    assert_eq!(en["status"], "unbound");
+    std::fs::remove_dir_all(root).unwrap();
+}

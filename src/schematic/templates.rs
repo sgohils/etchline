@@ -1781,6 +1781,9 @@ impl super::Schematic {
             "revision":revision,"migration_id":migration_id,"migration":migration,
             "current_template":current,"outcome":outcome,
             "current_bindings":parent.child_port_bindings.get(&migration.child).cloned().unwrap_or_default(),
+            "unconnected_ports":current.and_then(|name|self.templates.get(name)).into_iter().flat_map(|template|template.ports.keys()).filter(|name|{
+                parent.child_port_bindings.get(&migration.child).is_none_or(|bindings|!bindings.contains_key(*name))
+            }).collect::<Vec<_>>(),
         }))
     }
 
@@ -2022,7 +2025,8 @@ impl super::Schematic {
             })
             .collect();
         Ok(
-            serde_json::json!({"revision":revision,"instance":path,"template_id":template_id,"ports":ports}),
+            serde_json::json!({"revision":revision,"instance":path,"template_id":template_id,"ports":ports,
+                "origin_um":self.block_instance_origins.get(path)}),
         )
     }
 

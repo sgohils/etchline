@@ -2788,6 +2788,7 @@ fn build_full_tools() -> Value {
                 "role":{"enum":["source","destination","bidirectional"]},"supply":boolean,"voltage_domain":name
             }), &["name","net","direction"])}
         }), &["id","name"]),
+        edit("set_block_instance_origin",json!({"instance":text,"at":{"anyOf":[point,{"type":"null"}]}}),&["instance"]),
         edit("pin_block_version",json!({
             "id":name,"template":name,"library_revision":library_rev,
             "instance":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"}

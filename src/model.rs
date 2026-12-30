@@ -2558,6 +2558,10 @@ pub enum Edit {
         at: Option<Point>,
         rotation: Option<i16>,
     },
+    SetBlockInstanceOrigin {
+        instance: String,
+        at: Option<[f64; 2]>,
+    },
     SetSchematicPinLabel {
         pin: String,
         label: Option<String>,
@@ -3381,6 +3385,9 @@ pub(crate) fn edit_with_report(
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {
             crate::schematic::move_symbol(board, &id, at, rotation)?
+        }
+        Edit::SetBlockInstanceOrigin { instance, at } => {
+            crate::schematic::set_block_instance_origin(board, instance, at)?
         }
         Edit::SetSchematicPinLabel { pin, label } => {
             crate::schematic::set_pin_label(board, pin, label)?
