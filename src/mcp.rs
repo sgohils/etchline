@@ -3469,8 +3469,15 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("accessible_review"));
-    selected["properties"]["accessible_review"] =
-        object(json!({"id":name,"against":revision}), &["id"]);
+    selected["properties"]["accessible_review"] = object(
+        json!({"id":name,"against":revision,"browser_capture":{
+            "type":"object","required":["schema","sha256","actions","observations","dom","state","accessibilityTree"],
+            "properties":{"schema":{"const":1},"sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+                "actions":{"type":"array","maxItems":20},"observations":{"type":"array","maxItems":20},
+                "dom":{"type":"object"},"state":{"type":"object"},"accessibilityTree":{"type":"array","maxItems":4096}}
+        }}),
+        &["id"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

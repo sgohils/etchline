@@ -119,6 +119,14 @@ struct NativeImport {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct AccessibleReviewRequest {
+    id: String,
+    against: Option<u64>,
+    browser_capture: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RevisionRecordRequest {
     id: String,
     against: Option<u64>,
@@ -226,7 +234,7 @@ struct Selected {
     service_case_link: Option<RevisionRecordRequest>,
     reliability_cohort_selection: Option<RevisionRecordRequest>,
     offline_manifest: Option<RevisionRecordRequest>,
-    accessible_review: Option<RevisionRecordRequest>,
+    accessible_review: Option<AccessibleReviewRequest>,
     offline_note_merge: Option<RevisionRecordRequest>,
     offline_portable_links: Option<RevisionRecordRequest>,
     reliability_stratified_comparison: Option<RevisionRecordRequest>,
@@ -3058,6 +3066,12 @@ impl Engine {
                             let document =
                                 project.board(revision)?.review_documents.get(&request.id)?;
                             if let Some(against) = request.against {
+                                if request.browser_capture.is_some() {
+                                    return Err(
+                                        "a browser capture requires one selected review revision"
+                                            .into(),
+                                    );
+                                }
                                 let previous =
                                     project.board(against)?.review_documents.get(&request.id)?;
                                 let mut old = previous.report();
@@ -3070,17 +3084,37 @@ impl Engine {
                             }
                             let html = document.html()?;
                             let digest = Sha256::digest(html.as_bytes());
+                            let mut report = document.report();
+                            report["record_id"] = json!(request.id);
+                            report["source"] = project.snapshot_identity(revision)?;
+                            report["document_sha256"] = json!(format!("{digest:x}"));
+                            if let Some(capture) = request.browser_capture {
+                                let browser = crate::viewer::accessible_review::validated_capture(
+                                    capture,
+                                    &format!("{digest:x}"),
+                                )?;
+                                let replay = json!({"view":"accessible_review","accessible_review":{"id":request.id}});
+                                let files = std::collections::BTreeMap::from([
+                                    ("document.html".into(), html.into_bytes()),
+                                    ("browser.json".into(), browser),
+                                ]);
+                                report["evidence"] = self.publish_review_archive(
+                                    "accessible-review",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                    ReviewArchiveInputs::Files(files),
+                                )?;
+                                return Ok(report);
+                            }
                             let destination =
                                 self.output_path(&format!("review-r{revision}-{digest:x}.html"))?;
                             crate::project::publish_atomic(&destination, |output| {
                                 output.write_all(html.as_bytes())?;
                                 Ok(())
                             })?;
-                            let mut report = document.report();
-                            report["record_id"] = json!(request.id);
-                            report["source"] = project.snapshot_identity(revision)?;
                             report["document"] = crate::native_path::encode(&destination);
-                            report["document_sha256"] = json!(format!("{digest:x}"));
                             return Ok(report);
                         }
                         Some(InspectView::OfflineManifest) => {

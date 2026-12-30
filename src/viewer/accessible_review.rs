@@ -118,3 +118,35 @@ impl SetAccessibleReview {
         Ok(())
     }
 }
+
+pub(crate) fn validated_capture(capture: serde_json::Value, digest: &str) -> Result<Vec<u8>> {
+    if capture["schema"].as_u64() != Some(1) || capture["sha256"].as_str() != Some(digest) {
+        return Err(
+            "browser capture must use schema 1 and identify the exact review document digest"
+                .into(),
+        );
+    }
+    let actions = capture["actions"]
+        .as_array()
+        .ok_or("browser capture requires a keyboard action array")?;
+    let observations = capture["observations"]
+        .as_array()
+        .ok_or("browser capture requires an action observation array")?;
+    let accessibility = capture["accessibilityTree"]
+        .as_array()
+        .ok_or("browser capture requires an accessibility tree")?;
+    if actions.len() > 20
+        || observations.len() != actions.len()
+        || accessibility.is_empty()
+        || accessibility.len() > 4096
+        || !capture["dom"].is_object()
+        || !capture["state"].is_object()
+    {
+        return Err("browser capture has incomplete observations or exceeds review limits".into());
+    }
+    let bytes = serde_json::to_vec_pretty(&capture)?;
+    if bytes.len() > 512 * 1024 {
+        return Err("browser capture exceeds 512 KiB".into());
+    }
+    Ok(bytes)
+}

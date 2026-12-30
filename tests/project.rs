@@ -39173,3 +39173,90 @@ fn accessible_review_semantic_comparison_exchanges_headings_without_losing_origi
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn replay_accessible_review_evidence(
+    path: &std::path::Path,
+    revision: u64,
+    id: &str,
+    actions: &serde_json::Value,
+) -> Option<(
+    std::path::PathBuf,
+    serde_json::Value,
+    serde_json::Value,
+    serde_json::Value,
+)> {
+    use serde_json::{Value, json};
+    let initial = inspect_accessible_review(path, revision, id);
+    let capture = capture_accessible_review(initial["document"].as_str().unwrap(), actions)?;
+    assert_eq!(capture["sha256"], initial["document_sha256"]);
+    let mut mismatch = capture.clone();
+    mismatch["sha256"] = json!("0".repeat(64));
+    let engine = Engine::new(path, None);
+    let request = |browser| {
+        json!({"revision":revision,"view":"accessible_review",
+        "accessible_review":{"id":id,"browser_capture":browser}})
+    };
+    let error = engine.call("inspect", request(mismatch)).unwrap_err();
+    assert!(error.to_string().contains("exact review document digest"));
+    let receipt = engine.call("inspect", request(capture.clone())).unwrap();
+    let moved = cli_path_workspace();
+    let archive = moved.join("review-evidence.zip");
+    std::fs::copy(receipt["evidence"].as_str().unwrap(), &archive).unwrap();
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(archive).unwrap())
+        .unwrap()
+        .extract(&moved)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(moved.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], initial["source"]);
+    assert_eq!(manifest["source"]["revision"], revision);
+    assert_eq!(
+        manifest["local_inputs"]["document.html"]["sha256"],
+        capture["sha256"]
+    );
+    assert_eq!(member("browser.json"), capture);
+    let replay = Engine::new(moved.join("project.etch"), None)
+        .call("inspect", member("request.json"))
+        .unwrap();
+    assert_eq!(replay["document_sha256"], capture["sha256"]);
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        initial["source"]["snapshot_id"]
+    );
+    let replay =
+        capture_accessible_review(moved.join("document.html").to_str().unwrap(), actions).unwrap();
+    assert_eq!(replay["observations"], capture["observations"]);
+    assert_eq!(replay["dom"]["active"], capture["dom"]["active"]);
+    Some((moved, manifest, capture, replay))
+}
+
+#[test]
+fn accessible_review_semantic_evidence_replays_browser_sections_after_relocation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    apply_semantic_review(&path, 0, false);
+    let Some((offline, _, capture, replay)) = replay_accessible_review_evidence(
+        &path,
+        1,
+        "review_01",
+        &json!([{"keypress":"Tab"},{"keypress":"Enter"}]),
+    ) else {
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    for browser in [&capture, &replay] {
+        let tree = browser["accessibilityTree"].as_array().unwrap();
+        for id in ["heading-summary", "heading-findings", "heading-evidence"] {
+            assert!(
+                tree.iter()
+                    .any(|node| node["id"] == id && node["role"] == "heading")
+            );
+        }
+        assert_eq!(browser["dom"]["active"]["id"], "heading-summary");
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}
