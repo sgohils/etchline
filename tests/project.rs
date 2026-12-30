@@ -43212,3 +43212,46 @@ fn workflow_usb_uart_viewer_placement_candidate_reports_ghost_copper_and_unmodif
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_mcp_commits_reviewed_c1_pose_exactly_once_without_duplicate() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_small_capacitor_seed(), "route");
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("artifacts"),
+        None,
+    );
+    let result = session
+        .tool(
+            "apply",
+            json!({"revision":2,"edits":[
+        {"op":"move_component","id":"C1","at":[8.25,6.50],"rotation":90,"side":"top"}]}),
+        )
+        .0;
+    assert_eq!(result["revision"], 3, "{result}");
+    let history = session.tool("tx", json!({"action":"history"})).0;
+    let events = history["revisions"].as_array().unwrap();
+    assert_eq!(events.len(), 4);
+    assert_eq!(events[3]["revision"], 3);
+    assert_eq!(events[3]["parent"], 2);
+    session.close();
+    let project = workflow_read_project(&path).unwrap();
+    assert_eq!(project.head(), 3);
+    let board = project.board(3).unwrap();
+    assert_eq!(board.components.len(), 6);
+    assert_eq!(board.components["C1"].at, [8250, 6500]);
+    assert_eq!(board.components["C1"].rotation, 90);
+    assert_eq!(
+        board.components.keys().filter(|name| *name == "C1").count(),
+        1
+    );
+    assert_eq!(
+        project.board(2).unwrap().components["C1"].at,
+        [25000, 17000]
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
