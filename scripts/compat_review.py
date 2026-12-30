@@ -261,7 +261,47 @@ def profile_resolution(document, source, output):
     return {"selected":choices},0 if all(choices.values()) else 1
 
 
+def apply_record_steps(records, steps):
+    result = {row["id"]:dict(row) for row in records}
+    if len(result) != len(records):
+        raise ValueError("duplicate migration record ID")
+    completed = []
+    for step in steps:
+        if step["id"] in completed:
+            raise ValueError("duplicate migration step ID")
+        result[step["record_id"]]["value"] = step["value"]
+        completed.append(step["id"])
+    return list(result.values()),completed
+
+
+def rollback(document, source, output):
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from shutil import copyfile
+
+    initial = document["original_json"].encode()
+    original_records = json.loads(initial)
+    changed, completed = apply_record_steps(original_records,document["steps"])
+    if changed == original_records:
+        raise ValueError("rollback fixture requires changed records")
+    with TemporaryDirectory(prefix="etchline-compat-rollback-") as work:
+        current = Path(work)/"project.json"
+        checkpoint = Path(work)/"checkpoint.json"
+        current.write_bytes(initial)
+        copyfile(current,checkpoint)
+        publish_json(current,changed)
+        converted = current.read_bytes()
+        checkpoint.replace(current)
+        restored = current.read_bytes()
+    return {"initial_sha256":hashlib.sha256(initial).hexdigest(),
+            "changed_sha256":hashlib.sha256(converted).hexdigest(),
+            "restored_sha256":hashlib.sha256(restored).hexdigest(),
+            "original_records":original_records,"restored_records":json.loads(restored),
+            "completed_steps":completed},0
+
+
 OPERATIONS = {
+    "rollback": rollback,
     "profile-resolution": profile_resolution,
     "profiles": profile_inventory,
     "approve-losses": approve_losses,

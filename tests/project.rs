@@ -42571,3 +42571,18 @@ fn compat_review_native_cli_opens_cafe_space_path_and_resolves_four_member_files
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_checkpoint_restores_original_digest_and_all_eight_records() {
+    let input = scale_fixture("compat-rollback.json");
+    let (status, report) = run_compat_review("rollback", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["initial_sha256"], report["restored_sha256"]);
+    assert_ne!(report["initial_sha256"], report["changed_sha256"]);
+    assert_eq!(report["restored_records"], report["original_records"]);
+    assert_eq!(report["restored_records"].as_array().unwrap().len(), 8);
+    assert_eq!(
+        report["completed_steps"],
+        serde_json::json!(["step-1", "step-2", "step-3"])
+    );
+}
