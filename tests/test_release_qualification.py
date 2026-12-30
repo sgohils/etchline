@@ -354,3 +354,15 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual(report["missing_fields"], ["finished_at"])
         self.assertEqual(report["blockers"][0]["field"], "finished_at")
+
+    def test_2992_claim_does_not_override_incomplete_state(self):
+        expected = list(range(2001, 3001))
+        items = [{"id": item, "status": "pending" if item == 2999 else "complete"}
+                 for item in expected]
+        report, code = qualification.actual_completion_state(
+            {"expected_ids": expected, "items": items, "claimed_complete": True})
+        self.assertEqual(code, 1)
+        self.assertEqual(report["actual_state"], "incomplete")
+        self.assertEqual(report["completed_count"], 999)
+        self.assertEqual(report["pending_ids"], [2999])
+        self.assertTrue(report["completion_claim_rejected"])

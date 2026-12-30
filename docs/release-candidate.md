@@ -64,3 +64,5 @@ Evaluate the full dependency closure before accepting a publish gate. The closur
 Workflow evidence binds its receipt, DRC JSON and fabrication ZIP to the same selected source revision.
 
 Capture the digest of the selected tracked inputs before packaging and compare the same input set at package time. Tree drift invalidates the packaging gate.
+
+Audit receipt fields and item statuses before evaluating the completion claim. A pending item keeps the audit incomplete.

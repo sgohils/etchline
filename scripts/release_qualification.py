@@ -492,3 +492,23 @@ def audit_receipt_fields(document: dict[str, Any], root: str | Path | None = Non
     blockers = [{"field": field, "code": "required_receipt_field_missing"} for field in missing]
     return _result(not missing, required_fields=list(REQUIRED_RECEIPT_FIELDS),
                    missing_fields=missing, blockers=blockers)
+
+
+def actual_completion_state(document: dict[str, Any], root: str | Path | None = None):
+    items = document.get("items", [])
+    counts: dict[Any, int] = defaultdict(int)
+    for item in items:
+        counts[item.get("id")] += 1
+    expected = document.get("expected_ids")
+    if expected is None:
+        expected = sorted(counts, key=lambda x: (str(type(x)), x))
+    duplicates = sorted((item_id for item_id, count in counts.items() if count > 1), key=str)
+    missing = [item_id for item_id in expected if counts.get(item_id, 0) == 0]
+    pending = [item.get("id") for item in items if item.get("status") != "complete"]
+    completed = sum(item.get("status") == "complete" and counts[item.get("id")] == 1 for item in items)
+    claimed = document.get("claimed_complete") is True
+    incomplete = not expected or bool(missing or duplicates or pending or set(counts) - set(expected))
+    return _result(not incomplete,
+                   actual_state="incomplete" if incomplete else "complete",
+                   completed_count=completed, pending_ids=pending, missing_ids=missing,
+                   duplicate_ids=duplicates, completion_claim_rejected=claimed and incomplete)
