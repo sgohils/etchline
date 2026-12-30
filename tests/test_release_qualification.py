@@ -103,3 +103,20 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["blockers"][0]["reason"], "not-configured")
         self.assertEqual(report["blockers"][0]["status"], "skipped")
         self.assertFalse(report["ready"])
+
+    def test_2968_absent_or_synthetic_windows_record_cannot_supply_native_linux_pass(self):
+        empty = qualification.native_linux_package("r3000-a1")
+        self.assertEqual(empty["host_id"], "linux-x86_64")
+        self.assertEqual(empty["artifact_kind"], "linux-gnu-zip")
+        self.assertEqual(empty["status"], "unavailable")
+        with tempfile.TemporaryDirectory() as path:
+            manifest = Path(path) / "manifest.json"
+            manifest.write_text(json.dumps({
+                "synthetic": True, "native_identity": {
+                    "host_id": "windows-x86_64", "artifact_kind": "windows-msvc-zip",
+                    "tested_revision": "r3000-a1",
+                }}), encoding="utf-8")
+            result = qualification.native_linux_package("r3000-a1", manifest)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "native_identity_mismatch")
+        self.assertNotIn("archive_sha256", result)

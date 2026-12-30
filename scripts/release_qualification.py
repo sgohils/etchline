@@ -1,5 +1,9 @@
 """Evaluate release qualification against revision-bound local evidence."""
 
+import importlib.util
+import json
+from pathlib import Path
+
 def _present(value):
     return isinstance(value, str) and bool(value.strip())
 
@@ -135,3 +139,41 @@ def evaluate_gates(candidate, gates, receipts):
     }
     result["blockers"] = [row for row in rows.values() if row["required"] and row["status"] != "passed"]
     return result
+
+def _local_module(filename, name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(filename))
+    if spec is None or spec.loader is None:
+        raise ValueError(f"cannot load {filename}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def native_linux_package(tested_revision, manifest_path=None):
+    host = "linux-x86_64"
+    target = "x86_64-unknown-linux-gnu"
+    kind = "linux-gnu-zip"
+    record = {"host_id": host, "target": target, "artifact_kind": kind,
+              "tested_revision": tested_revision, "status": "unavailable"}
+    if manifest_path is None:
+        return {**record, "reason": "no_native_linux_record"}
+
+    manifest_path = Path(manifest_path)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    identity = manifest.get("native_identity", {})
+    if manifest.get("synthetic") is True or any(identity.get(field) != value for field, value in (
+        ("host_id", host), ("tested_revision", tested_revision), ("artifact_kind", kind),
+    )):
+        return {**record, "reason": "native_identity_mismatch"}
+
+    evidence = _local_module("release_evidence.py", "release_evidence").resolve(manifest_path)
+    native = next((row for row in evidence["targets"] if row["target"] == target
+                   and row["status"] == "available"), None)
+    if native is None:
+        return {**record, "reason": "no_native_linux_record"}
+    by_role = {artifact["role"]: artifact for artifact in evidence["evidence"]}
+    archive, log = (by_role[native[field]] for field in ("artifact_role", "log_role"))
+    if not archive["path"].endswith(".zip") or not archive["bytes"] or not log["bytes"]:
+        return {**record, "reason": "native_package_evidence_incomplete"}
+    return {**record, "status": "available", "archive_sha256": archive["sha256"],
+            "log_sha256": log["sha256"]}

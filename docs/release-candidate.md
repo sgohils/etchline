@@ -49,3 +49,8 @@ A required release gate can name receipt fields that must be present before a
 pass counts. For example, an artifact-index gate on linux-x86_64 may require
 `artifact_index_sha256`. A pass receipt without it leaves that gate blocked
 with `missing_receipt_field: artifact_index_sha256`.
+
+Native Linux package evidence pairs linux-x86_64 with the x86_64 Linux GNU
+runner target and linux-gnu-zip archive. The local verifier checks the candidate
+revision, archive and log records. If evidence is unavailable, record that fact.
+Synthetic outcomes and records for other hosts do not establish this native run.
