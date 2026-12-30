@@ -39767,3 +39767,53 @@ fn accessible_review_return_to_pending_updates_only_the_independent_selected_rev
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn accessible_review_status_comparison_exchanges_recorded_state_and_preserves_region_id() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_status_review(&path, 0, true);
+    apply_status_review(&path, 1, false);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"accessible_review","accessible_review":{"id":"review_03","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let form = &report["status_form"];
+        assert_eq!(
+            form["finding_state"],
+            if changed { "pending" } else { "reviewed" }
+        );
+        assert_eq!(form["finding_id"], "F-2");
+        assert_eq!(form["live_region_id"], "review-status");
+        assert_eq!(form["summary_id"], "review-status-summary");
+        let inspected = inspect_accessible_review(&path, revision, "review_03");
+        if let Some(browser) =
+            capture_accessible_review(inspected["document"].as_str().unwrap(), &json!([]))
+        {
+            assert_eq!(browser["state"]["state"], form["finding_state"]);
+            assert_eq!(
+                browser["state"]["statusSummary"],
+                if changed {
+                    "F-2 is pending."
+                } else {
+                    "F-2 is reviewed."
+                }
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
