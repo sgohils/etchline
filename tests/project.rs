@@ -40383,3 +40383,37 @@ fn accessible_review_focus_comparison_exchanges_filter_context_and_preserves_fin
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_focus_evidence_replays_initiating_finding_and_fallback_after_relocation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    apply_focus_review(&path, 0, true);
+    let actions = json!([{"focus":"finding-F-5"},{"keypress":"Enter"},{"keypress":"Escape"}]);
+    let Some((offline, _, capture, replay)) =
+        replay_accessible_review_evidence(&path, 1, "review_05", &actions)
+    else {
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    assert_eq!(capture["state"]["events"], replay["state"]["events"]);
+    assert_eq!(
+        replay["state"]["events"][1],
+        json!({"event":"finding_filtered","finding_id":"F-5"})
+    );
+    assert_eq!(
+        replay["state"]["events"][2],
+        json!({"event":"close_finding","finding_id":"F-5",
+        "focus_target":"finding-F-6","fallback_focus_target":"finding-F-6"})
+    );
+    assert_eq!(replay["dom"]["active"]["id"], "finding-F-6");
+    assert!(
+        replay["accessibilityTree"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|node| node["id"] == "finding-F-6" && node["role"] == "button")
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
