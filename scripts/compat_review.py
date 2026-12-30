@@ -252,7 +252,17 @@ def profile_inventory(document, source, output):
     return {"profiles":sorted(rows,key=lambda row:row["profile_id"])},0
 
 
+def profile_resolution(document, source, output):
+    candidates = sorted(set(document["versions"]),key=version,reverse=True)
+    choices = {
+        name:next((entry for entry in candidates if version(entry)[0] in majors),None)
+        for name,majors in document["consumers"].items()
+    }
+    return {"selected":choices},0 if all(choices.values()) else 1
+
+
 OPERATIONS = {
+    "profile-resolution": profile_resolution,
     "profiles": profile_inventory,
     "approve-losses": approve_losses,
     "decisions": decisions,

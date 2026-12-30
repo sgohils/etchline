@@ -42492,3 +42492,14 @@ fn compat_review_profile_inventory_counts_each_named_profiles_four_seven_and_nin
         assert_eq!(profile["features"].as_array().unwrap().len(), count);
     }
 }
+
+#[test]
+fn compat_review_profile_ordering_selects_two_or_latest_compatible_one() {
+    let input = scale_fixture("compat-profiles.json");
+    let (status, report) = run_compat_review("profile-resolution", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(
+        report["selected"],
+        serde_json::json!({"all-supported":"2.0","v1-only":"1.1"})
+    );
+}
