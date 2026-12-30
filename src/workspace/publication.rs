@@ -191,10 +191,15 @@ pub(crate) fn verify_manifest(directory: &Path) -> Result<Manifest> {
             return Err("Publication manifest must be a regular file".into());
         }
         let manifest: Manifest = serde_json::from_reader(File::open(path)?)?;
-        if manifest.format != 1
-            || manifest.members.is_empty()
-            || manifest.members != collect_members(directory, true)?
+        let observed = collect_members(directory, true)?;
+        if let Some(name) = manifest
+            .members
+            .keys()
+            .find(|name| !observed.contains_key(*name))
         {
+            return Err(format!("Publication artifact is missing: {name}").into());
+        }
+        if manifest.format != 1 || manifest.members.is_empty() || manifest.members != observed {
             return Err("Publication members do not match the manifest".into());
         }
         Ok(manifest)

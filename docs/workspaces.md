@@ -54,3 +54,12 @@ A published release directory can be moved as a unit. From the new workspace, ru
 `etchline tx board.etch verify-publication archive/release` to check its member
 names, lengths, and SHA-256 digests against the publication manifest. Verification
 uses the relocated directory as the root for its members.
+
+A partial review can be saved with
+`etchline tx board.etch workflow-start 2 review`. After resolving the open
+net and confirming revision 3, run
+`etchline tx board.etch workflow-resume 3 review`.
+The completed publication keeps the original inspection receipt and carries the
+revision-3 fabrication archive and SVG. Copy the whole directory and verify it
+with `etchline tx board.etch workflow-verify review`. Verification reads the
+detached evidence directory and can run without the project file.

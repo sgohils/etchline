@@ -44511,3 +44511,37 @@ fn workflow_resume_reuses_inspection_and_publishes_one_revision_three_export() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_detached_completion_verifies_source_receipts_and_requires_the_svg() {
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let directory = root.join("review");
+    workflow_usb_uart_incomplete(&path);
+    workflow_start_cli(&root, &path, &directory);
+    workflow_connect_dbg_rx(&path);
+    let completed = Engine::new(&path, None)
+        .resume_workflow(3, &directory)
+        .unwrap();
+    let detached = root.join("detached");
+    std::fs::rename(directory, &detached).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let report = Engine::verify_workflow(&detached).unwrap();
+    assert_eq!(report["revision"], 3);
+    assert_eq!(report["source_hash"], completed["source_hash"]);
+    assert_eq!(report["source_hash"].as_str().unwrap().len(), 64);
+    for ix in [0, 1] {
+        assert_eq!(
+            report["steps"][ix]["receipt_id"],
+            completed["steps"][ix]["receipt_id"]
+        );
+        assert_eq!(
+            report["steps"][ix]["receipt_id"].as_str().unwrap().len(),
+            64
+        );
+    }
+    std::fs::remove_file(detached.join("board-r3.svg")).unwrap();
+    let error = Engine::verify_workflow(&detached).unwrap_err().to_string();
+    assert!(error.contains("board-r3.svg"), "{error}");
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -286,7 +286,8 @@ fn import_source_argument(args: &[&str]) -> Option<usize> {
 fn request_file_argument(args: &[&str]) -> Option<usize> {
     match args {
         ["library" | "replay", _, _, ..] => Some(2),
-        ["tx", _, "restore-publication", _, _] | ["tx", _, "verify-publication", _] => Some(3),
+        ["tx", _, "restore-publication", _, _]
+        | ["tx", _, "verify-publication" | "workflow-verify", _] => Some(3),
         [
             "tx",
             _,
@@ -750,6 +751,11 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .at("workspace")
         })?;
         let report = descriptor.write_snapshot(std::path::Path::new(&native[3]))?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["tx", _, "workflow-verify", _] = args {
+        let report = Engine::verify_workflow(std::path::Path::new(&native[3]))?;
         writeln!(output, "{report}")?;
         return Ok(());
     }

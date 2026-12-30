@@ -135,3 +135,40 @@ impl Engine {
         })
     }
 }
+
+impl Engine {
+    pub fn verify_workflow(directory: &Path) -> Result<Value> {
+        let receipt = read_receipt(directory)?;
+        let manifest = publication::verify_manifest(directory)?;
+        if receipt["status"] != "complete" {
+            return Err("Workflow is incomplete".into());
+        }
+        let steps = receipt["steps"].as_array().ok_or("Workflow has no steps")?;
+        let files = manifest.files();
+        for step in steps {
+            let mut bound = step.clone();
+            let id = bound
+                .as_object_mut()
+                .and_then(|step| step.remove("receipt_id"));
+            if id != Some(json!(step_id(&bound)?)) || step["state"] != "passed" {
+                return Err("Workflow step receipt is invalid".into());
+            }
+            for field in ["member", "preview"] {
+                if let Some(member) = step[field].as_str()
+                    && !files.contains(&member)
+                {
+                    return Err(format!("Workflow artifact is missing: {member}").into());
+                }
+            }
+        }
+        if steps.len() != 2
+            || steps[0]["id"] != "inspect"
+            || steps[1]["id"] != "export"
+            || steps[1]["source_revision"] != receipt["revision"]
+            || steps[1]["source_hash"] != receipt["source_hash"]
+        {
+            return Err("Workflow receipt has inconsistent evidence or source identity".into());
+        }
+        Ok(receipt)
+    }
+}
