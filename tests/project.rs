@@ -37543,3 +37543,32 @@ fn offline_manifest_inspection_traces_both_member_roles_relative_paths_and_byte_
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_manifest_only_reports_a_length_mismatch_in_the_updated_project() {
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("manifest.etch");
+    let updated = second.join("manifest.etch");
+    apply_offline_manifest(&baseline, 0, 5);
+    apply_offline_manifest(&updated, 0, 5);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_offline_manifest(&updated, 1, 6);
+    for (path, revision, declared, status) in [
+        (&updated, 2, 6, "length_mismatch"),
+        (&baseline, 1, 5, "matches"),
+    ] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .offline_manifest_report(revision, "offline_01", path)
+            .unwrap();
+        assert_eq!(report["members"]["csv-member"]["declared_bytes"], declared);
+        assert_eq!(report["members"]["csv-member"]["observed_bytes"], 5);
+        assert_eq!(report["members"]["csv-member"]["status"], status);
+        assert_eq!(report["members"]["json-member"]["status"], "matches");
+    }
+    assert_eq!(std::fs::read(baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
