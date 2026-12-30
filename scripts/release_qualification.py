@@ -308,3 +308,15 @@ def summarize_outcomes(document, root=None):
         counts[status] += 1
     complete = all("host_id" in x and "artifact_kind" in x for x in outcomes)
     return {"counts": counts, "outcomes": outcomes}, 0 if complete else 1
+
+
+def canonical_summary(document, root=None):
+    """Canonicalize outcome ordering and calculate stable summary digest."""
+    def canonical(items):
+        entries = sorted(items, key=lambda x: (x["gate_id"], x["host_id"]))
+        return json.dumps(entries, sort_keys=True, separators=(",", ":")).encode()
+    encoded = [canonical(order) for order in document["orders"]]
+    digest = hashlib.sha256(encoded[0]).hexdigest()
+    equal = all(value == encoded[0] for value in encoded[1:])
+    return {"canonical_equal": equal, "sha256_equal": equal,
+            "sha256": digest, "entries": json.loads(encoded[0])}, 0 if equal else 1

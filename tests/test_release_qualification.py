@@ -227,3 +227,10 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(result["counts"], {"pass":1,"fail":1,"skip":1,"blocked":0})
         self.assertTrue(all("host_id" in x and "artifact_kind" in x for x in result["outcomes"]))
+
+    def test_2979_summary_is_deterministic(self):
+        a = [{"gate_id":"z","host_id":"b","status":"pass"},{"gate_id":"a","host_id":"c","status":"skip"}]
+        b = list(reversed(a))
+        result, status = qualification.canonical_summary({"orders":[a,b]})
+        self.assertEqual(status, 0); self.assertTrue(result["canonical_equal"]); self.assertTrue(result["sha256_equal"])
+        self.assertEqual([(x["gate_id"],x["host_id"]) for x in result["entries"]], [("a","c"),("z","b")])
