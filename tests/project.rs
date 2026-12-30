@@ -38737,3 +38737,30 @@ fn offline_portable_link_inspection_exposes_source_target_role_and_exact_reading
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_portable_link_selections_preserve_bytes_when_only_one_root_has_spaces() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let first = root.join("baseline");
+    let second = root.join("temporary");
+    let moved = root.join("moved with spaces");
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    apply_offline_links(&first.join("links.etch"), 0, false);
+    apply_offline_links(&second.join("links.etch"), 0, false);
+    let saved = std::fs::read(first.join("links.etch")).unwrap();
+    std::fs::rename(&second, &moved).unwrap();
+    assert!(!second.exists());
+    let inspect = |location: &std::path::Path| {
+        Engine::new(location.join("links.etch"),None).call("inspect",
+        json!({"revision":1,"view":"offline_portable_links","offline_portable_links":{"id":"offline_05"}})).unwrap()
+    };
+    let relocated = inspect(&moved);
+    let baseline = inspect(&first);
+    assert_eq!(relocated, baseline);
+    assert_eq!(baseline["links"]["local"]["target_bytes"], 2);
+    assert_eq!(baseline["links"]["sibling"]["target_bytes"], 5);
+    assert_eq!(std::fs::read(first.join("links.etch")).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
