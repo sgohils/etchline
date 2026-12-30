@@ -158,3 +158,29 @@ def measure_summary(warmups, samples):
         "warm_latency_ns": {f"p{rank}": nearest_rank([sample["warm_ns"] for sample in samples], rank)
                             for rank in (50, 95, 99)},
     }
+
+
+def measure_memory(binary, fixture):
+    if not Path("/usr/bin/time").is_file():
+        raise ValueError("native memory measurement requires GNU /usr/bin/time")
+    specification = json.loads(fixture.read_text(encoding="utf-8"))
+    result = corpus_file(fixture)
+    for row in result["workloads"]:
+        with tempfile.TemporaryDirectory(prefix="etchline-corpus-rss-") as temporary:
+            root = Path(temporary)
+            project = root / "qualification.etch"
+            edit = root / "edit.json"
+            out = root / "rss.txt"
+            edit.write_text(json.dumps(native_component_edits(component_records(specification,row["components"]))),
+                            encoding="utf-8")
+            native_cli(binary, "apply", project, "0", edit)
+            request = root / "request.json"
+            request.write_text(json.dumps({"revision":1,"view":"components"}), encoding="utf-8")
+            observed = subprocess.run(["/usr/bin/time", "-f", "%M", "-o", str(out),
+                str(binary), "inspect", str(project), "--request", str(request)], check=True, capture_output=True)
+            inspection = json.loads(observed.stdout)
+            peak_bytes = int(out.read_text(encoding="utf-8").strip()) * 1024
+            if inspection["total"] != row["components"] or peak_bytes <= 0:
+                raise ValueError("native memory sample lacks matching component data or a positive peak")
+            row["peak_resident_bytes"] = peak_bytes
+    return {"measurement_source":"gnu-time-maximum-resident-kib", "qualification":result}

@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import corpus_file, measure_opens, nearest_rank
+    from scale_qualification import corpus_file, measure_memory, measure_opens, nearest_rank
 else:
-    from scripts.scale_qualification import corpus_file, measure_opens, nearest_rank
+    from scripts.scale_qualification import corpus_file, measure_memory, measure_opens, nearest_rank
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +81,17 @@ def main():
     parser.add_argument("--envelope", type=Path, default=ROOT / DEFAULT_ENVELOPE)
     parser.add_argument("--measure-opens", action="store_true", help="run native cold and warm open measurements")
     parser.add_argument("--latency-samples", type=Path, help="summarize recorded latency samples in milliseconds")
+    parser.add_argument("--measure-memory", action="store_true", help="measure native peak resident memory for the corpus")
     args = parser.parse_args()
+    if args.measure_memory:
+        if not args.binary or not args.qualification_corpus:
+            parser.error("--measure-memory requires --binary and --qualification-corpus")
+        try:
+            result = measure_memory(args.binary.resolve(), args.qualification_corpus)
+        except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
+            parser.error(str(error))
+        print(json.dumps(result,indent=2,sort_keys=True))
+        return
     if args.latency_samples:
         try:
             capture = json.loads(args.latency_samples.read_text(encoding="utf-8"))

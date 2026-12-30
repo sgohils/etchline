@@ -40682,3 +40682,39 @@ fn scale_qualification_nineteen_of_twenty_samples_is_incomplete_even_below_laten
     assert_eq!(report["passed"], false);
     assert!(report["p95"].as_u64().unwrap() < report["p95_limit_ms"].as_u64().unwrap());
 }
+
+#[test]
+fn scale_qualification_native_peak_resident_bytes_are_positive_for_all_three_sizes() {
+    use serde_json::Value;
+    if !std::path::Path::new("/usr/bin/time").is_file() {
+        eprintln!("GNU time is unavailable; no native RSS sample was recorded");
+        return;
+    }
+    let fixture = scale_fixture("scale-memory.json");
+    let output = scale_qualification_script(&[
+        "--qualification-corpus".as_ref(),
+        fixture.as_os_str(),
+        "--measure-memory".as_ref(),
+        "--binary".as_ref(),
+        env!("CARGO_BIN_EXE_etchline").as_ref(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report["measurement_source"],
+        "gnu-time-maximum-resident-kib"
+    );
+    for (workload, size) in report["qualification"]["workloads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip([100, 200, 400])
+    {
+        assert_eq!(workload["components"], size);
+        assert!(workload["peak_resident_bytes"].as_u64().unwrap() > 0);
+    }
+}
