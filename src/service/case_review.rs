@@ -359,6 +359,19 @@ pub(super) struct ReviewDecision {
 }
 
 impl ReviewDecision {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut pending = Vec::new();
+        if !self.evidence_confirmed {
+            pending.push("confirmed_evidence");
+        }
+        if self.rationale_required && self.rationale.trim().is_empty() {
+            pending.push("rationale");
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"decision_id":self.decision_id,
+            "decision_revision":self.decision_revision,"inputs":self,
+            "outcome":if pending.is_empty() {"accepted"} else {"pending"},"pending_requirements":pending})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.decision_id)?;
         if self.decision_revision == 0

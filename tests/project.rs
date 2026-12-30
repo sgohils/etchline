@@ -35747,3 +35747,21 @@ fn service_review_missing_decision_id_is_named_and_preserves_the_saved_project()
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_rv4_stays_pending_without_mandatory_rationale_despite_confirmed_evidence() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review-decision-result.etch");
+    apply_service_decision(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .service_review_decision_report(1, "service_05")
+        .unwrap();
+    assert_eq!(report["decision_id"], "RV-4");
+    assert_eq!(report["inputs"]["evidence_confirmed"], true);
+    assert_eq!(report["outcome"], "pending");
+    assert_eq!(report["pending_requirements"], json!(["rationale"]));
+    std::fs::remove_dir_all(root).unwrap();
+}

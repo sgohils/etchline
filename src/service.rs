@@ -176,6 +176,18 @@ impl ServiceFixture {
         !self.review_decisions.is_empty()
     }
 
+    pub(crate) fn service_review_decision_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .review_decisions
+            .get(name)
+            .ok_or_else(|| format!("unknown review decisions record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_service_case_links(&self) -> bool {
         !self.assembly_units.is_empty() || !self.case_links.is_empty()
     }

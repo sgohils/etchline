@@ -6488,6 +6488,17 @@ impl Project {
             .service_disposition_review_report(revision, name)
     }
 
+    /// Evaluate service decision completeness and required explanatory rationale.
+    pub fn service_review_decision_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .service_review_decision_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
