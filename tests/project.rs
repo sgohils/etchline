@@ -35544,3 +35544,43 @@ fn service_disposition_verification_changes_in_only_one_project_with_failure_cla
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_disposition_comparison_swaps_verification_states_and_retains_case_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_service_disposition(&path, 0, false);
+    apply_service_disposition(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"service_disposition_review","service_disposition_review":{"id":"service_04","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["case_id"], "R-9");
+        assert_eq!(report["failure_class"], "dead-output");
+        let verification = &report["predicate_sources"]["completed_rework_verification"];
+        assert_eq!(verification["verification_id"], "rework-R9");
+        assert_eq!(
+            verification["verification_state"],
+            if changed { "passed" } else { "pending" }
+        );
+        assert_eq!(verification["satisfied"], changed);
+        assert_eq!(
+            report["blocked_by"],
+            if changed {
+                json!([])
+            } else {
+                json!(["completed_rework_verification"])
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
