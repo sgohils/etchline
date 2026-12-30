@@ -54,3 +54,5 @@ Native Linux package evidence pairs linux-x86_64 with the x86_64 Linux GNU
 runner target and linux-gnu-zip archive. The local verifier checks the candidate
 revision, archive and log records. If evidence is unavailable, record that fact.
 Synthetic outcomes and records for other hosts do not establish this native run.
+
+Review the rehearsal stages in recorded order. A package stage marked not-run leaves publication pending.

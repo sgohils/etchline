@@ -147,3 +147,14 @@ class ReleaseQualificationTests(unittest.TestCase):
             self.assertEqual(result["observed_sha256"], hashlib.sha256(b"abd").hexdigest())
             self.assertFalse(result["run_evidence_attached"])
             self.assertEqual(path.read_bytes(), b"abd")
+
+    def test_2972_staged_rehearsal_preserves_order(self):
+        doc = {"stages": [{"name":"build","status":"pass"},{"name":"test","status":"pass"},{"name":"package","status":"not-run"}],
+               "expected_stage_order": ["build","test","package"], "package_stage":"package", "candidate_published":False}
+        result, status = qualification.staged_rehearsal(doc)
+        self.assertEqual(status, 0)
+        self.assertEqual(result, {"stage_order":["build","test","package"],"package_status":"not-run","candidate_published":False})
+        doc["candidate_published"] = True
+        result, status = qualification.staged_rehearsal(doc)
+        self.assertEqual(status, 1)
+        self.assertFalse(result["candidate_published"])

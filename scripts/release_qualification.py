@@ -222,3 +222,13 @@ def verify_fixture_source(document, root):
     drift = observed != expected
     return {"expected_sha256": expected, "observed_sha256": observed,
             "status": "fixture_drift" if drift else "ok", "run_evidence_attached": not drift and bool(document.get("run_evidence"))}, 1 if drift else 0
+
+def staged_rehearsal(document):
+    """Summarize ordered stages and validate the publication claim."""
+    stages = document["stages"]
+    names = [stage["name"] for stage in stages]
+    status = next((stage["status"] for stage in stages if stage["name"] == document["package_stage"]), "missing")
+    claimed = document["candidate_published"]
+    published = claimed is True and status in {"pass", "passed", "complete"}
+    valid = names == document["expected_stage_order"] and type(claimed) is bool and claimed == published
+    return {"stage_order": names, "package_status": status, "candidate_published": published}, int(not valid)
