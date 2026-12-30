@@ -41822,3 +41822,32 @@ fn compat_preview_purity_repeats_identical_json_without_writing_outputs() {
     assert_eq!(report["passed"], true);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_metadata_migration_maps_created_at_and_author_exactly() {
+    use serde_json::Value;
+    let fixture = compat_fixture("compat-v1-project.json");
+    let source: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    let output =
+        compat_qualification_script(&["--compat-metadata-migration".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["target_format"], 2);
+    assert_eq!(report["metadata"]["created_at"], source["created_at"]);
+    assert_eq!(report["metadata"]["author"], source["author"]);
+    assert_eq!(report["metadata"]["created_at"], "2026-01-15T10:30:00Z");
+    assert_eq!(report["metadata"]["author"], "Ada Lovelace");
+    assert_eq!(report["created_at_preserved"], true);
+    assert_eq!(report["author_preserved"], true);
+    assert_eq!(report["migrated"]["format_version"], 2);
+    assert_eq!(report["migrated"]["metadata"], report["metadata"]);
+    assert!(report["migrated"].get("created_at").is_none());
+    assert!(report["migrated"].get("author").is_none());
+    assert_eq!(report["passed"], true);
+}

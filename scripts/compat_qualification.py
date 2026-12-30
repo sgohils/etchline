@@ -198,3 +198,41 @@ def preview_purity(path, output_directory=None):
             "files_created": files_created,
             "output_file_count": len(files_created),
             "passed": first_json == second_json and not files_created}
+
+
+def migrate_v1_to_v2(document):
+    if not isinstance(document, dict):
+        raise ValueError("metadata migration requires a project object")
+    if document.get("format_version") != 1:
+        raise ValueError("metadata migration requires project format version 1")
+    created_at = document.get("created_at")
+    author = document.get("author")
+    if not isinstance(created_at, str) or not created_at:
+        raise ValueError("metadata migration requires string created_at")
+    if not isinstance(author, str) or not author:
+        raise ValueError("metadata migration requires string author")
+    migrated = {
+        key: value
+        for key, value in document.items()
+        if key not in ("format_version", "created_at", "author", "metadata")
+    }
+    migrated["format_version"] = 2
+    migrated["metadata"] = {"created_at": created_at, "author": author}
+    return migrated
+
+
+def metadata_migration(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("metadata migration requires a fixture object")
+    migrated = migrate_v1_to_v2(fixture)
+    metadata = migrated["metadata"]
+    return {"source_format": 1, "target_format": 2,
+            "source_created_at": fixture["created_at"],
+            "source_author": fixture["author"],
+            "metadata": metadata,
+            "created_at_preserved": metadata["created_at"] == fixture["created_at"],
+            "author_preserved": metadata["author"] == fixture["author"],
+            "migrated": migrated,
+            "passed": metadata["created_at"] == fixture["created_at"]
+                      and metadata["author"] == fixture["author"]
+                      and migrated["format_version"] == 2}

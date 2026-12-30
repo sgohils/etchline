@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 
 if __name__ == '__main__':
-    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity
+    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration
 else:
-    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity
+    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration
 
 
 def main():
@@ -19,7 +19,18 @@ def main():
     parser.add_argument("--compat-required-v2", type=Path, help="check unknown required field rejection and output suppression in reader v2")
     parser.add_argument("--compat-migration-preview", type=Path, help="preview v1 to v2 migration transformations without modifying source")
     parser.add_argument("--compat-preview-purity", type=Path, help="check two previews return identical JSON and create no output files")
+    parser.add_argument("--compat-metadata-migration", type=Path, help="check v1 created_at and author migration into v2 metadata")
     args = parser.parse_args()
+    if args.compat_metadata_migration:
+        try:
+            fixture = json.loads(args.compat_metadata_migration.read_text(encoding="utf-8"))
+            result = metadata_migration(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.compat_preview_purity:
         try:
             fixture = json.loads(args.compat_preview_purity.read_text(encoding="utf-8"))
