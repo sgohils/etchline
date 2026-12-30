@@ -37101,3 +37101,51 @@ fn documented_reliability_poisson_confidence_bound_replays_zero_events_in_a_fres
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn reliability_strata_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/reliability/reliability_05.json")).unwrap()
+}
+
+fn apply_reliability_strata(path: &std::path::Path, revision: u64, exclude_cool: bool) {
+    use serde_json::json;
+    let mut edit = reliability_strata_fixture()["edit"].clone();
+    if exclude_cool {
+        edit["record"]["excluded_strata"] = json!(["temp-25C"]);
+    }
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn reliability_strata_round_trip_retains_both_temperatures_revision_ids_counts_and_unit_hours() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("reliability-stratified.etch");
+    apply_reliability_strata(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        339
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["reliability_fixture"]["stratified_comparisons"]["reliability_05"];
+    assert_eq!(record, &reliability_strata_fixture()["edit"]["record"]);
+    assert_eq!(record["comparison_id"], "temperature-comparison");
+    for (name, temp, revision, hours) in [
+        ("r3-25c", 25000, 3, 50),
+        ("r4-25c", 25000, 4, 50),
+        ("r3-50c", 50000, 3, 100),
+        ("r4-50c", 50000, 4, 100),
+    ] {
+        let row = &record["observations"][name];
+        assert_eq!(row["temperature_millicelsius"], temp);
+        assert_eq!(row["design_revision"], revision);
+        assert_eq!(row["exposure_unit_hours"], hours);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

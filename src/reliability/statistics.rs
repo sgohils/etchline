@@ -366,3 +366,80 @@ impl SetReliabilityConfidenceBound {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StratifiedComparison {
+    comparison_id: String,
+    excluded_strata: BTreeSet<String>,
+    observations: BTreeMap<String, StratifiedObservation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StratifiedObservation {
+    temperature_stratum: String,
+    temperature_millicelsius: i32,
+    design_revision: u64,
+    exposure_unit_hours: u32,
+    qualifying_events: u32,
+}
+
+impl StratifiedComparison {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.comparison_id)?;
+        if !(1..=1024).contains(&self.observations.len()) {
+            return Err("stratified comparison requires 1 to 1024 observations".into());
+        }
+        let mut temperatures = BTreeMap::new();
+        for (id_value, observation) in &self.observations {
+            id(id_value)?;
+            id(&observation.temperature_stratum)?;
+            if observation.design_revision == 0
+                || observation.exposure_unit_hours == 0
+                || observation.temperature_millicelsius < -273_150
+            {
+                return Err(format!("observation {id_value:?} requires a positive revision and exposure and a valid temperature").into());
+            }
+            if temperatures
+                .insert(
+                    observation.temperature_stratum.as_str(),
+                    observation.temperature_millicelsius,
+                )
+                .is_some_and(|prior| prior != observation.temperature_millicelsius)
+            {
+                return Err(format!(
+                    "stratum {:?} has inconsistent recorded temperatures",
+                    observation.temperature_stratum
+                )
+                .into());
+            }
+        }
+        for excluded in &self.excluded_strata {
+            if !temperatures.contains_key(excluded.as_str()) {
+                return Err(format!("unknown excluded temperature stratum {excluded:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local stratified comparisons record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityStratifiedComparison {
+    id: String,
+    record: StratifiedComparison,
+}
+
+impl SetReliabilityStratifiedComparison {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .reliability_fixture
+            .stratified_comparisons
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

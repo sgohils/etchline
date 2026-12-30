@@ -5,7 +5,7 @@ mod statistics;
 use serde::{Deserialize, Serialize};
 pub use statistics::{
     SetReliabilityCohortSelection, SetReliabilityConfidenceBound, SetReliabilityExposureIntervals,
-    SetReliabilityRateEstimate,
+    SetReliabilityRateEstimate, SetReliabilityStratifiedComparison,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +18,8 @@ pub struct ReliabilityFixture {
     cohorts: BTreeMap<String, SampleCohort>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cohort_selections: BTreeMap<String, statistics::CohortSelection>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    stratified_comparisons: BTreeMap<String, statistics::StratifiedComparison>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     confidence_bounds: BTreeMap<String, statistics::ConfidenceBound>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -87,6 +89,7 @@ impl ReliabilityFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_cohorts()
             && !self.has_cohort_selections()
+            && !self.has_stratified_comparisons()
             && !self.has_confidence_bounds()
             && !self.has_rate_estimates()
             && !self.has_exposure_intervals()
@@ -166,6 +169,10 @@ impl ReliabilityFixture {
             .get(name)
             .ok_or_else(|| format!("unknown confidence bounds record {name:?}"))?;
         Ok(record.report(revision, name, self))
+    }
+
+    pub(crate) fn has_stratified_comparisons(&self) -> bool {
+        !self.stratified_comparisons.is_empty()
     }
 
     pub(crate) fn has_cohort_selections(&self) -> bool {
@@ -298,6 +305,10 @@ impl ReliabilityFixture {
         for (name, record) in &self.confidence_bounds {
             id(name)?;
             record.validate(self)?;
+        }
+        for (name, record) in &self.stratified_comparisons {
+            id(name)?;
+            record.validate()?;
         }
         for (name, record) in &self.cohort_selections {
             id(name)?;

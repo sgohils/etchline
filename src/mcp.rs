@@ -1143,6 +1143,22 @@ fn build_full_tools() -> Value {
                 "method":{"const":"poisson_zero_events_one_sided"}
             }}
         }), &["id","record"]),
+        edit("set_reliability_stratified_comparison",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["comparison_id","excluded_strata","observations"],
+            "properties":{"comparison_id":name,
+                "excluded_strata":{"type":"array","maxItems":1024,"uniqueItems":true,"items":name},
+                "observations":{"type":"object","minProperties":1,"maxProperties":1024,"additionalProperties":{
+                    "type":"object","additionalProperties":false,"required":["temperature_stratum",
+                        "temperature_millicelsius","design_revision","exposure_unit_hours","qualifying_events"],
+                    "properties":{"temperature_stratum":name,"temperature_millicelsius":{"type":"integer",
+                        "minimum":-273150,"maximum":2147483647},
+                        "design_revision":{"type":"integer","minimum":1},
+                        "exposure_unit_hours":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                        "qualifying_events":{"type":"integer","minimum":0,"maximum":4294967295u64}}
+                }}
+            }}
+        }), &["id","record"]),
         edit("set_reliability_cohort_selection",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","design_revision","profile_id","runs"],"properties":{

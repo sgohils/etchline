@@ -1,0 +1,40 @@
+{
+  "edit": {
+    "op": "set_reliability_stratified_comparison",
+    "id": "reliability_05",
+    "record": {
+      "comparison_id": "temperature-comparison",
+      "excluded_strata": [],
+      "observations": {
+        "r3-25c": {
+          "temperature_stratum": "temp-25C",
+          "temperature_millicelsius": 25000,
+          "design_revision": 3,
+          "exposure_unit_hours": 50,
+          "qualifying_events": 1
+        },
+        "r4-25c": {
+          "temperature_stratum": "temp-25C",
+          "temperature_millicelsius": 25000,
+          "design_revision": 4,
+          "exposure_unit_hours": 50,
+          "qualifying_events": 0
+        },
+        "r3-50c": {
+          "temperature_stratum": "temp-50C",
+          "temperature_millicelsius": 50000,
+          "design_revision": 3,
+          "exposure_unit_hours": 100,
+          "qualifying_events": 2
+        },
+        "r4-50c": {
+          "temperature_stratum": "temp-50C",
+          "temperature_millicelsius": 50000,
+          "design_revision": 4,
+          "exposure_unit_hours": 100,
+          "qualifying_events": 1
+        }
+      }
+    }
+  }
+}

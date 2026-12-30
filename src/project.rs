@@ -348,6 +348,7 @@ const RELIABILITY_COHORT_SELECTION_FORMAT: u32 = 335;
 const RELIABILITY_EXPOSURE_INTERVALS_FORMAT: u32 = 336;
 const RELIABILITY_RATE_ESTIMATE_FORMAT: u32 = 337;
 const RELIABILITY_CONFIDENCE_BOUND_FORMAT: u32 = 338;
+const RELIABILITY_STRATIFIED_FORMAT: u32 = 339;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -746,6 +747,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_EXPOSURE_INTERVALS_FORMAT
             | RELIABILITY_RATE_ESTIMATE_FORMAT
             | RELIABILITY_CONFIDENCE_BOUND_FORMAT
+            | RELIABILITY_STRATIFIED_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -781,7 +783,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 336] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 337] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1270,6 +1272,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 336] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            RELIABILITY_STRATIFIED_FORMAT,
+            "stratified_comparisons",
+            board.reliability_fixture.has_stratified_comparisons(),
         ),
         (
             RELIABILITY_CONFIDENCE_BOUND_FORMAT,
@@ -10261,6 +10268,7 @@ impl Project {
                 | RELIABILITY_EXPOSURE_INTERVALS_FORMAT
                 | RELIABILITY_RATE_ESTIMATE_FORMAT
                 | RELIABILITY_CONFIDENCE_BOUND_FORMAT
+                | RELIABILITY_STRATIFIED_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10599,6 +10607,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < RELIABILITY_STRATIFIED_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_stratified_comparisons())
+        {
+            return Err("stratified comparisons require Etchline project format 339".into());
+        }
         if project.format < RELIABILITY_CONFIDENCE_BOUND_FORMAT
             && project
                 .revisions
