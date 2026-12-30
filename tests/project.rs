@@ -38429,3 +38429,45 @@ fn offline_note_merge_inspection_traces_origin_and_both_divergent_note_endpoints
     assert_eq!(divergent["source"]["revision"], 2);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_note_merge_does_not_duplicate_a_divergent_n1_or_change_an_independent_project() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("notes.etch");
+    let updated = second.join("notes.etch");
+    apply_offline_notes(&baseline, 0, false);
+    apply_offline_notes(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_offline_notes(&updated, 1, true);
+    for (path, revision, diverged) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let report = Engine::new(path, None)
+            .call(
+                "inspect",
+                json!({"revision":revision,"view":"offline_note_merge",
+            "offline_note_merge":{"id":"offline_04"}}),
+            )
+            .unwrap();
+        assert_eq!(report["complete"], !diverged);
+        assert_eq!(
+            report["notes"].as_object().unwrap().len(),
+            if diverged { 2 } else { 3 }
+        );
+        assert_eq!(
+            report["conflicts"].as_object().unwrap().len(),
+            usize::from(diverged)
+        );
+        assert_eq!(report["notes"]["N2"]["originating_revision"], 2);
+        assert_eq!(report["notes"]["N3"]["originating_revision"], 3);
+        if diverged {
+            assert!(report["notes"].get("N1").is_none());
+            assert_eq!(report["conflicts"]["N1"]["right"]["note_revision"], 2);
+        } else {
+            assert_eq!(report["notes"]["N1"]["originating_revision"], 1);
+        }
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
