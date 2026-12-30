@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "--version"
+  ],
+  "stdout": "etchline 0.4.0\n",
+  "project": {
+    "format": 1,
+    "head": 0,
+    "revisions": [
+      {
+        "parent": null,
+        "board": {}
+      }
+    ],
+    "checkpoints": {}
+  }
+}

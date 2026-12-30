@@ -42503,3 +42503,34 @@ fn compat_review_profile_ordering_selects_two_or_latest_compatible_one() {
         serde_json::json!({"all-supported":"2.0","v1-only":"1.1"})
     );
 }
+
+#[test]
+fn compat_review_native_cli_replays_version_bytes_and_reads_format_one_fixture() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-cli-v1.json")).unwrap())
+            .unwrap();
+    let argv = fixture["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap());
+    let cli = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args(argv)
+        .output()
+        .unwrap();
+    assert!(cli.status.success());
+    assert_eq!(cli.stdout, fixture["stdout"].as_str().unwrap().as_bytes());
+    let path = root.join("native-v1.etch");
+    let bytes = serde_json::to_vec(&fixture["project"]).unwrap();
+    std::fs::write(&path, &bytes).unwrap();
+    let engine = Engine::new(&path, None);
+    let report = engine
+        .call("tx", json!({"action":"compatibility_preview"}))
+        .unwrap();
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["compatible"], true);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(root).unwrap();
+}
