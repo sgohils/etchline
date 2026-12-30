@@ -39361,3 +39361,29 @@ fn accessible_review_missing_finding_identity_keeps_other_buttons_reachable() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_arrow_navigation_opens_f2_and_focuses_its_details_heading() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_02")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_02");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"ArrowDown"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(browser["observations"][2]["focused"], "finding-F-2");
+        assert_eq!(browser["state"]["openFinding"], "F-2");
+        assert_eq!(browser["dom"]["active"]["id"], "detail-heading-F-2");
+        assert_eq!(
+            browser["state"]["events"],
+            json!([
+            {"event":"finding_key","key":"ArrowDown","finding_id":"F-2"},
+            {"event":"open_finding","finding_id":"F-2"}])
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

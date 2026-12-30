@@ -44,9 +44,36 @@ function reviewSection(section) {
     return region;
 }
 
+globalThis.reviewEvents = [];
+
+function openFinding(control) {
+    for (const choice of document.querySelectorAll("[data-finding-choice]")) {
+        const details = document.getElementById(choice.getAttribute("aria-controls"));
+        const open = control === choice;
+        details.hidden = !open;
+        choice.setAttribute("aria-expanded", String(open));
+        if (open) {
+            document.body.dataset.openFinding = choice.dataset.findingChoice;
+            details.querySelector("h3").focus();
+        }
+    }
+    reviewEvents.push({event:"open_finding", finding_id:control.dataset.findingChoice});
+}
+
 function findingList(region) {
     const list = element("ul", {"aria-label": "Findings", id: "finding-list"});
     region.append(list);
+    list.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        const choices = [...list.querySelectorAll("[data-finding-choice]")];
+        const focused = choices.indexOf(document.activeElement);
+        if (focused < 0) return;
+        event.preventDefault();
+        const offset = event.key === "ArrowDown" ? 1 : -1;
+        const next = choices[Math.max(0, Math.min(choices.length - 1, focused + offset))];
+        next.focus();
+        reviewEvents.push({event:"finding_key", key:event.key, finding_id:next.dataset.findingChoice});
+    });
     for (const finding of record.findings) {
         const row = element("li");
         list.append(row);
@@ -64,6 +91,7 @@ function findingList(region) {
         details.append(element("h3", {id: "detail-heading-" + id, tabindex: "-1"}, finding.summary));
         const control = element("button", {type: "button", id: "finding-" + id,
             "aria-controls": details.id, "aria-expanded": "false", "data-finding-choice": id}, finding.summary);
+        control.addEventListener("click", () => openFinding(control));
         row.append(control);
         region.append(details);
     }
