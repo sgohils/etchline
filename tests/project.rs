@@ -38088,3 +38088,24 @@ fn offline_partial_bundle_missing_membership_requirement_names_the_member_and_is
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_partial_bundle_lists_required_index_and_optional_omissions_separately() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("partial-inspection.etch");
+    apply_offline_membership(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&original).unwrap();
+    let report = project
+        .offline_manifest_report(1, "offline_03", &path)
+        .unwrap();
+    assert_eq!(
+        report["membership"],
+        json!({"required_missing":["index"],"optional_missing":["details","photo"],"complete":false})
+    );
+    assert_eq!(report["members"]["metadata"]["status"], "matches");
+    assert_eq!(report["members"]["index"]["status"], "missing");
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}

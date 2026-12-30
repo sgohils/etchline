@@ -211,6 +211,8 @@ impl OfflineReview {
         let root = rooted_path(&directory, &manifest.relative_root)?;
         let mut remaining = 64_u64 * 1024 * 1024;
         let mut rows = BTreeMap::new();
+        let mut required_missing = Vec::new();
+        let mut optional_missing = Vec::new();
         for (id_value, member) in &manifest.members {
             let (observed, observed_digest) = if let Some(files) = files.as_deref_mut() {
                 match observed_path(root.as_deref(), &member.relative_path)? {
@@ -264,11 +266,24 @@ impl OfflineReview {
                     "declared":digest.digest_value,"observed":observed_digest,
                     "bundle_id":manifest.bundle_id,"member_id":id_value});
             }
+            if let (None, Some(membership)) = (observed, member.membership) {
+                match membership.membership_requirement {
+                    Requirement::Required => required_missing.push(id_value),
+                    Requirement::Optional => optional_missing.push(id_value),
+                }
+            }
             rows.insert(id_value, row);
         }
-        Ok(
-            serde_json::json!({"revision":revision,"record_id":name,"bundle_id":manifest.bundle_id,
-            "relative_root":manifest.relative_root,"members":rows}),
-        )
+        let mut report = serde_json::json!({"revision":revision,"record_id":name,"bundle_id":manifest.bundle_id,
+            "relative_root":manifest.relative_root,"members":rows});
+        if manifest
+            .members
+            .values()
+            .any(|member| member.membership.is_some())
+        {
+            report["membership"] = serde_json::json!({"required_missing":required_missing,
+                "optional_missing":optional_missing,"complete":required_missing.is_empty()});
+        }
+        Ok(report)
     }
 }
