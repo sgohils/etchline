@@ -338,3 +338,11 @@ def dependency_closure(document):
         else:
             pending.extend(graph[node])
     return {"closure": sorted(seen), "undeclared_prerequisites": sorted(undeclared)}, int(bool(undeclared))
+
+
+def validate_ancestry(document, root=None):
+    """Reject inherited gate receipts whose parent differs from candidate ancestry."""
+    stale = document["receipt_parent"] != document["candidate_parent"]
+    error = ("stale_ancestry: expected_parent=%s actual_parent=%s" %
+             (document["candidate_parent"], document["receipt_parent"])) if stale else None
+    return {"error": error, "inherited_gates_counted": [] if stale else list(document.get("inherited_gates", []))}, 1 if stale else 0

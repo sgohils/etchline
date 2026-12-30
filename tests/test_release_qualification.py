@@ -240,3 +240,10 @@ class ReleaseQualificationTests(unittest.TestCase):
         result, status = qualification.dependency_closure(doc)
         self.assertEqual(status, 0); self.assertEqual(result["closure"], ["build","package","publish","tests"])
         self.assertEqual(result["undeclared_prerequisites"], [])
+
+    def test_2981_stale_ancestry_blocks_inheritance(self):
+        doc = {"receipt_parent":"r3000-a0","candidate_parent":"r3000-a1","inherited_gates":["build"]}
+        result, status = qualification.validate_ancestry(doc)
+        self.assertEqual(status, 1)
+        self.assertEqual(result["error"], "stale_ancestry: expected_parent=r3000-a1 actual_parent=r3000-a0")
+        self.assertEqual(result["inherited_gates_counted"], [])
