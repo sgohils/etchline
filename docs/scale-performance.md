@@ -78,3 +78,9 @@ Cache entries are keyed by both the board revision and the query text. Equal
 query text evaluated on revisions `r1` and `r2` therefore occupies two
 separate entries, while repeating the same query on `r1` is a cache hit. The
 qualification report lists each miss and hit in request order.
+
+## MCP payload cap
+
+MCP responses are limited to the configured 65,536-byte payload ceiling. A
+response of 65,536 bytes is accepted, while a 65,537-byte response is rejected
+with the configured 65,536-byte limit and one byte over budget.

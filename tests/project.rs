@@ -41212,3 +41212,32 @@ fn scale_qualification_export_hashes_match_identical_input_and_change_with_one_l
     assert_eq!(report["changed_hash_differs"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_mcp_payload_cap_accepts_65536_bytes_and_rejects_65537() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-mcp.json");
+    let output = scale_qualification_script(&["--mcp-payload-cap".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["limit_bytes"], 65536);
+    let cases = report["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0]["response_bytes"], 65536);
+    assert_eq!(cases[0]["limit_bytes"], 65536);
+    assert_eq!(cases[0]["accepted"], true);
+    assert_eq!(cases[0]["status"], "accepted");
+    assert_eq!(cases[0]["over_bytes"], 0);
+    assert_eq!(cases[1]["response_bytes"], 65537);
+    assert_eq!(cases[1]["limit_bytes"], 65536);
+    assert_eq!(cases[1]["accepted"], false);
+    assert_eq!(cases[1]["status"], "rejected");
+    assert_eq!(cases[1]["over_bytes"], 1);
+    assert_eq!(report["passed"], false);
+    let documentation = include_str!("../docs/scale-performance.md");
+    assert!(documentation.contains("## MCP payload cap"));
+    assert!(documentation.contains("response of 65,536 bytes is accepted"));
+    assert!(documentation.contains("65,537-byte response is rejected"));
+    assert!(documentation.contains("configured 65,536-byte limit"));
+}

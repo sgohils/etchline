@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 else:
-    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,7 +96,18 @@ def main():
     parser.add_argument("--svg-budget", type=Path, help="check recorded SVG export bytes against the output budget")
     parser.add_argument("--glb-budget", type=Path, help="report exact serialized GLB bytes against the export budget")
     parser.add_argument("--export-hashes", type=Path, help="compare canonical export hashes for identical and changed input")
+    parser.add_argument("--mcp-payload-cap", type=Path, help="check recorded MCP response payload bytes against the configured cap")
     args = parser.parse_args()
+    if args.mcp_payload_cap:
+        try:
+            fixture = json.loads(args.mcp_payload_cap.read_text(encoding="utf-8"))
+            result = mcp_payload_cap(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.export_hashes:
         try:
             fixture = json.loads(args.export_hashes.read_text(encoding="utf-8"))

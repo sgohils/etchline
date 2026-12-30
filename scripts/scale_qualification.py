@@ -539,3 +539,26 @@ def export_hashes(fixture):
             "changed_sha256": changed, "identical_hashes": first == second,
             "changed_hash_differs": first != changed,
             "passed": first == second and first != changed}
+
+
+def mcp_payload_cap(fixture):
+    limit = fixture["limit_bytes"]
+    cases = fixture["cases"]
+    if type(limit) is not int or limit < 1:
+        raise ValueError("MCP payload cap requires a positive byte limit")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("MCP payload cap requires recorded response cases")
+    outcomes = []
+    for case in cases:
+        size = case["response_bytes"]
+        if not isinstance(case["name"], str) or not case["name"] or type(size) is not int or size < 0:
+            raise ValueError("MCP response cases require a name and nonnegative byte size")
+        accepted = size <= limit
+        outcomes.append({"name": case["name"], "response_bytes": size,
+                         "limit_bytes": limit, "accepted": accepted,
+                         "rejected": not accepted,
+                         "status": "accepted" if accepted else "rejected",
+                         "over_bytes": max(0, size - limit),
+                         "passed": accepted})
+    return {"limit_bytes": limit, "cases": outcomes,
+            "passed": all(row["accepted"] for row in outcomes)}

@@ -1,0 +1,13 @@
+{
+  "limit_bytes": 65536,
+  "cases": [
+    {
+      "name": "exact_limit",
+      "response_bytes": 65536
+    },
+    {
+      "name": "one_byte_over",
+      "response_bytes": 65537
+    }
+  ]
+}
