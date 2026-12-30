@@ -36363,3 +36363,41 @@ fn reliability_exposure_inspection_connects_eligible_and_excluded_ids_to_recorde
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_interval_completion_adds_ten_unit_hours_only_to_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_reliability_exposure(&baseline, 0, false);
+    apply_reliability_exposure(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_reliability_exposure(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .reliability_exposure_intervals_report(revision, "reliability_02")
+            .unwrap();
+        assert_eq!(report["campaign_id"], "campaign-02");
+        assert_eq!(report["eligible_unit_hours"], if changed { 70 } else { 60 });
+        assert_eq!(
+            report["interval_sources"]["interval-D"]["exposure_unit_hours"],
+            10
+        );
+        assert_eq!(
+            report["interval_sources"]["interval-D"]["eligible"],
+            changed
+        );
+        assert_eq!(
+            report["excluded_interval_ids"],
+            if changed {
+                serde_json::json!([])
+            } else {
+                serde_json::json!(["interval-D"])
+            }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
