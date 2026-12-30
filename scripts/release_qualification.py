@@ -83,3 +83,36 @@ def gate_order(gates):
                 visiting[dependency] = len(stack)
                 stack.append((dependency, iter(dependencies[dependency])))
     return ordered
+
+def _gate_outcome(gate, receipt, row, candidate):
+    status = receipt.get("status", "unavailable")
+    if status not in {"passed", "failed", "pending", "skipped", "unavailable"}:
+        raise ValueError(f"invalid receipt status for {row['gate']}: {status}")
+    reason = receipt.get("reason")
+    if status == "passed" and not row["paired"]:
+        return "blocked", "missing_host_artifact_pair"
+    return status, reason
+
+
+def evaluate_gates(candidate, gates, receipts):
+    gates = list(gates)
+    receipts = list(receipts)
+    result = gate_inventory(candidate, gates, receipts)
+    rows = {row["gate"]: row for row in result["gates"]}
+    if result.get("dependency_cycle"):
+        for row in rows.values():
+            row["status"] = "not-evaluated"
+        return result
+    definitions = {gate["name"]: gate for gate in gates}
+    by_key = {(receipt["gate"], receipt["host_id"]): receipt for receipt in receipts}
+    for name in result["order"]:
+        row, gate = rows[name], definitions[name]
+        receipt = by_key.get((name, row["host_id"]), {})
+        status, reason = _gate_outcome(gate, receipt, row, candidate)
+        care = sorted(dep for dep in gate.get("depends_on", []) if rows[dep]["status"] != "passed")
+        if status == "passed" and care:
+            status, reason = "blocked", "dependency_not_passed: " + ",".join(care)
+        row.update(status=status, reason=reason)
+    result["ready"] = all(row["status"] == "passed" for row in rows.values() if row["required"])
+    result["blockers"] = [row for row in rows.values() if row["required"] and row["status"] != "passed"]
+    return result

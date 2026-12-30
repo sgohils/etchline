@@ -38,3 +38,15 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["order"], [])
         self.assertFalse(report["ready"])
         self.assertTrue(all(row.get("status") != "passed" for row in report["gates"]))
+
+    def test_2963_only_passed_gate_counts_and_pending_keeps_release_unready(self):
+        gates = [{"name": name, "required": True, "host_id": "linux-x86_64"}
+                 for name in ("build-linux", "tests")]
+        report = qualification.evaluate_gates("r3000-a1", gates, [
+            {"gate": "build-linux", "host_id": "linux-x86_64", "status": "pending",
+             "tested_revision": "r3000-a1", "artifact_kind": "linux-gnu-zip"},
+            {"gate": "tests", "host_id": "linux-x86_64", "status": "passed",
+             "tested_revision": "r3000-a1", "artifact_kind": "test-log"}])
+        self.assertEqual([row["status"] for row in report["gates"]], ["pending", "passed"])
+        self.assertEqual([row["gate"] for row in report["blockers"]], ["build-linux"])
+        self.assertFalse(report["ready"])
