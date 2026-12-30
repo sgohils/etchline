@@ -1,0 +1,22 @@
+{
+  "decisions": [
+    {
+      "actor": "reviewer-a",
+      "timestamp": "2026-01-03T10:00:00Z",
+      "choice": "transform",
+      "path": "/created_at"
+    },
+    {
+      "actor": "reviewer-a",
+      "timestamp": "2026-01-03T10:00:01Z",
+      "choice": "transform",
+      "path": "/author"
+    },
+    {
+      "actor": "reviewer-a",
+      "timestamp": "2026-01-03T10:00:02Z",
+      "choice": "preserve",
+      "path": "/name"
+    }
+  ]
+}

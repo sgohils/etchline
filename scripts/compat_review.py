@@ -208,7 +208,24 @@ def legacy_label(document, source, output):
     return {"label":label,"warnings":warnings},0
 
 
+def decisions(document, source, output):
+    from datetime import datetime
+
+    rows = document["decisions"]
+    seen = set()
+    for row in rows:
+        actor, timestamp, choice, path = (row[field] for field in ("actor","timestamp","choice","path"))
+        if not actor.strip() or not path.startswith("/") or path in seen:
+            raise ValueError(f"invalid or repeated migration decision path {path!r}")
+        seen.add(path)
+        instant = datetime.fromisoformat(timestamp.replace("Z","+00:00"))
+        if instant.tzinfo is None or choice not in {"preserve","transform","approve_loss"}:
+            raise ValueError(f"invalid decision time or choice at {path}")
+    return {"decision_count":len(rows),"decisions":rows},0
+
+
 OPERATIONS = {
+    "decisions": decisions,
     "legacy-label": legacy_label,
     "write-index": write_index,
     "archive-inventory": archive_inventory,

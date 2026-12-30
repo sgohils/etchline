@@ -42416,3 +42416,24 @@ fn compat_review_alias_conflict_contains_both_authored_fields_and_values() {
     "fields":{"name":"Controller","display_name":"Sensor board"}})
     );
 }
+
+#[test]
+fn compat_review_decision_audit_keeps_the_three_ordered_actors_times_choices_and_paths() {
+    let input = scale_fixture("compat-decisions.json");
+    let (status, report) = run_compat_review("decisions", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    let rows = report["decisions"].as_array().unwrap();
+    assert_eq!(report["decision_count"], 3);
+    for (index, path) in ["/created_at", "/author", "/name"].into_iter().enumerate() {
+        assert_eq!(rows[index]["actor"], "reviewer-a");
+        assert_eq!(
+            rows[index]["timestamp"],
+            format!("2026-01-03T10:00:0{index}Z")
+        );
+        assert_eq!(rows[index]["path"], path);
+        assert_eq!(
+            rows[index]["choice"],
+            if index == 2 { "preserve" } else { "transform" }
+        );
+    }
+}
