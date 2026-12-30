@@ -36101,3 +36101,48 @@ fn reliability_profile_filter_changes_the_unit_population_only_in_the_edited_pro
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_cohort_comparison_swaps_profile_filter_and_unit_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_reliability_cohort_selection(&path, 0, "H");
+    apply_reliability_cohort_selection(&path, 1, "L");
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"reliability_cohort_selection","reliability_cohort_selection":{"id":"reliability_01","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["cohort_id"], "cohort-01");
+        assert_eq!(report["filters"]["design_revision"], 4);
+        assert_eq!(
+            report["filters"]["profile_id"],
+            if changed { "L" } else { "H" }
+        );
+        assert_eq!(
+            report["included_run_ids"],
+            if changed {
+                json!(["run-4-L"])
+            } else {
+                json!(["run-4-H"])
+            }
+        );
+        assert_eq!(
+            report["included_unit_ids"],
+            if changed {
+                json!(["U-4L"])
+            } else {
+                json!(["U-4H-A", "U-4H-B"])
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
