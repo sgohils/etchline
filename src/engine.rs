@@ -2984,6 +2984,31 @@ impl Engine {
                         Some(InspectView::OfflineManifest) => {
                             let request =
                                 offline_manifest.ok_or("inspection requires offline_manifest")?;
+                            if request.evidence {
+                                if request.against.is_some() {
+                                    return Err(
+                                        "offline manifest evidence requires one selected revision"
+                                            .into(),
+                                    );
+                                }
+                                let (mut report, files) =
+                                    project.board(revision)?.offline_review.manifest_evidence(
+                                        revision,
+                                        &request.id,
+                                        &self.project,
+                                    )?;
+                                report["source"] = project.snapshot_identity(revision)?;
+                                let replay = json!({"view":"offline_manifest","offline_manifest":{"id":request.id}});
+                                report["evidence"] = self.publish_review_archive(
+                                    "offline-manifest",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                    ReviewArchiveInputs::Files(files),
+                                )?;
+                                return Ok(report);
+                            }
                             let mut report = project.offline_manifest_report(
                                 revision,
                                 &request.id,
@@ -4893,9 +4918,28 @@ impl Engine {
         kind: &str,
         project: &crate::project::Project,
         revision: u64,
-        mut request: Value,
+        request: Value,
         report: String,
         source: Option<(&str, Vec<u8>)>,
+    ) -> Result<Value> {
+        self.publish_review_archive(
+            kind,
+            project,
+            revision,
+            request,
+            report,
+            ReviewArchiveInputs::Single(source),
+        )
+    }
+
+    fn publish_review_archive(
+        &self,
+        kind: &str,
+        project: &crate::project::Project,
+        revision: u64,
+        mut request: Value,
+        report: String,
+        inputs: ReviewArchiveInputs<'_>,
     ) -> Result<Value> {
         let fields = request
             .as_object_mut()
@@ -4940,9 +4984,15 @@ impl Engine {
             "source":project.snapshot_identity(revision)?,"replay_revision":replay_revision,
             "snapshot":"project.etch","request":"request.json","report":"review.json",
             "review_sha256":format!("{:x}",Sha256::digest(report.as_bytes()))});
-        if let Some((name, bytes)) = &source {
+        if let ReviewArchiveInputs::Single(Some((name, bytes))) = &inputs {
             manifest["local_input"] = json!({"member":name,
                 "sha256":format!("{:x}",Sha256::digest(bytes))});
+        }
+        if let ReviewArchiveInputs::Files(files) = &inputs {
+            manifest["local_inputs"] =
+                json!(files.iter().map(|(name,bytes)|
+                (name,json!({"bytes":bytes.len(),"sha256":format!("{:x}",Sha256::digest(bytes))})))
+                .collect::<std::collections::BTreeMap<_,_>>());
         }
         if let Some(revisions) = revision_map {
             manifest["source_to_replay_revisions"] = json!(revisions);
@@ -4965,16 +5015,35 @@ impl Engine {
         ]);
         let digest = Sha256::digest(serde_json::to_vec(&members)?);
         let destination = self.output_path(&format!("{kind}-r{revision}-{digest:x}.zip"))?;
-        if let Some((name, bytes)) = source {
+        let captured = match inputs {
+            ReviewArchiveInputs::Single(None) => None,
+            ReviewArchiveInputs::Single(Some((name, bytes))) => {
+                Some(std::collections::BTreeMap::from([(name.into(), bytes)]))
+            }
+            ReviewArchiveInputs::Files(files) => Some(files),
+        };
+        if let Some(files) = captured {
             let mut binary: std::collections::BTreeMap<_, _> = members
                 .into_iter()
                 .map(|(name, contents)| (name, contents.into_bytes()))
                 .collect();
-            if binary.insert(name.into(), bytes).is_some() {
-                return Err(format!(
-                    "local evidence source conflicts with reserved archive member {name:?}"
-                )
-                .into());
+            for (name, bytes) in files {
+                let root = name.split('/').next().unwrap_or(&name);
+                if [
+                    "manifest.json",
+                    "project.etch",
+                    "request.json",
+                    "review.json",
+                ]
+                .iter()
+                .any(|reserved| root.eq_ignore_ascii_case(reserved))
+                {
+                    return Err(format!(
+                        "local evidence source conflicts with reserved archive member {name:?}"
+                    )
+                    .into());
+                }
+                binary.insert(name, bytes);
             }
             crate::fab::publish_binary_archive(&destination, &binary)?;
         } else {
@@ -6248,4 +6317,9 @@ fn bounded_nets<'a>(nets: impl Iterator<Item = &'a String>) -> Option<Value> {
 
 pub fn read_json(path: impl AsRef<Path>) -> Result<Value> {
     Ok(serde_json::from_reader(std::fs::File::open(path)?)?)
+}
+
+enum ReviewArchiveInputs<'a> {
+    Single(Option<(&'a str, Vec<u8>)>),
+    Files(std::collections::BTreeMap<String, Vec<u8>>),
 }

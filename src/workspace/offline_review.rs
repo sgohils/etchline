@@ -1,7 +1,8 @@
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -93,7 +94,7 @@ impl SetOfflineArtifactManifest {
     }
 }
 
-fn rooted_path(base: &Path, relative: &str) -> Result<Option<std::path::PathBuf>> {
+fn rooted_path(base: &Path, relative: &str) -> Result<Option<PathBuf>> {
     validate_relative_path(relative)?;
     match base.join(relative).canonicalize() {
         Ok(resolved) if resolved.starts_with(base) => Ok(Some(resolved)),
@@ -103,7 +104,7 @@ fn rooted_path(base: &Path, relative: &str) -> Result<Option<std::path::PathBuf>
     }
 }
 
-fn observed_length(root: Option<&Path>, relative: &str) -> Result<Option<u64>> {
+fn observed_path(root: Option<&Path>, relative: &str) -> Result<Option<PathBuf>> {
     let Some(root) = root else { return Ok(None) };
     let Some(path) = rooted_path(root, relative)? else {
         return Ok(None);
@@ -112,7 +113,14 @@ fn observed_length(root: Option<&Path>, relative: &str) -> Result<Option<u64>> {
     if !metadata.is_file() {
         return Err(format!("artifact member {relative:?} must be a regular file").into());
     }
-    Ok(Some(metadata.len()))
+    Ok(Some(path))
+}
+
+fn observed_length(root: Option<&Path>, relative: &str) -> Result<Option<u64>> {
+    observed_path(root, relative)?
+        .map(|path| path.metadata().map(|metadata| metadata.len()))
+        .transpose()
+        .map_err(Into::into)
 }
 
 impl OfflineReview {
@@ -122,15 +130,58 @@ impl OfflineReview {
         name: &str,
         project: &Path,
     ) -> Result<serde_json::Value> {
+        self.review_manifest(revision, name, project, None)
+    }
+
+    pub(crate) fn manifest_evidence(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &Path,
+    ) -> Result<(serde_json::Value, BTreeMap<String, Vec<u8>>)> {
+        let mut files = BTreeMap::new();
+        let report = self.review_manifest(revision, name, project, Some(&mut files))?;
+        Ok((report, files))
+    }
+
+    fn review_manifest(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &Path,
+        mut files: Option<&mut BTreeMap<String, Vec<u8>>>,
+    ) -> Result<serde_json::Value> {
         let manifest = self
             .manifests
             .get(name)
             .ok_or_else(|| format!("unknown offline artifact manifest {name:?}"))?;
         let directory = super::project_directory(project)?;
         let root = rooted_path(&directory, &manifest.relative_root)?;
+        let mut remaining = 64_u64 * 1024 * 1024;
         let mut rows = BTreeMap::new();
         for (id_value, member) in &manifest.members {
-            let observed = observed_length(root.as_deref(), &member.relative_path)?;
+            let observed = if let Some(files) = files.as_deref_mut() {
+                match observed_path(root.as_deref(), &member.relative_path)? {
+                    Some(path) => {
+                        let mut data = Vec::new();
+                        std::fs::File::open(path)?
+                            .take(remaining + 1)
+                            .read_to_end(&mut data)?;
+                        let length = data.len() as u64;
+                        remaining = remaining
+                            .checked_sub(length)
+                            .ok_or("offline artifact evidence exceeds the 64 MiB file limit")?;
+                        files.insert(
+                            format!("{}/{}", manifest.relative_root, member.relative_path),
+                            data,
+                        );
+                        Some(length)
+                    }
+                    None => None,
+                }
+            } else {
+                observed_length(root.as_deref(), &member.relative_path)?
+            };
             let status = match observed {
                 Some(bytes) if bytes == member.declared_bytes => "matches",
                 Some(_) => "length_mismatch",

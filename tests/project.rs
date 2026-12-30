@@ -37613,3 +37613,76 @@ fn offline_manifest_comparison_exchanges_exact_lengths_and_identity() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn reopen_offline_manifest_archive(
+    path: &std::path::Path,
+    id: &str,
+    revision: u64,
+) -> (
+    std::path::PathBuf,
+    serde_json::Value,
+    serde_json::Value,
+    serde_json::Value,
+) {
+    use serde_json::{Value, json};
+    let root = path.parent().unwrap();
+    let offline = cli_path_workspace();
+    let proof = Engine::new(path, None)
+        .call(
+            "inspect",
+            json!({"revision":revision,"view":"offline_manifest",
+        "offline_manifest":{"id":id,"evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    let recorded = member("review.json");
+    let replay = Engine::new(offline.join("project.etch"), None)
+        .call("inspect", member("request.json"))
+        .unwrap();
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], revision);
+    assert_eq!(recorded["source"], proof["source"]);
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        proof["source"]["snapshot_id"]
+    );
+    assert_eq!(replay["members"], recorded["members"]);
+    (offline, manifest, recorded, replay)
+}
+
+#[test]
+fn offline_manifest_evidence_replays_exact_inventory_after_source_is_removed() {
+    let root = cli_path_workspace();
+    let path = root.join("manifest.etch");
+    apply_offline_manifest(&path, 0, 5);
+    let (offline, manifest, _, replay) = reopen_offline_manifest_archive(&path, "offline_01", 1);
+    assert_eq!(
+        manifest["local_inputs"]["bundle-b7/metadata.json"]["bytes"],
+        2
+    );
+    assert_eq!(
+        manifest["local_inputs"]["bundle-b7/samples.csv"]["bytes"],
+        5
+    );
+    assert_eq!(
+        replay["members"]["csv-member"]["input_source"]["member_role"],
+        "table"
+    );
+    assert_eq!(
+        replay["members"]["csv-member"]["input_source"]["relative_path"],
+        "samples.csv"
+    );
+    assert_eq!(replay["members"]["csv-member"]["observed_bytes"], 5);
+    assert_eq!(replay["members"]["csv-member"]["declared_bytes"], 5);
+    std::fs::remove_dir_all(offline).unwrap();
+}
