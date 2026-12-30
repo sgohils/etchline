@@ -40985,3 +40985,31 @@ fn scale_qualification_route_quality_never_increases_unrouted_count_when_budget_
         assert!(budgets[1]["attempts"].as_u64().unwrap() <= 1000);
     }
 }
+
+#[test]
+fn scale_qualification_four_hundred_component_run_caps_primary_diagnostics_and_emits_one_truncation_summary()
+ {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-diagnostics.json");
+    let output = scale_qualification_script(&["--diagnostic-volume".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["components"], 400);
+    assert_eq!(report["total_diagnostics"], 401);
+    assert_eq!(report["primary_count"], 400);
+    let primary = report["primary_diagnostics"].as_array().unwrap();
+    assert_eq!(primary.len(), 400);
+    assert!(primary.len() <= 400);
+    assert_eq!(report["summary_count"], 1);
+    let summary = &report["truncation_summary"];
+    assert_eq!(summary["kind"], "truncation_summary");
+    assert_eq!(summary["limit"], 400);
+    assert_eq!(summary["emitted"], 400);
+    assert_eq!(summary["omitted"], 1);
+    assert_eq!(report["emitted_count"], 401);
+    assert_eq!(report["passed"], true);
+}

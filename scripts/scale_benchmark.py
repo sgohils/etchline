@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, corpus_file, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scale_qualification import allocation_growth, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 else:
-    from scripts.scale_qualification import allocation_growth, corpus_file, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scripts.scale_qualification import allocation_growth, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,7 +87,18 @@ def main():
     parser.add_argument("--allocation-records", type=Path, help="check pre-recorded allocations for superlinear growth")
     parser.add_argument("--routing-attempts", type=Path, help="check recorded routing attempt budget and atomic rejection")
     parser.add_argument("--route-quality", type=Path, help="compare unrouted nets across doubled attempt budgets")
+    parser.add_argument("--diagnostic-volume", type=Path, help="check primary diagnostic cap and truncation summary")
     args = parser.parse_args()
+    if args.diagnostic_volume:
+        try:
+            fixture = json.loads(args.diagnostic_volume.read_text(encoding="utf-8"))
+            result = diagnostic_volume(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.route_quality:
         try:
             fixture = json.loads(args.route_quality.read_text(encoding="utf-8"))

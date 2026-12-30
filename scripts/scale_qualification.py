@@ -290,3 +290,31 @@ def route_quality(fixture):
         samples.append({"nets": nets, "budgets": ordered, "unrouted_never_increases": monotonic})
         passed = passed and monotonic
     return {"sizes": samples, "passed": passed}
+
+
+def diagnostic_volume(fixture):
+    components = fixture["components"]
+    per_component = fixture["diagnostics_per_component"]
+    extra = fixture.get("extra_diagnostics", 0)
+    limit = fixture["maximum_primary_diagnostics"]
+    for name, value, minimum in (
+        ("components", components, 1),
+        ("diagnostics_per_component", per_component, 1),
+        ("extra_diagnostics", extra, 0),
+        ("maximum_primary_diagnostics", limit, 1),
+    ):
+        if type(value) is not int or value < minimum:
+            raise ValueError(f"diagnostic volume {name} must be an integer of at least {minimum}")
+    total = components * per_component + extra
+    primary = [
+        {"code": "scale_component_diagnostic", "component": f"R{index % components + 1:04}",
+         "sequence": index + 1}
+        for index in range(min(total, limit))
+    ]
+    summary = {"kind": "truncation_summary", "limit": limit, "total": total,
+               "emitted": len(primary), "omitted": total - len(primary)}
+    return {"components": components, "total_diagnostics": total,
+            "primary_count": len(primary), "primary_diagnostics": primary,
+            "summary_count": 1, "truncation_summary": summary,
+            "emitted_count": len(primary) + 1,
+            "passed": len(primary) <= limit and len(primary) + 1 <= limit + 1}

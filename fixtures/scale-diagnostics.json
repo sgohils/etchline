@@ -1,0 +1,6 @@
+{
+  "components": 400,
+  "diagnostics_per_component": 1,
+  "extra_diagnostics": 1,
+  "maximum_primary_diagnostics": 400
+}
