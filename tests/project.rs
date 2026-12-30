@@ -41067,3 +41067,23 @@ fn scale_qualification_cache_counters_report_one_miss_one_hit_for_identical_quer
     assert_eq!(report["hits"], 1);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_cache_byte_bound_evicts_entries_until_retained_bytes_fit_one_mib() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-cache.json");
+    let output = scale_qualification_script(&["--cache-byte-bound".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["max_bytes"], 1024 * 1024);
+    assert!(report["inserted_bytes"].as_u64().unwrap() > 1024 * 1024);
+    assert_eq!(report["evicted"].as_array().unwrap().len(), 1);
+    assert!(report["retained_bytes"].as_u64().unwrap() <= 1024 * 1024);
+    assert_eq!(report["within_bound"], true);
+    assert_eq!(report["passed"], true);
+}

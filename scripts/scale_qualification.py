@@ -363,3 +363,36 @@ def cache_counters(fixture):
     return {"queries": queries, "outcomes": outcomes, "counters": counters,
             "requests": counters["requests"], "hits": counters["hits"],
             "misses": counters["misses"], "passed": counters == expected}
+
+
+def cache_byte_bound(fixture):
+    max_bytes = fixture["max_bytes"]
+    entries = fixture["entries"]
+    if type(max_bytes) is not int or max_bytes < 1:
+        raise ValueError("cache byte bound requires a positive max_bytes cap")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("cache byte bound requires recorded entries")
+    retained = []
+    retained_bytes = 0
+    inserted_bytes = 0
+    evicted = []
+    for entry in entries:
+        key = entry["key"]
+        size = entry["bytes"]
+        if not isinstance(key, str) or not key or type(size) is not int or size < 1:
+            raise ValueError("cache entries require a nonempty key and positive byte size")
+        if size > max_bytes:
+            raise ValueError("cache entry exceeds the configured byte cap")
+        inserted_bytes += size
+        retained.append((key, size))
+        retained_bytes += size
+        while retained_bytes > max_bytes:
+            old_key, old_size = retained.pop(0)
+            retained_bytes -= old_size
+            evicted.append(old_key)
+    within_bound = retained_bytes <= max_bytes
+    return {"max_bytes": max_bytes, "entries_inserted": len(entries),
+            "inserted_bytes": inserted_bytes, "evicted": evicted,
+            "retained": [{"key": key, "bytes": size} for key, size in retained],
+            "retained_bytes": retained_bytes, "within_bound": within_bound,
+            "passed": within_bound}
