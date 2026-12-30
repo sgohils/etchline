@@ -344,6 +344,7 @@ const SERVICE_SYMPTOM_REVIEW_FORMAT: u32 = 331;
 const SERVICE_EVIDENCE_FRESHNESS_FORMAT: u32 = 332;
 const SERVICE_DISPOSITION_REVIEW_FORMAT: u32 = 333;
 const SERVICE_REVIEW_DECISION_FORMAT: u32 = 334;
+const RELIABILITY_COHORT_SELECTION_FORMAT: u32 = 335;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -738,6 +739,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_EVIDENCE_FRESHNESS_FORMAT
             | SERVICE_DISPOSITION_REVIEW_FORMAT
             | SERVICE_REVIEW_DECISION_FORMAT
+            | RELIABILITY_COHORT_SELECTION_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -773,7 +775,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 332] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 333] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1262,6 +1264,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 332] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            RELIABILITY_COHORT_SELECTION_FORMAT,
+            "reliability_cohort_selections",
+            board.reliability_fixture.has_cohort_selections(),
         ),
         (
             SERVICE_REVIEW_DECISION_FORMAT,
@@ -10185,6 +10192,7 @@ impl Project {
                 | SERVICE_EVIDENCE_FRESHNESS_FORMAT
                 | SERVICE_DISPOSITION_REVIEW_FORMAT
                 | SERVICE_REVIEW_DECISION_FORMAT
+                | RELIABILITY_COHORT_SELECTION_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10523,6 +10531,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < RELIABILITY_COHORT_SELECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_cohort_selections())
+        {
+            return Err("reliability cohort selections require Etchline project format 335".into());
+        }
         if project.format < SERVICE_REVIEW_DECISION_FORMAT
             && project
                 .revisions

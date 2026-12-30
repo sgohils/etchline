@@ -35952,3 +35952,44 @@ fn documented_service_decision_names_missing_rationale_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn reliability_cohort_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/reliability/reliability_01.json")).unwrap()
+}
+
+fn apply_reliability_cohort_selection(path: &std::path::Path, revision: u64, profile: &str) {
+    use serde_json::json;
+    let mut edit = reliability_cohort_fixture()["edit"].clone();
+    edit["record"]["profile_id"] = json!(profile);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn reliability_cohort_selection_fixture_reopens_the_filters_and_all_run_unit_owners() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("reliability-cohort.etch");
+    apply_reliability_cohort_selection(&path, 0, "H");
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        335
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["reliability_fixture"]["cohort_selections"]["reliability_01"];
+    assert_eq!(record, &reliability_cohort_fixture()["edit"]["record"]);
+    assert_eq!(record["cohort_id"], "cohort-01");
+    assert_eq!(record["design_revision"], 4);
+    assert_eq!(record["profile_id"], "H");
+    assert_eq!(
+        record["runs"]["run-4-H"]["unit_ids"],
+        json!(["U-4H-A", "U-4H-B"])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

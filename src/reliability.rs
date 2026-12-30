@@ -1,7 +1,9 @@
 //! Board-local reliability study records.
 
 use crate::model::{Board, Result, id};
+mod statistics;
 use serde::{Deserialize, Serialize};
+pub use statistics::SetReliabilityCohortSelection;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -11,6 +13,8 @@ pub struct ReliabilityFixture {
     campaign_comparisons: BTreeMap<String, CampaignComparison>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cohorts: BTreeMap<String, SampleCohort>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    cohort_selections: BTreeMap<String, statistics::CohortSelection>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cycle_exposures: BTreeMap<String, CycleExposure>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -73,6 +77,7 @@ impl ReliabilityFixture {
 
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_cohorts()
+            && !self.has_cohort_selections()
             && !self.has_cycle_exposures()
             && !self.has_observations()
             && !self.has_rate_denominators()
@@ -89,6 +94,10 @@ impl ReliabilityFixture {
             "revision":revision,"cohort_id":name,"inputs":cohort,
             "active_count":active.len(),"active_units":active,"outcome":"population_resolved",
         }))
+    }
+
+    pub(crate) fn has_cohort_selections(&self) -> bool {
+        !self.cohort_selections.is_empty()
     }
 
     pub(crate) fn has_cohorts(&self) -> bool {
@@ -206,6 +215,10 @@ impl ReliabilityFixture {
     }
 
     pub(crate) fn validate(&self, _board: &Board) -> Result<()> {
+        for (name, record) in &self.cohort_selections {
+            id(name)?;
+            record.validate()?;
+        }
         for (name, denominator) in &self.rate_denominators {
             id(name)?;
             denominator.validate(self)?;

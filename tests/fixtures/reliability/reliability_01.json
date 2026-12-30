@@ -1,0 +1,42 @@
+{
+  "edit": {
+    "op": "set_reliability_cohort_selection",
+    "id": "reliability_01",
+    "record": {
+      "cohort_id": "cohort-01",
+      "design_revision": 4,
+      "profile_id": "H",
+      "runs": {
+        "run-3-L": {
+          "design_revision": 3,
+          "profile_id": "L",
+          "unit_ids": [
+            "U-3L"
+          ]
+        },
+        "run-3-H": {
+          "design_revision": 3,
+          "profile_id": "H",
+          "unit_ids": [
+            "U-3H"
+          ]
+        },
+        "run-4-L": {
+          "design_revision": 4,
+          "profile_id": "L",
+          "unit_ids": [
+            "U-4L"
+          ]
+        },
+        "run-4-H": {
+          "design_revision": 4,
+          "profile_id": "H",
+          "unit_ids": [
+            "U-4H-A",
+            "U-4H-B"
+          ]
+        }
+      }
+    }
+  }
+}
