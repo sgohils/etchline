@@ -41241,3 +41241,40 @@ fn scale_qualification_mcp_payload_cap_accepts_65536_bytes_and_rejects_65537() {
     assert!(documentation.contains("65,537-byte response is rejected"));
     assert!(documentation.contains("configured 65,536-byte limit"));
 }
+
+#[test]
+fn scale_qualification_mcp_pages_cover_401_rows_as_100_100_100_100_1_without_repeats() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-mcp-pages.json");
+    let output =
+        scale_qualification_script(&["--mcp-page-completeness".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["total_rows"], 401);
+    assert_eq!(report["page_size"], 100);
+    assert_eq!(report["page_row_counts"], json!([100, 100, 100, 100, 1]));
+    let pages = report["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 5);
+    let mut ids = Vec::new();
+    for page in pages {
+        for id in page["ids"].as_array().unwrap() {
+            ids.push(id.as_str().unwrap().to_string());
+        }
+    }
+    assert_eq!(ids.len(), 401);
+    let mut unique = ids.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 401);
+    assert_eq!(report["returned_rows"], 401);
+    assert_eq!(report["unique_rows"], 401);
+    assert_eq!(report["repeated_ids"], json!([]));
+    assert_eq!(report["missing_ids"], json!([]));
+    assert_eq!(report["complete"], true);
+    assert_eq!(report["passed"], true);
+}

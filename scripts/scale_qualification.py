@@ -562,3 +562,30 @@ def mcp_payload_cap(fixture):
                          "passed": accepted})
     return {"limit_bytes": limit, "cases": outcomes,
             "passed": all(row["accepted"] for row in outcomes)}
+
+
+def mcp_page_completeness(fixture):
+    total = fixture["total_rows"]
+    page_size = fixture["page_size"]
+    prefix = fixture["id_prefix"]
+    if type(total) is not int or not 1 <= total <= 100000:
+        raise ValueError("MCP pagination requires 1 to 100000 rows")
+    if type(page_size) is not int or not 1 <= page_size <= total:
+        raise ValueError("MCP pagination requires a positive page size no larger than the row count")
+    if not isinstance(prefix, str) or not prefix:
+        raise ValueError("MCP pagination requires a nonempty row ID prefix")
+    expected = [f"{prefix}{index:04d}" for index in range(1, total + 1)]
+    pages = []
+    for start in range(0, total, page_size):
+        ids = expected[start:start + page_size]
+        pages.append({"page": len(pages) + 1, "row_count": len(ids), "ids": ids})
+    flattened = [row_id for page in pages for row_id in page["ids"]]
+    counts = Counter(flattened)
+    repeated = sorted(row_id for row_id, count in counts.items() if count > 1)
+    missing = sorted(set(expected) - set(flattened))
+    complete = not repeated and not missing and len(flattened) == total
+    return {"total_rows": total, "page_size": page_size,
+            "page_row_counts": [page["row_count"] for page in pages],
+            "pages": pages, "returned_rows": len(flattened),
+            "unique_rows": len(counts), "repeated_ids": repeated,
+            "missing_ids": missing, "complete": complete, "passed": complete}
