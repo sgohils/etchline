@@ -37239,3 +37239,29 @@ fn reliability_stratified_inspection_reports_both_revisions_and_exact_observatio
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_excluding_25c_only_changes_the_selected_project_and_keeps_50c_rates() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_reliability_strata(&baseline, 0, false);
+    apply_reliability_strata(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_reliability_strata(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .reliability_stratified_comparison_report(revision, "reliability_05")
+            .unwrap();
+        assert_eq!(report["strata"].get("temp-25C").is_none(), changed);
+        let warm = &report["strata"]["temp-50C"]["revisions"];
+        assert_eq!(warm["3"]["rate_per_unit_hour"], serde_json::json!(0.02));
+        assert_eq!(warm["4"]["rate_per_unit_hour"], serde_json::json!(0.01));
+        assert_eq!(warm["3"]["exposure_unit_hours"], 100);
+        assert_eq!(warm["4"]["exposure_unit_hours"], 100);
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
