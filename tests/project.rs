@@ -38057,3 +38057,34 @@ fn offline_partial_bundle_round_trips_all_declared_members_and_requirements() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_partial_bundle_missing_membership_requirement_names_the_member_and_is_atomic() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-membership.etch");
+    apply_offline_membership(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let mut fixture = offline_membership_fixture();
+    fixture["edit"]["record"]["members"]["index"]["membership"]
+        .as_object_mut()
+        .unwrap()
+        .remove("membership_requirement");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[100,60]},fixture["edit"]]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/members/index/membership/membership_requirement"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
