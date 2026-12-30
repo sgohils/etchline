@@ -47,3 +47,11 @@ while the saved project identity is unchanged and serializes zero bytes.
 `--latency-samples fixtures/scale-latencies.json` exercises the same percentile
 calculation with recorded milliseconds. Samples from 1 through 100 yield
 p50 at 50 ms, p95 at 95 ms, and p99 at 99 ms.
+
+## Allocation growth
+
+Run `--allocation-growth fixtures/scale-allocations.json` to measure the
+allocations retained while constructing the native edit requests at 100,
+200, and 400 components. The measurement uses Python tracemalloc and reports
+both doubling intervals. Each passes when the later allocation count is at
+most 2.5 times the earlier one.

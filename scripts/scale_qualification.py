@@ -197,3 +197,41 @@ def memory_budget(records):
             raise ValueError("memory measurements and ceilings must be positive integer bytes")
         outcomes.append(record | {"passed": peak <= ceiling, "over_bytes": max(0,peak-ceiling)})
     return {"records":outcomes,"passed":all(row["passed"] for row in outcomes)}
+
+
+def allocation_growth(samples):
+    if len(samples) < 2:
+        raise ValueError("allocation growth needs at least two component sizes")
+    for record in samples:
+        if type(record["allocations"]) is not int or record["allocations"] <= 0:
+            raise ValueError("allocation counts must be positive integers")
+    intervals = []
+    for old, new in zip(samples,samples[1:]):
+        if old["components"] * 2 != new["components"]:
+            raise ValueError("allocation growth compares consecutive doubled workloads")
+        passed = new["allocations"] * 2 <= old["allocations"] * 5
+        intervals.append({"from_components":old["components"],"to_components":new["components"],
+                          "ratio":new["allocations"] / old["allocations"],"passed":passed})
+    return {"samples":samples,"intervals":intervals,"passed":all(row["passed"] for row in intervals)}
+
+
+def measure_allocations(fixture):
+    import gc
+    import tracemalloc
+
+    samples = []
+    for size in fixture["sizes"]:
+        records = component_records(fixture,size)
+        gc.collect()
+        tracemalloc.start()
+        try:
+            edits = native_component_edits(records)
+            snapshot = tracemalloc.take_snapshot()
+            retained = sum(item.count for item in snapshot.statistics("filename"))
+            if len(edits) != size + 1:
+                raise ValueError("native edit workload does not match component allocation fixture")
+            del edits, snapshot
+        finally:
+            tracemalloc.stop()
+        samples.append({"components":size,"allocations":retained})
+    return allocation_growth(samples)

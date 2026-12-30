@@ -40735,3 +40735,36 @@ fn scale_qualification_memory_gate_accepts_exact_ceiling_and_rejects_one_mib_mor
     assert_eq!(records[1]["passed"], false);
     assert_eq!(records[1]["over_bytes"], 1024 * 1024);
 }
+
+#[test]
+fn scale_qualification_native_edit_allocations_stay_below_two_and_a_half_growth_at_each_doubling() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-allocations.json");
+    let output = scale_qualification_script(&["--allocation-growth".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        result["measurement_source"],
+        "python-tracemalloc-native-edits"
+    );
+    for (row, size) in result["samples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip([100, 200, 400])
+    {
+        assert_eq!(row["components"], size);
+        assert!(row["allocations"].as_u64().unwrap() > 0);
+    }
+    let intervals = result["intervals"].as_array().unwrap();
+    assert_eq!(intervals.len(), 2);
+    assert!(
+        intervals
+            .iter()
+            .all(|row| row["passed"] == true && row["ratio"].as_f64().unwrap() <= 2.5)
+    );
+}
