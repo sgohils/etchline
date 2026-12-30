@@ -37265,3 +37265,47 @@ fn reliability_excluding_25c_only_changes_the_selected_project_and_keeps_50c_rat
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_stratified_comparison_swaps_25c_selection_with_50c_rates_unchanged() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_reliability_strata(&path, 0, false);
+    apply_reliability_strata(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"reliability_stratified_comparison","reliability_stratified_comparison":{"id":"reliability_05","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["excluded_temperature_strata"],
+            if changed {
+                json!(["temp-25C"])
+            } else {
+                json!([])
+            }
+        );
+        assert_eq!(report["strata"].get("temp-25C").is_none(), changed);
+        assert_eq!(
+            report["strata"]["temp-50C"]["input_source"]["design_revision_ids"],
+            json!([3, 4])
+        );
+        assert_eq!(
+            report["strata"]["temp-50C"]["revisions"]["3"]["rate_per_unit_hour"],
+            json!(0.02)
+        );
+        assert_eq!(
+            report["strata"]["temp-50C"]["revisions"]["4"]["rate_per_unit_hour"],
+            json!(0.01)
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
