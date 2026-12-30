@@ -1060,6 +1060,21 @@ impl Engine {
         )
     }
 
+    /// Read the selected stored board and calculate DRC findings without writing an artifact.
+    pub fn design_status(&self, revision: Option<u64>) -> Result<Value> {
+        if !self.project.is_file() {
+            return Err(format!("project {} is unavailable", self.project.display()).into());
+        }
+        crate::project::with_project(&self.project, false, |project| {
+            let revision = revision.unwrap_or_else(|| project.head());
+            let board = project.board(revision)?;
+            Ok(
+                json!({"revision":revision,"components":board.components.len(),"nets":board.nets.len(),
+                "tracks":board.tracks.len(),"vias":board.vias.len(),"issue_count":crate::geometry::check(board).len()}),
+            )
+        })
+    }
+
     pub(crate) fn project_path(&self) -> &Path {
         &self.project
     }

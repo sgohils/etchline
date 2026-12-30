@@ -3594,6 +3594,7 @@ fn cli_command_inventory_matches_documented_dispatch() {
             "replay",
             "reroute",
             "route",
+            "status",
             "tx",
             "view",
         ]
@@ -42800,5 +42801,40 @@ fn workflow_usb_uart_new_creates_one_native_project_at_revision_zero() {
     );
     assert!(!again.status.success());
     assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn workflow_usb_uart(path: &std::path::Path, initial: &serde_json::Value, route: &str) {
+    use serde_json::json;
+    let engine = Engine::new(path, None);
+    let applied = engine
+        .call("apply", json!({"revision":0,"edits":initial}))
+        .unwrap();
+    assert_eq!(applied["revision"], 1);
+    let routed = engine
+        .call("apply", json!({"revision":1,"route":route}))
+        .unwrap();
+    assert_eq!(routed["revision"], 2);
+}
+
+fn workflow_usb_uart_seed() -> serde_json::Value {
+    serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap()
+}
+
+#[test]
+fn workflow_usb_uart_native_status_reports_six_seven_fifty_seven_nine_and_zero_issues() {
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let status = workflow_reply(workflow_cli(
+        &root,
+        &["status".as_ref(), path.as_os_str(), "2".as_ref()],
+    ));
+    assert_eq!(
+        status,
+        serde_json::json!({"revision":2,"components":6,"nets":7,"tracks":57,"vias":9,"issue_count":0})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }

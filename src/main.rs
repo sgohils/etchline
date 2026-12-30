@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "replay",
     "reroute",
     "route",
+    "status",
     "tx",
     "view",
 ];
@@ -38,6 +39,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
     new PROJECT SEED.json\n\
+    status PROJECT [REVISION]\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
     apply PROJECT REVISION --auto-place-options OPTIONS.json [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
@@ -3161,6 +3163,16 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             json!({"revision":revision,"board_id":board_id,"request_key":request_key,
                 "outcome":outcome,"identity":identity})
         )?;
+        return Ok(());
+    }
+    if let ["status", _, rest @ ..] = args {
+        let selected = match rest {
+            [] => None,
+            [value] => Some(revision(value)?),
+            _ => return Err(invalid_option(rest[1]).into()),
+        };
+        let engine = Engine::new(&native[1], None);
+        writeln!(output, "{}", engine.design_status(selected)?)?;
         return Ok(());
     }
     if let ["new", _, _] = args {
