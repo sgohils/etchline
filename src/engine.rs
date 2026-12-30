@@ -5287,11 +5287,20 @@ impl Engine {
         let old_count = crate::ratsnest::metrics(&old_nets).connections;
         let new_count = crate::ratsnest::metrics(&new_nets).connections;
         let moves = placement::moves(before, after);
+        let displacements = before
+            .components
+            .iter()
+            .filter_map(|(reference, entry)| {
+                let next = after.components.get(reference)?;
+                let delta = [0, 1].map(|axis| i64::from(next.at[axis]) - i64::from(entry.at[axis]));
+                (delta != [0, 0]).then_some((reference, delta))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
         let mut summary = json!({"revision":revision,"against":against,"changed_footprints":moves.len(),
             "remaining_connections_delta":new_count as i64 - old_count as i64,
             "before":placement_summary(&old_nets,&old_courtyards,before),
             "after":placement_summary(&new_nets,&new_courtyards,after)});
-        let mut report = json!({"summary":summary,"moves":moves,
+        let mut report = json!({"summary":summary,"moves":moves,"placement_displacements_um":displacements,
             "courtyards":{"before":old_courtyards,"after":new_courtyards},
             "nets":placement::estimate_delta(&old_nets,&new_nets)});
         report["placement_findings"] =

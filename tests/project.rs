@@ -43064,3 +43064,57 @@ fn workflow_usb_uart_viewer_reopens_pinned_component_selection_and_saved_coordin
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_cli_compares_exact_point_four_millimeter_u1_placement_delta() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+        {"op":"move_component","id":"U1","at":[17.4,13.0],"rotation":0,"side":"top"}]}),
+        )
+        .unwrap();
+    let request = root.join("compare.json");
+    std::fs::write(
+        &request,
+        serde_json::to_vec(&json!({"revision":3,"against":2,"view":"compare"})).unwrap(),
+    )
+    .unwrap();
+    let result = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "inspect".as_ref(),
+            path.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+        ],
+    ));
+    assert_eq!(result["revision"], 3);
+    assert_eq!(result["against"], 2);
+    assert_eq!(result["changed_footprints"], 1);
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["moves"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        vec!["U1"]
+    );
+    assert_eq!(report["placement_displacements_um"], json!({"U1":[400,0]}));
+    assert_eq!(
+        report["moves"]["U1"]["before"]["at_um"],
+        json!([17000, 13000])
+    );
+    assert_eq!(
+        report["moves"]["U1"]["after"]["at_um"],
+        json!([17400, 13000])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

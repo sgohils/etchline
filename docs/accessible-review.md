@@ -244,3 +244,10 @@ Open the USB-UART project in the local viewer at the reviewed revision.
 The ratsnest review groups each incomplete net into connected groups.
 A lone `DBG_RX` result indicates its two pad groups still need a connection.
 Reviewing the groups does not publish changes to the project.
+
+## Compare a placement between saved revisions
+
+Use the native `inspect` compare view with `against` set to 2 and
+`revision` set to 3. The generated report identifies both revisions and
+lists the changed footprints. The signed displacement table records
+`U1: [400, 0]` in micrometers for a 0.4 mm move along X.
