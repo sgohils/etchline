@@ -37394,3 +37394,64 @@ fn documented_reliability_strata_keep_both_revision_denominators_in_a_fresh_work
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn offline_manifest_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/offline/offline_01.json")).unwrap()
+}
+
+fn stage_offline_files(project: &std::path::Path, root: &str, files: &serde_json::Value) {
+    let directory = project.parent().unwrap().join(root);
+    std::fs::create_dir_all(&directory).unwrap();
+    for (name, content) in files.as_object().unwrap() {
+        let output = directory.join(name);
+        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+        std::fs::write(output, content.as_str().unwrap().as_bytes()).unwrap();
+    }
+}
+
+fn apply_offline_manifest(path: &std::path::Path, revision: u64, csv_declared_bytes: u64) {
+    use serde_json::json;
+    let fixture = offline_manifest_fixture();
+    let mut edit = fixture["edit"].clone();
+    if revision == 0 {
+        stage_offline_files(
+            path,
+            edit["record"]["relative_root"].as_str().unwrap(),
+            &fixture["files"],
+        );
+    }
+    edit["record"]["members"]["csv-member"]["declared_bytes"] = json!(csv_declared_bytes);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn offline_manifest_round_trip_keeps_b7_member_roles_paths_and_precise_lengths() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("offline-manifest.etch");
+    apply_offline_manifest(&path, 0, 5);
+    let bytes = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        340
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["offline_review"]["manifests"]["offline_01"];
+    assert_eq!(record, &offline_manifest_fixture()["edit"]["record"]);
+    assert_eq!(record["bundle_id"], "B7");
+    assert_eq!(
+        record["members"]["json-member"],
+        json!({"member_role":"metadata","relative_path":"metadata.json","declared_bytes":2})
+    );
+    assert_eq!(
+        record["members"]["csv-member"],
+        json!({"member_role":"table","relative_path":"samples.csv","declared_bytes":5})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

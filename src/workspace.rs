@@ -1,3 +1,4 @@
+pub mod offline_review;
 pub(crate) mod publication;
 mod snapshot;
 

@@ -1535,6 +1535,11 @@ pub struct Board {
     pub reliability_fixture: crate::reliability::ReliabilityFixture,
     #[serde(
         default,
+        skip_serializing_if = "crate::workspace::offline_review::OfflineReview::is_empty"
+    )]
+    pub offline_review: crate::workspace::offline_review::OfflineReview,
+    #[serde(
+        default,
         skip_serializing_if = "crate::project_search::ProjectSearch::is_empty"
     )]
     pub project_search: crate::project_search::ProjectSearch,
@@ -2426,6 +2431,7 @@ pub enum Edit {
     SetSavedReferenceQuery(crate::project_search::SetSavedReferenceQuery),
     SetSampleCohort(crate::reliability::SetSampleCohort),
     SetReliabilityCohortSelection(crate::reliability::SetReliabilityCohortSelection),
+    SetOfflineArtifactManifest(crate::workspace::offline_review::SetOfflineArtifactManifest),
     SetReliabilityStratifiedComparison(crate::reliability::SetReliabilityStratifiedComparison),
     SetReliabilityConfidenceBound(crate::reliability::SetReliabilityConfidenceBound),
     SetReliabilityRateEstimate(crate::reliability::SetReliabilityRateEstimate),
@@ -3253,6 +3259,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSavedReferenceQuery(query) => query.put(board)?,
         Edit::SetSampleCohort(record) => record.put(board)?,
         Edit::SetReliabilityCohortSelection(record) => record.put(board)?,
+        Edit::SetOfflineArtifactManifest(record) => record.put(board)?,
         Edit::SetReliabilityStratifiedComparison(record) => record.put(board)?,
         Edit::SetReliabilityConfidenceBound(record) => record.put(board)?,
         Edit::SetReliabilityRateEstimate(record) => record.put(board)?,

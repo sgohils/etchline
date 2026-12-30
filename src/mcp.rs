@@ -1159,6 +1159,19 @@ fn build_full_tools() -> Value {
                 }}
             }}
         }), &["id","record"]),
+        edit("set_offline_artifact_manifest",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["bundle_id","relative_root","members"],"properties":{
+                    "bundle_id":name,"relative_root":{"type":"string","minLength":1,"maxLength":512},
+                    "members":{"type":"object","minProperties":1,"maxProperties":128,"additionalProperties":{
+                        "type":"object","additionalProperties":false,
+                        "required":["member_role","relative_path","declared_bytes"],"properties":{
+                            "member_role":name,"relative_path":{"type":"string","minLength":1,"maxLength":512},
+                            "declared_bytes":{"type":"integer","minimum":0}
+                        }
+                    }}
+                }}
+        }), &["id","record"]),
         edit("set_reliability_cohort_selection",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","design_revision","profile_id","runs"],"properties":{

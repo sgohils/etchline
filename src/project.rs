@@ -349,6 +349,7 @@ const RELIABILITY_EXPOSURE_INTERVALS_FORMAT: u32 = 336;
 const RELIABILITY_RATE_ESTIMATE_FORMAT: u32 = 337;
 const RELIABILITY_CONFIDENCE_BOUND_FORMAT: u32 = 338;
 const RELIABILITY_STRATIFIED_FORMAT: u32 = 339;
+const OFFLINE_ARTIFACT_MANIFEST_FORMAT: u32 = 340;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -748,6 +749,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_RATE_ESTIMATE_FORMAT
             | RELIABILITY_CONFIDENCE_BOUND_FORMAT
             | RELIABILITY_STRATIFIED_FORMAT
+            | OFFLINE_ARTIFACT_MANIFEST_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -783,7 +785,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 337] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 338] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1272,6 +1274,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 337] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            OFFLINE_ARTIFACT_MANIFEST_FORMAT,
+            "offline_artifact_manifests",
+            !board.offline_review.is_empty(),
         ),
         (
             RELIABILITY_STRATIFIED_FORMAT,
@@ -9471,6 +9478,7 @@ impl Project {
         board.failure_fixture.validate(&board)?;
         board.reliability_fixture.validate_campaign_comparisons()?;
         board.reliability_fixture.validate(&board)?;
+        board.offline_review.validate()?;
         board.project_search.validate(&board)?;
         board.lifecycle.validate()?;
         board.qualification.validate()?;
@@ -10280,6 +10288,7 @@ impl Project {
                 | RELIABILITY_RATE_ESTIMATE_FORMAT
                 | RELIABILITY_CONFIDENCE_BOUND_FORMAT
                 | RELIABILITY_STRATIFIED_FORMAT
+                | OFFLINE_ARTIFACT_MANIFEST_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10618,6 +10627,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < OFFLINE_ARTIFACT_MANIFEST_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.offline_review.is_empty())
+        {
+            return Err("offline artifact manifests require Etchline project format 340".into());
+        }
         if project.format < RELIABILITY_STRATIFIED_FORMAT
             && project
                 .revisions
@@ -13306,6 +13323,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.failure_fixture.validate(board)?;
     board.reliability_fixture.validate_campaign_comparisons()?;
     board.reliability_fixture.validate(board)?;
+    board.offline_review.validate()?;
     board.project_search.validate(board)?;
     board.lifecycle.validate()?;
     board.qualification.validate()?;

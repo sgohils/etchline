@@ -1,0 +1,26 @@
+{
+  "edit": {
+    "op": "set_offline_artifact_manifest",
+    "id": "offline_01",
+    "record": {
+      "bundle_id": "B7",
+      "relative_root": "bundle-b7",
+      "members": {
+        "json-member": {
+          "member_role": "metadata",
+          "relative_path": "metadata.json",
+          "declared_bytes": 2
+        },
+        "csv-member": {
+          "member_role": "table",
+          "relative_path": "samples.csv",
+          "declared_bytes": 5
+        }
+      }
+    }
+  },
+  "files": {
+    "metadata.json": "{}",
+    "samples.csv": "x\n10\n"
+  }
+}
