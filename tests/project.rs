@@ -44407,3 +44407,41 @@ fn workflow_cleanup_preview_lists_only_declared_stale_artifacts_and_preserves_op
     assert!(stale.join("board-r2-fab.zip").is_file());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_start_cli(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    directory: &std::path::Path,
+) -> serde_json::Value {
+    workflow_reply(workflow_cli(
+        root,
+        &[
+            "tx".as_ref(),
+            path.as_os_str(),
+            "workflow-start".as_ref(),
+            "2".as_ref(),
+            directory.as_os_str(),
+        ],
+    ))
+}
+
+#[test]
+fn workflow_cli_records_passed_inspection_and_names_dbg_rx_export_blocker() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let directory = root.join("review");
+    workflow_usb_uart_incomplete(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let report = workflow_start_cli(&root, &path, &directory);
+    assert_eq!(report["status"], "incomplete");
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["unresolved_nets"], json!(["DBG_RX"]));
+    assert_eq!(report["steps"][0]["id"], "inspect");
+    assert_eq!(report["steps"][0]["state"], "passed");
+    assert_eq!(report["steps"][1], json!({"id":"export","state":"blocked"}));
+    assert!(directory.join("drc-r2.json").is_file());
+    assert!(!directory.join("board-r2-fab.zip").exists());
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -3,6 +3,7 @@ use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Result, Side, edit_with_report};
 mod source_links;
+mod workflow;
 
 use crate::placement::{LockedMove, Move};
 use crate::project::{publish_atomic, read_snapshot, with_project};
