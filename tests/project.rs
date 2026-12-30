@@ -40768,3 +40768,21 @@ fn scale_qualification_native_edit_allocations_stay_below_two_and_a_half_growth_
             .all(|row| row["passed"] == true && row["ratio"].as_f64().unwrap() <= 2.5)
     );
 }
+
+#[test]
+fn scale_qualification_growth_rejects_only_the_200_to_400_superlinear_interval() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-allocations.json");
+    let output =
+        scale_qualification_script(&["--allocation-records".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let intervals = report["intervals"].as_array().unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(intervals.len(), 2);
+    assert_eq!(intervals[0]["passed"], true);
+    assert_eq!(intervals[1]["from_components"], 200);
+    assert_eq!(intervals[1]["to_components"], 400);
+    assert_eq!(intervals[1]["ratio"], 700.0 / 240.0);
+    assert_eq!(intervals[1]["passed"], false);
+}

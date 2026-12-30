@@ -18,5 +18,19 @@
     200,
     400
   ],
-  "tool_version": "0.4.0"
+  "tool_version": "0.4.0",
+  "recorded_allocations": [
+    {
+      "components": 100,
+      "allocations": 100
+    },
+    {
+      "components": 200,
+      "allocations": 240
+    },
+    {
+      "components": 400,
+      "allocations": 700
+    }
+  ]
 }
