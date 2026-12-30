@@ -1,0 +1,33 @@
+{
+  "cli_consumer": {
+    "required_format": 2,
+    "documents": [
+      {
+        "name": "v1",
+        "format_version": 1
+      },
+      {
+        "name": "v2",
+        "format_version": 2
+      }
+    ]
+  },
+  "api_consumer": {
+    "required_feature": "paged_reads",
+    "manifests": [
+      {
+        "id": "manifest-with-feature",
+        "features": [
+          "paged_reads",
+          "search"
+        ]
+      },
+      {
+        "id": "manifest-without-feature",
+        "features": [
+          "search"
+        ]
+      }
+    ]
+  }
+}

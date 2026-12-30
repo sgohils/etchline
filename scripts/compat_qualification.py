@@ -475,3 +475,66 @@ def semantic_conversion(fixture):
             "passed": len(object_ids) == 10
                       and connectivity_pairs == source_pairs
                       and any("legacy_color" in loss["path"] for loss in losses)}
+
+
+def consumer_requirements(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("consumer requirements require a fixture object")
+    cli = fixture.get("cli_consumer")
+    api = fixture.get("api_consumer")
+    if not isinstance(cli, dict) or not isinstance(api, dict):
+        raise ValueError("consumer requirements require cli_consumer and api_consumer objects")
+    required_format = cli.get("required_format")
+    if type(required_format) is not int:
+        raise ValueError("consumer requirements require integer required_format")
+    documents = cli.get("documents")
+    if not isinstance(documents, list) or not documents:
+        raise ValueError("consumer requirements require CLI documents")
+    cli_results = []
+    for entry in documents:
+        if not isinstance(entry, dict):
+            raise ValueError("consumer requirements CLI documents must be objects")
+        name = entry.get("name")
+        version = entry.get("format_version")
+        if not isinstance(name, str) or not name or type(version) is not int:
+            raise ValueError("consumer requirements require named CLI document versions")
+        cli_results.append({"name": name, "format_version": version,
+                            "accepted": version >= required_format})
+    cli_accepted = [row["name"] for row in cli_results if row["accepted"]]
+    cli_rejected = [row["name"] for row in cli_results if not row["accepted"]]
+    required_feature = api.get("required_feature")
+    if not isinstance(required_feature, str) or not required_feature:
+        raise ValueError("consumer requirements require string required_feature")
+    manifests = api.get("manifests")
+    if not isinstance(manifests, list) or not manifests:
+        raise ValueError("consumer requirements require API manifests")
+    api_results = []
+    for manifest in manifests:
+        if not isinstance(manifest, dict):
+            raise ValueError("consumer requirements API manifests must be objects")
+        identifier = manifest.get("id")
+        features = manifest.get("features")
+        if not isinstance(identifier, str) or not identifier:
+            raise ValueError("consumer requirements require manifest ids")
+        if not isinstance(features, list):
+            raise ValueError("consumer requirements require manifest feature lists")
+        api_results.append({"id": identifier, "features": features,
+                            "accepted": required_feature in features})
+    api_accepted = [row["id"] for row in api_results if row["accepted"]]
+    api_rejected = [row["id"] for row in api_results if not row["accepted"]]
+    cli_v2 = next((row for row in cli_results if row["name"] == "v2"), None)
+    cli_v1 = next((row for row in cli_results if row["name"] == "v1"), None)
+    return {"cli": {"required_format": required_format,
+                    "results": cli_results,
+                    "accepted": cli_accepted, "rejected": cli_rejected},
+            "api": {"required_feature": required_feature,
+                    "results": api_results,
+                    "accepted_manifests": api_accepted,
+                    "rejected_manifests": api_rejected},
+            "cli_v2_accepted": bool(cli_v2 and cli_v2["accepted"]),
+            "cli_v1_rejected": bool(cli_v1 and not cli_v1["accepted"]),
+            "api_only_declaring_manifest_accepted": len(api_accepted) == 1,
+            "passed": bool(cli_v2 and cli_v2["accepted"])
+                      and bool(cli_v1 and not cli_v1["accepted"])
+                      and len(api_accepted) == 1
+                      and len(api_rejected) >= 1}

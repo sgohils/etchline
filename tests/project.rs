@@ -42112,3 +42112,36 @@ fn compat_semantic_conversion_preserves_ids_connectivity_and_reports_legacy_colo
     }
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_consumer_requirements_accepts_v2_and_paged_reads_declaring_manifest() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-consumers.json");
+    let output = compat_qualification_script(&[
+        "--compat-consumer-requirements".as_ref(),
+        fixture.as_os_str(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["cli"]["required_format"], 2);
+    assert_eq!(report["cli"]["accepted"], json!(["v2"]));
+    assert_eq!(report["cli"]["rejected"], json!(["v1"]));
+    assert_eq!(report["api"]["required_feature"], "paged_reads");
+    assert_eq!(
+        report["api"]["accepted_manifests"],
+        json!(["manifest-with-feature"])
+    );
+    assert_eq!(
+        report["api"]["rejected_manifests"],
+        json!(["manifest-without-feature"])
+    );
+    assert_eq!(report["cli_v2_accepted"], true);
+    assert_eq!(report["cli_v1_rejected"], true);
+    assert_eq!(report["api_only_declaring_manifest_accepted"], true);
+    assert_eq!(report["passed"], true);
+}
