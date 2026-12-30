@@ -162,6 +162,7 @@ try {
     `({openFinding: document.body.dataset.openFinding || null,
         findingCount: document.getElementById('finding-list')?.children.length ?? 0,
         status: document.getElementById('review-status')?.textContent ?? null,
+        statusSummary: document.getElementById('review-status-summary')?.textContent ?? null,
         state: document.body.dataset.findingState || null,
         decision: document.body.dataset.decision || null,
         focusTarget: document.body.dataset.focusTarget || null,

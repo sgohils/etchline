@@ -107,10 +107,29 @@ function statusForm(region, form) {
     }
     const section = element("section", {"aria-labelledby": "review-status-title"});
     const title = element("h3", {id: "review-status-title"}, "Finding status");
-    const summary = element("p", {id: "review-status-summary"}, `${form.finding_id} is ${form.finding_state}.`);
+    let state = form.finding_state;
+    const summary = element("p", {id: "review-status-summary"});
+    function showState() {
+        document.body.dataset.findingState = state;
+        summary.textContent = `${form.finding_id} is ${state}.`;
+        control.textContent = state === "pending" ? `Review ${form.finding_id}` : `Return ${form.finding_id} to pending`;
+    }
     const status = element("p", {id: "review-status", role: "status", "aria-live": "polite", "aria-atomic": "true"});
     const control = element("button", {type: "button", id: "review-status-action",
-        "aria-controls": status.id, "aria-describedby": summary.id}, `Review ${form.finding_id}`);
+        "aria-controls": status.id, "aria-describedby": summary.id});
+    const observer = new MutationObserver((updates) => {
+        for (const update of updates) {
+            if (update.type === "childList") reviewEvents.push({event:"announcement",
+                region_id:status.id, text:status.textContent, finding_state:state});
+        }
+    });
+    observer.observe(status, {childList: true});
+    showState();
+    control.addEventListener("click", () => {
+        state = state === "pending" ? "reviewed" : "pending";
+        showState();
+        status.textContent = `${form.finding_id} ${state}`;
+    });
     section.append(title, summary, control, status);
     region.append(section);
 }

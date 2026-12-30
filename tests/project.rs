@@ -39652,3 +39652,33 @@ fn accessible_review_missing_finding_state_is_named_and_keeps_finding_navigation
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_status_keyboard_transition_announces_reviewed_once_without_moving_focus() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_03")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_03");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"review-status-action"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(
+            browser["observations"][0]["focused"],
+            "review-status-action"
+        );
+        assert_eq!(browser["dom"]["active"]["id"], "review-status-action");
+        assert_eq!(browser["state"]["status"], "F-2 reviewed");
+        assert_eq!(browser["state"]["state"], "reviewed");
+        assert_eq!(
+            browser["state"]["events"],
+            json!([
+                {"event":"announcement","region_id":"review-status","text":"F-2 reviewed","finding_state":"reviewed"}
+            ])
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
