@@ -67,7 +67,11 @@ function openFinding(control) {
             details.querySelector("h3").focus();
         }
     }
-    reviewEvents.push({event:"open_finding", finding_id:control.dataset.findingChoice});
+    reviewEvents.push({event:"open_finding", finding_id:id});
+    if (record.focus_context?.filter_after_open && record.focus_context.focus_return_id === id) {
+        control.closest("li")?.remove();
+        reviewEvents.push({event:"finding_filtered", finding_id:id});
+    }
 }
 
 function closeFinding() {

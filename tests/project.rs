@@ -40289,3 +40289,47 @@ fn accessible_review_focus_provenance_joins_initiator_actual_focus_and_visible_f
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn apply_focus_review(path: &std::path::Path, revision: u64, filter: bool) {
+    let mut fixture = accessible_review_fixture("review_05");
+    fixture["edit"]["record"]["focus_context"]["filter_after_open"] = serde_json::json!(filter);
+    save_accessible_review(path, revision, &fixture["edit"]);
+}
+
+#[test]
+fn accessible_review_filtering_f5_during_details_moves_focus_only_in_that_review() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("review.etch");
+    let selected = second.join("review.etch");
+    apply_focus_review(&baseline, 0, false);
+    apply_focus_review(&selected, 0, true);
+    let original = std::fs::read(&baseline).unwrap();
+    for (path, filtered) in [(&selected, true), (&baseline, false)] {
+        let report = inspect_accessible_review(path, 1, "review_05");
+        assert_eq!(report["focus_context"]["filter_after_open"], filtered);
+        if let Some(browser) = capture_accessible_review(
+            report["document"].as_str().unwrap(),
+            &json!([
+                {"focus":"finding-F-5"},{"keypress":"Enter"},{"keypress":"Escape"}
+            ]),
+        ) {
+            let target = if filtered {
+                "finding-F-6"
+            } else {
+                "finding-F-5"
+            };
+            assert_eq!(browser["dom"]["active"]["id"], target);
+            assert_eq!(browser["state"]["focusTarget"], target);
+            assert_eq!(browser["state"]["sort"], "authored");
+            assert_eq!(
+                browser["state"]["findingCount"],
+                if filtered { 6 } else { 7 }
+            );
+        }
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}

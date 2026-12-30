@@ -93,6 +93,8 @@ struct DecisionForm {
 struct FocusContext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     focus_return_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    filter_after_open: bool,
 }
 
 impl ReviewDocument {
@@ -214,7 +216,7 @@ impl ReviewDocument {
                 .unwrap_or("link-findings");
             report["focus_context"] = serde_json::json!({"initiating_finding_id":context.focus_return_id,
                 "focus_return_control":context.focus_return_id.as_ref().map(|id|format!("finding-{id}")),
-                "fallback_focus_target":fallback});
+                "fallback_focus_target":fallback,"filter_after_open":context.filter_after_open});
         }
         report
     }
