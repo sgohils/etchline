@@ -42881,3 +42881,72 @@ fn workflow_usb_uart_mcp_saves_uart_tx_pin_text_and_preserves_j1_in_revision_thr
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_usb_uart_incomplete(path: &std::path::Path) {
+    use serde_json::json;
+    let mut initial = workflow_usb_uart_seed();
+    initial
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"op":"connect","net":"DBG_RX","pads":["U1.2","U1.6"]}));
+    workflow_usb_uart(
+        path,
+        &initial,
+        "reroute GND RXD TXD USB_DM USB_DP V3V3 VBUS",
+    );
+}
+
+fn get_workflow_view(url: &str, path: &str) -> serde_json::Value {
+    use std::io::{Read, Write};
+    let address = url.trim_end_matches('/').strip_prefix("http://").unwrap();
+    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    assert!(
+        response.starts_with(b"HTTP/1.1 200"),
+        "{}",
+        String::from_utf8_lossy(&response)
+    );
+    let offset = response
+        .windows(4)
+        .position(|bytes| bytes == b"\r\n\r\n")
+        .unwrap();
+    serde_json::from_slice(&response[offset + 4..]).unwrap()
+}
+
+#[test]
+fn workflow_usb_uart_viewer_ratsnest_keeps_revision_two_and_identifies_only_dbg_rx() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete.etch");
+    workflow_usb_uart_incomplete(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let viewer = Engine::new(&path, None);
+    let start = viewer
+        .call("viewer", json!({"action":"start","revision":2,"port":0}))
+        .unwrap();
+    assert_eq!(start["revision"], 2);
+    let reviewed = get_workflow_view(
+        start["url"].as_str().unwrap(),
+        "/review-ratsnest.json?revision=2",
+    );
+    let nets = reviewed["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["net"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(nets, std::collections::BTreeSet::from(["DBG_RX"]));
+    assert_eq!(reviewed["revision"], 2);
+    assert_eq!(
+        viewer.call("viewer", json!({"action":"stop"})).unwrap()["stopped"],
+        true
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

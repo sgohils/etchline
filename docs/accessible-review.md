@@ -237,3 +237,10 @@ elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
     raise RuntimeError("Node is required to verify keyboard review")
 PYTHON
 ```
+
+## Check incomplete nets before fabrication
+
+Open the USB-UART project in the local viewer at the reviewed revision.
+The ratsnest review groups each incomplete net into connected groups.
+A lone `DBG_RX` result indicates its two pad groups still need a connection.
+Reviewing the groups does not publish changes to the project.
