@@ -39260,3 +39260,34 @@ fn accessible_review_semantic_evidence_replays_browser_sections_after_relocation
     }
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_accessible_semantic_review_keeps_three_headings_in_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/accessible-review.md")
+        .split_once("## Semantic report structure")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
