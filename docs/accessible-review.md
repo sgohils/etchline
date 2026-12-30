@@ -185,3 +185,55 @@ elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
     raise RuntimeError("Node is required to verify keyboard review")
 PYTHON
 ```
+
+
+## Returning to findings
+
+Open F-5 from the scrollable findings list. Press Escape from the
+details heading to return to F-5 with the active ordering and scroll position
+preserved. If the row leaves the visible results, the next visible finding
+receives focus.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/review/review_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "accessible_review",
+    "accessible_review": {"id": "review_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["focus_context"]["initiating_finding_id"] == "F-5"
+assert report["focus_context"]["fallback_focus_target"] == "finding-F-6"
+assert report["finding_sort"] == "authored"
+if shutil.which("node"):
+    root = Path(os.environ["ETCHLINE_FIXTURES"]).parent
+    run = subprocess.run(
+        ["node", str(root / "tests/support/access-review.mjs"),
+         report["document"], "[{\"focus\": \"finding-F-5\"}, {\"keypress\": \"Enter\"}, {\"keypress\": \"Escape\"}]"], capture_output=True, text=True)
+    if run.returncode != 77 or os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
+        assert run.returncode == 0, run.stderr
+        browser = json.loads(run.stdout)
+        assert browser["dom"]["active"]["id"] == "finding-F-5"
+        assert browser["state"]["sort"] == report["finding_sort"]
+        assert browser["state"]["findingScroll"] > 0
+elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
+    raise RuntimeError("Node is required to verify keyboard review")
+PYTHON
+```
