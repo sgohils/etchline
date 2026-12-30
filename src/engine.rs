@@ -649,6 +649,10 @@ enum Transaction {
         revision: u64,
         package_id: String,
     },
+    BlockPorts {
+        revision: u64,
+        instance: String,
+    },
     BlockParameters {
         revision: u64,
         template_id: String,
@@ -3940,6 +3944,7 @@ impl Engine {
                             | Transaction::PinReconnect { .. }
                             | Transaction::TraceReplacement { .. }
                             | Transaction::ApprovalQuorum { .. }
+                            | Transaction::BlockPorts { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
                             | Transaction::PanelSerialMapping { .. }
@@ -4042,6 +4047,9 @@ impl Engine {
                                 package_id,
                             } => {
                                 return p.approval_quorum_report(revision, &package_id);
+                            }
+                            Transaction::BlockPorts { revision, instance } => {
+                                return p.block_port_report(revision, &instance);
                             }
                             Transaction::BlockParameters {
                                 revision,

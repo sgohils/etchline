@@ -5389,7 +5389,7 @@ fn cli_block_ports_report_template_instance_and_unbound_supply() {
     assert_eq!(
         report["ports"][0],
         serde_json::json!({
-            "port":"VIN","local_net":"input","direction":"input","supply":true,
+            "port":"VIN","port_id":"root/source/VIN","local_net":"input","direction":"input","supply":true,
             "resolved_net":"root/source/input","parent_net":null,"status":"unbound_supply",
         })
     );
@@ -43784,5 +43784,44 @@ fn workflow_usb_uart_stale_cli_placement_preserves_the_winning_revision_and_save
         project.board(2).unwrap().components["C1"]
     );
     assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn workflow_usb_uart_mcp_authors_power_entry_and_reopens_two_stable_ordered_ports() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("artifacts"),
+        None,
+    );
+    let result=session.tool("apply",json!({"revision":2,"edits":[
+        {"op":"define_sheet_template","id":"power_entry","name":"Power entry","ports":[
+            {"name":"VIN","net":"vin","direction":"input"},{"name":"GND","net":"gnd","direction":"input"}]},
+        {"op":"instantiate_sheet_template","path":"root/power_entry","template":"power_entry"}
+    ]})).0;
+    assert_eq!(result["revision"], 3, "{result}");
+    let ports = session
+        .tool(
+            "tx",
+            json!({"action":"block_ports","revision":3,"instance":"root/power_entry"}),
+        )
+        .0;
+    session.close();
+    assert_eq!(ports["template_id"], "power_entry");
+    let authored = ports["ports"].as_array().unwrap();
+    assert_eq!(authored.len(), 2);
+    assert_eq!(authored[0]["port_id"], "root/power_entry/GND");
+    assert_eq!(authored[1]["port_id"], "root/power_entry/VIN");
+    let reopened = workflow_read_project(&path).unwrap();
+    assert_eq!(reopened.head(), 3);
+    assert_eq!(
+        reopened.block_port_report(3, "root/power_entry").unwrap(),
+        ports
+    );
     std::fs::remove_dir_all(root).unwrap();
 }

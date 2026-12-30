@@ -2011,6 +2011,7 @@ impl super::Schematic {
                 };
                 serde_json::json!({
                     "port":name,
+                    "port_id":format!("{path}/{name}"),
                     "local_net":port.net,
                     "direction":port.direction,
                     "supply":supply,
