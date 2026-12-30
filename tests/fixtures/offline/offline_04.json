@@ -1,0 +1,39 @@
+{
+  "edit": {
+    "op": "set_offline_note_merge",
+    "id": "offline_04",
+    "record": {
+      "packet_id": "B10",
+      "left": {
+        "packet_revision": 2,
+        "notes": {
+          "N1": {
+            "note_revision": 1,
+            "originating_revision": 1,
+            "text": "Check the connector clearance."
+          },
+          "N2": {
+            "note_revision": 1,
+            "originating_revision": 2,
+            "text": "Retain the fixture photo."
+          }
+        }
+      },
+      "right": {
+        "packet_revision": 3,
+        "notes": {
+          "N1": {
+            "note_revision": 1,
+            "originating_revision": 1,
+            "text": "Check the connector clearance."
+          },
+          "N3": {
+            "note_revision": 1,
+            "originating_revision": 3,
+            "text": "Save the revised profile."
+          }
+        }
+      }
+    }
+  }
+}

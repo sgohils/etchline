@@ -352,6 +352,7 @@ const RELIABILITY_STRATIFIED_FORMAT: u32 = 339;
 const OFFLINE_ARTIFACT_MANIFEST_FORMAT: u32 = 340;
 const OFFLINE_CONTENT_DIGEST_FORMAT: u32 = 341;
 const OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT: u32 = 342;
+const OFFLINE_NOTE_MERGE_FORMAT: u32 = 343;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -754,6 +755,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OFFLINE_ARTIFACT_MANIFEST_FORMAT
             | OFFLINE_CONTENT_DIGEST_FORMAT
             | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
+            | OFFLINE_NOTE_MERGE_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -789,7 +791,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 340] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 341] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1280,6 +1282,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 340] {
             !board.fabrication_instructions.is_empty(),
         ),
         (
+            OFFLINE_NOTE_MERGE_FORMAT,
+            "offline_note_merges",
+            board.offline_review.has_note_merges(),
+        ),
+        (
             OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT,
             "offline_membership_requirements",
             board.offline_review.has_membership_requirements(),
@@ -1292,7 +1299,7 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 340] {
         (
             OFFLINE_ARTIFACT_MANIFEST_FORMAT,
             "offline_artifact_manifests",
-            !board.offline_review.is_empty(),
+            board.offline_review.has_manifests(),
         ),
         (
             RELIABILITY_STRATIFIED_FORMAT,
@@ -10317,6 +10324,7 @@ impl Project {
                 | OFFLINE_ARTIFACT_MANIFEST_FORMAT
                 | OFFLINE_CONTENT_DIGEST_FORMAT
                 | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
+                | OFFLINE_NOTE_MERGE_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10655,6 +10663,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < OFFLINE_NOTE_MERGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.offline_review.has_note_merges())
+        {
+            return Err("offline note merges require Etchline project format 343".into());
+        }
         if project.format < OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
             && project
                 .revisions
@@ -10677,7 +10693,7 @@ impl Project {
             && project
                 .revisions
                 .iter()
-                .any(|entry| !entry.board.offline_review.is_empty())
+                .any(|entry| entry.board.offline_review.has_manifests())
         {
             return Err("offline artifact manifests require Etchline project format 340".into());
         }

@@ -38297,3 +38297,50 @@ fn documented_offline_partial_bundle_distinguishes_required_and_optional_omissio
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn offline_note_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/offline/offline_04.json")).unwrap()
+}
+
+fn apply_offline_notes(path: &std::path::Path, revision: u64, divergent: bool) {
+    use serde_json::json;
+    let mut fixture = offline_note_fixture();
+    if divergent {
+        let note = &mut fixture["edit"]["record"]["right"]["notes"]["N1"];
+        note["note_revision"] = json!(2);
+        note["text"] = json!("Recheck the changed connector clearance.");
+    }
+    let reply = Engine::new(path, None)
+        .call(
+            "apply",
+            json!({"revision":revision,"edits":[fixture["edit"]]}),
+        )
+        .unwrap();
+    assert_eq!(reply["revision"], revision + 1);
+}
+
+#[test]
+fn offline_note_merge_round_trips_both_detached_revisions_and_original_note_identity() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("notes.etch");
+    apply_offline_notes(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        343
+    );
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["offline_review"]["note_merges"]["offline_04"];
+    assert_eq!(record, &offline_note_fixture()["edit"]["record"]);
+    assert_eq!(record["packet_id"], "B10");
+    assert_eq!(record["left"]["packet_revision"], 2);
+    assert_eq!(record["right"]["packet_revision"], 3);
+    assert_eq!(
+        record["left"]["notes"]["N1"],
+        record["right"]["notes"]["N1"]
+    );
+    assert_eq!(record["left"]["notes"]["N1"]["originating_revision"], 1);
+    std::fs::remove_dir_all(root).unwrap();
+}

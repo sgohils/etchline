@@ -1159,6 +1159,22 @@ fn build_full_tools() -> Value {
                 }}
             }}
         }), &["id","record"]),
+        edit("set_offline_note_merge",{
+            let packet=json!({"type":"object","additionalProperties":false,"required":["packet_revision","notes"],
+                "properties":{"packet_revision":{"type":"integer","minimum":1},"notes":{
+                    "type":"object","maxProperties":128,"additionalProperties":{
+                        "type":"object","additionalProperties":false,
+                        "required":["note_revision","originating_revision","text"],"properties":{
+                            "note_revision":{"type":"integer","minimum":1},
+                            "originating_revision":{"type":"integer","minimum":1},
+                            "text":{"type":"string","minLength":1,"maxLength":4096}
+                        }
+                    }
+                }}});
+            json!({"id":name,"record":{"type":"object","additionalProperties":false,
+                "required":["packet_id","left","right"],"properties":{
+                "packet_id":name,"left":packet,"right":packet}}})
+        }, &["id","record"]),
         edit("set_offline_artifact_manifest",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["bundle_id","relative_root","members"],"properties":{
