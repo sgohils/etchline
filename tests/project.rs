@@ -40501,3 +40501,26 @@ fn scale_qualification_corpus_normalizes_each_native_size_and_detects_changed_co
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_composition_totals_equal_each_declared_workload_size() {
+    let report = scale_qualification_corpus(&scale_fixture("scale-workloads.json"));
+    for (row, size) in report["workloads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip([100, 200, 400])
+    {
+        assert_eq!(row["components"], size);
+        let composition = row["composition"].as_object().unwrap();
+        assert_eq!(composition["resistor"], size / 2);
+        assert_eq!(composition["capacitor"], size / 2);
+        assert_eq!(
+            composition
+                .values()
+                .map(|value| value.as_u64().unwrap())
+                .sum::<u64>(),
+            size
+        );
+    }
+}

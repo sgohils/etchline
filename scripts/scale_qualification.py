@@ -1,5 +1,6 @@
 """Native qualification workloads derived from versioned corpus definitions."""
 
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -39,7 +40,8 @@ def corpus(specification):
     for size in specification["sizes"]:
         records = component_records(specification, size)
         digest = normalized_digest(sorted(records, key=lambda record: record["id"]))
-        workloads.append({"components": size, "corpus_digest": digest})
+        composition = dict(sorted(Counter(record["kind"] for record in records).items()))
+        workloads.append({"components": len(records), "corpus_digest": digest, "composition": composition})
     return {"qualification_schema": 1, "workloads": workloads}
 
 
