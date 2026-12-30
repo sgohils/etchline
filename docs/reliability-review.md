@@ -145,3 +145,40 @@ assert report["lower_per_unit_hour"] == 0
 assert abs(report["upper_per_unit_hour"] - 0.02995732273553991) < 1e-12
 PYTHON
 ```
+
+
+## Temperature strata
+
+Keep observations from different temperatures in separate groups. Each
+group reports the recorded event count and exposure for each design revision.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/reliability/reliability_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "reliability_stratified_comparison",
+    "reliability_stratified_comparison": {"id": "reliability_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert set(report["strata"]) == {"temp-25C","temp-50C"}
+for label, hours, counts in (("temp-25C", 50, [1,0]), ("temp-50C", 100, [2,1])):
+    stratum = report["strata"][label]
+    assert stratum["input_source"]["design_revision_ids"] == [3,4]
+    assert [stratum["revisions"][revision]["exposure_unit_hours"] for revision in ("3","4")] == [hours,hours]
+    assert [stratum["revisions"][revision]["qualifying_events"] for revision in ("3","4")] == counts
+PYTHON
+```
