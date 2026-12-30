@@ -38138,3 +38138,44 @@ fn offline_partial_bundle_inspection_explains_each_required_or_optional_path() {
     assert_eq!(report["source"]["revision"], 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_partial_bundle_promotion_changes_required_gaps_in_only_one_project() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("partial.etch");
+    let updated = second.join("partial.etch");
+    apply_offline_membership(&baseline, 0, false);
+    apply_offline_membership(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_offline_membership(&updated, 1, true);
+    for (path, revision, promoted) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let report = Engine::new(path, None)
+            .call(
+                "inspect",
+                json!({"revision":revision,"view":"offline_manifest",
+            "offline_manifest":{"id":"offline_03"}}),
+            )
+            .unwrap();
+        assert_eq!(
+            report["membership"]["required_missing"],
+            if promoted {
+                json!(["details", "index"])
+            } else {
+                json!(["index"])
+            }
+        );
+        assert_eq!(
+            report["membership"]["optional_missing"],
+            if promoted {
+                json!(["photo"])
+            } else {
+                json!(["details", "photo"])
+            }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
