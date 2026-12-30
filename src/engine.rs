@@ -3057,6 +3057,17 @@ impl Engine {
                                 accessible_review.ok_or("inspection requires accessible_review")?;
                             let document =
                                 project.board(revision)?.review_documents.get(&request.id)?;
+                            if let Some(against) = request.against {
+                                let previous =
+                                    project.board(against)?.review_documents.get(&request.id)?;
+                                let mut old = previous.report();
+                                old["record_id"] = json!(request.id);
+                                old["source"] = project.snapshot_identity(against)?;
+                                let mut new = document.report();
+                                new["record_id"] = json!(request.id);
+                                new["source"] = project.snapshot_identity(revision)?;
+                                return Ok(json!({"old":old,"new":new}));
+                            }
                             let html = document.html()?;
                             let digest = Sha256::digest(html.as_bytes());
                             let destination =

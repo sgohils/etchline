@@ -39136,3 +39136,40 @@ fn accessible_review_hiding_empty_evidence_preserves_other_headings_in_only_one_
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn accessible_review_semantic_comparison_exchanges_headings_without_losing_original_section_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_semantic_review(&path, 0, false);
+    apply_semantic_review(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"accessible_review","accessible_review":{"id":"review_01","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["finding_count"], 3);
+        let headings = report["headings"].as_array().unwrap();
+        assert_eq!(headings.len(), if changed { 2 } else { 3 });
+        assert_eq!(headings[0]["section_id"], "summary");
+        assert_eq!(headings[1]["section_id"], "findings");
+        assert!(headings.iter().all(|heading| heading["level"] == 2));
+        if !changed {
+            assert_eq!(headings[2]["section_id"], "evidence");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
