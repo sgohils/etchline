@@ -39716,3 +39716,54 @@ fn accessible_review_status_provenance_pairs_the_authored_state_and_actual_live_
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn apply_status_review(path: &std::path::Path, revision: u64, reviewed: bool) {
+    let mut fixture = accessible_review_fixture("review_03");
+    fixture["edit"]["record"]["status_form"]["finding_state"] =
+        serde_json::json!(if reviewed { "reviewed" } else { "pending" });
+    save_accessible_review(path, revision, &fixture["edit"]);
+}
+
+#[test]
+fn accessible_review_return_to_pending_updates_only_the_independent_selected_review() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("review.etch");
+    let updated = second.join("review.etch");
+    apply_status_review(&baseline, 0, false);
+    apply_status_review(&updated, 0, true);
+    let original = std::fs::read(&baseline).unwrap();
+    for (path, return_to_pending) in [(&updated, true), (&baseline, false)] {
+        let report = inspect_accessible_review(path, 1, "review_03");
+        let before = if return_to_pending {
+            "reviewed"
+        } else {
+            "pending"
+        };
+        let after = if return_to_pending {
+            "pending"
+        } else {
+            "reviewed"
+        };
+        assert_eq!(report["status_form"]["finding_state"], before);
+        if let Some(browser) = capture_accessible_review(
+            report["document"].as_str().unwrap(),
+            &json!([
+                {"focus":"review-status-action"},{"keypress":"Enter"}
+            ]),
+        ) {
+            assert_eq!(browser["state"]["state"], after);
+            assert_eq!(browser["state"]["status"], format!("F-2 {after}"));
+            assert_eq!(
+                browser["state"]["statusSummary"],
+                format!("F-2 is {after}.")
+            );
+            assert_eq!(browser["state"]["events"].as_array().unwrap().len(), 1);
+            assert_eq!(browser["dom"]["active"]["id"], "review-status-action");
+        }
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
