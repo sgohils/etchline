@@ -36953,3 +36953,31 @@ fn reliability_confidence_inspection_explains_method_limit_and_exact_exposure_so
     assert_eq!(report["eligible_unit_hours"], 100);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_confidence_upper_bound_halves_only_in_the_project_with_double_exposure() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_reliability_confidence(&baseline, 0, 100);
+    apply_reliability_confidence(&updated, 0, 100);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_reliability_confidence(&updated, 1, 200);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .reliability_confidence_bound_report(revision, "reliability_04")
+            .unwrap();
+        assert_eq!(
+            report["eligible_unit_hours"],
+            if changed { 200 } else { 100 }
+        );
+        assert_eq!(report["lower_per_unit_hour"].as_f64(), Some(0.0));
+        let expected = 0.02995732273553991 / if changed { 2.0 } else { 1.0 };
+        assert!((report["upper_per_unit_hour"].as_f64().unwrap() - expected).abs() < 1e-12);
+        assert_eq!(report["input_source"]["exposure_id"], "confidence-exposure");
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
