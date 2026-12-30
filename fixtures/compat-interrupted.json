@@ -1,0 +1,43 @@
+{
+  "records": [
+    {
+      "id": "O1",
+      "value": 0
+    },
+    {
+      "id": "O2",
+      "value": 0
+    },
+    {
+      "id": "O3",
+      "value": 0
+    },
+    {
+      "id": "O4",
+      "value": 0
+    }
+  ],
+  "steps": [
+    {
+      "id": "step-1",
+      "record_id": "O1",
+      "value": 1
+    },
+    {
+      "id": "step-2",
+      "record_id": "O2",
+      "value": 2
+    },
+    {
+      "id": "step-3",
+      "record_id": "O3",
+      "value": 3
+    },
+    {
+      "id": "step-4",
+      "record_id": "O4",
+      "value": 4
+    }
+  ],
+  "stop_after": 2
+}

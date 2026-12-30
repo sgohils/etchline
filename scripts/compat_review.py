@@ -300,7 +300,36 @@ def rollback(document, source, output):
             "completed_steps":completed},0
 
 
+def resume_migration(document, source, output):
+    if output is None or output.resolve()==source:
+        raise ValueError("migration requires a distinct checkpoint output")
+    initial = document["records"]
+    steps = document["steps"]
+    source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    if output.exists():
+        checkpoint = json.loads(output.read_text(encoding="utf-8"))
+        completed = checkpoint["completed_steps"]
+        if checkpoint["input_sha256"]!=source_digest or len(completed)>len(steps):
+            raise ValueError("migration checkpoint source identity changed")
+        records, origin = apply_record_steps(initial,steps[:len(completed)])
+        if origin!=completed or records!=checkpoint["records"]:
+            raise ValueError("migration checkpoint does not match completed prefix")
+        tail_records, tail_steps = apply_record_steps(records,steps[len(completed):])
+        state = {"completed_steps":completed+tail_steps,"records":tail_records,"input_sha256":source_digest}
+        if tail_steps:
+            publish_json(output,state)
+        return state | {"resumed_from":completed,"applied_steps":tail_steps,"status":"complete"},0
+    count = document["stop_after"]
+    if type(count) is not int or not 0<=count<len(steps):
+        raise ValueError("invalid migration interruption point")
+    records, completed = apply_record_steps(initial,steps[:count])
+    state = {"completed_steps":completed,"records":records,"input_sha256":source_digest}
+    publish_json(output,state)
+    return state | {"status":"interrupted","applied_steps":completed},1
+
+
 OPERATIONS = {
+    "resume": resume_migration,
     "rollback": rollback,
     "profile-resolution": profile_resolution,
     "profiles": profile_inventory,

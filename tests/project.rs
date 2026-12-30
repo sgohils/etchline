@@ -42586,3 +42586,30 @@ fn compat_review_checkpoint_restores_original_digest_and_all_eight_records() {
         serde_json::json!(["step-1", "step-2", "step-3"])
     );
 }
+
+#[test]
+fn compat_review_interruption_resumes_exact_remaining_steps_and_is_idempotent_after_completion() {
+    use serde_json::json;
+    let source = scale_fixture("compat-interrupted.json");
+    let root = cli_path_workspace();
+    let checkpoint = root.join("checkpoint.json");
+    let args = ["--output".as_ref(), checkpoint.as_os_str()];
+    let (status, started) = run_compat_review("resume", &source, &args);
+    assert_eq!(status, 1);
+    assert_eq!(started["status"], "interrupted");
+    assert_eq!(started["completed_steps"], json!(["step-1", "step-2"]));
+    let (status, done) = run_compat_review("resume", &source, &args);
+    assert_eq!(status, 0, "{done}");
+    assert_eq!(done["resumed_from"], started["completed_steps"]);
+    assert_eq!(done["applied_steps"], json!(["step-3", "step-4"]));
+    assert_eq!(
+        done["completed_steps"],
+        json!(["step-1", "step-2", "step-3", "step-4"])
+    );
+    let saved = std::fs::read(&checkpoint).unwrap();
+    let (status, reopened) = run_compat_review("resume", &source, &args);
+    assert_eq!(status, 0, "{reopened}");
+    assert_eq!(reopened["applied_steps"], json!([]));
+    assert_eq!(std::fs::read(checkpoint).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
