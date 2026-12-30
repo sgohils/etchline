@@ -3514,6 +3514,10 @@ fn build_full_tools() -> Value {
         json!({"ids":{"type":"array","minItems":1,"maxItems":64,"items":name}}),
         &["ids"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("drc_summary"));
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

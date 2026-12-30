@@ -463,6 +463,8 @@ enum InspectView {
     ScaleObjectReads,
     #[serde(rename = "source_links")]
     SourceLinks,
+    #[serde(rename = "drc_summary")]
+    DrcSummary,
     #[serde(rename = "scale_history_replay")]
     ScaleHistoryReplay,
     #[serde(rename = "offline_note_merge")]
@@ -3131,6 +3133,15 @@ impl Engine {
                                 request.maximum_revision_records,
                                 request.maximum_object_records,
                             );
+                        }
+                        Some(InspectView::DrcSummary) => {
+                            let issues = crate::geometry::check(board);
+                            let mut rule_counts = std::collections::BTreeMap::new();
+                            for issue in &issues {
+                                *rule_counts.entry(issue.code).or_insert(0_usize) += 1;
+                            }
+                            return Ok(json!({"revision":revision,"errors":issues.len(),
+                                "warnings":0,"rule_counts":rule_counts}));
                         }
                         Some(InspectView::SourceLinks) => {
                             return source_links

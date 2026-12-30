@@ -43378,3 +43378,38 @@ fn workflow_usb_uart_mcp_reroutes_tx_around_keepout_without_changing_any_other_t
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_cli_drc_summary_is_clean_deterministic_and_read_only_at_two() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let request = root.join("drc.json");
+    std::fs::write(
+        &request,
+        serde_json::to_vec(&json!({"revision":2,"view":"drc_summary"})).unwrap(),
+    )
+    .unwrap();
+    let cli = || {
+        workflow_cli(
+            &root,
+            &[
+                "inspect".as_ref(),
+                path.as_os_str(),
+                "--request".as_ref(),
+                request.as_os_str(),
+            ],
+        )
+    };
+    let first = cli();
+    let second = cli();
+    assert_eq!(first.stdout, second.stdout);
+    assert_eq!(
+        workflow_reply(first),
+        json!({"revision":2,"errors":0,"warnings":0,"rule_counts":{}})
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
