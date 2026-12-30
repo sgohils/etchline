@@ -44084,3 +44084,42 @@ fn workflow_viewer_measures_twenty_eight_by_twenty_seven_at_j1_pin_one_datum() {
     assert_eq!(std::fs::read(path).unwrap(), before);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_cli_fit_gate_blocks_missing_case_origin_and_does_not_publish_output() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("fit.etch");
+    workflow_fit_board(&path, false);
+    let saved = std::fs::read(&path).unwrap();
+    let request = root.join("fit.json");
+    std::fs::write(
+        &request,
+        serde_json::to_vec(&json!({"revision":2,"view":"enclosure_fit",
+        "enclosure_fit":{"datum":"case_origin","endpoint":"J1.1"}}))
+        .unwrap(),
+    )
+    .unwrap();
+    let out = root.join("release");
+    let result = workflow_cli(
+        &root,
+        &[
+            "--artifact-dir".as_ref(),
+            out.as_os_str(),
+            "inspect".as_ref(),
+            path.as_os_str(),
+            "--request".as_ref(),
+            request.as_os_str(),
+        ],
+    );
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    let failure = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        failure.contains("missing enclosure datum") && failure.contains("case_origin"),
+        "{failure}"
+    );
+    assert!(!out.exists());
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

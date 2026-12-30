@@ -3519,6 +3519,14 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("drc_summary"));
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("enclosure_fit"));
+    selected["properties"]["enclosure_fit"] = object(
+        json!({"datum":name,"endpoint":text}),
+        &["datum", "endpoint"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

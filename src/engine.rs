@@ -239,6 +239,7 @@ struct Selected {
     accessible_review: Option<AccessibleReviewRequest>,
     scale_object_reads: Option<crate::scale::ObjectReads>,
     source_links: Option<source_links::SourceLinks>,
+    enclosure_fit: Option<EnclosureFitRequest>,
     scale_history_replay: Option<crate::scale::HistoryReplay>,
     offline_note_merge: Option<RevisionRecordRequest>,
     offline_portable_links: Option<RevisionRecordRequest>,
@@ -465,6 +466,8 @@ enum InspectView {
     SourceLinks,
     #[serde(rename = "drc_summary")]
     DrcSummary,
+    #[serde(rename = "enclosure_fit")]
+    EnclosureFit,
     #[serde(rename = "scale_history_replay")]
     ScaleHistoryReplay,
     #[serde(rename = "offline_note_merge")]
@@ -1639,6 +1642,7 @@ impl Engine {
                     accessible_review,
                     scale_object_reads,
                     source_links,
+                    enclosure_fit,
                     scale_history_replay,
                     offline_note_merge,
                     offline_portable_links,
@@ -2022,6 +2026,7 @@ impl Engine {
                         && !matches!(view, Some(InspectView::OfflineNoteMerge)))
                     || (scale_history_replay.is_some()
                         && !matches!(view, Some(InspectView::ScaleHistoryReplay)))
+                    || (enclosure_fit.is_some() && !matches!(view, Some(InspectView::EnclosureFit)))
                     || (source_links.is_some() && !matches!(view, Some(InspectView::SourceLinks)))
                     || (scale_object_reads.is_some()
                         && !matches!(view, Some(InspectView::ScaleObjectReads)))
@@ -3171,6 +3176,16 @@ impl Engine {
                                 revision,
                                 request.maximum_revision_records,
                                 request.maximum_object_records,
+                            );
+                        }
+                        Some(InspectView::EnclosureFit) => {
+                            let request =
+                                enclosure_fit.ok_or("inspection requires enclosure_fit")?;
+                            return crate::mechanical::selected_datum_fit(
+                                board,
+                                revision,
+                                &request.datum,
+                                &request.endpoint,
                             );
                         }
                         Some(InspectView::DrcSummary) => {
@@ -6603,4 +6618,11 @@ pub fn read_json(path: impl AsRef<Path>) -> Result<Value> {
 enum ReviewArchiveInputs<'a> {
     Single(Option<(&'a str, Vec<u8>)>),
     Files(std::collections::BTreeMap<String, Vec<u8>>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnclosureFitRequest {
+    datum: String,
+    endpoint: String,
 }
