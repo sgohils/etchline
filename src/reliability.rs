@@ -156,6 +156,18 @@ impl ReliabilityFixture {
         !self.confidence_bounds.is_empty()
     }
 
+    pub(crate) fn reliability_confidence_bound_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .confidence_bounds
+            .get(name)
+            .ok_or_else(|| format!("unknown confidence bounds record {name:?}"))?;
+        Ok(record.report(revision, name, self))
+    }
+
     pub(crate) fn has_cohort_selections(&self) -> bool {
         !self.cohort_selections.is_empty()
     }

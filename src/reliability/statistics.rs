@@ -304,6 +304,23 @@ enum BoundMethod {
 }
 
 impl ConfidenceBound {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        reliability: &ReliabilityFixture,
+    ) -> serde_json::Value {
+        let unit_hours = reliability.exposure_intervals[&self.exposure_id].eligible_unit_hours();
+        let confidence = f64::from(self.confidence_level_ppm) / 1_000_000.0;
+        // With zero events, exp(-rate * exposure) equals the upper-tail
+        // error probability 1 - confidence at the one-sided upper bound.
+        let upper = (unit_hours > 0).then(|| -(-confidence).ln_1p() / unit_hours as f64);
+        serde_json::json!({"revision":revision,"record_id":name,"exposure_id":self.exposure_id,
+            "method":self.method,"confidence_level_ppm":self.confidence_level_ppm,
+            "observed_events":self.observed_events,"eligible_unit_hours":unit_hours,
+            "lower_per_unit_hour":upper.map(|_|0.0),"upper_per_unit_hour":upper})
+    }
+
     pub(super) fn validate(&self, reliability: &ReliabilityFixture) -> Result<()> {
         id(&self.exposure_id)?;
         if !reliability

@@ -6560,6 +6560,17 @@ impl Project {
             .reliability_rate_estimate_report(revision, name)
     }
 
+    /// Calculate the one-sided zero-event Poisson upper bound over recorded exposure.
+    pub fn reliability_confidence_bound_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .reliability_confidence_bound_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

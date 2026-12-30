@@ -36912,3 +36912,21 @@ fn reliability_confidence_missing_level_names_the_field_without_partial_operatio
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_zero_event_poisson_bound_at_95_percent_is_about_002996_per_unit_hour() {
+    let root = cli_path_workspace();
+    let path = root.join("reliability-confidence-result.etch");
+    apply_reliability_confidence(&path, 0, 100);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .reliability_confidence_bound_report(1, "reliability_04")
+        .unwrap();
+    assert_eq!(report["observed_events"], 0);
+    assert_eq!(report["confidence_level_ppm"], 950000);
+    assert_eq!(report["eligible_unit_hours"], 100);
+    assert_eq!(report["lower_per_unit_hour"].as_f64(), Some(0.0));
+    assert!((report["upper_per_unit_hour"].as_f64().unwrap() - 0.02995732273553991).abs() < 1e-12);
+    std::fs::remove_dir_all(root).unwrap();
+}
