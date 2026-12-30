@@ -166,6 +166,7 @@ try {
         state: document.body.dataset.findingState || null,
         decision: document.body.dataset.decision || null,
         focusTarget: document.body.dataset.focusTarget || null,
+        findingScroll: document.getElementById('finding-list')?.scrollTop ?? 0,
         sort: document.body.dataset.sort || null,
         events: globalThis.reviewEvents ?? []})` });
   const { url, ...dom } = domState.result.value;

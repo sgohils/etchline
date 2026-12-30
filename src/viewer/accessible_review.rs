@@ -39,6 +39,8 @@ pub(crate) struct ReviewDocument {
     status_form: Option<StatusForm>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     decision_form: Option<DecisionForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focus_context: Option<FocusContext>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -84,6 +86,12 @@ struct DecisionForm {
     reason: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     accepted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FocusContext {
+    focus_return_id: String,
 }
 
 impl ReviewDocument {
@@ -148,6 +156,15 @@ impl ReviewDocument {
             {
                 return Err("accepted decision requires a reason".into());
             }
+        }
+        if let Some(context) = &self.focus_context
+            && !findings.contains(&context.focus_return_id)
+        {
+            return Err(format!(
+                "focus return references unknown finding {}",
+                context.focus_return_id
+            )
+            .into());
         }
         Ok(())
     }

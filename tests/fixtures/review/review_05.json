@@ -1,0 +1,48 @@
+{
+  "edit": {
+    "op": "set_accessible_review",
+    "id": "review_05",
+    "record": {
+      "sections": [
+        {
+          "section_id": "findings",
+          "heading": "Findings"
+        }
+      ],
+      "keyboard_navigation": true,
+      "findings": [
+        {
+          "finding_id": "F-1",
+          "summary": "F-1 dimensional review"
+        },
+        {
+          "finding_id": "F-2",
+          "summary": "F-2 dimensional review"
+        },
+        {
+          "finding_id": "F-3",
+          "summary": "F-3 dimensional review"
+        },
+        {
+          "finding_id": "F-4",
+          "summary": "F-4 dimensional review"
+        },
+        {
+          "finding_id": "F-5",
+          "summary": "F-5 dimensional review"
+        },
+        {
+          "finding_id": "F-6",
+          "summary": "F-6 dimensional review"
+        },
+        {
+          "finding_id": "F-7",
+          "summary": "F-7 dimensional review"
+        }
+      ],
+      "focus_context": {
+        "focus_return_id": "F-5"
+      }
+    }
+  }
+}

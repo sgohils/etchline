@@ -40177,3 +40177,34 @@ fn documented_accessible_manual_review_requires_a_reason_in_a_fresh_workspace() 
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_focus_context_renders_named_controls_on_a_scrolled_finding_list() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_05")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_05");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"finding-F-5"},{"keypress":"Enter"},{"keypress":"Tab"}
+        ]),
+    ) {
+        assert_eq!(browser["state"]["openFinding"], "F-5");
+        assert!(browser["state"]["findingScroll"].as_f64().unwrap() > 0.0);
+        assert_eq!(browser["dom"]["active"]["id"], "close-F-5");
+        assert_eq!(
+            browser["dom"]["active"]["associated"]["aria-describedby"],
+            json!(["detail-heading-F-5"])
+        );
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "close-F-5" && node["name"] == "Close finding details")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

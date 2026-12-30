@@ -7,6 +7,8 @@
 <style>
 body { margin: 2rem auto; max-width: 48rem; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
 nav ul { display: flex; flex-wrap: wrap; padding: 0; gap: 1rem; list-style: none; }
+#finding-list.scrollable { max-height: 7rem; overflow: auto; padding-block: .35rem; }
+#finding-list.scrollable li { padding-block: .5rem; }
 :focus-visible { outline: 3px solid #1357a6; outline-offset: 3px; }
 section { margin: 1.5rem 0; }
 </style>
@@ -62,6 +64,7 @@ function openFinding(control) {
 
 function findingList(region) {
     const list = element("ul", {"aria-label": "Findings", id: "finding-list"});
+    if (record.focus_context) list.classList.add("scrollable");
     region.append(list);
     list.addEventListener("keydown", (event) => {
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -90,7 +93,13 @@ function findingList(region) {
         }
         const id = finding.finding_id;
         const details = element("section", {id: "details-" + id, hidden: "", "aria-labelledby": "detail-heading-" + id});
-        details.append(element("h3", {id: "detail-heading-" + id, tabindex: "-1"}, finding.summary));
+        const title = element("h3", {id: "detail-heading-" + id, tabindex: "-1"}, finding.summary);
+        details.append(title);
+        if (record.focus_context) {
+            const closer = element("button", {id: "close-" + id, type: "button", "aria-describedby": title.id},
+                "Close finding details");
+            details.append(closer);
+        }
         const control = element("button", {type: "button", id: "finding-" + id,
             "aria-controls": details.id, "aria-expanded": "false", "data-finding-choice": id}, finding.summary);
         control.addEventListener("click", () => openFinding(control));
