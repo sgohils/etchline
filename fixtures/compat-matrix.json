@@ -1,0 +1,59 @@
+{
+  "readers": [
+    1,
+    2,
+    3
+  ],
+  "writers": [
+    1,
+    2,
+    3
+  ],
+  "matrix": [
+    {
+      "writer": 1,
+      "reader": 1,
+      "accepted": true
+    },
+    {
+      "writer": 1,
+      "reader": 2,
+      "accepted": true
+    },
+    {
+      "writer": 1,
+      "reader": 3,
+      "accepted": true
+    },
+    {
+      "writer": 2,
+      "reader": 1,
+      "accepted": false
+    },
+    {
+      "writer": 2,
+      "reader": 2,
+      "accepted": true
+    },
+    {
+      "writer": 2,
+      "reader": 3,
+      "accepted": true
+    },
+    {
+      "writer": 3,
+      "reader": 1,
+      "accepted": false
+    },
+    {
+      "writer": 3,
+      "reader": 2,
+      "accepted": false
+    },
+    {
+      "writer": 3,
+      "reader": 3,
+      "accepted": true
+    }
+  ]
+}

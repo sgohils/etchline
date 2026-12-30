@@ -32,3 +32,48 @@ def format_catalog(fixture):
             "passed": all(entry["readable"] for entry in entries)
                       and [entry["version"] for entry in entries if entry["writer"]]
                           == expected_writers}
+
+
+def format_matrix(fixture):
+    readers = fixture["readers"]
+    writers = fixture["writers"]
+    declared = fixture["matrix"]
+    if readers != [1, 2, 3] or writers != [1, 2, 3]:
+        raise ValueError("compatibility matrix requires readers and writers 1, 2, and 3")
+    if not isinstance(declared, list):
+        raise ValueError("compatibility matrix requires declared cells")
+    if len(declared) != len(readers) * len(writers):
+        raise ValueError("compatibility matrix requires all nine reader-writer cells")
+    cells = []
+    seen = set()
+    all_match = True
+    for row in declared:
+        if not isinstance(row, dict):
+            raise ValueError("compatibility matrix cells must be objects")
+        writer = row.get("writer")
+        reader = row.get("reader")
+        accepted = row.get("accepted")
+        if type(writer) is not int or writer not in writers:
+            raise ValueError("compatibility matrix cell names an unknown writer")
+        if type(reader) is not int or reader not in readers:
+            raise ValueError("compatibility matrix cell names an unknown reader")
+        if type(accepted) is not bool:
+            raise ValueError("compatibility matrix accepted value must be boolean")
+        key = (writer, reader)
+        if key in seen:
+            raise ValueError("compatibility matrix repeats a writer-reader cell")
+        seen.add(key)
+        expected = reader >= writer
+        matches = accepted == expected
+        all_match = all_match and matches
+        cells.append({"writer": writer, "reader": reader, "accepted": accepted,
+                      "expected": expected, "matches_declared": matches})
+    writer3_reader1 = next(
+        cell for cell in cells if cell["writer"] == 3 and cell["reader"] == 1
+    )
+    return {"readers": readers, "writers": writers, "cell_count": len(cells),
+            "cells": cells, "all_cells_match": all_match,
+            "writer3_reader1_accepted": writer3_reader1["accepted"],
+            "writer3_to_reader1_rejected": not writer3_reader1["accepted"],
+            "passed": all_match and len(seen) == 9
+                      and not writer3_reader1["accepted"]}

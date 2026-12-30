@@ -41659,3 +41659,30 @@ fn compat_format_catalog_exposes_readable_versions_and_writer_two_and_three() {
     }
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_format_matrix_matches_all_nine_cells_and_rejects_writer3_reader1() {
+    use serde_json::Value;
+    let fixture = compat_fixture("compat-matrix.json");
+    let output = compat_qualification_script(&["--compat-matrix".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["cell_count"], 9);
+    assert_eq!(report["all_cells_match"], true);
+    assert_eq!(report["writer3_reader1_accepted"], false);
+    assert_eq!(report["writer3_to_reader1_rejected"], true);
+    let cells = report["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 9);
+    for cell in cells {
+        let writer = cell["writer"].as_u64().unwrap();
+        let reader = cell["reader"].as_u64().unwrap();
+        assert_eq!(cell["accepted"], reader >= writer);
+        assert_eq!(cell["matches_declared"], true);
+    }
+    assert_eq!(report["passed"], true);
+}
