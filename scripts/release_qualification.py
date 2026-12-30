@@ -469,3 +469,15 @@ def verify_audit_chunks(document: dict[str, Any], root: str | Path | None = None
     return _result(bool(chunks) and not errors, chunk_count=len(chunks), bounds=observed_bounds,
                    max_rows=max_rows, digests_verified=not any(e["code"] == "digest_mismatch" for e in errors),
                    errors=errors)
+
+
+def audit_duplicate_receipts(document: dict[str, Any], root: str | Path | None = None):
+    groups: dict[tuple[Any, Any], list[dict[str, Any]]] = defaultdict(list)
+    for receipt in document.get("receipts", []):
+        groups[(receipt.get("gate"), receipt.get("host_id"))].append(receipt)
+    duplicates = [{"gate": gate, "host_id": host,
+                   "receipt_ids": [r.get("receipt_id") for r in records]}
+                  for (gate, host), records in groups.items() if len(records) > 1]
+    missing = [r.get("receipt_id") for r in document.get("receipts", []) if r.get("status") in {"missing", None}]
+    return _result(not duplicates and not missing, duplicates=duplicates,
+                   missing_receipts=missing, missing_collapsed=False)

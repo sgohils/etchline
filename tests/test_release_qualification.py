@@ -339,3 +339,11 @@ class ReleaseQualificationTests(unittest.TestCase):
         rejected, code = qualification.verify_audit_chunks(document)
         self.assertEqual(code, 1)
         self.assertEqual(rejected["errors"], [{"chunk": 9, "code": "digest_mismatch"}])
+
+    def test_2990_duplicate_and_missing_receipts_remain_visible(self):
+        report, _ = qualification.audit_duplicate_receipts({"receipts": [
+            {"receipt_id": "r-pass", "gate": "tests", "host_id": "linux-x86_64", "status": "passed"},
+            {"receipt_id": "r-missing", "gate": "tests", "host_id": "linux-x86_64", "status": "missing"}]})
+        self.assertEqual(report["duplicates"][0]["receipt_ids"], ["r-pass", "r-missing"])
+        self.assertEqual(report["missing_receipts"], ["r-missing"])
+        self.assertFalse(report["missing_collapsed"])
