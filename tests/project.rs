@@ -44201,3 +44201,57 @@ fn workflow_viewer_repeats_revision_two_svg_bytes_in_the_same_native_frame() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_mcp_publishes_assembly_tables_and_receipt_bound_to_the_same_board() {
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let release = root.join("release");
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("out"),
+        None,
+    );
+    let result = session
+        .tool(
+            "export",
+            json!({
+                "format":"fab","release":true,"revision":2,"verification_report":true,
+                "member_digests":true,"publish_directory":release
+            }),
+        )
+        .0;
+    assert_eq!(result["revision"], 2);
+    let filename = "board-r2-fab.zip";
+    let bytes = std::fs::read(release.join(filename)).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    let receipt: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(release.join("publication-manifest.json")).unwrap())
+            .unwrap();
+    let source = &receipt["board_sha256"];
+    assert_eq!(source.as_str().unwrap().len(), 64);
+    assert_eq!(receipt["source_revision"], 2);
+    assert_eq!(
+        receipt["members"][filename]["sha256"],
+        format!("{:x}", Sha256::digest(&bytes))
+    );
+    assert_eq!(manifest["source_revision"], 2);
+    assert_eq!(&manifest["board_sha256"], source);
+    for name in ["bom.csv", "placement.csv"] {
+        assert!(zip.by_name(name).unwrap().size() > 0);
+        assert_eq!(
+            manifest["assembly"]["member_sources"][name],
+            json!({"source_revision":2,"board_sha256":source})
+        );
+    }
+    session.close();
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

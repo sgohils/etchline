@@ -634,6 +634,10 @@ impl Bundle {
             );
         }
         if options.verification_report {
+            let source =
+                json!({"source_revision":revision,"board_sha256":manifest["board_sha256"]});
+            manifest["assembly"]["member_sources"] =
+                json!({"bom.csv":source,"placement.csv":source});
             manifest["artwork_verification"] = json!({
                 "layers": files.iter().filter(|(name, _)| name.ends_with(".gbr"))
                     .map(|(name, contents)| inventory_gerber(name, contents))
