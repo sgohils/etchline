@@ -1,0 +1,2 @@
+{"jsonrpc": "2.0", "id": 81, "method": "tools/call", "params": {"name": "apply", "arguments": {"revision": 2, "edits": [{"op": "set_board_thickness", "thickness_mm": 1.7}]}}}
+{"jsonrpc": "2.0", "id": 82, "method": "tools/call", "params": {"name": "export", "arguments": {"revision": 3, "format": "fab", "member_digests": true, "release": true}}}

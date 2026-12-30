@@ -43615,3 +43615,82 @@ fn workflow_usb_uart_mcp_discovery_declares_project_open_revision_and_only_suppo
     session.close();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_replays_recorded_mcp_request_ids_and_identical_fabrication_hash() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let recorded = root.join("recorded.etch");
+    let replay = root.join("replay.etch");
+    workflow_usb_uart(&recorded, &workflow_usb_uart_seed(), "route");
+    std::fs::copy(&recorded, &replay).unwrap();
+    let transcript = scale_fixture("usb-uart-workflow-transcript.jsonl");
+    let requests = std::fs::read_to_string(&transcript)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    let engine = Engine::new(&recorded, Some(root.join("recorded-artifacts")));
+    let mut expected = None;
+    for request in &requests {
+        let parameters = &request["params"];
+        let reply = engine
+            .call(
+                parameters["name"].as_str().unwrap(),
+                parameters["arguments"].clone(),
+            )
+            .unwrap();
+        assert_eq!(reply["revision"], 3);
+        if let Some(archive) = reply["zip"].as_str() {
+            expected = Some(format!(
+                "{:x}",
+                Sha256::digest(std::fs::read(archive).unwrap())
+            ));
+        }
+    }
+    let manifest = root.join("transcript-manifest.json");
+    std::fs::write(
+        &manifest,
+        serde_json::to_vec(&json!({"artifact_kind":"fab-zip",
+        "revision":3,"sha256":expected.unwrap()}))
+        .unwrap(),
+    )
+    .unwrap();
+    let output = root.join("replayed-artifacts");
+    let response = workflow_cli(
+        &root,
+        &[
+            "replay".as_ref(),
+            replay.as_os_str(),
+            transcript.as_os_str(),
+            output.as_os_str(),
+        ],
+    );
+    assert!(
+        response.status.success(),
+        "{}",
+        String::from_utf8_lossy(&response.stderr)
+    );
+    let responses = String::from_utf8(response.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(responses.len(), requests.len());
+    for (request, response) in requests.iter().zip(&responses) {
+        assert_eq!(response["id"], request["id"]);
+        assert_ne!(response["result"]["isError"], true, "{response}");
+    }
+    assert_eq!(workflow_read_project(&replay).unwrap().head(), 3);
+    let archive = std::fs::read_dir(output)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.extension().is_some_and(|ext| ext == "zip"))
+        .unwrap();
+    let digest = format!("{:x}", Sha256::digest(std::fs::read(archive).unwrap()));
+    let locked: Value = serde_json::from_slice(&std::fs::read(manifest).unwrap()).unwrap();
+    assert_eq!(locked["revision"], 3);
+    assert_eq!(locked["sha256"], digest);
+    std::fs::remove_dir_all(root).unwrap();
+}
