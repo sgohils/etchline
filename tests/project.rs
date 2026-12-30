@@ -36586,3 +36586,36 @@ fn reliability_rate_fixture_reopens_exposure_event_owners_and_original_classific
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_rate_missing_classification_id_names_the_event_and_rejects_the_whole_batch() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-rate-estimate.etch");
+    apply_reliability_rate(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = reliability_rate_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-rate-estimate");
+    edit["record"]["events"]["fixture-event"]
+        .as_object_mut()
+        .unwrap()
+        .remove("classification_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/events/fixture-event/classification_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
