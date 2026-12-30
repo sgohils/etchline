@@ -36930,3 +36930,26 @@ fn reliability_zero_event_poisson_bound_at_95_percent_is_about_002996_per_unit_h
     assert!((report["upper_per_unit_hour"].as_f64().unwrap() - 0.02995732273553991).abs() < 1e-12);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_confidence_inspection_explains_method_limit_and_exact_exposure_source() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("confidence-bound-provenance.etch");
+    apply_reliability_confidence(&path, 0, 100);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_confidence_bound",
+        "reliability_confidence_bound":{"id":"reliability_04"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"method":"poisson_zero_events_one_sided","confidence_level_ppm":950000,
+        "exposure_id":"confidence-exposure","campaign_id":"confidence-campaign","eligible_interval_ids":["bound-interval"]})
+    );
+    assert_eq!(report["eligible_unit_hours"], 100);
+    std::fs::remove_dir_all(root).unwrap();
+}
