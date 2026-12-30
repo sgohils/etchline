@@ -372,7 +372,26 @@ def read_legacy(document, source, output):
             "record_count":len(records),"diagnostic_count":len(diagnostics)},0
 
 
+def upgrade_document(document, source, output):
+    from compat_qualification import broken_history, convert_v1_document, migrate_document
+
+    if output is None or output.resolve()==source:
+        raise ValueError("upgrade requires a distinct --output destination")
+    history = broken_history(document)
+    if not history["valid"]:
+        return history | {"error":"broken_ancestry"},1
+    migrated, changes = migrate_document(document)
+    if document["format_version"]==1:
+        _, losses = convert_v1_document(document)
+        if losses:
+            return {"error":"unapproved_losses","losses":losses},1
+    publish_json(output,migrated)
+    return {"format_version":migrated["format_version"],"revision_ids":history["record_ids"],
+            "transformation_count":len(changes),"unapproved_losses":0},0
+
+
 OPERATIONS = {
+    "upgrade": upgrade_document,
     "legacy-records": read_legacy,
     "verify-evidence": verify_evidence,
     "evidence-revision": evidence_revision,

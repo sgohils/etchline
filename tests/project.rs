@@ -42705,3 +42705,27 @@ fn compat_review_legacy_reader_keeps_eight_records_and_diagnoses_each_unsupporte
     {"record_id":"case-9","kind":"color-map","code":"unsupported_construct"}])
     );
 }
+
+#[test]
+fn compat_review_upgrade_guide_publishes_v2_with_all_twelve_original_revision_ids() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let input = scale_fixture("compat-v1-project.json");
+    let output = root.join("converted-v2.json");
+    let (status, report) = run_compat_review(
+        "upgrade",
+        &input,
+        &["--output".as_ref(), output.as_os_str()],
+    );
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["format_version"], 2);
+    assert_eq!(report["unapproved_losses"], 0);
+    let revisions = report["revision_ids"].as_array().unwrap();
+    assert_eq!(revisions.len(), 12);
+    let saved: Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    for (index, id) in revisions.iter().enumerate() {
+        assert_eq!(id.as_str(), Some(format!("r{}", index + 1).as_str()));
+        assert_eq!(saved["revisions"][index]["id"], *id);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

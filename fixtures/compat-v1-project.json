@@ -7,5 +7,55 @@
     "layers": 2,
     "width_mm": 80,
     "height_mm": 60
-  }
+  },
+  "revisions": [
+    {
+      "id": "r1",
+      "parent": null
+    },
+    {
+      "id": "r2",
+      "parent": "r1"
+    },
+    {
+      "id": "r3",
+      "parent": "r2"
+    },
+    {
+      "id": "r4",
+      "parent": "r3"
+    },
+    {
+      "id": "r5",
+      "parent": "r4"
+    },
+    {
+      "id": "r6",
+      "parent": "r5"
+    },
+    {
+      "id": "r7",
+      "parent": "r6"
+    },
+    {
+      "id": "r8",
+      "parent": "r7"
+    },
+    {
+      "id": "r9",
+      "parent": "r8"
+    },
+    {
+      "id": "r10",
+      "parent": "r9"
+    },
+    {
+      "id": "r11",
+      "parent": "r10"
+    },
+    {
+      "id": "r12",
+      "parent": "r11"
+    }
+  ]
 }

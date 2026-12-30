@@ -75,3 +75,10 @@ Check the evidence against the exact candidate revision using
 `python3 scripts/compat_review.py evidence-revision fixtures/compat-evidence.json`.
 An r17 receipt cannot qualify r18. Regenerate evidence from r18 before
 reporting the candidate ready.
+
+## Upgrade a reviewed v1 project
+
+Use `python3 scripts/compat_review.py upgrade fixtures/compat-v1-project.json
+--output converted-v2.json`. Confirm `format_version` is 2, all 12 revision
+IDs remain in order, and `unapproved_losses` is zero. The command leaves
+the original input in place.
