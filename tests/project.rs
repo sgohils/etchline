@@ -36743,3 +36743,61 @@ fn reliability_rate_comparison_swaps_numerators_with_the_same_exposure_and_event
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_rate_evidence_replays_event_classifications_and_unit_hour_denominator_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_reliability_rate(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_rate_estimate",
+        "reliability_rate_estimate":{"id":"reliability_03","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "qualifying_event_count",
+        "eligible_unit_hours",
+        "rate_per_unit_hour",
+        "event_sources",
+        "denominator_source",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["qualifying_event_count"], 1);
+    assert_eq!(report["eligible_unit_hours"], 50);
+    assert_eq!(report["rate_per_unit_hour"], json!(0.02));
+    assert_eq!(
+        report["denominator_source"]["interval_ids"],
+        json!(["rate-interval"])
+    );
+    assert_eq!(
+        report["event_sources"]["fixture-event"]["classification"],
+        "non_product"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
