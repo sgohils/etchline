@@ -439,3 +439,33 @@ def candidate_tree_check(document, root):
                    captured_tree_hash=captured, current_tree_hash=current,
                    tree_drift=[captured, current] if drift else [],
                    package_gate_valid=not drift)
+
+
+def verify_audit_chunks(document: dict[str, Any], root: str | Path | None = None):
+    chunks = document.get("chunks", [])
+    errors = []
+    observed_bounds = []
+    max_rows = 0
+    previous_end = None
+    for index, chunk in enumerate(chunks):
+        rows = chunk.get("rows", [])
+        start, end = chunk.get("start"), chunk.get("end")
+        observed_bounds.append([start, end])
+        max_rows = max(max_rows, len(rows))
+        ids = [row.get("id") for row in rows]
+        payload = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
+        if not isinstance(start, int) or not isinstance(end, int) or end < start:
+            errors.append({"chunk": index, "code": "invalid_bounds"})
+            continue
+        if len(rows) > min(100, document.get("max_rows_per_chunk", 100)):
+            errors.append({"chunk": index, "code": "chunk_too_large"})
+        if len(rows) != end - start + 1 or ids != list(range(start, end + 1)):
+            errors.append({"chunk": index, "code": "row_bounds_mismatch"})
+        if previous_end is not None and start != previous_end + 1:
+            errors.append({"chunk": index, "code": "noncontiguous_bounds"})
+        if hashlib.sha256(payload).hexdigest() != chunk.get("sha256"):
+            errors.append({"chunk": index, "code": "digest_mismatch"})
+        previous_end = end
+    return _result(bool(chunks) and not errors, chunk_count=len(chunks), bounds=observed_bounds,
+                   max_rows=max_rows, digests_verified=not any(e["code"] == "digest_mismatch" for e in errors),
+                   errors=errors)

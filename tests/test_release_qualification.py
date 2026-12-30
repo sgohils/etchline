@@ -321,3 +321,21 @@ class ReleaseQualificationTests(unittest.TestCase):
             self.assertFalse(report["package_gate_valid"])
             self.assertEqual(report["tree_drift"], [
                 captured, qualification.candidate_tree_digest(root, tracked)])
+
+    def test_2989_chunks_are_bounded_contiguous_and_digest_checked(self):
+        chunks = []
+        for start in range(2001, 3001, 100):
+            rows = [{"id": item, "status": "complete"} for item in range(start, start + 100)]
+            digest = hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            chunks.append({"start": start, "end": start + 99, "rows": rows, "sha256": digest})
+        document = {"max_rows_per_chunk": 100, "chunks": chunks}
+        report, code = qualification.verify_audit_chunks(document)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["chunk_count"], 10)
+        self.assertEqual(report["max_rows"], 100)
+        self.assertEqual(report["bounds"], [[start, start + 99] for start in range(2001, 3001, 100)])
+        self.assertTrue(report["digests_verified"])
+        chunks[-1]["rows"][-1]["status"] = "pending"
+        rejected, code = qualification.verify_audit_chunks(document)
+        self.assertEqual(code, 1)
+        self.assertEqual(rejected["errors"], [{"chunk": 9, "code": "digest_mismatch"}])
