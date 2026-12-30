@@ -40238,3 +40238,26 @@ fn accessible_review_missing_focus_return_reports_context_and_leaves_findings_na
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_focus_close_returns_to_f5_and_retains_active_sort_and_scroll() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_05")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_05");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"finding-F-5"},{"keypress":"Enter"},{"keypress":"Escape"}
+        ]),
+    ) {
+        assert_eq!(browser["observations"][1]["focused"], "detail-heading-F-5");
+        assert_eq!(browser["observations"][1]["openFinding"], "F-5");
+        assert_eq!(browser["dom"]["active"]["id"], "finding-F-5");
+        assert!(browser["state"]["openFinding"].is_null());
+        assert_eq!(browser["state"]["sort"], "authored");
+        assert!(browser["state"]["findingScroll"].as_f64().unwrap() > 0.0);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

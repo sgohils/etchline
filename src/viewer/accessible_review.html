@@ -48,7 +48,12 @@ function reviewSection(section) {
 
 globalThis.reviewEvents = [];
 
+let openReview = null;
+
 function openFinding(control) {
+    const list = document.getElementById("finding-list");
+    const id = control.dataset.findingChoice;
+    openReview = {id, scroll:list.scrollTop};
     for (const choice of document.querySelectorAll("[data-finding-choice]")) {
         const details = document.getElementById(choice.getAttribute("aria-controls"));
         const open = control === choice;
@@ -60,6 +65,22 @@ function openFinding(control) {
         }
     }
     reviewEvents.push({event:"open_finding", finding_id:control.dataset.findingChoice});
+}
+
+function closeFinding() {
+    if (!openReview) return;
+    const {id, scroll} = openReview;
+    const panel = document.getElementById("details-" + id);
+    panel.hidden = true;
+    const control = document.getElementById("finding-" + id);
+    const target = control ?? document.querySelector("#review-navigation a");
+    control?.setAttribute("aria-expanded", "false");
+    target?.focus({preventScroll: true});
+    document.getElementById("finding-list").scrollTop = scroll;
+    delete document.body.dataset.openFinding;
+    document.body.dataset.focusTarget = target?.id ?? "";
+    reviewEvents.push({event:"close_finding", finding_id:id, focus_target:target?.id ?? null});
+    openReview = null;
 }
 
 function findingList(region) {
@@ -102,6 +123,13 @@ function findingList(region) {
         if (record.focus_context) {
             const closer = element("button", {id: "close-" + id, type: "button", "aria-describedby": title.id},
                 "Close finding details");
+            closer.addEventListener("click", closeFinding);
+            details.addEventListener("keydown", (event) => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeFinding();
+                }
+            });
             details.append(closer);
         }
         const control = element("button", {type: "button", id: "finding-" + id,
