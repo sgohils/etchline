@@ -288,3 +288,8 @@ The viewer's placement comparison accepts baseline and target revisions,
 a copper layer, and viewport dimensions. For the fit fixture at 1200 ×
 900 pixels, both layers use the same 28 × 27 mm native viewBox and the
 overlay marks the moved C1.
+
+For a selected component and connected net, open the design guide with
+`etchline tx usb-uart.etch design-guide 2 U1 TX`.
+The result identifies the objects and snapshot to use with the next action,
+`inspect`.

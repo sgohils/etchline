@@ -46,3 +46,27 @@ impl SourceLinks {
         Ok(json!({"source":source,"links":links}))
     }
 }
+
+impl super::Engine {
+    pub fn design_guide(&self, revision: u64, component: &str, net: &str) -> Result<Value> {
+        let project = crate::project::read_snapshot(self.project_path())?;
+        let board = project.board(revision)?;
+        let links = SourceLinks {
+            ids: vec![component.to_owned(), net.to_owned()],
+        }
+        .resolve(&project, revision)?;
+        if !board.components.contains_key(component)
+            || !board.nets.get(net).is_some_and(|pins| {
+                pins.iter().any(|pin| {
+                    pin.split_once('.')
+                        .is_some_and(|(reference, _)| reference == component)
+                })
+            })
+        {
+            return Err("Design guide requires a component and one of its connected nets".into());
+        }
+        Ok(json!({"revision":revision,"selection":component,"net":net,
+            "source":links["source"],"links":links["links"],
+            "guide":"docs/accessible-review.md","next_action":"inspect"}))
+    }
+}

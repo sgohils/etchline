@@ -760,6 +760,11 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
         writeln!(output, "{report}")?;
         return Ok(());
     }
+    if let ["tx", _, "design-guide", rev, component, net] = args {
+        let report = Engine::new(&native[1], None).design_guide(revision(rev)?, component, net)?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
     if let ["tx", _, "workflow-verify", _] = args {
         let report = Engine::verify_workflow(std::path::Path::new(&native[3]))?;
         writeln!(output, "{report}")?;

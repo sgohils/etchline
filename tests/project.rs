@@ -44592,3 +44592,37 @@ fn workflow_cli_verifies_detached_fab_member_lengths_and_rejects_changed_gerber_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_design_guide_links_selected_u1_and_tx_at_exact_revision_without_writes() {
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_named_tx_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let report = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "tx".as_ref(),
+            path.as_os_str(),
+            "design-guide".as_ref(),
+            "2".as_ref(),
+            "U1".as_ref(),
+            "TX".as_ref(),
+        ],
+    ));
+    assert_eq!(report["selection"], "U1");
+    assert_eq!(report["net"], "TX");
+    assert_eq!(report["revision"], 2);
+    for (name, kind) in [("U1", "component"), ("TX", "net")] {
+        assert_eq!(report["links"][name]["object_id"], name);
+        assert_eq!(report["links"][name]["kind"], kind);
+        assert_eq!(report["links"][name]["revision"], 2);
+        assert_eq!(
+            report["links"][name]["snapshot_id"],
+            report["source"]["snapshot_id"]
+        );
+    }
+    assert_eq!(report["next_action"], "inspect");
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
