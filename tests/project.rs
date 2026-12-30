@@ -42273,3 +42273,41 @@ fn compat_review_retirement_requires_declared_version_not_newer_than_consumer() 
         assert_eq!(row["passed"], passed);
     }
 }
+
+#[test]
+fn compat_review_portable_manifest_accepts_exactly_five_relative_members() {
+    let input = scale_fixture("compat-package.json");
+    let (status, report) = run_compat_review("package-manifest", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["count"], 5);
+    assert!(
+        report["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["path"].as_str().unwrap().starts_with("evidence/"))
+    );
+}
+
+#[test]
+fn compat_review_portable_manifest_rejects_a_nonrelative_member_path() {
+    use serde_json::{Value, json};
+    let mut input: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-package.json")).unwrap())
+            .unwrap();
+    let mut member = input["members"][0].clone();
+    member["path"] = json!("/absolute");
+    input["members"].as_array_mut().unwrap().push(member);
+    let root = cli_path_workspace();
+    let path = root.join("absolute-path.json");
+    std::fs::write(&path, serde_json::to_vec(&input).unwrap()).unwrap();
+    let (status, report) = run_compat_review("package-manifest", &path, &[]);
+    assert_eq!(status, 1);
+    assert!(
+        report["error"]
+            .as_str()
+            .unwrap()
+            .contains("invalid relative member path")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

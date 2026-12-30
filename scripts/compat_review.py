@@ -72,7 +72,45 @@ def operation_retirement(document, source, output):
     return {"outcomes":outcomes}, 0 if all(row["passed"] for row in outcomes) else 1
 
 
+def portable_path(value):
+    from pathlib import PurePosixPath
+
+    invalid_characters = {chr(92), ":", "?", "*", "<", ">", chr(34), "|"}
+    if not isinstance(value,str) or not value or len(value)>512 or any(
+        char in invalid_characters or ord(char)<32 for char in value
+    ):
+        raise ValueError(f"invalid relative member path: {value!r}")
+    path = PurePosixPath(value)
+    if path.is_absolute() or any(not part or part in {".",".."} or part.endswith(("."," "))
+                               for part in value.split("/")):
+        raise ValueError(f"invalid relative member path: {value!r}")
+    return path
+
+
+def validated_manifest(document):
+    members = document["members"]
+    names = set()
+    if not 1<=len(members)<=4096:
+        raise ValueError("manifest needs 1 to 4096 members")
+    for member in members:
+        path = portable_path(member["path"])
+        key = path.as_posix().casefold()
+        if key in names:
+            raise ValueError(f"duplicate package member: {path}")
+        names.add(key)
+        digest = member["sha256"]
+        if not isinstance(digest,str) or len(digest)!=64 or any(char not in "0123456789abcdef" for char in digest):
+            raise ValueError(f"invalid member SHA-256: {path}")
+    return members
+
+
+def portable_manifest(document, source, output):
+    members = validated_manifest(document)
+    return {"count":len(members),"members":members},0
+
+
 OPERATIONS = {
+    "package-manifest": portable_manifest,
     "retirement": operation_retirement,
     "inventory": protocol_inventory,
     "legacy-errors": legacy_errors,
