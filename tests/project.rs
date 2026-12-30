@@ -39085,3 +39085,54 @@ fn accessible_review_semantic_source_ids_match_native_accessible_heading_and_reg
     assert_eq!(inspected["headings"][1]["section_id"], "findings");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn apply_semantic_review(path: &std::path::Path, revision: u64, hide_evidence: bool) {
+    let mut fixture = accessible_review_fixture("review_01");
+    fixture["edit"]["record"]["sections"][2]["hidden"] = serde_json::json!(hide_evidence);
+    save_accessible_review(path, revision, &fixture["edit"]);
+}
+
+#[test]
+fn accessible_review_hiding_empty_evidence_preserves_other_headings_in_only_one_selection() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("review.etch");
+    let modified = second.join("review.etch");
+    apply_semantic_review(&baseline, 0, false);
+    apply_semantic_review(&modified, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_semantic_review(&modified, 1, true);
+    for (path, revision, hidden) in [(&modified, 2, true), (&baseline, 1, false)] {
+        let report = inspect_accessible_review(path, revision, "review_01");
+        assert_eq!(report["finding_count"], 3);
+        assert_eq!(
+            report["headings"].as_array().unwrap().len(),
+            if hidden { 2 } else { 3 }
+        );
+        assert!(
+            report["headings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|heading| heading["level"] == 2)
+        );
+        if let Some(browser) =
+            capture_accessible_review(report["document"].as_str().unwrap(), &json!([]))
+        {
+            let nodes = browser["accessibilityTree"].as_array().unwrap();
+            let heading = |id: &str| {
+                nodes
+                    .iter()
+                    .find(|node| node["id"] == id && node["role"] == "heading")
+            };
+            assert!(heading("heading-summary").is_some());
+            assert!(heading("heading-findings").is_some());
+            assert_eq!(heading("heading-evidence").is_none(), hidden);
+            assert_eq!(browser["state"]["findingCount"], 3);
+        }
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
