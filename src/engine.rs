@@ -224,6 +224,7 @@ struct Selected {
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     service_case_link: Option<RevisionRecordRequest>,
+    reliability_cohort_selection: Option<RevisionRecordRequest>,
     service_review_decision: Option<RevisionRecordRequest>,
     service_disposition_review: Option<RevisionRecordRequest>,
     service_evidence_freshness: Option<RevisionRecordRequest>,
@@ -431,6 +432,8 @@ enum InspectView {
     GenealogyReelEdges,
     #[serde(rename = "service_case_link")]
     ServiceCaseLink,
+    #[serde(rename = "reliability_cohort_selection")]
+    ReliabilityCohortSelection,
     #[serde(rename = "service_review_decision")]
     ServiceReviewDecision,
     #[serde(rename = "service_disposition_review")]
@@ -1503,6 +1506,7 @@ impl Engine {
                     calibration_profile,
                     genealogy_reel_edges,
                     service_case_link,
+                    reliability_cohort_selection,
                     service_review_decision,
                     service_disposition_review,
                     service_evidence_freshness,
@@ -1865,6 +1869,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ServiceDispositionReview)))
                     || (service_review_decision.is_some()
                         && !matches!(view, Some(InspectView::ServiceReviewDecision)))
+                    || (reliability_cohort_selection.is_some()
+                        && !matches!(view, Some(InspectView::ReliabilityCohortSelection)))
                     || (service_case_link.is_some()
                         && !matches!(view, Some(InspectView::ServiceCaseLink)))
                     || (genealogy_reel_edges.is_some()
@@ -2907,6 +2913,15 @@ impl Engine {
                                 "service_review_decision",
                                 service_review_decision,
                                 crate::project::Project::service_review_decision_report,
+                            );
+                        }
+                        Some(InspectView::ReliabilityCohortSelection) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "reliability_cohort_selection",
+                                reliability_cohort_selection,
+                                crate::project::Project::reliability_cohort_selection_report,
                             );
                         }
                         Some(InspectView::ServiceCaseLink) => {

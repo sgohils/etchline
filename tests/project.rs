@@ -36042,3 +36042,28 @@ fn reliability_cohort_filter_includes_exactly_the_two_revision_four_profile_h_un
     assert_eq!(report["included_run_ids"], json!(["run-4-H"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_cohort_inspection_reconstructs_each_included_unit_owning_run_and_filter() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("cohort-membership-source.etch");
+    apply_reliability_cohort_selection(&path, 0, "H");
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_cohort_selection",
+        "reliability_cohort_selection":{"id":"reliability_01"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"cohort_id":"cohort-01","design_revision":4,"profile_id":"H"})
+    );
+    assert_eq!(
+        report["unit_sources"],
+        json!({"U-4H-A":["run-4-H"],"U-4H-B":["run-4-H"]})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

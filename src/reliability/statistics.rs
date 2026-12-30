@@ -35,7 +35,8 @@ impl CohortSelection {
         serde_json::json!({"revision":revision,"record_id":name,"cohort_id":self.cohort_id,
             "filters":{"design_revision":self.design_revision,"profile_id":self.profile_id},
             "included_unit_count":unit_ids.len(),"included_unit_ids":unit_ids,
-            "included_run_ids":included_runs,"unit_sources":unit_sources})
+            "included_run_ids":included_runs,"unit_sources":unit_sources,
+            "input_source":{"cohort_id":self.cohort_id,"design_revision":self.design_revision,"profile_id":self.profile_id}})
     }
 
     pub(super) fn validate(&self) -> Result<()> {
