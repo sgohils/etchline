@@ -264,3 +264,17 @@ def validate_artifact_names(document, root=None):
         entries.append({"name": item["name"], "accepted": accepted,
                         "error": None if accepted else "artifact_kind_extension_mismatch"})
     return {"entries": entries}, 0 if all(item["accepted"] for item in entries) else 1
+
+
+def verify_relocated_manifest(document, root):
+    """Resolve relative archive members beside a relocated manifest and verify hashes."""
+    root = Path(root)
+    manifest_dir = _evidence_file(root, document["manifest_directory"])
+    artifact = _evidence_file(manifest_dir, document["member"])
+    if artifact.is_file():
+        digest = _file_sha256(artifact)
+        valid = digest == document["artifact_sha256"]
+    else:
+        digest, valid = None, False
+    return {"relative_member_valid": valid, "artifact_sha256": digest,
+            "manifest_only_move_error": None if artifact.exists() else "artifact_missing: " + document["artifact_kind"]}, 0 if valid else 1

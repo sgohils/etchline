@@ -183,3 +183,27 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual([x["accepted"] for x in result["entries"]], [True,True,False])
         self.assertEqual(result["entries"][2]["error"], "artifact_kind_extension_mismatch")
+
+    def test_2975_relocated_manifest_resolves_and_recomputes_the_member_digest(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / "candidate"
+            source.mkdir()
+            data = b"synthetic archive"
+            (source / "etchline-linux.zip").write_bytes(data)
+            document = {"member": "etchline-linux.zip", "artifact_kind": "linux-gnu-zip",
+                        "artifact_sha256": hashlib.sha256(data).hexdigest()}
+            (source / "manifest.json").write_text(json.dumps(document), encoding="utf-8")
+            (root / "archive").mkdir()
+            moved = source.rename(root / "archive" / "candidate")
+            manifest = json.loads((moved / "manifest.json").read_text(encoding="utf-8"))
+            result, code = qualification.verify_relocated_manifest(
+                {**manifest, "manifest_directory": "archive/candidate"}, root)
+            self.assertEqual(code, 0)
+            self.assertEqual(result["artifact_sha256"], document["artifact_sha256"])
+            source.mkdir()
+            (moved / "manifest.json").rename(source / "manifest.json")
+            result, code = qualification.verify_relocated_manifest(
+                {**manifest, "manifest_directory": "candidate"}, root)
+            self.assertEqual(code, 1)
+            self.assertEqual(result["manifest_only_move_error"], "artifact_missing: linux-gnu-zip")
