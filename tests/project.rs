@@ -40718,3 +40718,20 @@ fn scale_qualification_native_peak_resident_bytes_are_positive_for_all_three_siz
         assert!(workload["peak_resident_bytes"].as_u64().unwrap() > 0);
     }
 }
+
+#[test]
+fn scale_qualification_memory_gate_accepts_exact_ceiling_and_rejects_one_mib_more() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-memory.json");
+    let output = scale_qualification_script(&["--memory-budget".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    let records = report["records"].as_array().unwrap();
+    assert_eq!(records[0]["peak_resident_bytes"], 100 * 1024 * 1024);
+    assert_eq!(records[0]["passed"], true);
+    assert_eq!(records[1]["peak_resident_bytes"], 257 * 1024 * 1024);
+    assert_eq!(records[1]["ceiling_bytes"], 256 * 1024 * 1024);
+    assert_eq!(records[1]["passed"], false);
+    assert_eq!(records[1]["over_bytes"], 1024 * 1024);
+}

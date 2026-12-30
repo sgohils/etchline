@@ -18,5 +18,17 @@
     200,
     400
   ],
-  "tool_version": "0.4.0"
+  "tool_version": "0.4.0",
+  "boundary_records": [
+    {
+      "components": 100,
+      "peak_resident_bytes": 104857600,
+      "ceiling_bytes": 104857600
+    },
+    {
+      "components": 400,
+      "peak_resident_bytes": 269484032,
+      "ceiling_bytes": 268435456
+    }
+  ]
 }

@@ -184,3 +184,16 @@ def measure_memory(binary, fixture):
                 raise ValueError("native memory sample lacks matching component data or a positive peak")
             row["peak_resident_bytes"] = peak_bytes
     return {"measurement_source":"gnu-time-maximum-resident-kib", "qualification":result}
+
+
+def memory_budget(records):
+    if not records:
+        raise ValueError("memory budget requires measurements")
+    outcomes = []
+    for record in records:
+        peak = record["peak_resident_bytes"]
+        ceiling = record["ceiling_bytes"]
+        if type(peak) is not int or type(ceiling) is not int or min(peak,ceiling) <= 0:
+            raise ValueError("memory measurements and ceilings must be positive integer bytes")
+        outcomes.append(record | {"passed": peak <= ceiling, "over_bytes": max(0,peak-ceiling)})
+    return {"records":outcomes,"passed":all(row["passed"] for row in outcomes)}
