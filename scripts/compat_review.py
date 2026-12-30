@@ -338,7 +338,19 @@ def gate_summary(document, source, output):
             "failed_check_ids":failed,"total":len(checks)},1 if failed else 0
 
 
+def evidence_revision(document, source, output):
+    actual = document["evidence_revision"]
+    expected = document["candidate_revision"]
+    if not isinstance(actual,str) or not actual or not isinstance(expected,str) or not expected:
+        raise ValueError("evidence and candidate revisions are required")
+    report = {"evidence_revision":actual,"candidate_revision":expected,"matches":actual==expected}
+    if actual!=expected:
+        return report | {"error":"revision_mismatch"},1
+    return report,0
+
+
 OPERATIONS = {
+    "evidence-revision": evidence_revision,
     "gate": gate_summary,
     "resume": resume_migration,
     "rollback": rollback,

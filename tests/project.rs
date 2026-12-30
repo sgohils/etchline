@@ -42625,3 +42625,26 @@ fn compat_review_gate_reports_four_passed_one_failed_and_names_package() {
     "failed_check_ids":["package"],"total":5})
     );
 }
+
+#[test]
+fn compat_review_evidence_must_be_regenerated_for_the_exact_candidate_revision() {
+    use serde_json::{Value, json};
+    let source = scale_fixture("compat-evidence.json");
+    let (status, stale) = run_compat_review("evidence-revision", &source, &[]);
+    assert_eq!(status, 1);
+    assert_eq!(stale["evidence_revision"], "r17");
+    assert_eq!(stale["candidate_revision"], "r18");
+    assert_eq!(stale["error"], "revision_mismatch");
+    let root = cli_path_workspace();
+    let path = root.join("regenerated.json");
+    let mut input: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
+    input["evidence_revision"] = json!("r18");
+    std::fs::write(&path, serde_json::to_vec(&input).unwrap()).unwrap();
+    let (status, matching) = run_compat_review("evidence-revision", &path, &[]);
+    assert_eq!(status, 0, "{matching}");
+    assert_eq!(
+        matching,
+        json!({"evidence_revision":"r18","candidate_revision":"r18","matches":true})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

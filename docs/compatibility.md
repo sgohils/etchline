@@ -68,3 +68,10 @@ Quote native paths containing spaces or non-ASCII characters when invoking
 the CLI, for example `etchline inspect "Design café.etch" 1`. Keep the
 manifest beside its local package root. The relative evidence paths
 resolve from that location after a move.
+
+## Evidence revision binding
+
+Check the evidence against the exact candidate revision using
+`python3 scripts/compat_review.py evidence-revision fixtures/compat-evidence.json`.
+An r17 receipt cannot qualify r18. Regenerate evidence from r18 before
+reporting the candidate ready.
