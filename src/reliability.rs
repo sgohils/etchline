@@ -115,6 +115,18 @@ impl ReliabilityFixture {
         !self.exposure_intervals.is_empty()
     }
 
+    pub(crate) fn reliability_exposure_intervals_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .exposure_intervals
+            .get(name)
+            .ok_or_else(|| format!("unknown exposure intervals record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_cohort_selections(&self) -> bool {
         !self.cohort_selections.is_empty()
     }

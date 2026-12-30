@@ -6524,6 +6524,17 @@ impl Project {
             .reliability_cohort_selection_report(revision, name)
     }
 
+    /// Aggregate recorded eligible reliability exposure in unit-hours.
+    pub fn reliability_exposure_intervals_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .reliability_exposure_intervals_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

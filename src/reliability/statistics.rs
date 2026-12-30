@@ -104,7 +104,38 @@ enum IntervalCompletionState {
     Canceled,
 }
 
+impl ExposureInterval {
+    fn eligible(&self) -> bool {
+        self.completion_state == IntervalCompletionState::Completed
+    }
+}
+
 impl ExposureIntervals {
+    fn eligible_unit_hours(&self) -> u64 {
+        self.intervals
+            .values()
+            .filter(|interval| interval.eligible())
+            .map(|interval| u64::from(interval.exposure_unit_hours))
+            .sum()
+    }
+
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut eligible = Vec::new();
+        let mut excluded = Vec::new();
+        let mut excluded_hours = 0u64;
+        for (id, interval) in &self.intervals {
+            if interval.eligible() {
+                eligible.push(id);
+            } else {
+                excluded.push(id);
+                excluded_hours += u64::from(interval.exposure_unit_hours);
+            }
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"campaign_id":self.campaign_id,
+            "eligible_unit_hours":self.eligible_unit_hours(),"excluded_unit_hours":excluded_hours,
+            "eligible_interval_ids":eligible,"excluded_interval_ids":excluded,"intervals":self.intervals})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.campaign_id)?;
         if !(1..=1024).contains(&self.intervals.len()) {

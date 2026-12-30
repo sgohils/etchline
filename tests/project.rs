@@ -36311,3 +36311,28 @@ fn reliability_exposure_missing_completion_state_is_named_for_the_interval_witho
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_exposure_aggregates_only_60_unit_hours_and_lists_the_canceled_interval() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("eligible-exposure-result.etch");
+    apply_reliability_exposure(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .reliability_exposure_intervals_report(1, "reliability_02")
+        .unwrap();
+    assert_eq!(report["eligible_unit_hours"], 60);
+    assert_eq!(
+        report["eligible_interval_ids"],
+        json!(["interval-A", "interval-B", "interval-C"])
+    );
+    assert_eq!(report["excluded_unit_hours"], 10);
+    assert_eq!(report["excluded_interval_ids"], json!(["interval-D"]));
+    assert_eq!(
+        report["intervals"]["interval-D"]["completion_state"],
+        "canceled"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
