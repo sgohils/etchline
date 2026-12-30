@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "id": "case-0",
+      "kind": "placement"
+    },
+    {
+      "id": "case-1",
+      "kind": "footprint"
+    },
+    {
+      "id": "case-2",
+      "kind": "pad"
+    },
+    {
+      "id": "case-3",
+      "kind": "net"
+    },
+    {
+      "id": "case-4",
+      "kind": "track"
+    },
+    {
+      "id": "case-5",
+      "kind": "via"
+    },
+    {
+      "id": "case-6",
+      "kind": "outline"
+    },
+    {
+      "id": "case-7",
+      "kind": "annotation"
+    },
+    {
+      "id": "case-8",
+      "kind": "vendor-bus"
+    },
+    {
+      "id": "case-9",
+      "kind": "color-map"
+    }
+  ]
+}

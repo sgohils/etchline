@@ -42690,3 +42690,18 @@ fn compat_review_detached_evidence_reports_all_four_hashes_and_detects_one_chang
     assert_ne!(failed[0]["sha256"], failed[0]["observed_sha256"]);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_legacy_reader_keeps_eight_records_and_diagnoses_each_unsupported_construct() {
+    let input = scale_fixture("compat-reader-cases.json");
+    let (status, report) = run_compat_review("legacy-records", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["record_count"], 8);
+    assert_eq!(report["diagnostic_count"], 2);
+    assert_eq!(
+        report["diagnostics"],
+        serde_json::json!([
+    {"record_id":"case-8","kind":"vendor-bus","code":"unsupported_construct"},
+    {"record_id":"case-9","kind":"color-map","code":"unsupported_construct"}])
+    );
+}

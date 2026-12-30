@@ -357,7 +357,23 @@ def verify_evidence(document, source, output):
     return binding | report,status
 
 
+def read_legacy(document, source, output):
+    if document["version"]!=1:
+        raise ValueError("legacy reader requires document version 1")
+    supported = {"placement","footprint","pad","net","track","via","outline","annotation"}
+    records = []
+    diagnostics = []
+    for row in document["records"]:
+        if row["kind"] in supported:
+            records.append(row)
+        else:
+            diagnostics.append({"record_id":row["id"],"kind":row["kind"],"code":"unsupported_construct"})
+    return {"records":records,"diagnostics":diagnostics,
+            "record_count":len(records),"diagnostic_count":len(diagnostics)},0
+
+
 OPERATIONS = {
+    "legacy-records": read_legacy,
     "verify-evidence": verify_evidence,
     "evidence-revision": evidence_revision,
     "gate": gate_summary,
