@@ -512,3 +512,13 @@ def actual_completion_state(document: dict[str, Any], root: str | Path | None = 
                    actual_state="incomplete" if incomplete else "complete",
                    completed_count=completed, pending_ids=pending, missing_ids=missing,
                    duplicate_ids=duplicates, completion_claim_rejected=claimed and incomplete)
+
+
+def coverage_summary(document: dict[str, Any], root: str | Path | None = None):
+    required = document.get("required", [])
+    supplied = {(r.get("host_id"), r.get("artifact_kind")) for r in document.get("receipts", [])
+                if r.get("status") in {"passed", "complete"}}
+    paired = [pair for pair in required if (pair.get("host_id"), pair.get("artifact_kind")) in supplied]
+    gaps = [{"host_id": pair.get("host_id"), "artifact_kind": pair.get("artifact_kind")}
+            for pair in required if (pair.get("host_id"), pair.get("artifact_kind")) not in supplied]
+    return _result(not gaps, paired_count=len(paired), required_count=len(required), gaps=gaps)

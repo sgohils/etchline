@@ -366,3 +366,13 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["completed_count"], 999)
         self.assertEqual(report["pending_ids"], [2999])
         self.assertTrue(report["completion_claim_rejected"])
+
+    def test_2993_coverage_pairs_host_and_artifact_kind(self):
+        pairs = [("linux-x86_64", "linux-gnu-zip"), ("windows-x86_64", "windows-msvc-zip"),
+                 ("macos-arm64", "macos-arm64-zip"), ("macos-x64", "macos-x64-zip")]
+        required = [{"host_id": host, "artifact_kind": kind} for host, kind in pairs]
+        report, code = qualification.coverage_summary(
+            {"required": required, "receipts": [{**required[0], "status": "passed"}]})
+        self.assertEqual(code, 1)
+        self.assertEqual((report["paired_count"], report["required_count"]), (1, 4))
+        self.assertEqual(report["gaps"], required[1:])
