@@ -25,6 +25,12 @@ def gate_inventory(candidate, gates, receipts):
             raise ValueError(f"duplicate gate receipt: {key[0]} on {key[1]}")
         paired[key] = receipt
 
+    outcomes = [
+        {field: receipt.get(field) for field in (
+            "gate", "host_id", "artifact_kind", "tested_revision", "status", "reason"
+        )}
+        for _, receipt in sorted(paired.items())
+    ]
     rows = []
     for name, gate in definitions.items():
         host = gate.get("host_id")
@@ -38,9 +44,9 @@ def gate_inventory(candidate, gates, receipts):
     try:
         order = gate_order(definitions.values())
     except DependencyCycle as error:
-        return {"candidate": candidate, "gates": rows, "order": [], "ready": False,
+        return {"candidate": candidate, "gates": rows, "outcomes": outcomes, "order": [], "ready": False,
                 "error": str(error), "dependency_cycle": error.members}
-    return {"candidate": candidate, "gates": rows, "order": order,
+    return {"candidate": candidate, "gates": rows, "outcomes": outcomes, "order": order,
             "ready": all(row["paired"] for row in rows if row["required"])}
 
 class DependencyCycle(ValueError):

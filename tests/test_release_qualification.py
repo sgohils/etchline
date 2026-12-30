@@ -73,3 +73,22 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(blocker["reason"], "revision_mismatch: receipt=r3000-a1 candidate=r3000-a2")
         self.assertEqual(report["candidate"], "r3000-a2")
         self.assertEqual(receipt["tested_revision"], "r3000-a1")
+
+    def test_2966_collection_preserves_pass_fail_skip_and_each_evidence_pair(self):
+        gates = [
+            {"name": name, "required": True, "host_id": "linux-x86_64"}
+            for name in ("build-linux", "tests", "docs")
+        ]
+        fixtures = [("build-linux", "passed", "linux-gnu-zip"),
+                    ("tests", "failed", "test-log"), ("docs", "skipped", "none")]
+        receipts = [
+            {"gate": gate, "host_id": "linux-x86_64", "tested_revision": "r3000-a1",
+             "status": status, "artifact_kind": kind}
+            for gate, status, kind in fixtures
+        ]
+        report = qualification.evaluate_gates("r3000-a1", gates, receipts)
+        self.assertEqual(
+            [(row["gate"], row["status"], row["artifact_kind"], row["host_id"])
+             for row in report["outcomes"]],
+            [(gate, status, kind, "linux-x86_64") for gate, status, kind in sorted(fixtures)],
+        )
