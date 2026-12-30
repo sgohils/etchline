@@ -33,6 +33,8 @@ pub(crate) struct ReviewDocument {
     findings: Vec<Finding>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     keyboard_navigation: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reverse_findings: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -97,12 +99,16 @@ impl ReviewDocument {
             "heading_id":format!("heading-{id}"),"region_id":format!("section-{id}"),"control_id":format!("link-{id}")}))
             })
             .collect::<Vec<_>>();
-        let findings=self.findings.iter().filter_map(|finding| {
+        let mut findings=self.findings.iter().filter_map(|finding| {
             let id=finding.finding_id.as_deref()?;
             Some(serde_json::json!({"finding_id":id,"name":finding.summary,
                 "control_id":format!("finding-{id}"),"details_heading_id":format!("detail-heading-{id}")}))
         }).collect::<Vec<_>>();
-        serde_json::json!({"headings":headings,"finding_count":self.findings.len(),"findings":findings})
+        if self.reverse_findings {
+            findings.reverse();
+        }
+        serde_json::json!({"headings":headings,"finding_count":self.findings.len(),"findings":findings,
+            "finding_sort":if self.reverse_findings {"reverse"}else{"authored"}})
     }
 
     pub(crate) fn html(&self) -> Result<String> {

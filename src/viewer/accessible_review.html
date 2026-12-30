@@ -74,7 +74,9 @@ function findingList(region) {
         next.focus();
         reviewEvents.push({event:"finding_key", key:event.key, finding_id:next.dataset.findingChoice});
     });
-    for (const finding of record.findings) {
+    const findings = record.reverse_findings ? [...record.findings].reverse() : record.findings;
+    document.body.dataset.sort = record.reverse_findings ? "reverse" : "authored";
+    for (const finding of findings) {
         const row = element("li");
         list.append(row);
         if (!record.keyboard_navigation) {

@@ -39419,3 +39419,46 @@ fn accessible_review_finding_provenance_matches_focused_element_accessible_name_
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn apply_keyboard_review(path: &std::path::Path, revision: u64, reverse: bool) {
+    let mut fixture = accessible_review_fixture("review_02");
+    fixture["edit"]["record"]["reverse_findings"] = serde_json::json!(reverse);
+    save_accessible_review(path, revision, &fixture["edit"]);
+}
+
+#[test]
+fn accessible_review_keyboard_sort_reversal_changes_path_only_in_the_selected_project() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("review.etch");
+    let updated = second.join("review.etch");
+    apply_keyboard_review(&baseline, 0, false);
+    apply_keyboard_review(&updated, 0, false);
+    apply_keyboard_review(&updated, 1, true);
+    let original = std::fs::read(&baseline).unwrap();
+    for (path, revision, reversed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let report = inspect_accessible_review(path, revision, "review_02");
+        assert_eq!(
+            report["findings"][0]["finding_id"],
+            if reversed { "F-2" } else { "F-1" }
+        );
+        let mut actions = vec![json!({"keypress":"Tab"}), json!({"keypress":"Tab"})];
+        if !reversed {
+            actions.push(json!({"keypress":"ArrowDown"}));
+        }
+        actions.push(json!({"keypress":"Enter"}));
+        if let Some(browser) =
+            capture_accessible_review(report["document"].as_str().unwrap(), &json!(actions))
+        {
+            assert_eq!(browser["dom"]["active"]["id"], "detail-heading-F-2");
+            assert_eq!(
+                browser["state"]["sort"],
+                if reversed { "reverse" } else { "authored" }
+            );
+        }
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
