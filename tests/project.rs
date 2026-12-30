@@ -42981,3 +42981,43 @@ fn workflow_usb_uart_incomplete_fabrication_refuses_dbg_rx_and_writes_no_zip() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_viewer_capture(url: &str, actions: &serde_json::Value) -> Option<serde_json::Value> {
+    capture_accessible_review(url, actions)
+}
+
+#[test]
+fn workflow_usb_uart_viewer_keeps_board_center_zoom_and_revision_switching_to_bottom() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let viewer = Engine::new(&path, None);
+    let started = viewer
+        .call("viewer", json!({"action":"start","revision":2,"port":0}))
+        .unwrap();
+    let url = started["url"].as_str().unwrap();
+    if let Some(session) = workflow_viewer_capture(
+        url,
+        &json!([
+            {"bookmark":{"viewport":{"center_um":[14000,13500],"zoom":1.0}}},
+            {"layer":"bottom"}
+        ]),
+    ) {
+        let observed = &session["observations"];
+        assert_eq!(observed[1]["active_layer"], "B.Cu");
+        assert_eq!(observed[0]["viewport"], observed[1]["viewport"]);
+        assert_eq!(
+            observed[1]["viewport"],
+            json!({"center_um":[14000,13500],"zoom":1})
+        );
+        assert_eq!(observed[1]["revision"], 2);
+    }
+    assert_eq!(
+        viewer.call("viewer", json!({"action":"stop"})).unwrap()["stopped"],
+        true
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

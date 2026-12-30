@@ -990,8 +990,8 @@ const comparisonView = document.getElementById("comparison-view");
 const comparisonDivider = document.getElementById("comparison-divider");
 let comparisonAmount = 50;
 
-function positionComparison(percent) {
-  comparisonAmount = clamp(percent,0,100);
+function positionComparison(requestedPercent) {
+  comparisonAmount = clamp(requestedPercent,0,100);
   comparisonPane.style.clipPath = "inset(0 0 0 " + comparisonAmount + "%)";
   comparisonDivider.style.left = comparisonAmount + "%";
   const percent = Math.round(comparisonAmount);

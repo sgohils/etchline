@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url';
 // Usage: node etchline-accessibility-harness.mjs /path/to/page.html '{"keypress":"Tab","focus":"reason","click":"save"}'
 const [htmlArg, actionArg = '{}'] = process.argv.slice(2);
 if (!htmlArg) throw new Error('Usage: node access-review.mjs <local.html> [actions.json]');
-const html = resolve(htmlArg);
+const viewer = /^http:\/\/127\.0\.0\.1:[0-9]+\/?$/.test(htmlArg);
+const html = viewer ? null : resolve(htmlArg);
 const action = JSON.parse(actionArg);
 const timeoutMs = Math.min(20000, Math.max(100, Number(action.timeoutMs) || 10000));
 const startupTimeoutMs = 20000;
@@ -108,8 +109,48 @@ try {
   const cdp = (method, params = {}) => send(method, { ...params, sessionId });
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('DOM.enable'); await cdp('Accessibility.enable');
   const loaded = waitEvent('Page.loadEventFired');
-  await cdp('Page.navigate', { url: pathToFileURL(html).href });
+  await cdp('Page.navigate', { url: viewer ? htmlArg : pathToFileURL(html).href });
   await loaded;
+  if (viewer) {
+    const state = async (expression) => {
+      const result = await cdp('Runtime.evaluate', {expression, returnByValue: true, awaitPromise: true});
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
+      return result.result.value;
+    };
+    await state(`new Promise((resolve, reject) => {
+      const deadline = Date.now() + 10000;
+      function check() {
+        if (typeof boardActive === 'function' && boardActive()) resolve(true);
+        else if (Date.now() >= deadline) reject(Error('viewer board did not load'));
+        else setTimeout(check, 25);
+      }
+      check();
+    })`);
+    const observations = [];
+    const actions = Array.isArray(action) ? action : [action];
+    for (const step of actions) {
+      if (step.bookmark) {
+        await state(`(async () => {
+          const identity = await reviewProjectIdentity();
+          await restoreBookmark({...currentBookmark(identity), ...${JSON.stringify(step.bookmark)}});
+        })()`);
+      }
+      if (step.layer) {
+        await state(`(() => {
+          const selected = ${JSON.stringify(step.layer)};
+          if (![...layer.options].some(option => option.value === selected)) throw Error('viewer layer unavailable');
+          layer.value = selected;
+          layer.dispatchEvent(new Event('change', {bubbles:true}));
+        })()`);
+      }
+      observations.push(await state(`(async () => {
+        const bookmark = currentBookmark(await reviewProjectIdentity());
+        const activeLayer = bookmark.layer === "bottom" ? "B.Cu" : bookmark.layer === "top" ? "F.Cu" : bookmark.layer;
+        return {...bookmark, active_layer:activeLayer};
+      })()`));
+    }
+    console.log(JSON.stringify({observations}));
+  } else {
   const keyCodes = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, ArrowDown: 40, ArrowUp: 38 };
   const actions = Array.isArray(action) ? action : [action];
   if (actions.length > 20) throw new Error('at most 20 browser actions are supported');
@@ -173,6 +214,7 @@ try {
   const sha256 = createHash('sha256').update(await readFile(html)).digest('hex');
   console.log(JSON.stringify({ schema: 1, sha256, actions, observations, dom,
     state: state.result.value, accessibilityTree }, null, 2));
+  }
 } finally {
   if (socket?.readyState === WebSocket.OPEN) { try { await send('Browser.close'); } catch {} }
   if (socket && socket.readyState < WebSocket.CLOSING) socket.close();
