@@ -35993,3 +35993,31 @@ fn reliability_cohort_selection_fixture_reopens_the_filters_and_all_run_unit_own
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_cohort_selection_missing_profile_id_names_the_filter_without_saving() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-cohort.etch");
+    apply_reliability_cohort_selection(&path, 0, "H");
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = reliability_cohort_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-cohort");
+    edit["record"].as_object_mut().unwrap().remove("profile_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/profile_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
