@@ -40651,3 +40651,20 @@ fn scale_qualification_latency_summary_excludes_three_tagged_warmups_for_every_s
         }
     }
 }
+
+#[test]
+fn scale_qualification_nearest_rank_latency_uses_50_95_and_99_ms_for_100_samples() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-latencies.json");
+    let measured = scale_qualification_script(&["--latency-samples".as_ref(), fixture.as_os_str()]);
+    assert!(
+        measured.status.success(),
+        "{}",
+        String::from_utf8_lossy(&measured.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&measured.stdout).unwrap(),
+        json!({"units":"ms","samples":100,"p50":50,"p95":95,"p99":99})
+    );
+    assert!(include_str!("../docs/scale-performance.md").contains("ceil(percent × count / 100)"));
+}

@@ -34,3 +34,16 @@ prints the normalized corpus digest for the declared native workloads at 100,
 200, and 400 components. The report includes the intended project revision,
 tool version, three warmups, and twenty measured samples per size. These are
 the sampling requirements for qualification.
+
+## Latency percentiles
+
+Run the native workload with `--measure-opens --binary PATH`. The reporter
+excludes the three warmup records and uses nearest rank for measured
+samples. Sort the observations and select the one-based position
+`ceil(percent × count / 100)`. A cold open measures a new native inspection
+process and its serialized response bytes. A warm open reuses that report
+while the saved project identity is unchanged and serializes zero bytes.
+
+`--latency-samples fixtures/scale-latencies.json` exercises the same percentile
+calculation with recorded milliseconds. Samples from 1 through 100 yield
+p50 at 50 ms, p95 at 95 ms, and p99 at 99 ms.

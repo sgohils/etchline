@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import corpus_file, measure_opens
+    from scale_qualification import corpus_file, measure_opens, nearest_rank
 else:
-    from scripts.scale_qualification import corpus_file, measure_opens
+    from scripts.scale_qualification import corpus_file, measure_opens, nearest_rank
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,7 +80,18 @@ def main():
     parser.add_argument("--fixture", default=DEFAULT_FIXTURE)
     parser.add_argument("--envelope", type=Path, default=ROOT / DEFAULT_ENVELOPE)
     parser.add_argument("--measure-opens", action="store_true", help="run native cold and warm open measurements")
+    parser.add_argument("--latency-samples", type=Path, help="summarize recorded latency samples in milliseconds")
     args = parser.parse_args()
+    if args.latency_samples:
+        try:
+            samples = json.loads(args.latency_samples.read_text(encoding="utf-8"))["samples_ms"]
+            if any(type(sample) is not int or sample < 0 for sample in samples):
+                raise ValueError("latency samples must be nonnegative integer milliseconds")
+            print(json.dumps({"units":"ms","samples":len(samples),
+                              **{f"p{rank}":nearest_rank(samples,rank) for rank in (50,95,99)}}))
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(str(error))
+        return
     if args.qualification_corpus:
         try:
             report = corpus_file(args.qualification_corpus)
