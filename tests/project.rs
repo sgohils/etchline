@@ -37016,3 +37016,57 @@ fn reliability_confidence_comparison_swaps_bounds_and_preserves_method_and_expos
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_confidence_evidence_replays_bound_method_and_exposure_inputs_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_reliability_confidence(&original, 0, 100);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_confidence_bound",
+        "reliability_confidence_bound":{"id":"reliability_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "method",
+        "confidence_level_ppm",
+        "input_source",
+        "eligible_unit_hours",
+        "lower_per_unit_hour",
+        "upper_per_unit_hour",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["method"], "poisson_zero_events_one_sided");
+    assert_eq!(report["confidence_level_ppm"], 950000);
+    assert_eq!(report["input_source"]["exposure_id"], "confidence-exposure");
+    assert_eq!(report["eligible_unit_hours"], 100);
+    assert_eq!(report["lower_per_unit_hour"].as_f64(), Some(0.0));
+    assert!((report["upper_per_unit_hour"].as_f64().unwrap() - 0.02995732273553991).abs() < 1e-12);
+    std::fs::remove_dir_all(offline).unwrap();
+}
