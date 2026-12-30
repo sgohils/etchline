@@ -37717,3 +37717,50 @@ fn documented_offline_manifest_reports_exact_lengths_from_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn offline_digest_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/offline/offline_02.json")).unwrap()
+}
+
+fn apply_offline_digest(path: &std::path::Path, revision: u64, restored: bool) {
+    use serde_json::json;
+    let mut fixture = offline_digest_fixture();
+    if restored {
+        fixture["files"]["samples.csv"] = json!("x\n10\n");
+        fixture["edit"]["record"]["relative_root"] = json!("restored-b8");
+    }
+    let edit = &fixture["edit"];
+    stage_offline_files(
+        path,
+        edit["record"]["relative_root"].as_str().unwrap(),
+        &fixture["files"],
+    );
+    let reply = Engine::new(path, None)
+        .call("apply", json!({"revision":revision,"edits":[edit]}))
+        .unwrap();
+    assert_eq!(reply["revision"], revision + 1);
+}
+
+#[test]
+fn offline_content_digest_round_trips_b8_declarations_and_member_ids() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("digest.etch");
+    apply_offline_digest(&path, 0, false);
+    let bytes = std::fs::read(&path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        341
+    );
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["offline_review"]["manifests"]["offline_02"];
+    assert_eq!(record, &offline_digest_fixture()["edit"]["record"]);
+    assert_eq!(record["bundle_id"], "B8");
+    assert_eq!(
+        std::fs::read(root.join("bundle-b8/samples.csv")).unwrap(),
+        b"x\n11\n"
+    );
+    assert_eq!(record["members"]["csv-member"]["declared_bytes"], 5);
+    std::fs::remove_dir_all(root).unwrap();
+}

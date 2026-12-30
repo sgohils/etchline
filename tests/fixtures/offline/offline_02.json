@@ -1,0 +1,32 @@
+{
+  "edit": {
+    "op": "set_offline_artifact_manifest",
+    "id": "offline_02",
+    "record": {
+      "bundle_id": "B8",
+      "relative_root": "bundle-b8",
+      "members": {
+        "json-member": {
+          "member_role": "metadata",
+          "relative_path": "metadata.json",
+          "declared_bytes": 2,
+          "digest": {
+            "digest_value": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+          }
+        },
+        "csv-member": {
+          "member_role": "table",
+          "relative_path": "samples.csv",
+          "declared_bytes": 5,
+          "digest": {
+            "digest_value": "4f5b1d6978210a3946f43bb649185884a57299f7e167fba7351ea52f960c5437"
+          }
+        }
+      }
+    }
+  },
+  "files": {
+    "metadata.json": "{}",
+    "samples.csv": "x\n11\n"
+  }
+}

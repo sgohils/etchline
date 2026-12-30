@@ -25,6 +25,28 @@ struct ArtifactMember {
     member_role: String,
     relative_path: String,
     declared_bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    digest: Option<ContentDigest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ContentDigest {
+    digest_value: String,
+}
+
+impl ContentDigest {
+    fn validate(&self) -> Result<()> {
+        if self.digest_value.len() != 64
+            || !self
+                .digest_value
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err("digest_value must contain 64 lowercase SHA-256 hexadecimal digits".into());
+        }
+        Ok(())
+    }
 }
 
 fn validate_relative_path(path: &str) -> Result<()> {
@@ -53,6 +75,9 @@ impl ArtifactManifest {
             id(id_value)?;
             id(&member.member_role)?;
             validate_relative_path(&member.relative_path)?;
+            if let Some(digest) = &member.digest {
+                digest.validate()?;
+            }
             if !paths.insert(member.relative_path.to_lowercase()) {
                 return Err(
                     format!("duplicate artifact member path {:?}", member.relative_path).into(),
@@ -64,6 +89,15 @@ impl ArtifactManifest {
 }
 
 impl OfflineReview {
+    pub(crate) fn has_content_digests(&self) -> bool {
+        self.manifests.values().any(|manifest| {
+            manifest
+                .members
+                .values()
+                .any(|member| member.digest.is_some())
+        })
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.manifests.is_empty()
     }
