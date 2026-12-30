@@ -162,3 +162,48 @@ assert report["notes"]["N1"]["originating_revision"] == 1
 assert not report["conflicts"]
 PYTHON
 ```
+
+
+## Portable workspace links
+
+Prepare a nested review file with local evidence and a sibling measurement
+file under the same workspace root. Move the workspace before inspecting it
+so the relative link inputs resolve in the new location.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/offline/offline_05.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+root = Path(fixture["edit"]["record"]["relative_root"])
+root.mkdir(parents=True, exist_ok=True)
+for name, content in fixture["files"].items():
+    member = root / name
+    member.parent.mkdir(parents=True, exist_ok=True)
+    member.write_bytes(content.encode())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "offline_portable_links",
+    "offline_portable_links": {"id": "offline_05"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+mkdir 'moved workspace'
+mv calibration.etch review-workspace 'moved workspace/'
+"${ETCHLINE:-etchline}" inspect 'moved workspace/calibration.etch' --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["relative_root"] == "review-workspace"
+assert report["links"]["local"]["target_bytes"] == 2
+assert report["links"]["sibling"]["target_bytes"] == 5
+assert report["links"]["sibling"]["input_source"]["relative_target"] == "sibling/samples.csv"
+assert all(link["status"] == "resolved" for link in report["links"].values())
+PYTHON
+```
