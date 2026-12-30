@@ -3506,6 +3506,14 @@ fn build_full_tools() -> Value {
         "maximum_object_records":{"type":"integer","minimum":1,"maximum":100000}}),
         &["maximum_revision_records", "maximum_object_records"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("source_links"));
+    selected["properties"]["source_links"] = object(
+        json!({"ids":{"type":"array","minItems":1,"maxItems":64,"items":name}}),
+        &["ids"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

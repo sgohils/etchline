@@ -43118,3 +43118,60 @@ fn workflow_usb_uart_cli_compares_exact_point_four_millimeter_u1_placement_delta
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_named_tx_seed() -> serde_json::Value {
+    let mut seed = workflow_usb_uart_seed();
+    for edit in seed.as_array_mut().unwrap() {
+        if edit["op"] == "connect" && edit["net"] == "TXD" {
+            edit["net"] = serde_json::json!("TX");
+        }
+    }
+    seed
+}
+
+#[test]
+fn workflow_usb_uart_mcp_source_links_pin_u1_and_tx_to_revision_three() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_named_tx_seed(), "route");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,
+        "edits":[{"op":"set_schematic_pin_label","pin":"U1.TXD","label":"UART_TX"}]}),
+        )
+        .unwrap();
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("artifacts"),
+        None,
+    );
+    let report = session
+        .tool(
+            "inspect",
+            json!({"revision":3,"view":"source_links","source_links":{"ids":["U1","TX"]}}),
+        )
+        .0;
+    for (id, kind) in [("U1", "component"), ("TX", "net")] {
+        let link = &report["links"][id];
+        assert_eq!(link["object_id"], id);
+        assert_eq!(link["kind"], kind);
+        assert_eq!(link["revision"], 3);
+        assert_eq!(link["snapshot_id"], report["source"]["snapshot_id"]);
+    }
+    let (error, _) = session.request(
+        "tools/call",
+        json!({"name":"inspect","arguments":{
+        "revision":3,"view":"source_links","source_links":{"ids":["missing-obj"]}}}),
+    );
+    assert_eq!(error["isError"], true, "{error}");
+    assert!(
+        error.to_string().contains("not_found") && error.to_string().contains("missing-obj"),
+        "{error}"
+    );
+    session.close();
+    std::fs::remove_dir_all(root).unwrap();
+}

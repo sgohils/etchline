@@ -2,6 +2,8 @@ use crate::error::{CallError, tool_codes};
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Result, Side, edit_with_report};
+mod source_links;
+
 use crate::placement::{LockedMove, Move};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, placement, router};
@@ -236,6 +238,7 @@ struct Selected {
     offline_manifest: Option<RevisionRecordRequest>,
     accessible_review: Option<AccessibleReviewRequest>,
     scale_object_reads: Option<crate::scale::ObjectReads>,
+    source_links: Option<source_links::SourceLinks>,
     scale_history_replay: Option<crate::scale::HistoryReplay>,
     offline_note_merge: Option<RevisionRecordRequest>,
     offline_portable_links: Option<RevisionRecordRequest>,
@@ -458,6 +461,8 @@ enum InspectView {
     AccessibleReview,
     #[serde(rename = "scale_object_reads")]
     ScaleObjectReads,
+    #[serde(rename = "source_links")]
+    SourceLinks,
     #[serde(rename = "scale_history_replay")]
     ScaleHistoryReplay,
     #[serde(rename = "offline_note_merge")]
@@ -1592,6 +1597,7 @@ impl Engine {
                     offline_manifest,
                     accessible_review,
                     scale_object_reads,
+                    source_links,
                     scale_history_replay,
                     offline_note_merge,
                     offline_portable_links,
@@ -1975,6 +1981,7 @@ impl Engine {
                         && !matches!(view, Some(InspectView::OfflineNoteMerge)))
                     || (scale_history_replay.is_some()
                         && !matches!(view, Some(InspectView::ScaleHistoryReplay)))
+                    || (source_links.is_some() && !matches!(view, Some(InspectView::SourceLinks)))
                     || (scale_object_reads.is_some()
                         && !matches!(view, Some(InspectView::ScaleObjectReads)))
                     || (accessible_review.is_some()
@@ -3124,6 +3131,11 @@ impl Engine {
                                 request.maximum_revision_records,
                                 request.maximum_object_records,
                             );
+                        }
+                        Some(InspectView::SourceLinks) => {
+                            return source_links
+                                .ok_or("inspection requires source_links")?
+                                .resolve(project, revision);
                         }
                         Some(InspectView::ScaleObjectReads) => {
                             return scale_object_reads
