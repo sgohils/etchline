@@ -35827,3 +35827,41 @@ fn service_review_rationale_advances_to_accepted_only_in_the_edited_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_decision_comparison_swaps_rationale_outcome_and_preserves_decision_identity() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_service_decision(&path, 0, false);
+    apply_service_decision(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"service_review_decision","service_review_decision":{"id":"service_05","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["outcome"],
+            if changed { "accepted" } else { "pending" }
+        );
+        assert_eq!(report["input_source"]["decision_id"], "RV-4");
+        assert_eq!(report["input_source"]["decision_revision"], 4);
+        assert_eq!(report["input_source"]["evidence_ids"], json!(["note-RV4"]));
+        assert_eq!(
+            report["pending_requirements"],
+            if changed {
+                json!([])
+            } else {
+                json!(["rationale"])
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
