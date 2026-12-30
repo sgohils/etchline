@@ -41535,3 +41535,32 @@ fn scale_qualification_envelope_schema_accepts_fields_and_rejects_bad_members() 
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_baseline_provenance_records_four_fields_from_revision() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-baseline.json");
+    let output =
+        scale_qualification_script(&["--baseline-provenance".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["revision"], "abc123");
+    assert_eq!(
+        report["corpus_digest"],
+        "58aaaffa91dcdce4547f34fa35dfc6e92714eda860ffaf014d29330f0faddf20"
+    );
+    assert_eq!(report["platform"], "linux-x86_64");
+    assert_eq!(report["tool_version"], "0.4.0");
+    assert_eq!(
+        report["provenance_fields"],
+        json!(["revision", "corpus_digest", "platform", "tool_version"])
+    );
+    assert_eq!(report["field_count"], 4);
+    assert_eq!(report["all_fields_present"], true);
+    assert_eq!(report["passed"], true);
+}

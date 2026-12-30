@@ -812,3 +812,24 @@ def envelope_schema(fixture):
             "corpus_digest": fixture["corpus_digest"],
             "sample_count": fixture["sample_count"],
             "valid": True, "passed": True}
+
+
+def baseline_provenance(fixture):
+    provenance = fixture["provenance"]
+    if not isinstance(provenance, dict):
+        raise ValueError("baseline provenance must be an object")
+    fields = ["revision", "corpus_digest", "platform", "tool_version"]
+    missing = [
+        field for field in fields
+        if not isinstance(provenance.get(field), str) or not provenance[field]
+    ]
+    if missing:
+        raise ValueError("baseline provenance requires fields: " + ", ".join(missing))
+    return {"revision": provenance["revision"],
+            "corpus_digest": provenance["corpus_digest"],
+            "platform": provenance["platform"],
+            "tool_version": provenance["tool_version"],
+            "provenance_fields": fields,
+            "field_count": len(fields),
+            "all_fields_present": True,
+            "passed": True}
