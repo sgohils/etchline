@@ -3002,6 +3002,15 @@ impl Engine {
                                 &self.project,
                             )?;
                             report["source"] = project.snapshot_identity(revision)?;
+                            if let Some(against) = request.against {
+                                let mut old = project.offline_portable_links_report(
+                                    against,
+                                    &request.id,
+                                    &self.project,
+                                )?;
+                                old["source"] = project.snapshot_identity(against)?;
+                                return Ok(json!({"old":old,"new":report}));
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::OfflineNoteMerge) => {

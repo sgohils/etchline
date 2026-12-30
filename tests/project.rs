@@ -38764,3 +38764,44 @@ fn offline_portable_link_selections_preserve_bytes_when_only_one_root_has_spaces
     assert_eq!(std::fs::read(first.join("links.etch")).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_portable_link_comparison_exchanges_roots_without_changing_link_ids_or_lengths() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_offline_links(&path, 0, false);
+    apply_offline_links(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"offline_portable_links","offline_portable_links":{"id":"offline_05","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["relative_root"],
+            if changed {
+                "workspace with spaces"
+            } else {
+                "review-workspace"
+            }
+        );
+        for (id, bytes) in [("local", 2), ("sibling", 5)] {
+            assert_eq!(report["links"][id]["source_bytes"], 2);
+            assert_eq!(report["links"][id]["target_bytes"], bytes);
+            assert_eq!(report["links"][id]["status"], "resolved");
+            assert_eq!(report["links"][id]["input_source"]["link_id"], id);
+            assert_eq!(
+                report["links"][id]["input_source"]["source_member"],
+                "nested/review.json"
+            );
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

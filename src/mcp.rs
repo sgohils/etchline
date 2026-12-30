@@ -3452,7 +3452,8 @@ fn build_full_tools() -> Value {
         .as_array_mut()
         .expect("inspection view choices")
         .push(json!("offline_portable_links"));
-    selected["properties"]["offline_portable_links"] = object(json!({"id":name}), &["id"]);
+    selected["properties"]["offline_portable_links"] =
+        object(json!({"id":name,"against":revision}), &["id"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
