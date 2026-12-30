@@ -39387,3 +39387,35 @@ fn accessible_review_arrow_navigation_opens_f2_and_focuses_its_details_heading()
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_finding_provenance_matches_focused_element_accessible_name_and_open_id() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_02")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_02");
+    let finding = &report["findings"][1];
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(finding["finding_id"], "F-2");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"finding-F-1"},{"keypress":"ArrowDown"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(browser["state"]["openFinding"], finding["finding_id"]);
+        assert_eq!(
+            browser["dom"]["active"]["id"],
+            finding["details_heading_id"]
+        );
+        let tree = browser["accessibilityTree"].as_array().unwrap();
+        assert!(
+            tree.iter()
+                .any(|node| node["id"] == finding["details_heading_id"]
+                    && node["name"] == finding["name"]
+                    && node["role"] == "heading")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

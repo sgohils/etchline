@@ -97,7 +97,12 @@ impl ReviewDocument {
             "heading_id":format!("heading-{id}"),"region_id":format!("section-{id}"),"control_id":format!("link-{id}")}))
             })
             .collect::<Vec<_>>();
-        serde_json::json!({"headings":headings,"finding_count":self.findings.len()})
+        let findings=self.findings.iter().filter_map(|finding| {
+            let id=finding.finding_id.as_deref()?;
+            Some(serde_json::json!({"finding_id":id,"name":finding.summary,
+                "control_id":format!("finding-{id}"),"details_heading_id":format!("detail-heading-{id}")}))
+        }).collect::<Vec<_>>();
+        serde_json::json!({"headings":headings,"finding_count":self.findings.len(),"findings":findings})
     }
 
     pub(crate) fn html(&self) -> Result<String> {
