@@ -4,6 +4,9 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
+import subprocess
+import tempfile
+from time import perf_counter_ns
 
 
 def normalized_digest(value):
@@ -83,3 +86,55 @@ def corpus_file(path):
         if seen:
             raise ValueError("missing qualification members: " + ", ".join(sorted(seen)))
     return corpus(specification)
+
+
+def native_cli(binary, *arguments):
+    return subprocess.run([str(binary), *map(str, arguments)], check=True, capture_output=True).stdout
+
+
+def native_component_edits(records):
+    width = max(record["at"][0] for record in records) + 5
+    height = max(record["at"][1] for record in records) + 5
+    return [{"op": "outline", "min": [0, 0], "max": [width, height]}] + [
+        {"op": "place", "id": record["id"], "part": record["part"], "library_revision": 1,
+         "at": record["at"], "rotation": 0, "side": "top"} for record in records
+    ]
+
+
+def measure_opens(binary, path, report):
+    specification = json.loads(path.read_text(encoding="utf-8"))
+    context = report["context"]
+    context["tool_version"] = native_cli(binary, "--version").decode().strip()
+    for row in report["workloads"]:
+        with tempfile.TemporaryDirectory(prefix="etchline-corpus-open-") as temporary:
+            root = Path(temporary)
+            revision = context["revision"]
+            project = root / "qualification.etch"
+            edit = root / "edits.json"
+            request = root / "inspect.json"
+            records = component_records(specification, row["components"])
+            edit.write_text(json.dumps(native_component_edits(records)), encoding="utf-8")
+            native_cli(binary, "apply", project, "0", edit)
+            request.write_text(json.dumps({"revision": revision, "view": "components"}), encoding="utf-8")
+            samples = []
+            for index in range(context["warmup_count"] + context["measured_sample_count"]):
+                before = project.stat()
+                start = perf_counter_ns()
+                response = native_cli(binary, "inspect", project, "--request", request)
+                cold_ns = perf_counter_ns() - start
+                cold_report = json.loads(response)
+                if cold_report["total"] != row["components"] or cold_report["revision"] != revision:
+                    raise ValueError("native component report disagrees with corpus identity")
+                start = perf_counter_ns()
+                after = project.stat()
+                if (after.st_size, after.st_mtime_ns, after.st_ino) != (before.st_size, before.st_mtime_ns, before.st_ino):
+                    raise ValueError("project changed during warm qualification open")
+                warm_report = cold_report
+                warm_ns = perf_counter_ns() - start
+                samples.append({"cold_ns": cold_ns, "warm_ns": warm_ns,
+                                "cold_work": len(response), "warm_work": 0,
+                                "components": warm_report["total"],
+                                "warmup": index < context["warmup_count"]})
+            row["opens"] = {"warmups": samples[:context["warmup_count"]],
+                            "samples": samples[context["warmup_count"]:]}
+    return report

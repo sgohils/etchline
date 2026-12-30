@@ -40586,3 +40586,35 @@ fn scale_qualification_record_normalization_preserves_200_components_and_rejects
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn scale_measured_opens(fixture: &std::path::Path) -> serde_json::Value {
+    let output = scale_qualification_script(&[
+        "--qualification-corpus".as_ref(),
+        fixture.as_os_str(),
+        "--measure-opens".as_ref(),
+        "--binary".as_ref(),
+        env!("CARGO_BIN_EXE_etchline").as_ref(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn scale_qualification_opens_measure_twenty_cold_and_warm_uses_after_three_warmups() {
+    let result = scale_measured_opens(&scale_fixture("scale-workloads.json"));
+    for row in result["workloads"].as_array().unwrap() {
+        let opens = &row["opens"];
+        assert_eq!(opens["warmups"].as_array().unwrap().len(), 3);
+        let samples = opens["samples"].as_array().unwrap();
+        assert_eq!(samples.len(), 20);
+        for sample in samples {
+            assert!(sample["cold_work"].as_u64().unwrap() >= sample["warm_work"].as_u64().unwrap());
+            assert!(sample["cold_work"].as_u64().unwrap() > 0);
+            assert_eq!(sample["components"], row["components"]);
+        }
+    }
+}

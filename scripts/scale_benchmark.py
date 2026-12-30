@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import corpus_file
+    from scale_qualification import corpus_file, measure_opens
 else:
-    from scripts.scale_qualification import corpus_file
+    from scripts.scale_qualification import corpus_file, measure_opens
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,11 +79,16 @@ def main():
     parser.add_argument("--qualification-corpus", type=Path, help="describe normalized native qualification input")
     parser.add_argument("--fixture", default=DEFAULT_FIXTURE)
     parser.add_argument("--envelope", type=Path, default=ROOT / DEFAULT_ENVELOPE)
+    parser.add_argument("--measure-opens", action="store_true", help="run native cold and warm open measurements")
     args = parser.parse_args()
     if args.qualification_corpus:
         try:
             report = corpus_file(args.qualification_corpus)
-        except (OSError, ValueError, KeyError) as error:
+            if args.measure_opens:
+                if not args.binary:
+                    parser.error("--measure-opens requires --binary")
+                report = measure_opens(args.binary.resolve(), args.qualification_corpus, report)
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
             parser.error(str(error))
         print(json.dumps(report, indent=2, sort_keys=True))
         return
