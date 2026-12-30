@@ -37764,3 +37764,34 @@ fn offline_content_digest_round_trips_b8_declarations_and_member_ids() {
     assert_eq!(record["members"]["csv-member"]["declared_bytes"], 5);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_content_digest_missing_value_reports_exact_member_and_preserves_saved_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-digest.etch");
+    apply_offline_digest(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let mut edit = offline_digest_fixture()["edit"].clone();
+    edit["record"]["members"]["csv-member"]["digest"]
+        .as_object_mut()
+        .unwrap()
+        .remove("digest_value");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[100,60]},edit]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/members/csv-member/digest/digest_value"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
