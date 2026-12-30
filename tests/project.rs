@@ -44039,3 +44039,48 @@ fn workflow_usb_uart_local_catalog_resolves_the_same_ft232rl_after_workspace_mov
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_fit_board(path: &std::path::Path, with_datum: bool) {
+    use serde_json::{Value, json};
+    let seed: Value =
+        serde_json::from_str(include_str!("../fixtures/usb-uart-fit-workflow.json")).unwrap();
+    let engine = Engine::new(path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":seed}))
+        .unwrap();
+    let edit = if with_datum {
+        json!({"op":"set_assembly_datum","name":"case_origin","at":[10,8]})
+    } else {
+        json!({"op":"set_board_thickness","thickness_mm":1.7})
+    };
+    let result = engine
+        .call("apply", json!({"revision":1,"edits":[edit]}))
+        .unwrap();
+    assert_eq!(result["revision"], 2);
+}
+
+#[test]
+fn workflow_viewer_measures_twenty_eight_by_twenty_seven_at_j1_pin_one_datum() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("fit.etch");
+    workflow_fit_board(&path, true);
+    let before = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let status = engine
+        .call("viewer", json!({"action":"start","revision":2,"port":0}))
+        .unwrap();
+    let report = get_workflow_view(
+        status["url"].as_str().unwrap(),
+        "/fit-review.json?revision=2&datum=case_origin&endpoint=J1.1",
+    );
+    assert_eq!(report["board_bounds_um"], json!([28000, 27000]));
+    assert_eq!(
+        report["datum"],
+        json!({"id":"case_origin","endpoint":"J1.1","origin_um":[10000,8000]})
+    );
+    assert_eq!(report["revision"], 2);
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
+}

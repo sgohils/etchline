@@ -792,3 +792,31 @@ pub(crate) fn mounting_feature_report(board: &Board) -> serde_json::Value {
         .collect::<Vec<_>>();
     serde_json::json!(features)
 }
+
+pub(crate) fn selected_datum_fit(
+    board: &Board,
+    revision: u64,
+    datum: &str,
+    endpoint: &str,
+) -> Result<serde_json::Value> {
+    let origin = board
+        .assembly_datums
+        .get(datum)
+        .ok_or_else(|| format!("missing enclosure datum {datum:?}"))?;
+    let pad = board.pad(endpoint)?;
+    let actual = crate::placement::pad_center(pad);
+    if &actual != origin {
+        return Err(
+            format!("enclosure datum {datum:?} differs from selected pad {endpoint:?}").into(),
+        );
+    }
+    let outline = board
+        .outline
+        .ok_or("enclosure fit review requires a board outline")?;
+    let dimensions = [0, 1].map(|axis| outline.max[axis] - outline.min[axis]);
+    Ok(
+        serde_json::json!({"revision":revision,"board_bounds_um":dimensions,
+        "outline":{"min_um":outline.min,"max_um":outline.max},
+        "datum":{"id":datum,"endpoint":endpoint,"origin_um":origin}}),
+    )
+}

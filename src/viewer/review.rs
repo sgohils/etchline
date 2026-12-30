@@ -603,3 +603,17 @@ pub(super) fn ghost_placement(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         )?)
     })
 }
+
+pub(super) fn selected_datum_fit(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "datum", "endpoint"])?;
+    let revision = query.get("revision").parse()?;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let fit = crate::mechanical::selected_datum_fit(
+            project.board(revision)?,
+            revision,
+            query.get("datum"),
+            query.get("endpoint"),
+        )?;
+        Ok(serde_json::to_vec(&fit)?)
+    })
+}
