@@ -36533,3 +36533,56 @@ fn documented_reliability_exposure_counts_60_unit_hours_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn reliability_rate_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/reliability/reliability_03.json")).unwrap()
+}
+
+fn apply_reliability_rate(path: &std::path::Path, revision: u64, reclassify: bool) {
+    use serde_json::json;
+    let fixture = reliability_rate_fixture();
+    let mut edits = if revision == 0 {
+        fixture["initial"].as_array().unwrap().clone()
+    } else {
+        Vec::new()
+    };
+    let mut edit = fixture["edit"].clone();
+    if reclassify {
+        edit["record"]["events"]["fixture-event"]["classification_id"] = json!("product-failure");
+    }
+    edits.push(edit);
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn reliability_rate_fixture_reopens_exposure_event_owners_and_original_classifications() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("reliability-rate-estimate.etch");
+    apply_reliability_rate(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        337
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let reliability = &board["reliability_fixture"];
+    let record = &reliability["rate_estimates"]["reliability_03"];
+    assert_eq!(record, &reliability_rate_fixture()["edit"]["record"]);
+    assert_eq!(record["events"]["product-event"]["unit_id"], "R-01");
+    assert_eq!(
+        record["events"]["fixture-event"]["classification_id"],
+        "fixture-fault"
+    );
+    assert_eq!(
+        reliability["exposure_intervals"]["rate-exposure"]["intervals"]["rate-interval"]["exposure_unit_hours"],
+        50
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

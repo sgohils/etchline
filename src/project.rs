@@ -346,6 +346,7 @@ const SERVICE_DISPOSITION_REVIEW_FORMAT: u32 = 333;
 const SERVICE_REVIEW_DECISION_FORMAT: u32 = 334;
 const RELIABILITY_COHORT_SELECTION_FORMAT: u32 = 335;
 const RELIABILITY_EXPOSURE_INTERVALS_FORMAT: u32 = 336;
+const RELIABILITY_RATE_ESTIMATE_FORMAT: u32 = 337;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -742,6 +743,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_REVIEW_DECISION_FORMAT
             | RELIABILITY_COHORT_SELECTION_FORMAT
             | RELIABILITY_EXPOSURE_INTERVALS_FORMAT
+            | RELIABILITY_RATE_ESTIMATE_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -777,7 +779,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 334] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 335] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1266,6 +1268,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 334] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            RELIABILITY_RATE_ESTIMATE_FORMAT,
+            "rate_estimates",
+            board.reliability_fixture.has_rate_estimates(),
         ),
         (
             RELIABILITY_EXPOSURE_INTERVALS_FORMAT,
@@ -10223,6 +10230,7 @@ impl Project {
                 | SERVICE_REVIEW_DECISION_FORMAT
                 | RELIABILITY_COHORT_SELECTION_FORMAT
                 | RELIABILITY_EXPOSURE_INTERVALS_FORMAT
+                | RELIABILITY_RATE_ESTIMATE_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10561,6 +10569,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < RELIABILITY_RATE_ESTIMATE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.reliability_fixture.has_rate_estimates())
+        {
+            return Err("rate estimates require Etchline project format 337".into());
+        }
         if project.format < RELIABILITY_EXPOSURE_INTERVALS_FORMAT
             && project
                 .revisions

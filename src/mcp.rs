@@ -1124,6 +1124,17 @@ fn build_full_tools() -> Value {
                 }
             }}}
         }), &["id","record"]),
+        edit("set_reliability_rate_estimate",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["exposure_id","classifications","events"],"properties":{
+                "exposure_id":name,"classifications":{"type":"object","minProperties":1,"maxProperties":128,
+                    "additionalProperties":{"enum":["qualifying","non_product"]}},
+                "events":{"type":"object","maxProperties":1024,"additionalProperties":{
+                    "type":"object","additionalProperties":false,"required":["unit_id","classification_id"],
+                    "properties":{"unit_id":name,"classification_id":name}
+                }}
+            }}
+        }), &["id","record"]),
         edit("set_reliability_cohort_selection",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","design_revision","profile_id","runs"],"properties":{

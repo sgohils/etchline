@@ -1,4 +1,4 @@
-use super::{Board, Result, id};
+use super::{Board, ReliabilityFixture, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -173,6 +173,80 @@ impl SetReliabilityExposureIntervals {
         board
             .reliability_fixture
             .exposure_intervals
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RateEstimate {
+    exposure_id: String,
+    classifications: BTreeMap<String, EventClassification>,
+    events: BTreeMap<String, ObservedEvent>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EventClassification {
+    Qualifying,
+    NonProduct,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ObservedEvent {
+    unit_id: String,
+    classification_id: String,
+}
+
+impl RateEstimate {
+    pub(super) fn validate(&self, reliability: &ReliabilityFixture) -> Result<()> {
+        id(&self.exposure_id)?;
+        if !reliability
+            .exposure_intervals
+            .contains_key(&self.exposure_id)
+        {
+            return Err(format!("unknown exposure record {:?}", self.exposure_id).into());
+        }
+        if !(1..=128).contains(&self.classifications.len()) || self.events.len() > 1024 {
+            return Err(
+                "rate estimate requires 1 to 128 classifications and at most 1024 events".into(),
+            );
+        }
+        for classification in self.classifications.keys() {
+            id(classification)?;
+        }
+        for (name, event) in &self.events {
+            id(name)?;
+            id(&event.unit_id)?;
+            if !self.classifications.contains_key(&event.classification_id) {
+                return Err(format!(
+                    "event {name:?} references unknown classification {:?}",
+                    event.classification_id
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store the local rate estimates record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityRateEstimate {
+    id: String,
+    record: RateEstimate,
+}
+
+impl SetReliabilityRateEstimate {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.reliability_fixture)?;
+        board
+            .reliability_fixture
+            .rate_estimates
             .insert(self.id, self.record);
         Ok(())
     }

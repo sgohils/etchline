@@ -3,7 +3,9 @@
 use crate::model::{Board, Result, id};
 mod statistics;
 use serde::{Deserialize, Serialize};
-pub use statistics::{SetReliabilityCohortSelection, SetReliabilityExposureIntervals};
+pub use statistics::{
+    SetReliabilityCohortSelection, SetReliabilityExposureIntervals, SetReliabilityRateEstimate,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -15,6 +17,8 @@ pub struct ReliabilityFixture {
     cohorts: BTreeMap<String, SampleCohort>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cohort_selections: BTreeMap<String, statistics::CohortSelection>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    rate_estimates: BTreeMap<String, statistics::RateEstimate>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     exposure_intervals: BTreeMap<String, statistics::ExposureIntervals>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -80,6 +84,7 @@ impl ReliabilityFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_cohorts()
             && !self.has_cohort_selections()
+            && !self.has_rate_estimates()
             && !self.has_exposure_intervals()
             && !self.has_cycle_exposures()
             && !self.has_observations()
@@ -125,6 +130,10 @@ impl ReliabilityFixture {
             .get(name)
             .ok_or_else(|| format!("unknown exposure intervals record {name:?}"))?;
         Ok(record.report(revision, name))
+    }
+
+    pub(crate) fn has_rate_estimates(&self) -> bool {
+        !self.rate_estimates.is_empty()
     }
 
     pub(crate) fn has_cohort_selections(&self) -> bool {
@@ -249,6 +258,10 @@ impl ReliabilityFixture {
         for (name, record) in &self.exposure_intervals {
             id(name)?;
             record.validate()?;
+        }
+        for (name, record) in &self.rate_estimates {
+            id(name)?;
+            record.validate(self)?;
         }
         for (name, record) in &self.cohort_selections {
             id(name)?;

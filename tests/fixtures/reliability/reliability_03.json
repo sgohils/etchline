@@ -1,0 +1,38 @@
+{
+  "initial": [
+    {
+      "op": "set_reliability_exposure_intervals",
+      "id": "rate-exposure",
+      "record": {
+        "campaign_id": "rate-campaign",
+        "intervals": {
+          "rate-interval": {
+            "exposure_unit_hours": 50,
+            "completion_state": "completed"
+          }
+        }
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_reliability_rate_estimate",
+    "id": "reliability_03",
+    "record": {
+      "exposure_id": "rate-exposure",
+      "classifications": {
+        "product-failure": "qualifying",
+        "fixture-fault": "non_product"
+      },
+      "events": {
+        "product-event": {
+          "unit_id": "R-01",
+          "classification_id": "product-failure"
+        },
+        "fixture-event": {
+          "unit_id": "R-02",
+          "classification_id": "fixture-fault"
+        }
+      }
+    }
+  }
+}
