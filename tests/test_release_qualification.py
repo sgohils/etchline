@@ -398,3 +398,11 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["synthetic_count"], 1)
         doc["native_evidence"][0]["status"] = "passed"
         self.assertNotEqual(qualification.partition_evidence(doc)[1], 0)
+
+    def test_2996_unrun_hosts_are_disclosed_without_validation_claim(self):
+        report, code = qualification.disclose_unrun_hosts({"targets": [{"host_id": "windows-x86_64", "status": "not-run", "reason": "host-unavailable", "artifact_kind": "none", "validated": False}]})
+        self.assertEqual(code, 0)
+        self.assertEqual(report["disclosures"][0]["status"], "not-run")
+        self.assertEqual(report["disclosures"][0]["host_id"], "windows-x86_64")
+        self.assertEqual(report["disclosures"][0]["reason"], "host-unavailable")
+        self.assertFalse(report["windows_validation_implied"])

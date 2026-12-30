@@ -563,3 +563,14 @@ def partition_evidence(document: dict[str, Any], root: str | Path | None = None)
                    synthetic_count=len(synthetic), native_missing_fields=[e for e in errors if e["field"] != "provenance"],
                    unavailable_fabricated_as_run=[e["record"] for e in errors if e["field"] == "unavailable_status"],
                    errors=errors)
+
+
+def disclose_unrun_hosts(document: dict[str, Any], root: str | Path | None = None):
+    targets = document.get("targets", [])
+    invalid = [t.get("host_id") for t in targets if t.get("status") == "not-run" and
+               (not t.get("reason") or t.get("artifact_kind") != "none" or t.get("validated") is True)]
+    disclosures = [{"host_id": t.get("host_id"), "status": t.get("status"),
+                    "reason": t.get("reason"), "artifact_kind": t.get("artifact_kind")}
+                   for t in targets if t.get("status") == "not-run"]
+    return _result(not invalid, disclosures=disclosures, invalid_disclosures=invalid,
+                   windows_validation_implied=False)

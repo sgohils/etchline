@@ -66,3 +66,5 @@ Workflow evidence binds its receipt, DRC JSON and fabrication ZIP to the same se
 Capture the digest of the selected tracked inputs before packaging and compare the same input set at package time. Tree drift invalidates the packaging gate.
 
 Audit receipt fields and item statuses before evaluating the completion claim. A pending item keeps the audit incomplete.
+
+Record each unrun native host with its reason. The evidence bundle distinguishes those disclosures from completed native host checks.
