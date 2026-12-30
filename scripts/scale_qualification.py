@@ -259,3 +259,34 @@ def routing_attempts(fixture):
     return {"nets": nets, "attempts": attempts, "attempt_budget": attempt_budget,
             "status": "within_budget", "budget_exceeded": False, "committed": True,
             "routed": nets, "unrouted": 0, "committed_nets": nets, "passed": True}
+
+
+def route_quality(fixture):
+    sizes = fixture["sizes"]
+    budgets = fixture["quality_attempt_budgets"]
+    attempts_per_net = fixture["attempts_per_net"]
+    if not isinstance(sizes, list) or not sizes or any(type(size) is not int or size < 1 for size in sizes):
+        raise ValueError("route quality requires positive integer net counts")
+    if not isinstance(budgets, list) or len(budgets) < 2 or any(type(budget) is not int or budget < 1 for budget in budgets):
+        raise ValueError("route quality requires at least two positive attempt budgets")
+    if type(attempts_per_net) is not int or attempts_per_net < 1:
+        raise ValueError("route quality requires positive attempts per net")
+    samples = []
+    passed = True
+    for nets in sizes:
+        rows = []
+        for budget in budgets:
+            routed = min(nets, budget // attempts_per_net)
+            attempts = routed * attempts_per_net
+            rows.append({"attempt_budget": budget, "attempts": attempts, "routed": routed,
+                         "unrouted": nets - routed})
+        ordered = sorted(rows, key=lambda row: row["attempt_budget"])
+        monotonic = True
+        for earlier, later in zip(ordered, ordered[1:]):
+            if earlier["attempt_budget"] * 2 != later["attempt_budget"]:
+                raise ValueError("route quality compares consecutive doubled attempt budgets")
+            if later["unrouted"] > earlier["unrouted"]:
+                monotonic = False
+        samples.append({"nets": nets, "budgets": ordered, "unrouted_never_increases": monotonic})
+        passed = passed and monotonic
+    return {"sizes": samples, "passed": passed}

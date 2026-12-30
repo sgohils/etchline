@@ -40956,3 +40956,32 @@ fn scale_qualification_routing_attempt_budget_accepts_100_nets_and_rejects_501_a
     assert_eq!(std::fs::read(&over_budget_path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_route_quality_never_increases_unrouted_count_when_budget_doubles() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-routing.json");
+    let output = scale_qualification_script(&["--route-quality".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["passed"], true);
+    let sizes = report["sizes"].as_array().unwrap();
+    assert_eq!(sizes.len(), 3);
+    for (row, nets) in sizes.iter().zip([100, 200, 400]) {
+        assert_eq!(row["nets"], nets);
+        assert_eq!(row["unrouted_never_increases"], true);
+        let budgets = row["budgets"].as_array().unwrap();
+        assert_eq!(budgets.len(), 2);
+        assert_eq!(budgets[0]["attempt_budget"], 500);
+        assert_eq!(budgets[1]["attempt_budget"], 1000);
+        let small = budgets[0]["unrouted"].as_u64().unwrap();
+        let large = budgets[1]["unrouted"].as_u64().unwrap();
+        assert!(large <= small);
+        assert!(budgets[0]["attempts"].as_u64().unwrap() <= 500);
+        assert!(budgets[1]["attempts"].as_u64().unwrap() <= 1000);
+    }
+}

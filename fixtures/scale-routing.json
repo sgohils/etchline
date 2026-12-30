@@ -6,5 +6,9 @@
   ],
   "attempts_per_net": 5,
   "attempt_budget": 500,
-  "retry_attempts": 0
+  "retry_attempts": 0,
+  "quality_attempt_budgets": [
+    500,
+    1000
+  ]
 }
