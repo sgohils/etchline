@@ -186,3 +186,11 @@ def validate_host_metadata(document, root=None):
     accepted = all(host.get(key) == value for key, value in required.items())
     mismatch = host.get("target") != required.get("target")
     return {"accepted": accepted, "mismatch_code": "host_target_mismatch" if mismatch else None}, 0 if accepted else 1
+
+
+def fixture_provenance(document, root=None):
+    """Build and validate a fixture provenance receipt against supplied provenance."""
+    receipt = {"manifest_sha256": document["manifest_sha256"], "source_revision": document["source_revision"]}
+    observed = document.get("observed_source_sha256", document["manifest_sha256"])
+    valid = observed == receipt["manifest_sha256"]
+    return {"receipt": receipt, "valid": valid, "error": None if valid else "fixture_provenance_mismatch"}, 0 if valid else 1

@@ -127,3 +127,11 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(qualification.validate_host_metadata(base)[0], {"accepted": True, "mismatch_code": None})
         base["host"]["target"] = "aarch64-apple-darwin"
         self.assertEqual(qualification.validate_host_metadata(base)[0]["mismatch_code"], "host_target_mismatch")
+
+    def test_2970_fixture_provenance(self):
+        doc = {"manifest_sha256": "a41c9e20", "source_revision": "r3000-a1"}
+        result, status = qualification.fixture_provenance(doc)
+        self.assertEqual(status, 0)
+        self.assertEqual(result["receipt"], {"manifest_sha256": "a41c9e20", "source_revision": "r3000-a1"})
+        doc["observed_source_sha256"] = "deadbeef"
+        self.assertEqual(qualification.fixture_provenance(doc)[0]["error"], "fixture_provenance_mismatch")
