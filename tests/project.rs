@@ -42311,3 +42311,49 @@ fn compat_review_portable_manifest_rejects_a_nonrelative_member_path() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn stage_compat_package(path: &std::path::Path, fixture: &serde_json::Value) {
+    std::fs::create_dir_all(path).unwrap();
+    for (name, value) in fixture["fixture_contents"].as_object().unwrap() {
+        let member = path.join(name);
+        std::fs::create_dir_all(member.parent().unwrap()).unwrap();
+        std::fs::write(member, value.as_str().unwrap().as_bytes()).unwrap();
+    }
+    let manifest = serde_json::json!({"members":fixture["members"]});
+    std::fs::write(
+        path.join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn compat_review_relocated_package_recomputes_the_same_five_member_digests() {
+    use serde_json::Value;
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-package.json")).unwrap())
+            .unwrap();
+    let root = cli_path_workspace();
+    let original = root.join("old/root");
+    let moved = root.join("new/root");
+    stage_compat_package(&original, &fixture);
+    let (status, first) = run_compat_review("verify-package", &original.join("manifest.json"), &[]);
+    assert_eq!(status, 0, "{first}");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::rename(&original, &moved).unwrap();
+    assert!(!original.exists());
+    let (status, replay) = run_compat_review("verify-package", &moved.join("manifest.json"), &[]);
+    assert_eq!(status, 0, "{replay}");
+    assert_eq!(first, replay);
+    assert_eq!(replay["count"], 5);
+    assert!(
+        replay["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(
+                |member| member["sha256"] == member["observed_sha256"] && member["matches"] == true
+            )
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

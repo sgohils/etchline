@@ -2,6 +2,7 @@
 """Inspect consumer compatibility and migration evidence from local JSON inputs."""
 
 import argparse
+import hashlib
 import json
 
 
@@ -109,7 +110,25 @@ def portable_manifest(document, source, output):
     return {"count":len(members),"members":members},0
 
 
+def member_digest(root, relative):
+    target = root / portable_path(relative)
+    if target.is_symlink() or not target.resolve().is_relative_to(root) or not target.is_file():
+        raise ValueError(f"artifact_missing: {relative}")
+    with target.open("rb") as stream:
+        return hashlib.file_digest(stream,"sha256").hexdigest()
+
+
+def verify_package(document, source, output):
+    members = validated_manifest(document)
+    actual = []
+    for member in members:
+        observed = member_digest(source.parent,member["path"])
+        actual.append(member | {"observed_sha256":observed,"matches":observed==member["sha256"]})
+    return {"members":actual,"count":len(actual)},0 if all(row["matches"] for row in actual) else 1
+
+
 OPERATIONS = {
+    "verify-package": verify_package,
     "package-manifest": portable_manifest,
     "retirement": operation_retirement,
     "inventory": protocol_inventory,
