@@ -123,7 +123,11 @@ impl ExposureIntervals {
         let mut eligible = Vec::new();
         let mut excluded = Vec::new();
         let mut excluded_hours = 0u64;
+        let mut sources = BTreeMap::new();
         for (id, interval) in &self.intervals {
+            sources.insert(id,serde_json::json!({"campaign_id":self.campaign_id,"interval_id":id,
+                "completion_state":interval.completion_state,"exposure_unit_hours":interval.exposure_unit_hours,
+                "eligible":interval.eligible()}));
             if interval.eligible() {
                 eligible.push(id);
             } else {
@@ -133,7 +137,8 @@ impl ExposureIntervals {
         }
         serde_json::json!({"revision":revision,"record_id":name,"campaign_id":self.campaign_id,
             "eligible_unit_hours":self.eligible_unit_hours(),"excluded_unit_hours":excluded_hours,
-            "eligible_interval_ids":eligible,"excluded_interval_ids":excluded,"intervals":self.intervals})
+            "eligible_interval_ids":eligible,"excluded_interval_ids":excluded,
+            "intervals":self.intervals,"interval_sources":sources})
     }
 
     pub(super) fn validate(&self) -> Result<()> {

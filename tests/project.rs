@@ -36336,3 +36336,30 @@ fn reliability_exposure_aggregates_only_60_unit_hours_and_lists_the_canceled_int
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_exposure_inspection_connects_eligible_and_excluded_ids_to_recorded_unit_hours() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("exposure-sources.etch");
+    apply_reliability_exposure(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_exposure_intervals",
+        "reliability_exposure_intervals":{"id":"reliability_02"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["interval_sources"]["interval-A"],
+        json!({"campaign_id":"campaign-02","interval_id":"interval-A",
+        "completion_state":"completed","exposure_unit_hours":20,"eligible":true})
+    );
+    assert_eq!(
+        report["interval_sources"]["interval-D"],
+        json!({"campaign_id":"campaign-02","interval_id":"interval-D",
+        "completion_state":"canceled","exposure_unit_hours":10,"eligible":false})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
