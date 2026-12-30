@@ -42369,3 +42369,25 @@ fn compat_review_archive_name_preflight_blocks_parent_and_absolute_paths_before_
     assert_eq!(rejected[0]["name"], "../escape");
     assert_eq!(rejected[1]["name"], "/absolute");
 }
+
+#[test]
+fn compat_review_serialized_v2_index_keeps_all_twenty_five_ordered_ids_and_revisions() {
+    use serde_json::Value;
+    let fixture = scale_fixture("compat-index-v1.json");
+    let original = std::fs::read(&fixture).unwrap();
+    let input: Value = serde_json::from_slice(&original).unwrap();
+    let root = cli_path_workspace();
+    let out = root.join("index-v2.json");
+    let (status, report) = run_compat_review(
+        "write-index",
+        &fixture,
+        &["--output".as_ref(), out.as_os_str()],
+    );
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["published"], 25);
+    let result: Value = serde_json::from_slice(&std::fs::read(out).unwrap()).unwrap();
+    assert_eq!(result["version"], 2);
+    assert_eq!(result["records"], input["records"]);
+    assert_eq!(std::fs::read(fixture).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}

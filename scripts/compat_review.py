@@ -160,7 +160,42 @@ def archive_inventory(document, source, output):
     return result,1 if result["rejected"] else 0
 
 
+def publish_json(destination, data):
+    import os
+    from pathlib import Path
+    import tempfile
+
+    root = destination.parent
+    with tempfile.NamedTemporaryFile(dir=root,prefix=".compat-",delete=False) as stream:
+        pending = Path(stream.name)
+        try:
+            stream.write((json.dumps(data,ensure_ascii=False,sort_keys=True,indent=2)+"\n").encode())
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            os.replace(pending,destination)
+        finally:
+            pending.unlink(missing_ok=True)
+
+
+def write_index(document, source, output):
+    if output is None:
+        raise ValueError("index publication requires --output")
+    rows = document["records"]
+    if document["version"]!=1:
+        raise ValueError("expected index format 1")
+    ids = {row["id"] for row in rows}
+    if len(ids) != len(rows) or any(not row["revision"] for row in rows):
+        raise ValueError("index records need unique IDs and revision links")
+    if output.resolve()==source:
+        raise ValueError("index publication requires a different destination")
+    data = {"version":2,"records":rows}
+    publish_json(output,data)
+    return {"published":len(rows),"version":2},0
+
+
 OPERATIONS = {
+    "write-index": write_index,
     "archive-inventory": archive_inventory,
     "archive-names": check_archive_names,
     "verify-package": verify_package,

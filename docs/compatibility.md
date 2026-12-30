@@ -48,3 +48,9 @@ to see all three cases. The command exits nonzero if a case fails.
 The archive inventory validates every member name before returning a usable
 inventory. A failed name check returns no usable paths and does not extract
 any entries.
+
+## Evidence index round trip
+
+Run `python3 scripts/compat_review.py write-index fixtures/compat-index-v1.json
+--output index-v2.json` in a workspace. The v2 output retains the authored
+row order, every record ID, and every original revision reference.
