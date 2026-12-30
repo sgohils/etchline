@@ -39024,3 +39024,36 @@ fn accessible_review_missing_section_identity_keeps_keyboard_navigation_and_name
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_semantic_structure_agrees_with_actual_browser_heading_order_and_finding_count()
+{
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_01")["edit"]);
+    let inspected = inspect_accessible_review(&path, 1, "review_01");
+    let document = inspected["document"].as_str().unwrap();
+    assert_eq!(inspected["finding_count"], 3);
+    assert_eq!(
+        inspected["headings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|heading| heading["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["Summary", "Findings", "Evidence"]
+    );
+    if let Some(browser) = capture_accessible_review(document, &json!([])) {
+        let headings = browser["accessibilityTree"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|node| node["role"] == "heading")
+            .map(|node| node["name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(headings, vec!["Summary", "Findings", "Evidence"]);
+        assert_eq!(browser["state"]["findingCount"], 3);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

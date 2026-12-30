@@ -45,6 +45,7 @@ function reviewSection(section) {
 }
 
 for (const section of record.sections) {
+    if (section.hidden) continue;
     if (!section.section_id) {
         content.append(element("p", {role: "alert", id: "missing-section-" + record.sections.indexOf(section)}, `Missing section_id for "${section.heading}".`));
         continue;

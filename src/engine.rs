@@ -3065,10 +3065,12 @@ impl Engine {
                                 output.write_all(html.as_bytes())?;
                                 Ok(())
                             })?;
-                            return Ok(
-                                json!({"record_id":request.id,"source":project.snapshot_identity(revision)?,
-                                "document":crate::native_path::encode(&destination),"document_sha256":format!("{digest:x}")}),
-                            );
+                            let mut report = document.report();
+                            report["record_id"] = json!(request.id);
+                            report["source"] = project.snapshot_identity(revision)?;
+                            report["document"] = crate::native_path::encode(&destination);
+                            report["document_sha256"] = json!(format!("{digest:x}"));
+                            return Ok(report);
                         }
                         Some(InspectView::OfflineManifest) => {
                             let request =

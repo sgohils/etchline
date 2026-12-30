@@ -39,6 +39,8 @@ struct Section {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     section_id: Option<String>,
     heading: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -63,11 +65,27 @@ impl ReviewDocument {
                 }
             }
             text(&section.heading)?;
+            if section.hidden && section.section_id.as_deref() != Some("evidence") {
+                return Err("only an empty Evidence section may be hidden".into());
+            }
         }
         for finding in &self.findings {
             text(&finding.summary)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn report(&self) -> serde_json::Value {
+        let headings = self
+            .sections
+            .iter()
+            .filter(|section| !section.hidden)
+            .filter_map(|section| {
+                let id = section.section_id.as_deref()?;
+                Some(serde_json::json!({"section_id":id,"name":section.heading,"level":2}))
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({"headings":headings,"finding_count":self.findings.len()})
     }
 
     pub(crate) fn html(&self) -> Result<String> {

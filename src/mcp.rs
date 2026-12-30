@@ -1189,7 +1189,7 @@ fn build_full_tools() -> Value {
             "required":["sections","findings"],"properties":{
                 "sections":{"type":"array","minItems":1,"maxItems":12,"items":{
                     "type":"object","additionalProperties":false,"required":["heading"],
-                    "properties":{"section_id":name,"heading":{"type":"string","minLength":1,"maxLength":1024}}}},
+                    "properties":{"section_id":name,"heading":{"type":"string","minLength":1,"maxLength":1024},"hidden":boolean}}},
                 "findings":{"type":"array","maxItems":400,"items":{
                     "type":"object","additionalProperties":false,"required":["summary"],
                     "properties":{"summary":{"type":"string","minLength":1,"maxLength":1024}}}}
