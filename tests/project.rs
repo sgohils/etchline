@@ -35250,3 +35250,44 @@ fn service_freshness_reference_revision_changes_only_in_the_selected_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_freshness_comparison_swaps_current_observation_without_rewriting_origin_revisions() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_service_freshness(&path, 0, 10);
+    apply_service_freshness(&path, 1, 8);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"service_evidence_freshness","service_evidence_freshness":{"id":"service_03","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["case_id"], "C-18");
+        assert_eq!(report["design_revision"], if changed { 8 } else { 10 });
+        assert_eq!(
+            report["observations"]["measurement-8"]["input_source"]["observed_revision"],
+            8
+        );
+        assert_eq!(
+            report["observations"]["measurement-10"]["input_source"]["observed_revision"],
+            10
+        );
+        assert_eq!(
+            report["current_observation_ids"],
+            if changed {
+                json!(["measurement-8"])
+            } else {
+                json!(["measurement-10"])
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
