@@ -9939,7 +9939,8 @@ impl Project {
         }
         revisions.reverse();
         Ok(
-            json!({"revision":revision,"revision_records":revisions.len(),"object_records":objects,"history":revisions}),
+            json!({"revision":revision,"revision_records":revisions.len(),"object_records":objects,
+            "state_sha256":revisions.last().and_then(|entry|entry.get("snapshot_id")),"history":revisions}),
         )
     }
 

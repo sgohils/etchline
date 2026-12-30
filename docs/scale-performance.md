@@ -55,3 +55,12 @@ allocations retained while constructing the native edit requests at 100,
 200, and 400 components. The measurement uses Python tracemalloc and reports
 both doubling intervals. Each passes when the later allocation count is at
 most 2.5 times the earlier one.
+
+## History replay
+
+Inspect a selected native revision with the `scale_history_replay` view and
+declare `maximum_revision_records` and `maximum_object_records`. The report
+visits snapshots in the selected ancestry and returns the canonical
+`state_sha256` of the final board. Component, pad, track, via, and net records
+contribute to the object count. Identical saved histories replay to the same
+canonical identity.

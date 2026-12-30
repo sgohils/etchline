@@ -40894,3 +40894,21 @@ fn scale_qualification_history_replay_visits_exactly_fifty_records_within_object
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_two_native_fifty_revision_replays_have_identical_canonical_hashes() {
+    let root = cli_path_workspace();
+    let path = root.join("history.etch");
+    let fixture = prepare_scale_history(&path);
+    let relocated = root.join("history relocation.etch");
+    std::fs::copy(&path, &relocated).unwrap();
+    let first = replay_scale_history(&path, &fixture);
+    let second = replay_scale_history(&relocated, &fixture);
+    assert_eq!(first, second);
+    assert_eq!(first["revision_records"], 50);
+    let hash = first["state_sha256"].as_str().unwrap();
+    assert_eq!(hash.len(), 64);
+    assert_eq!(first["history"][49]["snapshot_id"], hash);
+    assert!(include_str!("../docs/scale-performance.md").contains("state_sha256"));
+    std::fs::remove_dir_all(root).unwrap();
+}
