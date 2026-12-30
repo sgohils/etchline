@@ -6596,6 +6596,18 @@ impl Project {
             .reliability_stratified_comparison_report(revision, name)
     }
 
+    /// Inspect actual regular file lengths for an authored local artifact bundle.
+    pub fn offline_manifest_report(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &std::path::Path,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .offline_review
+            .manifest_report(revision, name, project)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

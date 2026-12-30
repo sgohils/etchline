@@ -37488,3 +37488,27 @@ fn offline_manifest_missing_member_role_names_the_member_and_preserves_saved_byt
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_manifest_inventory_compares_two_and_five_declared_and_observed_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("artifact-inventory.etch");
+    apply_offline_manifest(&path, 0, 5);
+    let saved = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    let report = project
+        .offline_manifest_report(1, "offline_01", &path)
+        .unwrap();
+    assert_eq!(report["bundle_id"], "B7");
+    assert_eq!(
+        report["members"]["json-member"],
+        json!({"declared_bytes":2,"observed_bytes":2,"status":"matches"})
+    );
+    assert_eq!(
+        report["members"]["csv-member"],
+        json!({"declared_bytes":5,"observed_bytes":5,"status":"matches"})
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

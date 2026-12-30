@@ -92,3 +92,59 @@ impl SetOfflineArtifactManifest {
         Ok(())
     }
 }
+
+fn rooted_path(base: &Path, relative: &str) -> Result<Option<std::path::PathBuf>> {
+    validate_relative_path(relative)?;
+    match base.join(relative).canonicalize() {
+        Ok(resolved) if resolved.starts_with(base) => Ok(Some(resolved)),
+        Ok(_) => Err(format!("artifact path {relative:?} resolves outside its local root").into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn observed_length(root: Option<&Path>, relative: &str) -> Result<Option<u64>> {
+    let Some(root) = root else { return Ok(None) };
+    let Some(path) = rooted_path(root, relative)? else {
+        return Ok(None);
+    };
+    let metadata = path.metadata()?;
+    if !metadata.is_file() {
+        return Err(format!("artifact member {relative:?} must be a regular file").into());
+    }
+    Ok(Some(metadata.len()))
+}
+
+impl OfflineReview {
+    pub(crate) fn manifest_report(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &Path,
+    ) -> Result<serde_json::Value> {
+        let manifest = self
+            .manifests
+            .get(name)
+            .ok_or_else(|| format!("unknown offline artifact manifest {name:?}"))?;
+        let directory = super::project_directory(project)?;
+        let root = rooted_path(&directory, &manifest.relative_root)?;
+        let mut rows = BTreeMap::new();
+        for (id_value, member) in &manifest.members {
+            let observed = observed_length(root.as_deref(), &member.relative_path)?;
+            let status = match observed {
+                Some(bytes) if bytes == member.declared_bytes => "matches",
+                Some(_) => "length_mismatch",
+                None => "missing",
+            };
+            rows.insert(
+                id_value,
+                serde_json::json!({"declared_bytes":member.declared_bytes,
+                "observed_bytes":observed,"status":status}),
+            );
+        }
+        Ok(
+            serde_json::json!({"revision":revision,"record_id":name,"bundle_id":manifest.bundle_id,
+            "relative_root":manifest.relative_root,"members":rows}),
+        )
+    }
+}
