@@ -369,6 +369,8 @@ impl ReviewDecision {
         }
         serde_json::json!({"revision":revision,"record_id":name,"decision_id":self.decision_id,
             "decision_revision":self.decision_revision,"inputs":self,
+            "input_source":{"decision_id":self.decision_id,"decision_revision":self.decision_revision,
+                "evidence_ids":self.evidence_ids,"rationale_pointer":"/inputs/rationale"},
             "outcome":if pending.is_empty() {"accepted"} else {"pending"},"pending_requirements":pending})
     }
 

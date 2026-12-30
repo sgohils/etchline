@@ -35765,3 +35765,30 @@ fn service_review_rv4_stays_pending_without_mandatory_rationale_despite_confirme
     assert_eq!(report["pending_requirements"], json!(["rationale"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_inspection_links_rv4_revision_and_reason_text_in_the_same_report() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review-decision-source.etch");
+    apply_service_decision(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_review_decision",
+        "service_review_decision":{"id":"service_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["input_source"],
+        json!({"decision_id":"RV-4","decision_revision":4,
+        "evidence_ids":["note-RV4"],"rationale_pointer":"/inputs/rationale"})
+    );
+    let link = report["input_source"]["rationale_pointer"]
+        .as_str()
+        .unwrap();
+    assert_eq!(report.pointer(link).unwrap(), "");
+    assert_eq!(report["outcome"], "pending");
+    std::fs::remove_dir_all(root).unwrap();
+}
