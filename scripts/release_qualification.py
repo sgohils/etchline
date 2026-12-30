@@ -346,3 +346,15 @@ def validate_ancestry(document, root=None):
     error = ("stale_ancestry: expected_parent=%s actual_parent=%s" %
              (document["candidate_parent"], document["receipt_parent"])) if stale else None
     return {"error": error, "inherited_gates_counted": [] if stale else list(document.get("inherited_gates", []))}, 1 if stale else 0
+
+
+def verify_evidence_index(document, root):
+    """Verify detached bundle files using indexed relative paths and recorded hashes."""
+    root = Path(root)
+    measured = []
+    for item in document["artifacts"]:
+        path = _evidence_file(root, item["path"])
+        measured.append({"kind": item["kind"], "host_id": item["host_id"],
+                         "sha256": _file_sha256(path)})
+    valid = bool(measured) and all(record["sha256"] == item["sha256"] for record, item in zip(measured, document["artifacts"]))
+    return {"source_checkout_required": False, "artifacts": measured, "hashes_recomputed": valid}, 0 if valid else 1

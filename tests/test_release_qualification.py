@@ -247,3 +247,13 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(result["error"], "stale_ancestry: expected_parent=r3000-a1 actual_parent=r3000-a0")
         self.assertEqual(result["inherited_gates_counted"], [])
+
+    def test_2982_detached_bundle_recomputes_hashes(self):
+        with tempfile.TemporaryDirectory() as td:
+            records=[]
+            for kind, host, path, payload in [("release-manifest","host-independent","manifest.json",b"{}"),("test-log","linux-x86_64","test.log",b"pass"),("linux-gnu-zip","linux-x86_64","etchline-linux.zip",b"PK\x03\x04")]:
+                Path(td,path).write_bytes(payload); records.append({"kind":kind,"host_id":host,"path":path,"sha256":hashlib.sha256(payload).hexdigest()})
+            result, status = qualification.verify_evidence_index({"artifacts":records}, td)
+            self.assertEqual(status, 0); self.assertTrue(result["hashes_recomputed"])
+            self.assertEqual([(x["kind"],x["host_id"]) for x in result["artifacts"]], [(x["kind"],x["host_id"]) for x in records])
+            self.assertFalse(result["source_checkout_required"])
