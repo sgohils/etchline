@@ -39817,3 +39817,36 @@ fn accessible_review_status_comparison_exchanges_recorded_state_and_preserves_re
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_status_evidence_replays_one_polite_announcement_after_relocation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    apply_status_review(&path, 0, false);
+    let actions = json!([{"focus":"review-status-action"},{"keypress":"Enter"}]);
+    let Some((offline, _, capture, replay)) =
+        replay_accessible_review_evidence(&path, 1, "review_03", &actions)
+    else {
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    assert_eq!(replay["state"]["events"], capture["state"]["events"]);
+    assert_eq!(
+        replay["state"]["events"],
+        json!([
+            {"event":"announcement","region_id":"review-status","text":"F-2 reviewed","finding_state":"reviewed"}
+        ])
+    );
+    assert_eq!(replay["dom"]["active"]["id"], "review-status-action");
+    assert!(
+        replay["accessibilityTree"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|node| node["id"] == "review-status"
+                && node["role"] == "status"
+                && node["properties"]["live"] == "polite")
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
