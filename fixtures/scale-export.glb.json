@@ -1,0 +1,6 @@
+{
+  "components": 400,
+  "budget_bytes": 8388608,
+  "json_chunk_bytes": 100000,
+  "binary_chunk_bytes": 2000000
+}

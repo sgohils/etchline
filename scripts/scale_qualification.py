@@ -476,3 +476,26 @@ def svg_budget(fixture):
                          "passed": within})
     return {"components": components, "budget_bytes": budget,
             "cases": outcomes, "passed": all(row["passed"] for row in outcomes)}
+
+
+def glb_budget(fixture):
+    components = fixture["components"]
+    budget = fixture["budget_bytes"]
+    json_bytes = fixture["json_chunk_bytes"]
+    binary_bytes = fixture["binary_chunk_bytes"]
+    if type(components) is not int or components < 1:
+        raise ValueError("GLB budget requires a positive component count")
+    if type(budget) is not int or budget < 1:
+        raise ValueError("GLB budget requires a positive byte budget")
+    if type(json_bytes) is not int or json_bytes < 0 or type(binary_bytes) is not int or binary_bytes < 0:
+        raise ValueError("GLB chunks require nonnegative byte sizes")
+    padded_json = (json_bytes + 3) // 4 * 4
+    padded_binary = (binary_bytes + 3) // 4 * 4
+    serialized = 12 + 8 + padded_json + 8 + padded_binary
+    within = serialized <= budget
+    return {"components": components, "budget_bytes": budget,
+            "json_chunk_bytes": json_bytes, "binary_chunk_bytes": binary_bytes,
+            "json_chunk_padded_bytes": padded_json,
+            "binary_chunk_padded_bytes": padded_binary,
+            "serialized_bytes": serialized, "within_budget": within,
+            "passed": within}

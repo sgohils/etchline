@@ -41168,3 +41168,23 @@ fn scale_qualification_svg_budget_accepts_four_hundred_components_and_rejects_tw
     assert_eq!(cases[1]["passed"], false);
     assert_eq!(report["passed"], false);
 }
+
+#[test]
+fn scale_qualification_glb_budget_reports_exact_serialized_bytes_under_eight_mib() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-export.glb.json");
+    let output = scale_qualification_script(&["--glb-budget".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["components"], 400);
+    assert_eq!(report["budget_bytes"], 8 * 1024 * 1024);
+    assert_eq!(report["serialized_bytes"], 12 + 8 + 100000 + 8 + 2000000);
+    assert!(report["serialized_bytes"].as_u64().unwrap() <= 8 * 1024 * 1024);
+    assert_eq!(report["within_budget"], true);
+    assert_eq!(report["passed"], true);
+}
