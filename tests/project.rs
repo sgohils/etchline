@@ -36702,3 +36702,44 @@ fn reliability_reclassification_increases_rate_only_in_the_edited_project() {
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_rate_comparison_swaps_numerators_with_the_same_exposure_and_event_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_reliability_rate(&path, 0, false);
+    apply_reliability_rate(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"reliability_rate_estimate","reliability_rate_estimate":{"id":"reliability_03","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["denominator_source"]["exposure_id"], "rate-exposure");
+        assert_eq!(report["eligible_unit_hours"], 50);
+        assert_eq!(
+            report["qualifying_event_count"],
+            if changed { 2 } else { 1 }
+        );
+        assert_eq!(
+            report["rate_per_unit_hour"],
+            json!(if changed { 0.04 } else { 0.02 })
+        );
+        assert_eq!(
+            report["event_sources"]["fixture-event"]["event_id"],
+            "fixture-event"
+        );
+        assert_eq!(
+            report["event_sources"]["product-event"]["event_id"],
+            "product-event"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
