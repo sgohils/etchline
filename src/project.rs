@@ -355,6 +355,7 @@ const OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT: u32 = 342;
 const OFFLINE_NOTE_MERGE_FORMAT: u32 = 343;
 const OFFLINE_PORTABLE_LINKS_FORMAT: u32 = 344;
 const ACCESSIBLE_REVIEW_FORMAT: u32 = 345;
+const SCHEMATIC_PIN_LABEL_TEXT_FORMAT: u32 = 346;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -760,6 +761,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OFFLINE_NOTE_MERGE_FORMAT
             | OFFLINE_PORTABLE_LINKS_FORMAT
             | ACCESSIBLE_REVIEW_FORMAT
+            | SCHEMATIC_PIN_LABEL_TEXT_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -795,7 +797,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 343] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 344] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1284,6 +1286,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 343] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            SCHEMATIC_PIN_LABEL_TEXT_FORMAT,
+            "schematic_pin_label_texts",
+            board.schematic.has_pin_label_texts(),
         ),
         (
             ACCESSIBLE_REVIEW_FORMAT,
@@ -10424,6 +10431,7 @@ impl Project {
                 | OFFLINE_NOTE_MERGE_FORMAT
                 | OFFLINE_PORTABLE_LINKS_FORMAT
                 | ACCESSIBLE_REVIEW_FORMAT
+                | SCHEMATIC_PIN_LABEL_TEXT_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10762,6 +10770,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < SCHEMATIC_PIN_LABEL_TEXT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_pin_label_texts())
+        {
+            return Err("schematic pin label texts require Etchline project format 346".into());
+        }
         if project.format < ACCESSIBLE_REVIEW_FORMAT
             && project
                 .revisions

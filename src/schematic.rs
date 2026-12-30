@@ -62,6 +62,8 @@ pub struct Schematic {
     custom: BTreeMap<String, Definition>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     labels: BTreeMap<String, Point>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pin_label_texts: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     no_connects: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -338,6 +340,14 @@ impl<'a> Sheet<'a> {
             return Err(format!("unknown schematic sheet {sheet_id:?}").into());
         }
         let mut symbols = symbols::all(board);
+        for symbol in &mut symbols {
+            for pin in &mut symbol.definition.pins {
+                let endpoint = format!("{}.{}", symbol.reference, pin.number);
+                if let Some(label) = board.schematic.pin_label_texts.get(&endpoint) {
+                    pin.label.clone_from(label);
+                }
+            }
+        }
         if selected.is_some() {
             symbols.retain(|symbol| {
                 board
@@ -398,6 +408,10 @@ impl Schematic {
         self == &Self::default()
     }
 
+    pub(crate) fn has_pin_label_texts(&self) -> bool {
+        !self.pin_label_texts.is_empty()
+    }
+
     pub(crate) fn has_bindings(&self) -> bool {
         !self.bindings.is_empty()
     }
@@ -449,6 +463,10 @@ impl Schematic {
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         self.validate_bus_ranges()?;
+        for (endpoint, label) in &self.pin_label_texts {
+            with_pin(board, endpoint, |_, _| Ok(()))?;
+            check_text(label)?;
+        }
         for (reference, boundary) in &self.level_shifters {
             let symbol = symbols::get(board, reference)?;
             let input = symbol
@@ -1206,6 +1224,30 @@ pub(crate) fn pad_endpoints(board: &Board, pins: Vec<String>) -> Result<Vec<Stri
         .map(|pads| pads.into_iter().collect())
 }
 
+pub(crate) fn set_pin_label(board: &mut Board, pin: String, label: Option<String>) -> Result<()> {
+    let (reference, selector) = pin.split_once('.').ok_or("use COMPONENT.PIN")?;
+    let symbol = symbols::get(board, reference)?;
+    let mut matching = symbol
+        .definition
+        .pins
+        .iter()
+        .filter(|pin| pin.number == selector || pin.label == selector);
+    let native = matching
+        .next()
+        .ok_or_else(|| format!("unknown pin {pin}"))?;
+    if matching.next().is_some() {
+        return Err(format!("ambiguous pin {pin}").into());
+    }
+    let endpoint = format!("{reference}.{}", native.number);
+    if let Some(label) = label {
+        check_text(&label)?;
+        board.schematic.pin_label_texts.insert(endpoint, label);
+    } else {
+        board.schematic.pin_label_texts.remove(&endpoint);
+    }
+    Ok(())
+}
+
 pub(crate) fn move_label(board: &mut Board, pin: String, at: Option<Point>) -> Result<()> {
     with_pin(board, &pin, |_, _| Ok(()))?;
     if let Some(at) = at {
@@ -1368,6 +1410,10 @@ pub(crate) fn rename_component_reference(board: &mut Board, from: &str, to: &str
     board.schematic.labels = std::mem::take(&mut board.schematic.labels)
         .into_iter()
         .map(|(pin, at)| (rename_key(&pin), at))
+        .collect();
+    board.schematic.pin_label_texts = std::mem::take(&mut board.schematic.pin_label_texts)
+        .into_iter()
+        .map(|(endpoint, label)| (rename_key(&endpoint), label))
         .collect();
     board.schematic.no_connects = std::mem::take(&mut board.schematic.no_connects)
         .into_iter()
@@ -1862,7 +1908,9 @@ impl Schematic {
             .collect();
         for (before, after) in &endpoints {
             if after.is_none()
-                && (self.no_connects.contains(before) || self.labels.contains_key(before))
+                && (self.no_connects.contains(before)
+                    || self.labels.contains_key(before)
+                    || self.pin_label_texts.contains_key(before))
             {
                 return Err(format!(
                     "remove schematic annotations on {before} before dropping the pin"
@@ -1874,6 +1922,10 @@ impl Schematic {
         self.labels = std::mem::take(&mut self.labels)
             .into_iter()
             .map(|(pin, at)| (remap(pin), at))
+            .collect();
+        self.pin_label_texts = std::mem::take(&mut self.pin_label_texts)
+            .into_iter()
+            .map(|(endpoint, label)| (remap(endpoint), label))
             .collect();
         self.no_connects = std::mem::take(&mut self.no_connects)
             .into_iter()

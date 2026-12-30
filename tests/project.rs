@@ -42838,3 +42838,46 @@ fn workflow_usb_uart_native_status_reports_six_seven_fifty_seven_nine_and_zero_i
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[allow(dead_code)]
+#[path = "support/mcp.rs"]
+mod workflow_mcp;
+
+#[test]
+fn workflow_usb_uart_mcp_saves_uart_tx_pin_text_and_preserves_j1_in_revision_three() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let original = workflow_read_project(&path).unwrap();
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("artifacts"),
+        None,
+    );
+    let applied = session
+        .tool(
+            "apply",
+            json!({"revision":2,
+        "edits":[{"op":"set_schematic_pin_label","pin":"U1.TXD","label":"UART_TX"}]}),
+        )
+        .0;
+    assert_eq!(applied["revision"], 3, "{applied}");
+    session.close();
+    let reopened = workflow_read_project(&path).unwrap();
+    let prior = original.board(2).unwrap();
+    let current = reopened.board(3).unwrap();
+    assert_eq!(prior.components["J1"], current.components["J1"]);
+    let schematic = serde_json::to_value(&current.schematic).unwrap();
+    assert_eq!(schematic["pin_label_texts"]["U1.1"], "UART_TX");
+    let report = Engine::new(&path, None)
+        .call("export", json!({"revision":3,"format":"schematic"}))
+        .unwrap();
+    assert!(
+        std::fs::read_to_string(report["svg"].as_str().unwrap())
+            .unwrap()
+            .contains("UART_TX")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

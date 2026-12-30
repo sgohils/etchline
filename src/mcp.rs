@@ -2933,6 +2933,7 @@ fn build_full_tools() -> Value {
         edit("schematic_power_flag",json!({"net":name,"enabled":boolean}), &["net","enabled"]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
         edit("move_symbol",json!({"id":name,"at":sheet_point,"rotation":rotation}), &["id"]),
+        edit("set_schematic_pin_label",json!({"pin":text,"label":{"anyOf":[text,{"type":"null"}]}}), &["pin"]),
         edit("move_label",json!({"pin":text,"at":{"anyOf":[sheet_point,{"type":"null"}]}}), &["pin"]),
         edit("no_connect",json!({"pin":text,"marked":boolean}), &["pin","marked"]),
         edit("rename_component_reference",json!({"from":name,"to":name}), &["from","to"]),
