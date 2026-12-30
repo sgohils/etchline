@@ -44335,3 +44335,33 @@ fn workflow_publication_rejects_revision_three_bom_in_revision_two_archive() {
     assert!(!destination.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_relocated_release_verifies_every_member_with_the_original_checksum() {
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    let release = root.join("release");
+    workflow_publish_assembly(&path, &release);
+    let before = Engine::verify_publication(&release).unwrap();
+    let archive = root.join("archive");
+    std::fs::create_dir(&archive).unwrap();
+    let relocated = archive.join("release");
+    std::fs::rename(release, &relocated).unwrap();
+    let after = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "tx".as_ref(),
+            path.as_os_str(),
+            "verify-publication".as_ref(),
+            relocated.as_os_str(),
+        ],
+    ));
+    assert_eq!(after, before);
+    assert_eq!(after["source_revision"], 2);
+    assert_eq!(after["members"].as_object().unwrap().len(), 1);
+    assert!(relocated.join("board-r2-fab.zip").is_file());
+    std::fs::remove_file(relocated.join("board-r2-fab.zip")).unwrap();
+    assert!(Engine::verify_publication(&relocated).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}

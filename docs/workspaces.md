@@ -49,3 +49,8 @@ The snapshot contains `workspace.json`, the project, selected descriptor catalog
 `--workspace-artifacts` resolves declared artifact roles for the current directory layout. `--workspace-managed` lists present declarations and verified publication groups. `--workspace-cleanup` previews obsolete groups from known project revisions, retaining current, linked and checkpointed publications.
 
 Request `"relative_reports":true` in an inspection to include a `report_ref` for reports under the project directory. Save that object and pass its JSON file to `etchline inspect --workspace workspace.json --resolve-report REFERENCE.json` after moving the project. See [CLI scripting](cli-scripting.md) and the [versioned client contract](client-contract.md) for automation examples.
+
+A published release directory can be moved as a unit. From the new workspace, run
+`etchline tx board.etch verify-publication archive/release` to check its member
+names, lengths, and SHA-256 digests against the publication manifest. Verification
+uses the relocated directory as the root for its members.
