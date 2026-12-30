@@ -43255,3 +43255,70 @@ fn workflow_usb_uart_mcp_commits_reviewed_c1_pose_exactly_once_without_duplicate
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_seed_tx_route(path: &std::path::Path) {
+    use serde_json::{Value, json};
+    let seed: Value =
+        serde_json::from_str(include_str!("../fixtures/usb-uart-route-workflow.json")).unwrap();
+    let engine = Engine::new(path, None);
+    let seeded = engine
+        .call("apply", json!({"revision":0,"edits":seed}))
+        .unwrap();
+    assert_eq!(seeded["revision"], 1);
+    let edited = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+        {"op":"set_board_thickness","thickness_mm":1.6}]}),
+        )
+        .unwrap();
+    assert_eq!(edited["revision"], 2);
+}
+
+#[test]
+fn workflow_usb_uart_cli_routes_only_tx_between_u1_3_and_j1_1_at_two_hundred_fifty_um() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("uart-route.etch");
+    workflow_seed_tx_route(&path);
+    let result = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "route".as_ref(),
+            path.as_os_str(),
+            "2".as_ref(),
+            "TX".as_ref(),
+            "--checkpoint".as_ref(),
+        ],
+    ));
+    assert_eq!(result["revision"], 3);
+    assert_eq!(result["unresolved"], json!([]));
+    let project = workflow_read_project(&path).unwrap();
+    let board = project.board(3).unwrap();
+    assert_eq!(
+        board.nets["TX"],
+        std::collections::BTreeSet::from(["U1.3".into(), "J1.1".into()])
+    );
+    let tracks = board
+        .tracks
+        .iter()
+        .filter(|(_, track)| track.net == "TX")
+        .collect::<Vec<_>>();
+    assert!(!tracks.is_empty());
+    assert!(
+        tracks.iter().all(|(_, track)| track.width == 250
+            && track.layer.face() == Some(etchline::model::Side::Top))
+    );
+    assert_eq!(
+        board.tracks["keep-ground"],
+        project.board(2).unwrap().tracks["keep-ground"]
+    );
+    assert_eq!(board.tracks.len(), tracks.len() + 1);
+    assert!(board.vias.is_empty());
+    assert!(
+        !etchline::geometry::check(board)
+            .iter()
+            .any(|issue| issue.code == "unconnected" && issue.net.as_deref() == Some("TX"))
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -251,3 +251,11 @@ Use the native `inspect` compare view with `against` set to 2 and
 `revision` set to 3. The generated report identifies both revisions and
 lists the changed footprints. The signed displacement table records
 `U1: [400, 0]` in micrometers for a 0.4 mm move along X.
+
+## Route the reviewed UART signal
+
+The local routing fixture provides TX between `U1.3` and `J1.1` and a
+separate GND trace. From revision 2, run
+`etchline route uart-route.etch 2 TX --checkpoint`. Reopen revision 3 and
+confirm that the 0.25 mm TX route completes on the top face. The GND
+geometry remains at its original coordinates.
