@@ -135,3 +135,15 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(result["receipt"], {"manifest_sha256": "a41c9e20", "source_revision": "r3000-a1"})
         doc["observed_source_sha256"] = "deadbeef"
         self.assertEqual(qualification.fixture_provenance(doc)[0]["error"], "fixture_provenance_mismatch")
+
+    def test_2971_fixture_drift_does_not_mutate_fixture(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "fixture.bin"
+            path.write_bytes(b"abd")
+            expected = hashlib.sha256(b"abc").hexdigest()
+            result, status = qualification.verify_fixture_source({"fixture": "fixture.bin", "expected_sha256": expected}, td)
+            self.assertEqual(status, 1)
+            self.assertEqual(result["status"], "fixture_drift")
+            self.assertEqual(result["observed_sha256"], hashlib.sha256(b"abd").hexdigest())
+            self.assertFalse(result["run_evidence_attached"])
+            self.assertEqual(path.read_bytes(), b"abd")

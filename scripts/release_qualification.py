@@ -1,5 +1,6 @@
 """Evaluate release qualification against revision-bound local evidence."""
 
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -194,3 +195,30 @@ def fixture_provenance(document, root=None):
     observed = document.get("observed_source_sha256", document["manifest_sha256"])
     valid = observed == receipt["manifest_sha256"]
     return {"receipt": receipt, "valid": valid, "error": None if valid else "fixture_provenance_mismatch"}, 0 if valid else 1
+
+
+def _evidence_file(root, relative):
+    root = Path(root).resolve()
+    relative = Path(relative)
+    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+        raise ValueError(f"unsafe evidence path: {relative}")
+    path = (root / relative).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"evidence path escapes bundle: {relative}")
+    return path
+
+
+def _file_sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+
+def verify_fixture_source(document, root):
+    """Compare a fixture file with its manifest digest; never mutate the fixture."""
+    path = _evidence_file(root, document["fixture"])
+    expected = document["expected_sha256"]
+    observed = _file_sha256(path)
+    drift = observed != expected
+    return {"expected_sha256": expected, "observed_sha256": observed,
+            "status": "fixture_drift" if drift else "ok", "run_evidence_attached": not drift and bool(document.get("run_evidence"))}, 1 if drift else 0
