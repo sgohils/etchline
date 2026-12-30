@@ -236,7 +236,9 @@ impl OfflineReview {
                     Some(_) => "digest_mismatch",
                     None => "missing",
                 };
-                row["integrity"] = serde_json::json!({"status":digest_status});
+                row["integrity"] = serde_json::json!({"algorithm":"sha256","status":digest_status,
+                    "declared":digest.digest_value,"observed":observed_digest,
+                    "bundle_id":manifest.bundle_id,"member_id":id_value});
             }
             rows.insert(id_value, row);
         }

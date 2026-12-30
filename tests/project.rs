@@ -37819,3 +37819,36 @@ fn offline_content_digest_detects_same_length_change_and_verifies_unchanged_neig
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_content_digest_inspection_names_members_and_both_digest_values() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("digest-inspection.etch");
+    apply_offline_digest(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"offline_manifest",
+        "offline_manifest":{"id":"offline_02"}}),
+        )
+        .unwrap();
+    let fixture = offline_digest_fixture();
+    for id in ["json-member", "csv-member"] {
+        let integrity = &report["members"][id]["integrity"];
+        assert_eq!(integrity["algorithm"], "sha256");
+        assert_eq!(integrity["bundle_id"], "B8");
+        assert_eq!(integrity["member_id"], id);
+        assert_eq!(
+            integrity["declared"],
+            fixture["edit"]["record"]["members"][id]["digest"]["digest_value"]
+        );
+        assert_eq!(integrity["observed"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            integrity["declared"] == integrity["observed"],
+            id == "json-member"
+        );
+    }
+    assert_eq!(report["source"]["revision"], 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
