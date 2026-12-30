@@ -266,10 +266,14 @@ impl OfflineReview {
                     "declared":digest.digest_value,"observed":observed_digest,
                     "bundle_id":manifest.bundle_id,"member_id":id_value});
             }
-            if let (None, Some(membership)) = (observed, member.membership) {
-                match membership.membership_requirement {
-                    Requirement::Required => required_missing.push(id_value),
-                    Requirement::Optional => optional_missing.push(id_value),
+            if let Some(membership) = member.membership {
+                row["input_source"]["membership_requirement"] =
+                    serde_json::json!(membership.membership_requirement);
+                if observed.is_none() {
+                    match membership.membership_requirement {
+                        Requirement::Required => required_missing.push(id_value),
+                        Requirement::Optional => optional_missing.push(id_value),
+                    }
                 }
             }
             rows.insert(id_value, row);

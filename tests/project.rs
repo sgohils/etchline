@@ -38109,3 +38109,32 @@ fn offline_partial_bundle_lists_required_index_and_optional_omissions_separately
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_partial_bundle_inspection_explains_each_required_or_optional_path() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("partial.etch");
+    apply_offline_membership(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"offline_manifest",
+        "offline_manifest":{"id":"offline_03"}}),
+        )
+        .unwrap();
+    for (id, path, requirement) in [
+        ("index", "evidence/index.json", "required"),
+        ("details", "evidence/details.txt", "optional"),
+        ("photo", "evidence/photo.png", "optional"),
+    ] {
+        let row = &report["members"][id];
+        assert_eq!(row["status"], "missing");
+        assert_eq!(row["input_source"]["bundle_id"], "B9");
+        assert_eq!(row["input_source"]["member_id"], id);
+        assert_eq!(row["input_source"]["relative_path"], path);
+        assert_eq!(row["input_source"]["membership_requirement"], requirement);
+    }
+    assert_eq!(report["source"]["revision"], 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
