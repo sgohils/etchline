@@ -42,3 +42,45 @@ assert report["members"]["csv-member"]["observed_bytes"] == 5
 assert all(member["status"] == "matches" for member in report["members"].values())
 PYTHON
 ```
+
+
+## Content digest verification
+
+The copied CSV has five bytes, matching its declared length. Its
+ordinary SHA-256 digest differs. The neighboring JSON member verifies.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/offline/offline_02.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+root = Path(fixture["edit"]["record"]["relative_root"])
+root.mkdir(parents=True, exist_ok=True)
+for name, content in fixture["files"].items():
+    member = root / name
+    member.parent.mkdir(parents=True, exist_ok=True)
+    member.write_bytes(content.encode())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "offline_manifest",
+    "offline_manifest": {"id": "offline_02"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+csv = report["members"]["csv-member"]
+assert csv["observed_bytes"] == csv["declared_bytes"] == 5
+assert csv["integrity"]["status"] == "digest_mismatch"
+assert csv["integrity"]["declared"] != csv["integrity"]["observed"]
+assert report["members"]["json-member"]["integrity"]["status"] == "matches"
+PYTHON
+```
