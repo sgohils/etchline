@@ -61,7 +61,8 @@ struct Finding {
 #[serde(deny_unknown_fields)]
 struct StatusForm {
     finding_id: String,
-    finding_state: FindingState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finding_state: Option<FindingState>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

@@ -39617,3 +39617,38 @@ fn accessible_review_status_form_has_a_named_action_and_associated_polite_status
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_missing_finding_state_is_named_and_keeps_finding_navigation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    let mut fixture = accessible_review_fixture("review_03");
+    fixture["edit"]["record"]["status_form"]
+        .as_object_mut()
+        .unwrap()
+        .remove("finding_state");
+    save_accessible_review(&path, 0, &fixture["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_03");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], "detail-heading-F-2");
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "missing-finding-state" && node["role"] == "alert")
+        );
+    }
+    assert!(
+        std::fs::read_to_string(report["document"].as_str().unwrap())
+            .unwrap()
+            .contains("Missing finding_state")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

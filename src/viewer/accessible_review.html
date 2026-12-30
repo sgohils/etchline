@@ -100,6 +100,11 @@ function findingList(region) {
 }
 
 function statusForm(region, form) {
+    if (!form.finding_state) {
+        region.append(element("p", {role: "alert", id: "missing-finding-state"},
+            `Missing finding_state for ${form.finding_id}.`));
+        return;
+    }
     const section = element("section", {"aria-labelledby": "review-status-title"});
     const title = element("h3", {id: "review-status-title"}, "Finding status");
     const summary = element("p", {id: "review-status-summary"}, `${form.finding_id} is ${form.finding_state}.`);
