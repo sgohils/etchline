@@ -335,6 +335,11 @@ fn serve(
         let identity = review::project_identity(engine);
         let bytes = serde_json::to_vec(&json!({"identity":identity})).unwrap_or_default();
         respond(&mut stream, 200, "application/json; charset=utf-8", &bytes)
+    } else if let Some(query) = path.strip_prefix("/placement-ghost.json?") {
+        match review::ghost_placement(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(&mut stream, 400, "text/plain", b"invalid placement preview"),
+        }
     } else if let Some(query) = path.strip_prefix("/review-target.json?") {
         match review::bookmark_target(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),

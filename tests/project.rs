@@ -43175,3 +43175,40 @@ fn workflow_usb_uart_mcp_source_links_pin_u1_and_tx_to_revision_three() {
     session.close();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_small_capacitor_seed() -> serde_json::Value {
+    let mut seed = workflow_usb_uart_seed();
+    for edit in seed.as_array_mut().unwrap() {
+        if edit["op"] == "place" && edit["id"] == "C1" {
+            edit["part"] = serde_json::json!("C-0603");
+        }
+    }
+    seed
+}
+
+#[test]
+fn workflow_usb_uart_viewer_placement_candidate_reports_ghost_copper_and_unmodified_saved_pose() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_small_capacitor_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let viewer = Engine::new(&path, None);
+    let started = viewer
+        .call("viewer", json!({"action":"start","revision":2,"port":0}))
+        .unwrap();
+    let report = get_workflow_view(
+        started["url"].as_str().unwrap(),
+        "/placement-ghost.json?revision=2&id=C1&x=8.25&y=6.50&rotation=90",
+    );
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["component"], "C1");
+    assert_eq!(report["before_um"], json!([25000, 17000]));
+    assert_eq!(report["after_um"], json!([8250, 6500]));
+    assert_eq!(report["rotation_mdeg"], 90000);
+    assert_eq!(report["body_um"], json!([1600, 800]));
+    assert_eq!(report["ghost_copper"].as_array().unwrap().len(), 2);
+    viewer.call("viewer", json!({"action":"stop"})).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

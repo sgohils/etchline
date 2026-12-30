@@ -560,3 +560,46 @@ pub(super) fn bookmark_target(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         )?)
     })
 }
+
+pub(super) fn ghost_placement(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "id", "x", "y", "rotation"])?;
+    let revision = query.get("revision").parse()?;
+    let reference = query.get("id");
+    let x: f64 = query.get("x").parse()?;
+    let y: f64 = query.get("y").parse()?;
+    let rotation: f64 = query.get("rotation").parse()?;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let original = board
+            .components
+            .get(reference)
+            .ok_or_else(|| format!("unknown component {reference:?}"))?;
+        let footprint =
+            board.footprint(&original.part, original.library_revision, crate::parts::get)?;
+        let body = footprint
+            .geometry
+            .body
+            .as_ref()
+            .ok_or("footprint has no measured body")?;
+        let movement = serde_json::from_value(
+            json!({"id":reference,"at":[x,y],"rotation":rotation,"side":original.side}),
+        )?;
+        let (candidate, _, detached) = crate::placement::candidate(board, &movement)?;
+        let placed = &candidate.components[reference];
+        let pads = placed
+            .pads
+            .iter()
+            .map(|(id, pad)| {
+                json!({"id":id,"at_um":crate::placement::pad_center(pad),
+            "diameter_um":pad.diameter})
+            })
+            .collect::<Vec<_>>();
+        let bounds = body.profile;
+        let size = [0, 1].map(|axis| bounds.max[axis] - bounds.min[axis]);
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"component":reference,
+            "before_um":original.at,"after_um":placed.at,"rotation_mdeg":placed.pose_rotation_mdeg(),
+            "body_um":size,"ghost_copper":pads,"detached":detached}),
+        )?)
+    })
+}

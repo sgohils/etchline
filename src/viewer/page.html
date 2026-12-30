@@ -141,6 +141,17 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
     </span>
   </div>
   <p id="board-keyboard-help" hidden>Use arrow keys to pan, + and − to zoom, [ and ] to change layer, Enter to inspect the center, and F for findings.</p>
+  <details>
+    <summary>Placement preview</summary>
+    <form id="placement-ghost-form">
+      <label>Footprint <input name="id" required></label>
+      <label>X (mm) <input name="x" type="number" step="any" required></label>
+      <label>Y (mm) <input name="y" type="number" step="any" required></label>
+      <label>Rotation (°) <input name="rotation" type="number" step="any" required></label>
+      <button type="submit">Preview placement</button>
+    </form>
+    <output id="placement-ghost-status"></output>
+  </details>
   <div id="viewport" tabindex="0" aria-label="Drawing viewport" aria-describedby="board-keyboard-help">
     <img id="view" alt="Etchline local project view">
     <img id="overlay-view" alt="" aria-hidden="true" hidden>
@@ -163,6 +174,44 @@ const to = document.getElementById("to");
 const sheet = document.getElementById("sheet");
 const hierarchy = document.getElementById("hierarchy");
 const viewport = document.getElementById("viewport");
+const placementGhost = document.createElementNS("http://www.w3.org/2000/svg","svg");
+placementGhost.setAttribute("aria-hidden","true");
+Object.assign(placementGhost.style,{position:"absolute", inset:"0", width:"100%",height:"100%",
+    pointerEvents:"none",opacity:".55"});
+viewport.append(placementGhost);
+let activePlacementGhost = null;
+
+function drawPlacementGhost() {
+  placementGhost.replaceChildren();
+  if (!activePlacementGhost || !boardActive() || activePlacementGhost.revision !== selectedRevision) return;
+  const scale = boardScale();
+  for (const pad of activePlacementGhost.ghost_copper) {
+    const circle = document.createElementNS("http://www.w3.org/2000/svg","circle");
+    circle.setAttribute("cx",viewport.clientWidth/2 + boardDirection() * (pad.at_um[0]-boardCenter[0])*scale);
+    circle.setAttribute("cy",viewport.clientHeight/2 + (pad.at_um[1]-boardCenter[1])*scale);
+    circle.setAttribute("r",pad.diameter_um*scale/2);
+    circle.setAttribute("fill","#56b8ff");
+    placementGhost.append(circle);
+  }
+}
+
+document.getElementById("placement-ghost-form").addEventListener("submit",async (event) => {
+  event.preventDefault();
+  const status=document.getElementById("placement-ghost-status");
+  const query=new URLSearchParams(new FormData(event.currentTarget));
+  query.set("revision",selectedRevision);
+  const response=await fetch("/placement-ghost.json?"+query);
+  if (!response.ok) {
+    activePlacementGhost=null;
+    drawPlacementGhost();
+    status.textContent="Placement preview is unavailable for this footprint.";
+    return;
+  }
+  activePlacementGhost=await response.json();
+  drawPlacementGhost();
+  const dimensions=activePlacementGhost.body_um.map(value=>value/1000);
+  status.textContent=activePlacementGhost.component+" preview: "+dimensions.join(" × ")+" mm";
+});
 const viewportTools = document.getElementById("viewport-tools");
 const crumbs = document.getElementById("breadcrumbs");
 const children = document.getElementById("child-sheets");
