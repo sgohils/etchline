@@ -134,3 +134,54 @@ elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
     raise RuntimeError("Node is required to verify keyboard review")
 PYTHON
 ```
+
+
+## Manual decision controls
+
+Open decision D9. While the reason is empty, focus Accept F-2 and
+press Enter. The form announces the error and moves focus to Reason for
+acceptance. An acceptance can then be recorded with the native
+`accept_accessible_review_decision` edit and its reviewed reason.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/review/review_04.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "accessible_review",
+    "accessible_review": {"id": "review_04"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["decision_form"]["decision_id"] == "D9"
+assert report["decision_form"]["accepted"] is False
+if shutil.which("node"):
+    root = Path(os.environ["ETCHLINE_FIXTURES"]).parent
+    run = subprocess.run(
+        ["node", str(root / "tests/support/access-review.mjs"),
+         report["document"], "[{\"focus\": \"decision-form-dimension-review-accept\"}, {\"keypress\": \"Enter\"}]"], capture_output=True, text=True)
+    if run.returncode != 77 or os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
+        assert run.returncode == 0, run.stderr
+        browser = json.loads(run.stdout)
+        assert browser["state"]["decision"] == "rejected"
+        assert browser["dom"]["active"]["id"] == report["decision_form"]["reason_id"]
+        assert browser["dom"]["active"]["associated"]["aria-describedby"] == [report["decision_form"]["error_id"]]
+elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
+    raise RuntimeError("Node is required to verify keyboard review")
+PYTHON
+```
