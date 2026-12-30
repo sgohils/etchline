@@ -285,10 +285,10 @@ fn reference_workflow(fab: bool, retain_env: &str) {
         let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
         let bytes = std::fs::read(zip).unwrap();
         assert_eq!(bytes, std::fs::read(cli["zip"].as_str().unwrap()).unwrap());
-        // Captured with fabrication manifest board provenance enabled.
+        // Captured with fabrication manifest board provenance and drill role evidence enabled.
         assert_eq!(
             format!("{:x}", Sha256::digest(&bytes)),
-            "a58d764644dfbc085517bcf22cdf5d68b45d37c0b593a967f963a818157a8125"
+            "896a7e221a3640c1ae3ca1ee36ed057f143a646a20aac09cd1518ef18482eed0"
         );
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let manifest: Value =
