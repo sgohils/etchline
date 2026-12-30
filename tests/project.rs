@@ -35792,3 +35792,38 @@ fn service_review_inspection_links_rv4_revision_and_reason_text_in_the_same_repo
     assert_eq!(report["outcome"], "pending");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_rationale_advances_to_accepted_only_in_the_edited_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_service_decision(&baseline, 0, false);
+    apply_service_decision(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_service_decision(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .service_review_decision_report(revision, "service_05")
+            .unwrap();
+        let fixture = service_decision_fixture();
+        assert_eq!(report["decision_id"], "RV-4");
+        assert_eq!(report["inputs"]["evidence_confirmed"], true);
+        assert_eq!(
+            report["inputs"]["rationale"],
+            if changed {
+                fixture["rationale"].as_str().unwrap()
+            } else {
+                ""
+            }
+        );
+        assert_eq!(
+            report["outcome"],
+            if changed { "accepted" } else { "pending" }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
