@@ -38655,3 +38655,34 @@ fn offline_portable_links_round_trip_both_links_and_their_stable_roles() {
     assert_eq!(record["links"]["sibling"]["role"], "measurement");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_portable_link_missing_source_member_reports_the_link_and_preserves_saved_bytes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-links.etch");
+    apply_offline_links(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let mut fixture = offline_link_fixture();
+    fixture["edit"]["record"]["links"]["sibling"]
+        .as_object_mut()
+        .unwrap()
+        .remove("source_member");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[100,60]},fixture["edit"]]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/links/sibling/source_member"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
