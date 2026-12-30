@@ -166,10 +166,11 @@ impl Engine {
                 }
             }
         }
-        if steps.len() != 2
-            || steps[0]["id"] != "inspect"
-            || steps[1]["id"] != "export"
-            || steps[1]["source_revision"] != receipt["revision"]
+        let step_ids: Vec<_> = steps.iter().map(|step| step["id"].as_str()).collect();
+        if !matches!(
+            step_ids.as_slice(),
+            [Some("inspect"), Some("export")] | [Some("status"), Some("inspect")]
+        ) || steps[1]["source_revision"] != receipt["revision"]
             || steps[1]["source_hash"] != receipt["source_hash"]
         {
             return Err("Workflow receipt has inconsistent evidence or source identity".into());
@@ -191,6 +192,31 @@ impl Engine {
                 json!({"status":"complete","base_revision":revision,"revision":revision,
                 "source_hash":source,"publication_board_sha256":source,"unresolved_nets":[],
                 "steps":[inspected,exported]}),
+            )
+        })
+    }
+}
+
+impl Engine {
+    pub fn status_workflow(&self, revision: u64, directory: &Path) -> Result<Value> {
+        let directory = self.publication_destination(directory)?;
+        let project = read_snapshot(&self.project)?;
+        let source = snapshot_digest(project.board(revision)?)?;
+        publication::publish(&directory, &[], false, |stage| {
+            let status = self.call("tx", json!({"action":"status"}))?;
+            if status["revision"] != revision || read_snapshot(&self.project)?.head() != revision {
+                return Err("Workflow status requires the current project revision".into());
+            }
+            let member = format!("status-r{revision}.json");
+            fs::write(stage.join(&member), serde_json::to_vec_pretty(&status)?)?;
+            let mut opened = json!({"id":"status","state":"passed","source_revision":revision,
+                "source_hash":source,"artifact_kind":"status-json","member":member});
+            opened["receipt_id"] = json!(step_id(&opened)?);
+            let inspected = inspection(self, revision, &source, stage)?;
+            record(
+                stage,
+                json!({"status":"complete","base_revision":revision,"revision":revision,
+                "source_hash":source,"publication_board_sha256":source,"steps":[opened,inspected]}),
             )
         })
     }

@@ -253,7 +253,8 @@ fn artifact_argument(args: &[&str]) -> Option<usize> {
             | "snapshot"
             | "restore-publication"
             | "workflow-start"
-            | "workflow-resume",
+            | "workflow-resume"
+            | "workflow-status",
             _,
             _,
         ] => Some(4),
@@ -762,6 +763,12 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
     }
     if let ["tx", _, "design-guide", rev, component, net] = args {
         let report = Engine::new(&native[1], None).design_guide(revision(rev)?, component, net)?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["tx", _, "workflow-status", rev, _] = args {
+        let report = Engine::new(&native[1], None)
+            .status_workflow(revision(rev)?, std::path::Path::new(&native[4]))?;
         writeln!(output, "{report}")?;
         return Ok(());
     }

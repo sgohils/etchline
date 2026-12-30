@@ -44666,3 +44666,41 @@ fn workflow_mcp_completes_inspect_then_export_with_an_ordered_two_step_receipt()
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_cli_status_and_drc_only_receipt_records_exactly_two_read_steps() {
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let directory = root.join("review");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let report = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "tx".as_ref(),
+            path.as_os_str(),
+            "workflow-status".as_ref(),
+            "2".as_ref(),
+            directory.as_os_str(),
+        ],
+    ));
+    assert_eq!(report["status"], "complete");
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["source_hash"].as_str().unwrap().len(), 64);
+    let steps = report["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2);
+    for (step, (id, kind)) in steps
+        .iter()
+        .zip([("status", "status-json"), ("inspect", "drc-json")])
+    {
+        assert_eq!(step["id"], id);
+        assert_eq!(step["artifact_kind"], kind);
+    }
+    assert_eq!(
+        Engine::verify_workflow(&directory).unwrap()["steps"],
+        report["steps"]
+    );
+    assert_eq!(std::fs::read_dir(directory).unwrap().count(), 4);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

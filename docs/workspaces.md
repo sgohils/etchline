@@ -63,3 +63,8 @@ The completed publication keeps the original inspection receipt and carries the
 revision-3 fabrication archive and SVG. Copy the whole directory and verify it
 with `etchline tx board.etch workflow-verify review`. Verification reads the
 detached evidence directory and can run without the project file.
+
+For a read-only project status and DRC review, run
+`etchline tx board.etch workflow-status 2 review`.
+This writes a completed two-step receipt containing the source revision and
+hash, the status JSON, and the DRC JSON.
