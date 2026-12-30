@@ -37795,3 +37795,27 @@ fn offline_content_digest_missing_value_reports_exact_member_and_preserves_saved
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_content_digest_detects_same_length_change_and_verifies_unchanged_neighbor() {
+    let root = cli_path_workspace();
+    let path = root.join("digest-review.etch");
+    apply_offline_digest(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&original).unwrap();
+    let report = project
+        .offline_manifest_report(1, "offline_02", &path)
+        .unwrap();
+    assert_eq!(report["bundle_id"], "B8");
+    let csv = &report["members"]["csv-member"];
+    assert_eq!(csv["declared_bytes"], 5);
+    assert_eq!(csv["observed_bytes"], 5);
+    assert_eq!(csv["status"], "matches");
+    assert_eq!(csv["integrity"]["status"], "digest_mismatch");
+    assert_eq!(
+        report["members"]["json-member"]["integrity"]["status"],
+        "matches"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}

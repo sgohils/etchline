@@ -1,5 +1,6 @@
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -150,13 +151,6 @@ fn observed_path(root: Option<&Path>, relative: &str) -> Result<Option<PathBuf>>
     Ok(Some(path))
 }
 
-fn observed_length(root: Option<&Path>, relative: &str) -> Result<Option<u64>> {
-    observed_path(root, relative)?
-        .map(|path| path.metadata().map(|metadata| metadata.len()))
-        .transpose()
-        .map_err(Into::into)
-}
-
 impl OfflineReview {
     pub(crate) fn manifest_report(
         &self,
@@ -194,7 +188,7 @@ impl OfflineReview {
         let mut remaining = 64_u64 * 1024 * 1024;
         let mut rows = BTreeMap::new();
         for (id_value, member) in &manifest.members {
-            let observed = if let Some(files) = files.as_deref_mut() {
+            let (observed, observed_digest) = if let Some(files) = files.as_deref_mut() {
                 match observed_path(root.as_deref(), &member.relative_path)? {
                     Some(path) => {
                         let mut data = Vec::new();
@@ -205,29 +199,46 @@ impl OfflineReview {
                         remaining = remaining
                             .checked_sub(length)
                             .ok_or("offline artifact evidence exceeds the 64 MiB file limit")?;
+                        let digest = member
+                            .digest
+                            .as_ref()
+                            .map(|_| format!("{:x}", Sha256::digest(&data)));
                         files.insert(
                             format!("{}/{}", manifest.relative_root, member.relative_path),
                             data,
                         );
-                        Some(length)
+                        (Some(length), digest)
                     }
-                    None => None,
+                    None => (None, None),
                 }
             } else {
-                observed_length(root.as_deref(), &member.relative_path)?
+                match observed_path(root.as_deref(), &member.relative_path)? {
+                    Some(path) if member.digest.is_some() => {
+                        let observed = super::publication::member(&path)?;
+                        (Some(observed.bytes), Some(observed.sha256))
+                    }
+                    Some(path) => (Some(path.metadata()?.len()), None),
+                    None => (None, None),
+                }
             };
             let status = match observed {
                 Some(bytes) if bytes == member.declared_bytes => "matches",
                 Some(_) => "length_mismatch",
                 None => "missing",
             };
-            rows.insert(
-                id_value,
-                serde_json::json!({"declared_bytes":member.declared_bytes,
+            let mut row = serde_json::json!({"declared_bytes":member.declared_bytes,
                 "observed_bytes":observed,"status":status,"input_source":{
                     "bundle_id":manifest.bundle_id,"member_id":id_value,
-                    "member_role":member.member_role,"relative_path":member.relative_path}}),
-            );
+                    "member_role":member.member_role,"relative_path":member.relative_path}});
+            if let Some(digest) = &member.digest {
+                let digest_status = match observed_digest.as_deref() {
+                    Some(value) if value == digest.digest_value => "matches",
+                    Some(_) => "digest_mismatch",
+                    None => "missing",
+                };
+                row["integrity"] = serde_json::json!({"status":digest_status});
+            }
+            rows.insert(id_value, row);
         }
         Ok(
             serde_json::json!({"revision":revision,"record_id":name,"bundle_id":manifest.bundle_id,
