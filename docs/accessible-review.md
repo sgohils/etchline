@@ -84,3 +84,53 @@ elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
     raise RuntimeError("Node is required to verify keyboard review")
 PYTHON
 ```
+
+
+## Finding status announcements
+
+Open the review document and focus Review F-2. Press Enter to mark it
+reviewed. The summary changes and the polite status region announces F-2
+reviewed while focus stays on the same button.
+
+```sh etchline-verify
+python3 - "$ETCHLINE_FIXTURES/../tests/fixtures/review/review_03.json" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+fixture = json.loads(Path(sys.argv[1]).read_text())
+Path("calibration-edit.json").write_text(json.dumps(fixture.get("initial", []) + [fixture["edit"]]))
+Path("calibration-inspect.json").write_text(json.dumps({
+    "revision": 1,
+    "view": "accessible_review",
+    "accessible_review": {"id": "review_03"},
+}))
+PYTHON
+"${ETCHLINE:-etchline}" apply calibration.etch 0 calibration-edit.json
+"${ETCHLINE:-etchline}" inspect calibration.etch --request calibration-inspect.json > calibration-report.json
+python3 - <<'PYTHON'
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+report = json.loads(Path("calibration-report.json").read_text())
+assert report["source"]["revision"] == 1
+assert report["status_form"]["finding_state"] == "pending"
+assert report["status_form"]["live_region_id"] == "review-status"
+if shutil.which("node"):
+    root = Path(os.environ["ETCHLINE_FIXTURES"]).parent
+    run = subprocess.run(
+        ["node", str(root / "tests/support/access-review.mjs"),
+         report["document"], "[{\"focus\": \"review-status-action\"}, {\"keypress\": \"Enter\"}]"], capture_output=True, text=True)
+    if run.returncode != 77 or os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
+        assert run.returncode == 0, run.stderr
+        browser = json.loads(run.stdout)
+        assert browser["state"]["status"] == "F-2 reviewed"
+        assert browser["dom"]["active"]["id"] == "review-status-action"
+        assert [event["text"] for event in browser["state"]["events"]] == ["F-2 reviewed"]
+elif os.environ.get("ETCHLINE_REQUIRE_REVIEW_BROWSER"):
+    raise RuntimeError("Node is required to verify keyboard review")
+PYTHON
+```
