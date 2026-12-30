@@ -37686,3 +37686,34 @@ fn offline_manifest_evidence_replays_exact_inventory_after_source_is_removed() {
     assert_eq!(replay["members"]["csv-member"]["declared_bytes"], 5);
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn documented_offline_manifest_reports_exact_lengths_from_a_fresh_workspace() {
+    let root = cli_path_workspace();
+    let example = include_str!("../docs/offline-artifact-review.md")
+        .split_once("## Artifact manifest inventory")
+        .unwrap()
+        .1
+        .split_once("```sh etchline-verify\n")
+        .unwrap()
+        .1
+        .split_once("\n```")
+        .unwrap()
+        .0;
+    let output = std::process::Command::new("bash")
+        .args(["-eu", "-o", "pipefail", "-c", example])
+        .current_dir(&root)
+        .env("ETCHLINE", env!("CARGO_BIN_EXE_etchline"))
+        .env(
+            "ETCHLINE_FIXTURES",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
