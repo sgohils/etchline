@@ -38179,3 +38179,55 @@ fn offline_partial_bundle_promotion_changes_required_gaps_in_only_one_project() 
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn offline_partial_bundle_comparison_exchanges_optional_and_required_gaps() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_offline_membership(&path, 0, false);
+    apply_offline_membership(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"offline_manifest","offline_manifest":{"id":"offline_03","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["membership"]["required_missing"],
+            if changed {
+                json!(["details", "index"])
+            } else {
+                json!(["index"])
+            }
+        );
+        assert_eq!(
+            report["membership"]["optional_missing"],
+            if changed {
+                json!(["photo"])
+            } else {
+                json!(["details", "photo"])
+            }
+        );
+        let source = &report["members"]["details"]["input_source"];
+        assert_eq!(source["member_id"], "details");
+        assert_eq!(source["bundle_id"], "B9");
+        assert_eq!(source["relative_path"], "evidence/details.txt");
+        assert_eq!(
+            source["membership_requirement"],
+            if changed { "required" } else { "optional" }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
