@@ -37852,3 +37852,40 @@ fn offline_content_digest_inspection_names_members_and_both_digest_values() {
     assert_eq!(report["source"]["revision"], 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_content_digest_rechecks_the_restored_csv_in_only_one_project() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("digest.etch");
+    let restored = second.join("digest.etch");
+    apply_offline_digest(&baseline, 0, false);
+    apply_offline_digest(&restored, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    std::fs::write(second.join("bundle-b8/samples.csv"), b"x\n10\n").unwrap();
+    for (path, status) in [(&restored, "matches"), (&baseline, "digest_mismatch")] {
+        let report = Engine::new(path, None)
+            .call(
+                "inspect",
+                json!({"revision":1,"view":"offline_manifest",
+            "offline_manifest":{"id":"offline_02"}}),
+            )
+            .unwrap();
+        assert_eq!(
+            report["members"]["csv-member"]["integrity"]["status"],
+            status
+        );
+        assert_eq!(
+            report["members"]["json-member"]["integrity"]["status"],
+            "matches"
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    assert_eq!(
+        std::fs::read(first.join("bundle-b8/samples.csv")).unwrap(),
+        b"x\n11\n"
+    );
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}
