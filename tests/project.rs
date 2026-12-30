@@ -41465,3 +41465,26 @@ fn scale_qualification_identity_matching_selects_only_matching_digest_and_major(
     assert!(report["comparison_score"].is_null());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn scale_qualification_ci_summary_reports_three_of_four_passed_and_failing_budget() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-ci-summary.json");
+    let output = scale_qualification_script(&["--ci-summary".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["total_budgets"], 4);
+    assert_eq!(report["passing_budgets"], 3);
+    assert_eq!(report["failing_budgets"], json!(["mcp.payload_bytes"]));
+    assert_eq!(report["failing_budget"], "mcp.payload_bytes");
+    assert_eq!(report["summary"], "3/4 passed");
+    assert_eq!(report["exited_nonzero"], true);
+    assert_eq!(report["passed"], false);
+    let documentation = include_str!("../docs/scale-performance.md");
+    assert!(documentation.contains("## CI summary"));
+    assert!(documentation.contains("3 passing budgets and 1 failing budget"));
+    assert!(documentation.contains("`3/4 passed`"));
+    assert!(documentation.contains("names the failing budget"));
+    assert!(documentation.contains("exits nonzero"));
+}

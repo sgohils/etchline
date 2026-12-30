@@ -763,3 +763,33 @@ def identity_matching(fixture):
             "mismatch_reasons": reasons,
             "comparison_score": score if matched else None,
             "passed": matched}
+
+
+def ci_summary(fixture):
+    budgets = fixture["budgets"]
+    if not isinstance(budgets, list) or not budgets:
+        raise ValueError("CI summary requires recorded budget rows")
+    rows = []
+    for row in budgets:
+        if not isinstance(row, dict):
+            raise ValueError("CI summary budget rows must be objects")
+        name = row.get("name")
+        status = row.get("status")
+        if not isinstance(name, str) or not name:
+            raise ValueError("CI summary requires a budget name")
+        if status not in ("pass", "fail"):
+            raise ValueError("CI summary budget status must be pass or fail")
+        if type(row.get("actual")) is not int or type(row.get("limit")) is not int:
+            raise ValueError("CI summary requires integer actual and limit values")
+        rows.append({"name": name, "status": status,
+                     "actual": row["actual"], "limit": row["limit"]})
+    passing = [row["name"] for row in rows if row["status"] == "pass"]
+    failing = [row["name"] for row in rows if row["status"] == "fail"]
+    total = len(rows)
+    return {"total_budgets": total, "passing_budgets": len(passing),
+            "failing_budgets": failing,
+            "failing_budget": failing[0] if failing else None,
+            "summary": f"{len(passing)}/{total} passed",
+            "exited_nonzero": bool(failing),
+            "budgets": rows,
+            "passed": not failing}

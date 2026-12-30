@@ -90,3 +90,9 @@ with the configured 65,536-byte limit and one byte over budget.
 Publishing 400 components stages temporary output beside the project. Peak
 staging usage stays at or below 3x the final artifact size; the qualification
 report records the final artifact bytes, peak staging bytes, and their ratio.
+
+## CI summary
+
+The CI summary reports the number of budgets that passed and names every
+failing budget. A summary with 3 passing budgets and 1 failing budget reports
+`3/4 passed`, names the failing budget, and exits nonzero.

@@ -1,0 +1,28 @@
+{
+  "budgets": [
+    {
+      "name": "report.response_bytes",
+      "status": "pass",
+      "actual": 3161,
+      "limit": 4096
+    },
+    {
+      "name": "report.total",
+      "status": "pass",
+      "actual": 27,
+      "limit": 100
+    },
+    {
+      "name": "svg.bytes",
+      "status": "pass",
+      "actual": 25756,
+      "limit": 65536
+    },
+    {
+      "name": "mcp.payload_bytes",
+      "status": "fail",
+      "actual": 70000,
+      "limit": 65536
+    }
+  ]
+}
