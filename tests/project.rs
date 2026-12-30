@@ -36879,3 +36879,36 @@ fn reliability_confidence_fixture_reopens_zero_events_method_confidence_and_exac
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_confidence_missing_level_names_the_field_without_partial_operation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-confidence.etch");
+    apply_reliability_confidence(&path, 0, 100);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = reliability_confidence_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-confidence");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("confidence_level_ppm");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/confidence_level_ppm"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
