@@ -43527,3 +43527,41 @@ fn workflow_usb_uart_cli_publishes_one_clean_revision_two_zip_with_required_manu
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_independent_cli_reopens_detached_revision_two_with_same_native_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let original = root.join("usb-uart.etch");
+    workflow_usb_uart(&original, &workflow_usb_uart_seed(), "route");
+    let out = root.join("out");
+    std::fs::create_dir(&out).unwrap();
+    let detached = out.join("board-r2.etch");
+    std::fs::copy(&original, &detached).unwrap();
+    let source = workflow_read_project(&original).unwrap();
+    std::fs::remove_file(original).unwrap();
+    let status = workflow_reply(workflow_cli(
+        &out,
+        &["status".as_ref(), detached.as_os_str(), "2".as_ref()],
+    ));
+    assert_eq!(status["components"], 6);
+    assert_eq!(status["nets"], 7);
+    assert_eq!(status["issue_count"], 0);
+    let inspect = workflow_reply(workflow_cli(
+        &out,
+        &["inspect".as_ref(), detached.as_os_str(), "2".as_ref()],
+    ));
+    assert_eq!(inspect["revision"], 2);
+    assert_eq!(inspect["issue_count"], 0);
+    let reopened = workflow_read_project(&detached).unwrap();
+    assert_eq!(
+        source.board(2).unwrap().components,
+        reopened.board(2).unwrap().components
+    );
+    assert_eq!(
+        source.board(2).unwrap().nets,
+        reopened.board(2).unwrap().nets
+    );
+    assert_eq!(json!(reopened.head()), 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
