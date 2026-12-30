@@ -298,3 +298,9 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["visible_status"], "skipped")
         self.assertTrue(report["timestamp_present"])
+
+    def test_2987_required_skip_blocks_release(self):
+        report, code = qualification.skip_gate_prevention({"release_ready": True, "gates": [{"gate": "windows-build", "required": True, "status": "skipped"}]})
+        self.assertEqual(code, 1)
+        self.assertFalse(report["release_ready"])
+        self.assertEqual(report["blockers"][0]["code"], "skip_not_pass")

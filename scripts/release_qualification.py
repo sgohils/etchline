@@ -410,3 +410,13 @@ def explicit_skip(document: dict[str, Any], root: str | Path | None = None):
     ok = bool(receipt) and receipt.get("status") == "skipped" and receipt.get("artifact_kind") == "none" and not missing
     return _result(ok, receipt=receipt, visible_status=receipt.get("status"),
                    timestamp_present=bool(receipt.get("timestamp")), missing_fields=missing)
+
+
+def skip_gate_prevention(document: dict[str, Any], root: str | Path | None = None):
+    blockers = []
+    for gate in document.get("gates", []):
+        if gate.get("required") and gate.get("status") != "passed":
+            code = "skip_not_pass" if gate.get("status") == "skipped" else "required_gate_not_passed"
+            blockers.append({"gate": gate.get("gate"), "code": code})
+    ready = not blockers and document.get("release_ready") is True
+    return _result(ready, release_ready=ready, blockers=blockers)
