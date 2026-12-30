@@ -1,5 +1,6 @@
 """Compatibility qualification checks for versioned project formats."""
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -236,3 +237,40 @@ def metadata_migration(fixture):
             "passed": metadata["created_at"] == fixture["created_at"]
                       and metadata["author"] == fixture["author"]
                       and migrated["format_version"] == 2}
+
+
+def canonical_json(document):
+    return json.dumps(document, indent=2, sort_keys=True) + "\n"
+
+
+def migrate_document(document):
+    if not isinstance(document, dict):
+        raise ValueError("migration requires a project object")
+    version = document.get("format_version")
+    if version == 1:
+        changed = v1_migration_plan(document)
+        return migrate_v1_to_v2(document), changed
+    if version == 2:
+        return json.loads(json.dumps(document)), []
+    raise ValueError("migration requires project format version 1 or 2")
+
+
+def migration_idempotence(path):
+    source = json.loads(Path(path).read_text(encoding="utf-8"))
+    first_document, first_changes = migrate_document(source)
+    first_json = canonical_json(first_document)
+    second_document, second_changes = migrate_document(json.loads(first_json))
+    second_json = canonical_json(second_document)
+    first_sha256 = hashlib.sha256(first_json.encode("utf-8")).hexdigest()
+    second_sha256 = hashlib.sha256(second_json.encode("utf-8")).hexdigest()
+    return {"source_format": source.get("format_version"), "target_format": 2,
+            "first_pass_changes": first_changes,
+            "first_pass_change_count": len(first_changes),
+            "second_pass_changes": second_changes,
+            "second_pass_change_count": len(second_changes),
+            "first_pass_json_sha256": first_sha256,
+            "second_pass_json_sha256": second_sha256,
+            "canonical_json_sha256": first_sha256,
+            "canonical_json": first_json,
+            "byte_identical": first_json == second_json,
+            "passed": first_json == second_json and not second_changes}

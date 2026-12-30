@@ -41851,3 +41851,40 @@ fn compat_metadata_migration_maps_created_at_and_author_exactly() {
     assert!(report["migrated"].get("author").is_none());
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_migration_idempotence_produces_byte_identical_canonical_json() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-v1-project.json");
+    let output = compat_qualification_script(&[
+        "--compat-migration-idempotence".as_ref(),
+        fixture.as_os_str(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["target_format"], 2);
+    assert_eq!(report["first_pass_change_count"], 3);
+    assert_eq!(report["second_pass_change_count"], 0);
+    assert_eq!(report["second_pass_changes"], json!([]));
+    assert_eq!(report["byte_identical"], true);
+    assert_eq!(
+        report["first_pass_json_sha256"],
+        report["second_pass_json_sha256"]
+    );
+    assert_eq!(report["canonical_json_sha256"].as_str().unwrap().len(), 64);
+    let canonical: Value =
+        serde_json::from_str(report["canonical_json"].as_str().unwrap()).unwrap();
+    assert_eq!(canonical["format_version"], 2);
+    assert_eq!(canonical["metadata"]["author"], "Ada Lovelace");
+    let documentation = include_str!("../docs/compatibility.md");
+    assert!(documentation.contains("## Migration idempotence"));
+    assert!(documentation.contains("byte-identical canonical JSON"));
+    assert!(documentation.contains("zero second-pass changes"));
+    assert_eq!(report["passed"], true);
+}

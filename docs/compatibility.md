@@ -10,3 +10,12 @@ Reader v2 rejects an unknown required field such as `routing_mode` with the
 `unsupported-required-field` diagnostic and writes no output file. Older
 readers must fail before publishing partial output rather than silently
 dropping a requirement they cannot represent.
+
+
+## Migration idempotence
+
+Version 1 to version 2 migration moves `created_at` and `author` into v2
+metadata and bumps `format_version` to 2. Migrating the resulting v2 output
+again yields byte-identical canonical JSON with zero second-pass changes.
+Canonical migration output sorts keys deterministically and ends with one
+newline.
