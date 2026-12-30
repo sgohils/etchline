@@ -574,3 +574,28 @@ def disclose_unrun_hosts(document: dict[str, Any], root: str | Path | None = Non
                    for t in targets if t.get("status") == "not-run"]
     return _result(not invalid, disclosures=disclosures, invalid_disclosures=invalid,
                    windows_validation_implied=False)
+
+
+def verify_detached_bundle(document: dict[str, Any], root: str | Path):
+    bundle = Path(root)
+    errors = []
+    verified = []
+    for member in document.get("members", []):
+        name = member.get("name")
+        path = _evidence_file(bundle, name) if isinstance(name, str) and name else bundle
+        if not name or not path.is_file():
+            errors.append(f"artifact_missing: {name}")
+            continue
+        if path.stat().st_size != member.get("length"):
+            errors.append(f"artifact_length_mismatch: {name}")
+        elif _file_sha256(path) != member.get("sha256"):
+            errors.append(f"artifact_digest_mismatch: {name}")
+        else:
+            verified.append(name)
+    expected_pairs = {(r.get("host_id"), r.get("tested_revision")) for r in document.get("receipts", [])}
+    member_pairs = {(m.get("host_id"), m.get("tested_revision")) for m in document.get("members", [])
+                    if m.get("host_id") is not None or m.get("tested_revision") is not None}
+    if expected_pairs != member_pairs:
+        errors.append("host_revision_binding_mismatch")
+    return _result(bool(document.get("members")) and not errors, verified_members=verified,
+                   errors=errors, host_revision_pairs=sorted(expected_pairs, key=str))

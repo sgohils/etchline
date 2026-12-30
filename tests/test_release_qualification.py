@@ -406,3 +406,30 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["disclosures"][0]["host_id"], "windows-x86_64")
         self.assertEqual(report["disclosures"][0]["reason"], "host-unavailable")
         self.assertFalse(report["windows_validation_implied"])
+
+    def test_2997_detached_bundle_checks_size_digest_and_host_binding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, copied = Path(directory) / "source", Path(directory) / "copied"
+            source.mkdir()
+            members = []
+            for name, host in (("release-manifest", "host-independent"),
+                               ("test-log", "linux-x86_64"), ("linux-gnu-zip", "linux-x86_64")):
+                payload = name.encode()
+                (source / name).write_bytes(payload)
+                members.append({"name": name, "length": len(payload),
+                                "sha256": hashlib.sha256(payload).hexdigest(),
+                                "host_id": host, "tested_revision": "r3000-a1"})
+            shutil.copytree(source, copied)
+            shutil.rmtree(source)
+            receipt = [{"host_id": host, "tested_revision": "r3000-a1"}
+                       for host in ("host-independent", "linux-x86_64")]
+            doc = {"members": members, "receipts": receipt}
+            report, code = qualification.verify_detached_bundle(doc, copied)
+            self.assertEqual(code, 0)
+            self.assertEqual(report["verified_members"], [row["name"] for row in members])
+            self.assertEqual(report["host_revision_pairs"],
+                             [("host-independent", "r3000-a1"), ("linux-x86_64", "r3000-a1")])
+            (copied / "test-log").unlink()
+            report, code = qualification.verify_detached_bundle(doc, copied)
+            self.assertEqual(code, 1)
+            self.assertIn("artifact_missing: test-log", report["errors"])
