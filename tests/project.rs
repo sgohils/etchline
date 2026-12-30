@@ -36445,3 +36445,60 @@ fn reliability_exposure_comparison_swaps_60_and_70_hours_with_interval_provenanc
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_exposure_evidence_replays_eligible_and_excluded_intervals_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_reliability_exposure(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_exposure_intervals",
+        "reliability_exposure_intervals":{"id":"reliability_02","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "campaign_id",
+        "eligible_interval_ids",
+        "excluded_interval_ids",
+        "interval_sources",
+        "eligible_unit_hours",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(
+        report["eligible_interval_ids"],
+        json!(["interval-A", "interval-B", "interval-C"])
+    );
+    assert_eq!(report["excluded_interval_ids"], json!(["interval-D"]));
+    assert_eq!(report["eligible_unit_hours"], 60);
+    assert_eq!(
+        report["interval_sources"]["interval-D"]["completion_state"],
+        "canceled"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
