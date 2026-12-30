@@ -273,3 +273,11 @@ Open a pinned project with `project/open` and select revision 2. Save
 `review-2` using the native checkpoint transaction. After restarting the
 client, pass `checkpoint: "review-2"` and `revision: 2` to `project/open`.
 This reopens the checkpoint's board and does not create a restore revision.
+
+## Find a part in an offline catalog
+
+Run `etchline --catalog libraries/lab.json find usb-uart.etch --batch
+find-part.json` with a request such as `{"queries":["FT232RL"],"exact":true,"verification":"source_checked","source":true}`.
+Check the qualified part identity and manufacturer in the result. The
+lookup reads the local catalog and leaves the selected project revision
+unchanged.

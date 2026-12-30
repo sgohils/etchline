@@ -43906,3 +43906,94 @@ fn workflow_usb_uart_cli_upgrades_power_entry_at_its_origin_and_names_open_en() 
     assert_eq!(en["status"], "unbound");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn stage_workflow_catalog(project: &std::path::Path, catalog: &std::path::Path) {
+    use etchline::library::{Catalog, Key, Metadata};
+    use serde_json::json;
+    std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+    let saved = workflow_read_project(project).unwrap();
+    let mut board = saved.board(2).unwrap().clone();
+    let footprint = etchline::parts::get("FT232RL", 1).unwrap();
+    board
+        .custom
+        .entry(footprint.id.clone())
+        .or_default()
+        .insert(footprint.revision, footprint);
+    let key = Key {
+        namespace: "lab".into(),
+        part: "FT232RL".into(),
+        revision: 1,
+    };
+    let metadata:Metadata=serde_json::from_value(json!({
+        "manufacturer":"FTDI","manufacturer_part_number":"FT232RL","package":"SSOP-28",
+        "verification":"source_checked","sources":[{"document":"fixtures/usb-uart.json","revision":"workflow"}]
+    })).unwrap();
+    let incoming = Catalog::capture(&board, "U1", key, metadata, None).unwrap();
+    assert_eq!(Catalog::commit(catalog, incoming).unwrap(), 1);
+}
+
+fn workflow_lookup_request(path: &std::path::Path) {
+    std::fs::write(path,br#"{"queries":["FT232RL"],"exact":true,"verification":"source_checked","source":true,"limit":1}"#).unwrap();
+}
+
+#[test]
+fn workflow_usb_uart_cli_finds_exact_local_ftdi_part_without_network_calls() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let project = root.join("usb-uart.etch");
+    let catalog = root.join("libraries/lab.json");
+    let request = root.join("query.json");
+    workflow_usb_uart(&project, &workflow_usb_uart_seed(), "route");
+    stage_workflow_catalog(&project, &catalog);
+    workflow_lookup_request(&request);
+    let saved = std::fs::read(&project).unwrap();
+    let argv = [
+        "--catalog".as_ref(),
+        catalog.as_os_str(),
+        "find".as_ref(),
+        project.as_os_str(),
+        "--batch".as_ref(),
+        request.as_os_str(),
+    ];
+    let trace = root.join("lookup-network.log");
+    let output = if cfg!(target_os = "linux") && std::path::Path::new("/usr/bin/strace").is_file() {
+        let run = std::process::Command::new("/usr/bin/strace")
+            .args([
+                "-f",
+                "-e",
+                "trace=network",
+                "-e",
+                "inject=socket:error=EPERM",
+                "-o",
+            ])
+            .arg(&trace)
+            .arg(env!("CARGO_BIN_EXE_etchline"))
+            .args(argv)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let calls = std::fs::read_to_string(trace).unwrap();
+        assert!(
+            !calls.contains("socket(") && !calls.contains("connect(") && !calls.contains("sendto("),
+            "{calls}"
+        );
+        run
+    } else {
+        eprintln!("Network syscall tracing is unavailable on this host");
+        workflow_cli(&root, &argv)
+    };
+    let report: Value = workflow_reply(output);
+    let rows = report["results"][0]["parts"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{report}");
+    assert_eq!(rows[0]["part"], "lab:FT232RL");
+    assert_eq!(rows[0]["metadata"]["manufacturer"], "FTDI");
+    assert_eq!(rows[0]["metadata"]["manufacturer_part_number"], "FT232RL");
+    assert_eq!(workflow_read_project(&project).unwrap().head(), 2);
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
