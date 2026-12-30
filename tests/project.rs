@@ -43021,3 +43021,46 @@ fn workflow_usb_uart_viewer_keeps_board_center_zoom_and_revision_switching_to_bo
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_viewer_reopens_pinned_component_selection_and_saved_coordinates() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let saved = std::fs::read(&path).unwrap();
+    let viewer = Engine::new(&path, None);
+    let started = viewer
+        .call("viewer", json!({"action":"start","revision":2,"port":0}))
+        .unwrap();
+    let url = started["url"].as_str().unwrap();
+    let opened = workflow_viewer_capture(
+        url,
+        &json!([
+            {"bookmark":{"target":"U1","viewport":{"center_um":[14200,13400],"zoom":1}}}
+        ]),
+    );
+    viewer.call("viewer", json!({"action":"stop"})).unwrap();
+    if let Some(opened) = opened {
+        let mut bookmark = opened["observations"][0].clone();
+        assert_eq!(bookmark["target"], "U1");
+        bookmark.as_object_mut().unwrap().remove("active_layer");
+        let started = viewer
+            .call("viewer", json!({"action":"start","revision":2,"port":0}))
+            .unwrap();
+        let resumed = workflow_viewer_capture(
+            started["url"].as_str().unwrap(),
+            &json!([{"bookmark":bookmark}]),
+        )
+        .unwrap();
+        assert_eq!(resumed["observations"][0]["target"], "U1");
+        assert_eq!(
+            resumed["observations"][0]["viewport"]["center_um"],
+            json!([14200, 13400])
+        );
+        assert_eq!(resumed["observations"][0]["revision"], 2);
+        viewer.call("viewer", json!({"action":"stop"})).unwrap();
+    }
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

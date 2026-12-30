@@ -541,6 +541,12 @@ pub(super) fn bookmark_target(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
     crate::project::with_project(engine.project_path(), false, |project| {
         let board = project.board(revision)?;
         let here = layer(board, query.get("layer"))?;
+        if let Some(component) = board.components.get(id)
+            && here.face() == Some(component.side)
+        {
+            return Ok(serde_json::to_vec(&json!({"revision":revision,
+                "target":{"id":id,"kind":"component","at_um":component.at}}))?);
+        }
         let items = items(board);
         let fills = FillSnapshot::evaluate(board, &items);
         let target = PickedCopper::find(id, here, &items, &fills)
