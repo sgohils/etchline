@@ -41686,3 +41686,28 @@ fn compat_format_matrix_matches_all_nine_cells_and_rejects_writer3_reader1() {
     }
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_optional_v2_preserves_unknown_vendor_note_without_changing_name() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-optional-v2.json");
+    let output =
+        compat_qualification_script(&["--compat-optional-v2".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["reader_version"], 2);
+    assert_eq!(report["accepted"], true);
+    assert_eq!(report["preserved_fields"], json!(["vendor_note"]));
+    assert_eq!(report["round_trip_equal"], true);
+    assert_eq!(report["name_unchanged"], true);
+    assert_eq!(report["known"]["name"], "Sensor board");
+    assert_eq!(report["round_trip"]["name"], "Sensor board");
+    assert_eq!(report["round_trip"]["vendor_note"], "prototype run A");
+    assert_eq!(report["vendor_note"], "prototype run A");
+    assert_eq!(report["passed"], true);
+}

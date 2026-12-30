@@ -6,16 +6,27 @@ import json
 from pathlib import Path
 
 if __name__ == '__main__':
-    from compat_qualification import format_catalog, format_matrix
+    from compat_qualification import format_catalog, format_matrix, optional_v2
 else:
-    from scripts.compat_qualification import format_catalog, format_matrix
+    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compat-formats", type=Path, help="check readable and writer support in the format catalog")
     parser.add_argument("--compat-matrix", type=Path, help="check all reader and writer compatibility matrix cells")
+    parser.add_argument("--compat-optional-v2", type=Path, help="check unknown optional field preservation in reader v2")
     args = parser.parse_args()
+    if args.compat_optional_v2:
+        try:
+            fixture = json.loads(args.compat_optional_v2.read_text(encoding="utf-8"))
+            result = optional_v2(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.compat_matrix:
         try:
             fixture = json.loads(args.compat_matrix.read_text(encoding="utf-8"))

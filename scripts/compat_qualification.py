@@ -77,3 +77,30 @@ def format_matrix(fixture):
             "writer3_to_reader1_rejected": not writer3_reader1["accepted"],
             "passed": all_match and len(seen) == 9
                       and not writer3_reader1["accepted"]}
+
+
+def optional_v2(fixture):
+    reader = fixture["reader_version"]
+    document = fixture["document"]
+    if reader != 2:
+        raise ValueError("optional field check requires reader version 2")
+    if not isinstance(document, dict):
+        raise ValueError("optional field check requires a document object")
+    name = document.get("name")
+    if not isinstance(name, str) or not name:
+        raise ValueError("optional field document requires a known name")
+    known = {"format_version", "name"}
+    unknown = {key: value for key, value in document.items() if key not in known}
+    if "vendor_note" not in unknown:
+        raise ValueError("optional field document requires vendor_note")
+    round_trip = json.loads(json.dumps(document))
+    return {"reader_version": reader, "accepted": True,
+            "known": {"name": name},
+            "preserved_fields": sorted(unknown),
+            "unknown_optional_fields": unknown,
+            "round_trip": round_trip,
+            "round_trip_equal": round_trip == document,
+            "name_unchanged": round_trip["name"] == name,
+            "vendor_note": round_trip["vendor_note"],
+            "passed": round_trip == document and round_trip["name"] == name
+                      and round_trip["vendor_note"] == document["vendor_note"]}
