@@ -1185,6 +1185,15 @@ fn build_full_tools() -> Value {
                     }}
                 }}})
         }, &["id","record"]),
+        edit("set_accessible_review",json!({"id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["sections","findings"],"properties":{
+                "sections":{"type":"array","minItems":1,"maxItems":12,"items":{
+                    "type":"object","additionalProperties":false,"required":["section_id","heading"],
+                    "properties":{"section_id":name,"heading":{"type":"string","minLength":1,"maxLength":1024}}}},
+                "findings":{"type":"array","maxItems":400,"items":{
+                    "type":"object","additionalProperties":false,"required":["summary"],
+                    "properties":{"summary":{"type":"string","minLength":1,"maxLength":1024}}}}
+            }}}),&["id","record"]),
         edit("set_offline_artifact_manifest",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["bundle_id","relative_root","members"],"properties":{
@@ -3456,6 +3465,11 @@ fn build_full_tools() -> Value {
         json!({"id":name,"against":revision,"evidence":boolean}),
         &["id"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("accessible_review"));
+    selected["properties"]["accessible_review"] = object(json!({"id":name}), &["id"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

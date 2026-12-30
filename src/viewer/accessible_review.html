@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review report</title>
+<style>
+body { margin: 2rem auto; max-width: 48rem; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+nav ul { display: flex; flex-wrap: wrap; padding: 0; gap: 1rem; list-style: none; }
+:focus-visible { outline: 3px solid #1357a6; outline-offset: 3px; }
+section { margin: 1.5rem 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Review report</h1>
+<nav aria-label="Report sections"><ul id="review-navigation"></ul></nav>
+<div id="review-content"></div>
+</main>
+<script type="application/json" id="review-input">@@REVIEW_INPUT@@</script>
+<script>
+"use strict";
+const record = JSON.parse(document.getElementById("review-input").textContent);
+const navigation = document.getElementById("review-navigation");
+const content = document.getElementById("review-content");
+
+function element(tag, attributes = {}, text) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+function reviewSection(section) {
+    const headingId = "heading-" + section.section_id;
+    const region = element("section", {id: "section-" + section.section_id, "aria-labelledby": headingId});
+    const heading = element("h2", {id: headingId, tabindex: "-1"}, section.heading);
+    region.append(heading);
+    const link = element("a", {href: "#" + headingId, id: "link-" + section.section_id}, section.heading);
+    const item = element("li");
+    item.append(link);
+    navigation.append(item);
+    content.append(region);
+    return region;
+}
+
+for (const section of record.sections) {
+    const region = reviewSection(section);
+    if (section.section_id === "findings") {
+        const list = element("ul", {"aria-label": "Findings", id: "finding-list"});
+        for (const finding of record.findings) list.append(element("li", {}, finding.summary));
+        region.append(list);
+    }
+}
+</script>
+</body>
+</html>

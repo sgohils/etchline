@@ -1540,6 +1540,11 @@ pub struct Board {
     pub offline_review: crate::workspace::offline_review::OfflineReview,
     #[serde(
         default,
+        skip_serializing_if = "crate::viewer::accessible_review::ReviewDocuments::is_empty"
+    )]
+    pub review_documents: crate::viewer::accessible_review::ReviewDocuments,
+    #[serde(
+        default,
         skip_serializing_if = "crate::project_search::ProjectSearch::is_empty"
     )]
     pub project_search: crate::project_search::ProjectSearch,
@@ -2432,6 +2437,7 @@ pub enum Edit {
     SetSampleCohort(crate::reliability::SetSampleCohort),
     SetReliabilityCohortSelection(crate::reliability::SetReliabilityCohortSelection),
     SetOfflineArtifactManifest(crate::workspace::offline_review::SetOfflineArtifactManifest),
+    SetAccessibleReview(crate::viewer::accessible_review::SetAccessibleReview),
     SetOfflineNoteMerge(crate::workspace::offline_review::SetOfflineNoteMerge),
     SetOfflinePortableLinks(crate::workspace::offline_review::SetOfflinePortableLinks),
     SetReliabilityStratifiedComparison(crate::reliability::SetReliabilityStratifiedComparison),
@@ -3262,6 +3268,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSampleCohort(record) => record.put(board)?,
         Edit::SetReliabilityCohortSelection(record) => record.put(board)?,
         Edit::SetOfflineArtifactManifest(record) => record.put(board)?,
+        Edit::SetAccessibleReview(record) => record.put(board)?,
         Edit::SetOfflineNoteMerge(record) => record.put(board)?,
         Edit::SetOfflinePortableLinks(record) => record.put(board)?,
         Edit::SetReliabilityStratifiedComparison(record) => record.put(board)?,

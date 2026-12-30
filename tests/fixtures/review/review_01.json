@@ -1,0 +1,33 @@
+{
+  "edit": {
+    "op": "set_accessible_review",
+    "id": "review_01",
+    "record": {
+      "sections": [
+        {
+          "section_id": "summary",
+          "heading": "Summary"
+        },
+        {
+          "section_id": "findings",
+          "heading": "Findings"
+        },
+        {
+          "section_id": "evidence",
+          "heading": "Evidence"
+        }
+      ],
+      "findings": [
+        {
+          "summary": "Check outline"
+        },
+        {
+          "summary": "Review pad clearance"
+        },
+        {
+          "summary": "Check mounting hole"
+        }
+      ]
+    }
+  }
+}

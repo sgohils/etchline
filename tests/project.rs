@@ -38888,3 +38888,103 @@ fn documented_offline_portable_links_resolve_local_and_sibling_files_in_a_fresh_
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn accessible_review_fixture(id: &str) -> serde_json::Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/review")
+        .join(format!("{id}.json"));
+    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+}
+
+fn save_accessible_review(path: &std::path::Path, revision: u64, edit: &serde_json::Value) {
+    let result = Engine::new(path, None)
+        .call(
+            "apply",
+            serde_json::json!({"revision":revision,"edits":[edit]}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], revision + 1);
+}
+
+fn inspect_accessible_review(path: &std::path::Path, revision: u64, id: &str) -> serde_json::Value {
+    Engine::new(path, None)
+        .call(
+            "inspect",
+            serde_json::json!({"revision":revision,"view":"accessible_review",
+        "accessible_review":{"id":id}}),
+        )
+        .unwrap()
+}
+
+fn capture_accessible_review(
+    document: &str,
+    actions: &serde_json::Value,
+) -> Option<serde_json::Value> {
+    let harness =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/access-review.mjs");
+    let output = std::process::Command::new("node")
+        .arg(harness)
+        .arg(document)
+        .arg(actions.to_string())
+        .output();
+    let output = match output {
+        Ok(output) if output.status.code() != Some(77) => output,
+        missing => {
+            assert!(
+                std::env::var_os("ETCHLINE_REQUIRE_REVIEW_BROWSER").is_none(),
+                "Chromium and Node are required for accessibility evidence: {missing:?}"
+            );
+            eprintln!("Chromium or Node unavailable; browser assertions skipped");
+            return None;
+        }
+    };
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(serde_json::from_slice(&output.stdout).unwrap())
+}
+
+#[test]
+fn accessible_review_semantic_document_renders_named_headings_and_keyboard_control_association() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_01")["edit"]);
+    let inspected = inspect_accessible_review(&path, 1, "review_01");
+    let document = inspected["document"].as_str().unwrap();
+    assert!(
+        std::fs::read_to_string(document)
+            .unwrap()
+            .contains("Review pad clearance")
+    );
+    if let Some(browser) =
+        capture_accessible_review(document, &json!([{"keypress":"Tab"},{"keypress":"Enter"}]))
+    {
+        let nodes = browser["accessibilityTree"].as_array().unwrap();
+        for (id, name) in [
+            ("summary", "Summary"),
+            ("findings", "Findings"),
+            ("evidence", "Evidence"),
+        ] {
+            assert!(
+                nodes
+                    .iter()
+                    .any(|node| node["id"] == format!("heading-{id}")
+                        && node["name"] == name
+                        && node["role"] == "heading")
+            );
+            assert!(
+                nodes
+                    .iter()
+                    .any(|node| node["id"] == format!("section-{id}")
+                        && node["name"] == name
+                        && node["role"] == "region")
+            );
+        }
+        assert_eq!(browser["observations"][0]["focused"], "link-summary");
+        assert_eq!(browser["dom"]["active"]["id"], "heading-summary");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

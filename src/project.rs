@@ -354,6 +354,7 @@ const OFFLINE_CONTENT_DIGEST_FORMAT: u32 = 341;
 const OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT: u32 = 342;
 const OFFLINE_NOTE_MERGE_FORMAT: u32 = 343;
 const OFFLINE_PORTABLE_LINKS_FORMAT: u32 = 344;
+const ACCESSIBLE_REVIEW_FORMAT: u32 = 345;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -758,6 +759,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
             | OFFLINE_NOTE_MERGE_FORMAT
             | OFFLINE_PORTABLE_LINKS_FORMAT
+            | ACCESSIBLE_REVIEW_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -793,7 +795,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 342] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 343] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1282,6 +1284,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 342] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            ACCESSIBLE_REVIEW_FORMAT,
+            "accessible_review_documents",
+            !board.review_documents.is_empty(),
         ),
         (
             OFFLINE_PORTABLE_LINKS_FORMAT,
@@ -9542,6 +9549,8 @@ impl Project {
         board.reliability_fixture.validate_campaign_comparisons()?;
         board.reliability_fixture.validate(&board)?;
         board.offline_review.validate()?;
+        board.review_documents.validate()?;
+
         board.project_search.validate(&board)?;
         board.lifecycle.validate()?;
         board.qualification.validate()?;
@@ -10356,6 +10365,7 @@ impl Project {
                 | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
                 | OFFLINE_NOTE_MERGE_FORMAT
                 | OFFLINE_PORTABLE_LINKS_FORMAT
+                | ACCESSIBLE_REVIEW_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10694,6 +10704,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < ACCESSIBLE_REVIEW_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.review_documents.is_empty())
+        {
+            return Err("accessible review documents require Etchline project format 345".into());
+        }
         if project.format < OFFLINE_PORTABLE_LINKS_FORMAT
             && project
                 .revisions
@@ -13425,6 +13443,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.reliability_fixture.validate_campaign_comparisons()?;
     board.reliability_fixture.validate(board)?;
     board.offline_review.validate()?;
+    board.review_documents.validate()?;
     board.project_search.validate(board)?;
     board.lifecycle.validate()?;
     board.qualification.validate()?;

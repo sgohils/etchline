@@ -226,6 +226,7 @@ struct Selected {
     service_case_link: Option<RevisionRecordRequest>,
     reliability_cohort_selection: Option<RevisionRecordRequest>,
     offline_manifest: Option<RevisionRecordRequest>,
+    accessible_review: Option<RevisionRecordRequest>,
     offline_note_merge: Option<RevisionRecordRequest>,
     offline_portable_links: Option<RevisionRecordRequest>,
     reliability_stratified_comparison: Option<RevisionRecordRequest>,
@@ -443,6 +444,8 @@ enum InspectView {
     ReliabilityCohortSelection,
     #[serde(rename = "offline_manifest")]
     OfflineManifest,
+    #[serde(rename = "accessible_review")]
+    AccessibleReview,
     #[serde(rename = "offline_note_merge")]
     OfflineNoteMerge,
     #[serde(rename = "offline_portable_links")]
@@ -1529,6 +1532,7 @@ impl Engine {
                     service_case_link,
                     reliability_cohort_selection,
                     offline_manifest,
+                    accessible_review,
                     offline_note_merge,
                     offline_portable_links,
                     reliability_stratified_comparison,
@@ -1909,6 +1913,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::OfflinePortableLinks)))
                     || (offline_note_merge.is_some()
                         && !matches!(view, Some(InspectView::OfflineNoteMerge)))
+                    || (accessible_review.is_some()
+                        && !matches!(view, Some(InspectView::AccessibleReview)))
                     || (offline_manifest.is_some()
                         && !matches!(view, Some(InspectView::OfflineManifest)))
                     || (reliability_cohort_selection.is_some()
@@ -3044,6 +3050,24 @@ impl Engine {
                                 "offline_note_merge",
                                 offline_note_merge,
                                 crate::project::Project::offline_note_merge_report,
+                            );
+                        }
+                        Some(InspectView::AccessibleReview) => {
+                            let request =
+                                accessible_review.ok_or("inspection requires accessible_review")?;
+                            let document =
+                                project.board(revision)?.review_documents.get(&request.id)?;
+                            let html = document.html()?;
+                            let digest = Sha256::digest(html.as_bytes());
+                            let destination =
+                                self.output_path(&format!("review-r{revision}-{digest:x}.html"))?;
+                            crate::project::publish_atomic(&destination, |output| {
+                                output.write_all(html.as_bytes())?;
+                                Ok(())
+                            })?;
+                            return Ok(
+                                json!({"record_id":request.id,"source":project.snapshot_identity(revision)?,
+                                "document":crate::native_path::encode(&destination),"document_sha256":format!("{digest:x}")}),
                             );
                         }
                         Some(InspectView::OfflineManifest) => {
