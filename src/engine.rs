@@ -224,6 +224,7 @@ struct Selected {
     calibration_profile: Option<RevisionRecordRequest>,
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     service_case_link: Option<RevisionRecordRequest>,
+    service_disposition_review: Option<RevisionRecordRequest>,
     service_evidence_freshness: Option<RevisionRecordRequest>,
     service_symptom_review: Option<RevisionRecordRequest>,
     procurement_demand: Option<RevisionRecordRequest>,
@@ -429,6 +430,8 @@ enum InspectView {
     GenealogyReelEdges,
     #[serde(rename = "service_case_link")]
     ServiceCaseLink,
+    #[serde(rename = "service_disposition_review")]
+    ServiceDispositionReview,
     #[serde(rename = "service_evidence_freshness")]
     ServiceEvidenceFreshness,
     #[serde(rename = "service_symptom_review")]
@@ -1497,6 +1500,7 @@ impl Engine {
                     calibration_profile,
                     genealogy_reel_edges,
                     service_case_link,
+                    service_disposition_review,
                     service_evidence_freshness,
                     service_symptom_review,
                     procurement_demand,
@@ -1853,6 +1857,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ServiceSymptomReview)))
                     || (service_evidence_freshness.is_some()
                         && !matches!(view, Some(InspectView::ServiceEvidenceFreshness)))
+                    || (service_disposition_review.is_some()
+                        && !matches!(view, Some(InspectView::ServiceDispositionReview)))
                     || (service_case_link.is_some()
                         && !matches!(view, Some(InspectView::ServiceCaseLink)))
                     || (genealogy_reel_edges.is_some()
@@ -2877,6 +2883,15 @@ impl Engine {
                                 "service_evidence_freshness",
                                 service_evidence_freshness,
                                 crate::project::Project::service_evidence_freshness_report,
+                            );
+                        }
+                        Some(InspectView::ServiceDispositionReview) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "service_disposition_review",
+                                service_disposition_review,
+                                crate::project::Project::service_disposition_review_report,
                             );
                         }
                         Some(InspectView::ServiceCaseLink) => {

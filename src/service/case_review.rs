@@ -306,10 +306,15 @@ impl DispositionReview {
             blocked_by.push("completed_rework_verification");
         }
         serde_json::json!({"revision":revision,"record_id":name,"case_id":self.case_id,
-            "failure_class":self.failure_class,"verification_id":self.verification_id,
-            "verification_state":self.verification_state,
-            "outcome":if blocked_by.is_empty() {"ready_for_disposition"} else {"blocked"},
-            "blocked_by":blocked_by})
+        "failure_class":self.failure_class,"verification_id":self.verification_id,
+        "verification_state":self.verification_state,
+        "outcome":if blocked_by.is_empty() {"ready_for_disposition"} else {"blocked"},
+        "blocked_by":blocked_by,"predicate_sources":{
+            "known_failure_class":{"case_id":self.case_id,"failure_class":self.failure_class,
+                "satisfied":class_known},
+            "completed_rework_verification":{"case_id":self.case_id,"verification_id":self.verification_id,
+                "verification_state":self.verification_state,"satisfied":verified}
+        }})
     }
 
     pub(super) fn validate(&self) -> Result<()> {

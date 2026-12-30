@@ -35482,3 +35482,30 @@ fn service_return_r9_with_pending_rework_verification_is_blocked_and_names_it() 
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_disposition_inspection_traces_the_exact_case_and_blocked_verification_predicate() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("disposition-provenance.etch");
+    apply_service_disposition(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_disposition_review",
+        "service_disposition_review":{"id":"service_04"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(
+        report["predicate_sources"]["known_failure_class"],
+        json!({"case_id":"R-9",
+        "failure_class":"dead-output","satisfied":true})
+    );
+    assert_eq!(
+        report["predicate_sources"]["completed_rework_verification"],
+        json!({"case_id":"R-9",
+        "verification_id":"rework-R9","verification_state":"pending","satisfied":false})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
