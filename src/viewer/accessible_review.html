@@ -50,8 +50,13 @@ function findingList(region) {
     for (const finding of record.findings) {
         const row = element("li");
         list.append(row);
-        if (!record.keyboard_navigation || !finding.finding_id) {
+        if (!record.keyboard_navigation) {
             row.textContent = finding.summary;
+            continue;
+        }
+        if (!finding.finding_id) {
+            row.append(element("p", {role: "alert", id: "missing-finding-" + record.findings.indexOf(finding)},
+                `Missing finding_id for "${finding.summary}".`));
             continue;
         }
         const id = finding.finding_id;

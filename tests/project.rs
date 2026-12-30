@@ -39327,3 +39327,37 @@ fn accessible_review_finding_navigation_renders_ordered_named_controls_with_deta
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_missing_finding_identity_keeps_other_buttons_reachable() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    let mut fixture = accessible_review_fixture("review_02");
+    fixture["edit"]["record"]["findings"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("finding_id");
+    save_accessible_review(&path, 0, &fixture["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_02");
+    assert_eq!(report["finding_count"], 2);
+    assert!(
+        std::fs::read_to_string(report["document"].as_str().unwrap())
+            .unwrap()
+            .contains("Missing finding_id")
+    );
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([{"keypress":"Tab"},{"keypress":"Tab"}]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], "finding-F-2");
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "missing-finding-0" && node["role"] == "alert")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
