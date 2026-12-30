@@ -38988,3 +38988,39 @@ fn accessible_review_semantic_document_renders_named_headings_and_keyboard_contr
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_missing_section_identity_keeps_keyboard_navigation_and_names_the_input() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    let mut fixture = accessible_review_fixture("review_01");
+    fixture["edit"]["record"]["sections"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("section_id");
+    save_accessible_review(&path, 0, &fixture["edit"]);
+    let inspected = inspect_accessible_review(&path, 1, "review_01");
+    let document = inspected["document"].as_str().unwrap();
+    if let Some(browser) = capture_accessible_review(
+        document,
+        &json!([{"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"Enter"}]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], "heading-findings");
+        let output = browser["state"]["findingCount"].as_u64().unwrap();
+        assert_eq!(output, 3);
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["role"] == "alert" && node["id"] == "missing-section-2")
+        );
+    }
+    assert!(
+        std::fs::read_to_string(document)
+            .unwrap()
+            .contains("Missing section_id")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

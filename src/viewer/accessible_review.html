@@ -45,6 +45,10 @@ function reviewSection(section) {
 }
 
 for (const section of record.sections) {
+    if (!section.section_id) {
+        content.append(element("p", {role: "alert", id: "missing-section-" + record.sections.indexOf(section)}, `Missing section_id for "${section.heading}".`));
+        continue;
+    }
     const region = reviewSection(section);
     if (section.section_id === "findings") {
         const list = element("ul", {"aria-label": "Findings", id: "finding-list"});

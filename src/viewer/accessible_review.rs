@@ -36,7 +36,8 @@ pub(crate) struct ReviewDocument {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Section {
-    section_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    section_id: Option<String>,
     heading: String,
 }
 
@@ -55,9 +56,11 @@ impl ReviewDocument {
         }
         let mut sections = BTreeSet::new();
         for section in &self.sections {
-            id(&section.section_id)?;
-            if !sections.insert(&section.section_id) {
-                return Err(format!("duplicate review section {}", section.section_id).into());
+            if let Some(name) = &section.section_id {
+                id(name)?;
+                if !sections.insert(name) {
+                    return Err(format!("duplicate review section {name}").into());
+                }
             }
             text(&section.heading)?;
         }

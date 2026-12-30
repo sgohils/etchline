@@ -1188,7 +1188,7 @@ fn build_full_tools() -> Value {
         edit("set_accessible_review",json!({"id":name,"record":{"type":"object","additionalProperties":false,
             "required":["sections","findings"],"properties":{
                 "sections":{"type":"array","minItems":1,"maxItems":12,"items":{
-                    "type":"object","additionalProperties":false,"required":["section_id","heading"],
+                    "type":"object","additionalProperties":false,"required":["heading"],
                     "properties":{"section_id":name,"heading":{"type":"string","minLength":1,"maxLength":1024}}}},
                 "findings":{"type":"array","maxItems":400,"items":{
                     "type":"object","additionalProperties":false,"required":["summary"],
