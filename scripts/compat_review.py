@@ -293,11 +293,17 @@ def rollback(document, source, output):
         converted = current.read_bytes()
         checkpoint.replace(current)
         restored = current.read_bytes()
-    return {"initial_sha256":hashlib.sha256(initial).hexdigest(),
+    restored_records = json.loads(restored)
+    original_by_id = {row["id"]:row for row in original_records}
+    restored_by_id = {row["id"]:row for row in restored_records}
+    residual = sum(original_by_id.get(name)!=restored_by_id.get(name)
+                   for name in original_by_id.keys() | restored_by_id.keys())
+    return {"byte_identical":initial==restored,"residual_changes":residual,
+            "initial_sha256":hashlib.sha256(initial).hexdigest(),
             "changed_sha256":hashlib.sha256(converted).hexdigest(),
             "restored_sha256":hashlib.sha256(restored).hexdigest(),
             "original_records":original_records,"restored_records":json.loads(restored),
-            "completed_steps":completed},0
+            "completed_steps":completed},0 if initial==restored and residual==0 else 1
 
 
 def resume_migration(document, source, output):

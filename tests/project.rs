@@ -42729,3 +42729,13 @@ fn compat_review_upgrade_guide_publishes_v2_with_all_twelve_original_revision_id
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_rollback_verifier_checks_byte_identical_and_zero_residual_records() {
+    let input = scale_fixture("compat-rollback.json");
+    let (status, report) = run_compat_review("rollback", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["byte_identical"], true);
+    assert_eq!(report["residual_changes"], 0);
+    assert_eq!(report["initial_sha256"], report["restored_sha256"]);
+}

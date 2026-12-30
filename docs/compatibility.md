@@ -82,3 +82,10 @@ Use `python3 scripts/compat_review.py upgrade fixtures/compat-v1-project.json
 --output converted-v2.json`. Confirm `format_version` is 2, all 12 revision
 IDs remain in order, and `unapproved_losses` is zero. The command leaves
 the original input in place.
+
+## Verify rollback
+
+Run `python3 scripts/compat_review.py rollback fixtures/compat-rollback.json`.
+The recorded initial and restored SHA-256 values must match and
+`residual_changes` must be zero. The check takes and restores a checkpoint
+in a disposable workspace.
