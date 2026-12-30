@@ -2438,6 +2438,9 @@ pub enum Edit {
     SetReliabilityCohortSelection(crate::reliability::SetReliabilityCohortSelection),
     SetOfflineArtifactManifest(crate::workspace::offline_review::SetOfflineArtifactManifest),
     SetAccessibleReview(crate::viewer::accessible_review::SetAccessibleReview),
+    AcceptAccessibleReviewDecision(
+        crate::viewer::accessible_review::AcceptAccessibleReviewDecision,
+    ),
     SetOfflineNoteMerge(crate::workspace::offline_review::SetOfflineNoteMerge),
     SetOfflinePortableLinks(crate::workspace::offline_review::SetOfflinePortableLinks),
     SetReliabilityStratifiedComparison(crate::reliability::SetReliabilityStratifiedComparison),
@@ -3269,6 +3272,7 @@ pub(crate) fn edit_with_report(
         Edit::SetReliabilityCohortSelection(record) => record.put(board)?,
         Edit::SetOfflineArtifactManifest(record) => record.put(board)?,
         Edit::SetAccessibleReview(record) => record.put(board)?,
+        Edit::AcceptAccessibleReviewDecision(record) => record.put(board)?,
         Edit::SetOfflineNoteMerge(record) => record.put(board)?,
         Edit::SetOfflinePortableLinks(record) => record.put(board)?,
         Edit::SetReliabilityStratifiedComparison(record) => record.put(board)?,

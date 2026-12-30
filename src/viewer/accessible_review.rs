@@ -82,6 +82,8 @@ struct DecisionForm {
     finding_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    accepted: bool,
 }
 
 impl ReviewDocument {
@@ -138,6 +140,14 @@ impl ReviewDocument {
             {
                 return Err("decision reason exceeds 1024 bytes".into());
             }
+            if form.accepted
+                && form
+                    .reason
+                    .as_deref()
+                    .is_none_or(|reason| reason.trim().is_empty())
+            {
+                return Err("accepted decision requires a reason".into());
+            }
         }
         Ok(())
     }
@@ -170,7 +180,7 @@ impl ReviewDocument {
         if let Some(form) = &self.decision_form {
             let dom_id = format!("decision-form-{}", form.form_id);
             report["decision_form"] = serde_json::json!({"form_id":form.form_id,"decision_id":form.decision_id,
-                "finding_id":form.finding_id,"reason":form.reason,"form_dom_id":dom_id,
+                "finding_id":form.finding_id,"reason":form.reason,"accepted":form.accepted,"form_dom_id":dom_id,
                 "reason_id":format!("{dom_id}-reason"),"error_id":format!("{dom_id}-error")});
         }
         report
@@ -201,6 +211,23 @@ impl SetAccessibleReview {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
         self.record.validate()?;
+        if self
+            .record
+            .decision_form
+            .as_ref()
+            .is_some_and(|form| form.accepted)
+            || board
+                .review_documents
+                .0
+                .get(&self.id)
+                .and_then(|document| document.decision_form.as_ref())
+                .is_some_and(|form| form.accepted)
+        {
+            return Err(
+                "accepted review decisions cannot be authored or overwritten by a document edit"
+                    .into(),
+            );
+        }
         board.review_documents.0.insert(self.id, self.record);
         Ok(())
     }
@@ -236,4 +263,46 @@ pub(crate) fn validated_capture(capture: serde_json::Value, digest: &str) -> Res
         return Err("browser capture exceeds 512 KiB".into());
     }
     Ok(bytes)
+}
+
+/// Record a reasoned acceptance for the currently authored decision.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptAccessibleReviewDecision {
+    id: String,
+    decision_id: String,
+    reason: String,
+}
+
+impl AcceptAccessibleReviewDecision {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let reason = self.reason.trim();
+        text(reason)?;
+        let document = board
+            .review_documents
+            .0
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown accessible review {:?}", self.id))?;
+        let form = document
+            .decision_form
+            .as_mut()
+            .ok_or("review has no decision form")?;
+        if form.decision_id != self.decision_id {
+            return Err(format!(
+                "review decision {:?} does not match {:?}",
+                self.decision_id, form.decision_id
+            )
+            .into());
+        }
+        if form.accepted {
+            return Err(format!(
+                "review decision {:?} has already been accepted",
+                self.decision_id
+            )
+            .into());
+        }
+        form.reason = Some(reason.into());
+        form.accepted = true;
+        Ok(())
+    }
 }

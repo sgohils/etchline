@@ -40009,3 +40009,68 @@ fn accessible_review_manual_decision_provenance_names_form_decision_and_associat
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn apply_manual_review(path: &std::path::Path, revision: u64, accept: bool) {
+    use serde_json::json;
+    if accept {
+        save_accessible_review(
+            path,
+            revision,
+            &json!({"op":"accept_accessible_review_decision",
+            "id":"review_04","decision_id":"D9","reason":"Reviewed against the revised drawing."}),
+        );
+    } else {
+        save_accessible_review(
+            path,
+            revision,
+            &accessible_review_fixture("review_04")["edit"],
+        );
+    }
+}
+
+#[test]
+fn accessible_review_manual_acceptance_commits_once_in_only_one_independent_project() {
+    use serde_json::json;
+    let first = cli_path_workspace();
+    let second = cli_path_workspace();
+    let baseline = first.join("review.etch");
+    let selected = second.join("review.etch");
+    apply_manual_review(&baseline, 0, false);
+    apply_manual_review(&selected, 0, false);
+    let inspect = inspect_accessible_review(&selected, 1, "review_04");
+    let expected = "Reviewed against the revised drawing.";
+    if let Some(browser) = capture_accessible_review(
+        inspect["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"decision-form-dimension-review-reason"},{"text":expected},{"keypress":"Tab"},
+            {"keypress":"Enter"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(browser["state"]["decision"], "accepted");
+        assert_eq!(browser["state"]["events"].as_array().unwrap().len(), 1);
+        assert_eq!(browser["state"]["events"][0]["reason"], expected);
+    }
+    apply_manual_review(&selected, 1, true);
+    let receipt = inspect_accessible_review(&selected, 2, "review_04");
+    assert_eq!(receipt["decision_form"]["accepted"], true);
+    assert_eq!(receipt["decision_form"]["reason"], expected);
+    let saved = std::fs::read(&selected).unwrap();
+    let error=Engine::new(&selected,None).call("apply",json!({"revision":2,"edits":[
+        {"op":"accept_accessible_review_decision","id":"review_04","decision_id":"D9","reason":expected}]})).unwrap_err();
+    assert!(error.to_string().contains("already been accepted"));
+    assert_eq!(std::fs::read(&selected).unwrap(), saved);
+    let untouched = inspect_accessible_review(&baseline, 1, "review_04");
+    assert_eq!(untouched["decision_form"]["accepted"], false);
+    if let Some(browser) = capture_accessible_review(
+        untouched["document"].as_str().unwrap(),
+        &json!([{"focus":"decision-form-dimension-review-accept"},{"keypress":"Enter"}]),
+    ) {
+        assert_eq!(browser["state"]["decision"], "rejected");
+        assert_eq!(
+            browser["dom"]["active"]["id"],
+            "decision-form-dimension-review-reason"
+        );
+    }
+    std::fs::remove_dir_all(first).unwrap();
+    std::fs::remove_dir_all(second).unwrap();
+}

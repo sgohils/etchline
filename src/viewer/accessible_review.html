@@ -145,7 +145,13 @@ function decisionForm(region, config) {
     const error = element("p", {id: formId + "-error", role: "alert"});
     if (config.reason === undefined) error.textContent = `Missing reason for decision ${config.decision_id}.`;
     const accept = element("button", {type: "submit", id: formId + "-accept"}, `Accept ${config.finding_id}`);
-    let accepted = false;
+    let accepted = Boolean(config.accepted);
+    if (accepted) {
+        reason.readOnly = true;
+        accept.setAttribute("aria-disabled", "true");
+        document.body.dataset.decision = "accepted";
+        form.append(element("p", {}, `Decision ${config.decision_id} accepted.`));
+    }
     form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (accepted) return;

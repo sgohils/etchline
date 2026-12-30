@@ -1185,6 +1185,8 @@ fn build_full_tools() -> Value {
                     }}
                 }}})
         }, &["id","record"]),
+        edit("accept_accessible_review_decision",json!({"id":name,"decision_id":name,
+            "reason":{"type":"string","minLength":1,"maxLength":1024}}),&["id","decision_id","reason"]),
         edit("set_accessible_review",json!({"id":name,"record":{"type":"object","additionalProperties":false,
             "required":["sections","findings"],"properties":{"keyboard_navigation":boolean,"reverse_findings":boolean,
                 "decision_form":{"type":"object","additionalProperties":false,"required":["form_id","decision_id","finding_id"],
