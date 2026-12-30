@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 
 if __name__ == '__main__':
-    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence
+    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration
 else:
-    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence
+    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration
 
 
 def main():
@@ -21,7 +21,18 @@ def main():
     parser.add_argument("--compat-preview-purity", type=Path, help="check two previews return identical JSON and create no output files")
     parser.add_argument("--compat-metadata-migration", type=Path, help="check v1 created_at and author migration into v2 metadata")
     parser.add_argument("--compat-migration-idempotence", type=Path, help="check second migration pass yields byte-identical canonical JSON")
+    parser.add_argument("--compat-history-migration", type=Path, help="check v1 history migration preserves revision ids and parent links")
     args = parser.parse_args()
+    if args.compat_history_migration:
+        try:
+            fixture = json.loads(args.compat_history_migration.read_text(encoding="utf-8"))
+            result = history_migration(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.compat_migration_idempotence:
         try:
             result = migration_idempotence(args.compat_migration_idempotence) | {"measurement_source":"recorded_fixture"}

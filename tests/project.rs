@@ -41888,3 +41888,39 @@ fn compat_migration_idempotence_produces_byte_identical_canonical_json() {
     assert!(documentation.contains("zero second-pass changes"));
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_history_migration_preserves_twelve_revision_ids_and_parent_links_order() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-history-v1.json");
+    let output =
+        compat_qualification_script(&["--compat-history-migration".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["target_format"], 2);
+    assert_eq!(report["revision_count"], 12);
+    let expected_ids = json!([
+        "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12"
+    ]);
+    let expected_parents = json!([
+        null, "r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11"
+    ]);
+    assert_eq!(report["revision_ids"], expected_ids);
+    assert_eq!(report["parent_links"], expected_parents);
+    let revisions = report["document"]["revisions"].as_array().unwrap();
+    assert_eq!(revisions.len(), 12);
+    for (index, entry) in revisions.iter().enumerate() {
+        assert_eq!(entry["id"], expected_ids[index]);
+        assert_eq!(entry["parent"], expected_parents[index]);
+    }
+    assert_eq!(report["ids_preserved"], true);
+    assert_eq!(report["parent_links_preserved"], true);
+    assert_eq!(report["order_preserved"], true);
+    assert_eq!(report["passed"], true);
+}

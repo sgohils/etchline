@@ -1,0 +1,66 @@
+{
+  "format_version": 1,
+  "project": "Sensor board",
+  "revisions": [
+    {
+      "id": "r1",
+      "parent": null,
+      "summary": "Revision 1"
+    },
+    {
+      "id": "r2",
+      "parent": "r1",
+      "summary": "Revision 2"
+    },
+    {
+      "id": "r3",
+      "parent": "r2",
+      "summary": "Revision 3"
+    },
+    {
+      "id": "r4",
+      "parent": "r3",
+      "summary": "Revision 4"
+    },
+    {
+      "id": "r5",
+      "parent": "r4",
+      "summary": "Revision 5"
+    },
+    {
+      "id": "r6",
+      "parent": "r5",
+      "summary": "Revision 6"
+    },
+    {
+      "id": "r7",
+      "parent": "r6",
+      "summary": "Revision 7"
+    },
+    {
+      "id": "r8",
+      "parent": "r7",
+      "summary": "Revision 8"
+    },
+    {
+      "id": "r9",
+      "parent": "r8",
+      "summary": "Revision 9"
+    },
+    {
+      "id": "r10",
+      "parent": "r9",
+      "summary": "Revision 10"
+    },
+    {
+      "id": "r11",
+      "parent": "r10",
+      "summary": "Revision 11"
+    },
+    {
+      "id": "r12",
+      "parent": "r11",
+      "summary": "Revision 12"
+    }
+  ]
+}

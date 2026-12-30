@@ -274,3 +274,45 @@ def migration_idempotence(path):
             "canonical_json": first_json,
             "byte_identical": first_json == second_json,
             "passed": first_json == second_json and not second_changes}
+
+
+def history_migration(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("ancestry migration requires a fixture object")
+    if fixture.get("format_version") != 1:
+        raise ValueError("ancestry migration requires project format version 1")
+    revisions = fixture.get("revisions")
+    if not isinstance(revisions, list) or not revisions:
+        raise ValueError("ancestry migration requires revision records")
+    migrated = []
+    seen = set()
+    for entry in revisions:
+        if not isinstance(entry, dict):
+            raise ValueError("ancestry migration revisions must be objects")
+        revision_id = entry.get("id")
+        if not isinstance(revision_id, str) or not revision_id:
+            raise ValueError("ancestry migration requires string revision ids")
+        if revision_id in seen:
+            raise ValueError(f"ancestry migration repeats revision {revision_id}")
+        seen.add(revision_id)
+        parent = entry.get("parent")
+        if parent is not None and not isinstance(parent, str):
+            raise ValueError("ancestry migration parent links must be strings or null")
+        migrated.append(dict(entry))
+    document = {key: value for key, value in fixture.items() if key != "revisions"}
+    document["format_version"] = 2
+    document["revisions"] = migrated
+    revision_ids = [entry["id"] for entry in migrated]
+    parent_links = [entry.get("parent") for entry in migrated]
+    source_ids = [entry["id"] for entry in revisions]
+    source_parents = [entry.get("parent") for entry in revisions]
+    return {"source_format": 1, "target_format": 2,
+            "revision_count": len(migrated),
+            "revision_ids": revision_ids, "parent_links": parent_links,
+            "document": document,
+            "ids_preserved": revision_ids == source_ids,
+            "parent_links_preserved": parent_links == source_parents,
+            "order_preserved": migrated == revisions,
+            "passed": revision_ids == source_ids
+                      and parent_links == source_parents
+                      and migrated == revisions}
