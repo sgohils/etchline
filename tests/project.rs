@@ -41564,3 +41564,22 @@ fn scale_qualification_baseline_provenance_records_four_fields_from_revision() {
     assert_eq!(report["all_fields_present"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_stale_baseline_cannot_pass_despite_meeting_limits() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-baseline.json");
+    let output =
+        scale_qualification_script(&["--baseline-staleness".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["age_days"], 91);
+    assert_eq!(report["maximum_age_days"], 90);
+    assert!(report["age_days"].as_u64().unwrap() > report["maximum_age_days"].as_u64().unwrap());
+    assert_eq!(report["stale"], true);
+    assert_eq!(report["metrics_within_limits"], true);
+    assert_eq!(report["qualified"], false);
+    assert_eq!(report["passing_qualification"], false);
+    assert_eq!(report["passed"], false);
+}

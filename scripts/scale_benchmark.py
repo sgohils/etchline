@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, baseline_confidence, baseline_provenance, cache_byte_bound, identity_matching, cache_eviction_causes, ci_summary, cache_revision_keys, envelope_schema, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
+    from scale_qualification import allocation_growth, baseline_confidence, baseline_provenance, baseline_staleness, cache_byte_bound, identity_matching, cache_eviction_causes, ci_summary, cache_revision_keys, envelope_schema, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
 else:
-    from scripts.scale_qualification import allocation_growth, baseline_confidence, baseline_provenance, cache_byte_bound, identity_matching, cache_eviction_causes, ci_summary, cache_revision_keys, envelope_schema, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
+    from scripts.scale_qualification import allocation_growth, baseline_confidence, baseline_provenance, baseline_staleness, cache_byte_bound, identity_matching, cache_eviction_causes, ci_summary, cache_revision_keys, envelope_schema, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,7 +107,18 @@ def main():
     parser.add_argument("--ci-summary", type=Path, help="summarize recorded CI budget pass and fail rows")
     parser.add_argument("--envelope-schema", type=Path, help="validate required fields and types in a recorded envelope")
     parser.add_argument("--baseline-provenance", type=Path, help="verify all four recorded baseline provenance fields")
+    parser.add_argument("--baseline-staleness", type=Path, help="verify stale baselines cannot produce passing qualification")
     args = parser.parse_args()
+    if args.baseline_staleness:
+        try:
+            fixture = json.loads(args.baseline_staleness.read_text(encoding="utf-8"))
+            result = baseline_staleness(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.baseline_provenance:
         try:
             fixture = json.loads(args.baseline_provenance.read_text(encoding="utf-8"))

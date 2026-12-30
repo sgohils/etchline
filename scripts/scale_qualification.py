@@ -833,3 +833,21 @@ def baseline_provenance(fixture):
             "field_count": len(fields),
             "all_fields_present": True,
             "passed": True}
+
+
+def baseline_staleness(fixture):
+    age_days = fixture["age_days"]
+    maximum_age_days = fixture["maximum_age_days"]
+    metrics_within_limits = fixture["metrics_within_limits"]
+    if type(age_days) is not int or age_days < 0:
+        raise ValueError("baseline staleness requires nonnegative age days")
+    if type(maximum_age_days) is not int or maximum_age_days < 1:
+        raise ValueError("baseline staleness requires a positive maximum age in days")
+    if type(metrics_within_limits) is not bool:
+        raise ValueError("baseline staleness requires a boolean metrics_within_limits flag")
+    stale = age_days > maximum_age_days
+    qualified = metrics_within_limits and not stale
+    return {"age_days": age_days, "maximum_age_days": maximum_age_days,
+            "stale": stale, "metrics_within_limits": metrics_within_limits,
+            "qualified": qualified, "passing_qualification": qualified,
+            "passed": qualified}
