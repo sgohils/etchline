@@ -41617,3 +41617,45 @@ fn scale_qualification_documented_procedure_reports_twenty_samples_per_size() {
     assert!(documentation.contains("20"));
     assert!(documentation.contains("machine-readable qualification summary"));
 }
+
+fn compat_qualification_script(args: &[&std::ffi::OsStr]) -> std::process::Output {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    std::process::Command::new("python3")
+        .arg(source.join("scripts/compat_benchmark.py"))
+        .args(args)
+        .current_dir(source)
+        .output()
+        .unwrap()
+}
+
+fn compat_fixture(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(name)
+}
+
+#[test]
+fn compat_format_catalog_exposes_readable_versions_and_writer_two_and_three() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-formats.json");
+    let output = compat_qualification_script(&["--compat-formats".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["versions"], json!([1, 2, 3]));
+    assert_eq!(report["readable_versions"], json!([1, 2, 3]));
+    assert_eq!(report["writer_versions"], json!([2, 3]));
+    let entries = report["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    for (entry, version) in entries.iter().zip([1u64, 2, 3]) {
+        assert_eq!(entry["version"], version);
+        assert_eq!(entry["readable"], true);
+        assert_eq!(entry["writer"], version >= 2);
+        assert_eq!(entry["writer_supported"], version >= 2);
+    }
+    assert_eq!(report["passed"], true);
+}
