@@ -104,3 +104,33 @@ def optional_v2(fixture):
             "vendor_note": round_trip["vendor_note"],
             "passed": round_trip == document and round_trip["name"] == name
                       and round_trip["vendor_note"] == document["vendor_note"]}
+
+
+def required_v2(fixture, output_path=None):
+    reader = fixture["reader_version"]
+    document = fixture["document"]
+    required = fixture["required_fields"]
+    if reader != 2:
+        raise ValueError("required field check requires reader version 2")
+    if not isinstance(document, dict) or not isinstance(required, dict):
+        raise ValueError("required field check requires document and required_fields objects")
+    if output_path is not None and not isinstance(output_path, str):
+        raise ValueError("required field output path must be a string")
+    known = {"format_version", "name"}
+    unknown_required = sorted(name for name in required if name not in known)
+    diagnostics = [
+        {"code": "unsupported-required-field", "field": name,
+         "message": f"unsupported-required-field: reader v2 cannot satisfy required field {name}"}
+        for name in unknown_required
+    ]
+    rejected = bool(unknown_required)
+    output_written = False
+    if not rejected and output_path is not None:
+        Path(output_path).write_text(json.dumps(document, indent=2) + "\n")
+        output_written = True
+    return {"reader_version": reader, "accepted": not rejected,
+            "rejected": rejected, "diagnostics": diagnostics,
+            "diagnostic_codes": [diagnostic["code"] for diagnostic in diagnostics],
+            "unsupported_required_fields": unknown_required,
+            "output_written": output_written, "output_path": output_path,
+            "passed": not rejected}

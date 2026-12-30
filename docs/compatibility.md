@@ -1,0 +1,12 @@
+# Format compatibility
+
+Etchline project formats declare a version, reader support, and writer support.
+Readers accept formats 1, 2, and 3; writers emit formats 2 and 3. Unknown
+optional fields are preserved when a document is read and written again.
+
+## Unknown required fields
+
+Reader v2 rejects an unknown required field such as `routing_mode` with the
+`unsupported-required-field` diagnostic and writes no output file. Older
+readers must fail before publishing partial output rather than silently
+dropping a requirement they cannot represent.

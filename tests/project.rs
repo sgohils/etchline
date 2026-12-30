@@ -41711,3 +41711,44 @@ fn compat_optional_v2_preserves_unknown_vendor_note_without_changing_name() {
     assert_eq!(report["vendor_note"], "prototype run A");
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_required_v2_rejects_routing_mode_with_diagnostic_and_no_output_file() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-required-v2.json");
+    let root = cli_path_workspace();
+    let mut altered: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    let output_path = root.join("required-output.json");
+    altered["output_path"] = Value::String(output_path.to_string_lossy().into_owned());
+    let fixture_path = root.join("required-v2.json");
+    std::fs::write(&fixture_path, serde_json::to_vec(&altered).unwrap()).unwrap();
+    let output =
+        compat_qualification_script(&["--compat-required-v2".as_ref(), fixture_path.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["reader_version"], 2);
+    assert_eq!(report["accepted"], false);
+    assert_eq!(report["rejected"], true);
+    assert_eq!(
+        report["diagnostic_codes"],
+        json!(["unsupported-required-field"])
+    );
+    assert_eq!(
+        report["unsupported_required_fields"],
+        json!(["routing_mode"])
+    );
+    let diagnostics = report["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(diagnostics[0]["code"], "unsupported-required-field");
+    assert_eq!(diagnostics[0]["field"], "routing_mode");
+    assert_eq!(report["output_written"], false);
+    assert!(!output_path.exists());
+    assert_eq!(report["passed"], false);
+    let documentation = include_str!("../docs/compatibility.md");
+    assert!(documentation.contains("## Unknown required fields"));
+    assert!(documentation.contains("`routing_mode`"));
+    assert!(documentation.contains("`unsupported-required-field`"));
+    assert!(documentation.contains("no output file"));
+    std::fs::remove_dir_all(root).unwrap();
+}
