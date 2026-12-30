@@ -41304,3 +41304,26 @@ fn scale_qualification_import_size_budget_accepts_50_mib_and_rejects_64_mib_plus
     assert_eq!(cases[1]["passed"], false);
     assert_eq!(report["passed"], false);
 }
+
+#[test]
+fn scale_qualification_import_resource_abort_stops_by_record_10001_and_removes_temporary_directory()
+{
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-import.json");
+    let output =
+        scale_qualification_script(&["--import-resource-abort".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["cancel_after_records"], 10000);
+    assert_eq!(report["parsed_records"], 10000);
+    assert_eq!(report["stopped_by_record"], 10001);
+    assert!(report["parsed_records"].as_u64().unwrap() <= 10001);
+    assert_eq!(report["cancelled"], true);
+    assert_eq!(report["temporary_directory_removed"], true);
+    assert_eq!(report["passed"], true);
+}

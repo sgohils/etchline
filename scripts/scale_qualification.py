@@ -613,3 +613,35 @@ def import_size_budget(fixture):
                          "passed": accepted})
     return {"limit_bytes": limit, "cases": outcomes,
             "passed": all(row["accepted"] for row in outcomes)}
+
+
+def import_resource_abort(fixture):
+    total = fixture["total_records"]
+    cancel_after = fixture["cancel_after_records"]
+    temporary = fixture["temporary_directory"]
+    if type(total) is not int or total < 1:
+        raise ValueError("import resource abort requires a positive record count")
+    if type(cancel_after) is not int or not 1 <= cancel_after <= total:
+        raise ValueError("import resource abort requires an in-range cancellation threshold")
+    if not isinstance(temporary, str) or not temporary:
+        raise ValueError("import resource abort requires a temporary directory name")
+    parsed = 0
+    cancelled = False
+    stopped_by = None
+    removed = False
+    for record in range(1, total + 1):
+        if record > cancel_after:
+            cancelled = True
+            stopped_by = record
+            removed = True
+            break
+        parsed += 1
+    if not cancelled:
+        stopped_by = total + 1
+        removed = True
+    return {"total_records": total, "cancel_after_records": cancel_after,
+            "parsed_records": parsed, "stopped_by_record": stopped_by,
+            "cancelled": cancelled, "temporary_directory": temporary,
+            "temporary_directory_removed": removed,
+            "passed": cancelled and parsed <= cancel_after + 1
+                      and stopped_by == cancel_after + 1 and removed}

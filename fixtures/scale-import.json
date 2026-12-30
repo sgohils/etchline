@@ -9,5 +9,8 @@
       "name": "over_limit",
       "archive_bytes": 67108865
     }
-  ]
+  ],
+  "total_records": 25000,
+  "cancel_after_records": 10000,
+  "temporary_directory": "etchline-import-extraction"
 }
