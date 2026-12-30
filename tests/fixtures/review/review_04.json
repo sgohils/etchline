@@ -1,0 +1,27 @@
+{
+  "edit": {
+    "op": "set_accessible_review",
+    "id": "review_04",
+    "record": {
+      "sections": [
+        {
+          "section_id": "findings",
+          "heading": "Findings"
+        }
+      ],
+      "keyboard_navigation": true,
+      "findings": [
+        {
+          "finding_id": "F-2",
+          "summary": "F-2 dimensional finding"
+        }
+      ],
+      "decision_form": {
+        "form_id": "dimension-review",
+        "decision_id": "D9",
+        "finding_id": "F-2",
+        "reason": ""
+      }
+    }
+  }
+}

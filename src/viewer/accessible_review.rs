@@ -37,6 +37,8 @@ pub(crate) struct ReviewDocument {
     reverse_findings: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     status_form: Option<StatusForm>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decision_form: Option<DecisionForm>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -70,6 +72,15 @@ struct StatusForm {
 enum FindingState {
     Pending,
     Reviewed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DecisionForm {
+    form_id: String,
+    decision_id: String,
+    finding_id: String,
+    reason: String,
 }
 
 impl ReviewDocument {
@@ -108,6 +119,20 @@ impl ReviewDocument {
             return Err(
                 format!("status form references unknown finding {}", form.finding_id).into(),
             );
+        }
+        if let Some(form) = &self.decision_form {
+            id(&form.form_id)?;
+            id(&form.decision_id)?;
+            if !findings.contains(&form.finding_id) {
+                return Err(format!(
+                    "decision form references unknown finding {}",
+                    form.finding_id
+                )
+                .into());
+            }
+            if form.reason.len() > 1024 {
+                return Err("decision reason exceeds 1024 bytes".into());
+            }
         }
         Ok(())
     }

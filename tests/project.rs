@@ -39881,3 +39881,37 @@ fn documented_accessible_review_status_announces_once_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_manual_decision_renders_named_form_and_reason_association() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_04")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_04");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([{"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"Tab"}]),
+    ) {
+        assert_eq!(
+            browser["dom"]["active"]["id"],
+            "decision-form-dimension-review-reason"
+        );
+        assert_eq!(
+            browser["dom"]["active"]["associated"]["aria-describedby"],
+            json!(["decision-form-dimension-review-error"])
+        );
+        let tree = browser["accessibilityTree"].as_array().unwrap();
+        assert!(
+            tree.iter()
+                .any(|node| node["id"] == "decision-form-dimension-review"
+                    && node["name"] == "Decision D9 for F-2")
+        );
+        assert!(
+            tree.iter()
+                .any(|node| node["id"] == "decision-form-dimension-review-reason"
+                    && node["name"] == "Reason for acceptance")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
