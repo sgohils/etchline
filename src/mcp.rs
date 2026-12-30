@@ -3401,6 +3401,11 @@ fn build_full_tools() -> Value {
         .push(json!("reliability_stratified_comparison"));
     selected["properties"]["reliability_stratified_comparison"] =
         selected["properties"]["calibration_profile"].clone();
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("offline_manifest"));
+    selected["properties"]["offline_manifest"] = object(json!({"id":name}), &["id"]);
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

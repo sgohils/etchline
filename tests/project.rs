@@ -37503,12 +37503,43 @@ fn offline_manifest_inventory_compares_two_and_five_declared_and_observed_bytes(
     assert_eq!(report["bundle_id"], "B7");
     assert_eq!(
         report["members"]["json-member"],
-        json!({"declared_bytes":2,"observed_bytes":2,"status":"matches"})
+        json!({"declared_bytes":2,"observed_bytes":2,"status":"matches",
+            "input_source":{"bundle_id":"B7","member_id":"json-member","member_role":"metadata","relative_path":"metadata.json"}})
     );
     assert_eq!(
         report["members"]["csv-member"],
-        json!({"declared_bytes":5,"observed_bytes":5,"status":"matches"})
+        json!({"declared_bytes":5,"observed_bytes":5,"status":"matches",
+            "input_source":{"bundle_id":"B7","member_id":"csv-member","member_role":"table","relative_path":"samples.csv"}})
     );
     assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn offline_manifest_inspection_traces_both_member_roles_relative_paths_and_byte_lengths() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("manifest-inspection.etch");
+    apply_offline_manifest(&path, 0, 5);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"offline_manifest",
+        "offline_manifest":{"id":"offline_01"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    for (member, role, path, len) in [
+        ("json-member", "metadata", "metadata.json", 2),
+        ("csv-member", "table", "samples.csv", 5),
+    ] {
+        let row = &report["members"][member];
+        assert_eq!(
+            row["input_source"],
+            json!({"bundle_id":"B7","member_id":member,"member_role":role,"relative_path":path})
+        );
+        assert_eq!(row["declared_bytes"], len);
+        assert_eq!(row["observed_bytes"], len);
+    }
     std::fs::remove_dir_all(root).unwrap();
 }

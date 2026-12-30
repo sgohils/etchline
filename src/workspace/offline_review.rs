@@ -139,7 +139,9 @@ impl OfflineReview {
             rows.insert(
                 id_value,
                 serde_json::json!({"declared_bytes":member.declared_bytes,
-                "observed_bytes":observed,"status":status}),
+                "observed_bytes":observed,"status":status,"input_source":{
+                    "bundle_id":manifest.bundle_id,"member_id":id_value,
+                    "member_role":member.member_role,"relative_path":member.relative_path}}),
             );
         }
         Ok(

@@ -225,6 +225,7 @@ struct Selected {
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     service_case_link: Option<RevisionRecordRequest>,
     reliability_cohort_selection: Option<RevisionRecordRequest>,
+    offline_manifest: Option<RevisionRecordRequest>,
     reliability_stratified_comparison: Option<RevisionRecordRequest>,
     reliability_confidence_bound: Option<RevisionRecordRequest>,
     reliability_rate_estimate: Option<RevisionRecordRequest>,
@@ -438,6 +439,8 @@ enum InspectView {
     ServiceCaseLink,
     #[serde(rename = "reliability_cohort_selection")]
     ReliabilityCohortSelection,
+    #[serde(rename = "offline_manifest")]
+    OfflineManifest,
     #[serde(rename = "reliability_stratified_comparison")]
     ReliabilityStratifiedComparison,
     #[serde(rename = "reliability_confidence_bound")]
@@ -1519,6 +1522,7 @@ impl Engine {
                     genealogy_reel_edges,
                     service_case_link,
                     reliability_cohort_selection,
+                    offline_manifest,
                     reliability_stratified_comparison,
                     reliability_confidence_bound,
                     reliability_rate_estimate,
@@ -1893,6 +1897,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ReliabilityConfidenceBound)))
                     || (reliability_stratified_comparison.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityStratifiedComparison)))
+                    || (offline_manifest.is_some()
+                        && !matches!(view, Some(InspectView::OfflineManifest)))
                     || (reliability_cohort_selection.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityCohortSelection)))
                     || (service_case_link.is_some()
@@ -2974,6 +2980,17 @@ impl Engine {
                                 reliability_stratified_comparison,
                                 crate::project::Project::reliability_stratified_comparison_report,
                             );
+                        }
+                        Some(InspectView::OfflineManifest) => {
+                            let request =
+                                offline_manifest.ok_or("inspection requires offline_manifest")?;
+                            let mut report = project.offline_manifest_report(
+                                revision,
+                                &request.id,
+                                &self.project,
+                            )?;
+                            report["source"] = project.snapshot_identity(revision)?;
+                            return Ok(report);
                         }
                         Some(InspectView::ReliabilityCohortSelection) => {
                             return self.inspect_revision_record(
