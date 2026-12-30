@@ -236,6 +236,7 @@ struct Selected {
     offline_manifest: Option<RevisionRecordRequest>,
     accessible_review: Option<AccessibleReviewRequest>,
     scale_object_reads: Option<crate::scale::ObjectReads>,
+    scale_history_replay: Option<crate::scale::HistoryReplay>,
     offline_note_merge: Option<RevisionRecordRequest>,
     offline_portable_links: Option<RevisionRecordRequest>,
     reliability_stratified_comparison: Option<RevisionRecordRequest>,
@@ -457,6 +458,8 @@ enum InspectView {
     AccessibleReview,
     #[serde(rename = "scale_object_reads")]
     ScaleObjectReads,
+    #[serde(rename = "scale_history_replay")]
+    ScaleHistoryReplay,
     #[serde(rename = "offline_note_merge")]
     OfflineNoteMerge,
     #[serde(rename = "offline_portable_links")]
@@ -1545,6 +1548,7 @@ impl Engine {
                     offline_manifest,
                     accessible_review,
                     scale_object_reads,
+                    scale_history_replay,
                     offline_note_merge,
                     offline_portable_links,
                     reliability_stratified_comparison,
@@ -1925,6 +1929,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::OfflinePortableLinks)))
                     || (offline_note_merge.is_some()
                         && !matches!(view, Some(InspectView::OfflineNoteMerge)))
+                    || (scale_history_replay.is_some()
+                        && !matches!(view, Some(InspectView::ScaleHistoryReplay)))
                     || (scale_object_reads.is_some()
                         && !matches!(view, Some(InspectView::ScaleObjectReads)))
                     || (accessible_review.is_some()
@@ -3064,6 +3070,15 @@ impl Engine {
                                 "offline_note_merge",
                                 offline_note_merge,
                                 crate::project::Project::offline_note_merge_report,
+                            );
+                        }
+                        Some(InspectView::ScaleHistoryReplay) => {
+                            let request = scale_history_replay
+                                .ok_or("inspection requires scale_history_replay")?;
+                            return project.scale_history_replay(
+                                revision,
+                                request.maximum_revision_records,
+                                request.maximum_object_records,
                             );
                         }
                         Some(InspectView::ScaleObjectReads) => {

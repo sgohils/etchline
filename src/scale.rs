@@ -31,3 +31,10 @@ impl ObjectReads {
         )
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HistoryReplay {
+    pub(crate) maximum_revision_records: usize,
+    pub(crate) maximum_object_records: usize,
+}

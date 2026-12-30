@@ -9886,6 +9886,63 @@ impl Project {
         self.revision_lineage_snapshot(checkpoint)
     }
 
+    pub(crate) fn scale_history_replay(
+        &self,
+        revision: u64,
+        max_revisions: usize,
+        max_objects: usize,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        if !(1..=1000).contains(&max_revisions) || !(1..=100_000).contains(&max_objects) {
+            return Err(
+                "history qualification requires positive bounded revision and object budgets"
+                    .into(),
+            );
+        }
+        self.board(revision)?;
+        let mut revisions = Vec::new();
+        let mut objects = 0;
+        let mut current = Some(revision);
+        while let Some(selected) = current {
+            if revisions.len() == max_revisions {
+                return Err(
+                    format!("history revision budget exceeded at revision {selected}").into(),
+                );
+            }
+            let entry = &self.revisions[selected as usize];
+            let board = &entry.board;
+            // Visit the object records represented by each native snapshot.
+            for _ in board
+                .components
+                .values()
+                .map(|_| ())
+                .chain(
+                    board
+                        .components
+                        .values()
+                        .flat_map(|component| component.pads.values())
+                        .map(|_| ()),
+                )
+                .chain(board.tracks.values().map(|_| ()))
+                .chain(board.vias.values().map(|_| ()))
+                .chain(board.nets.values().map(|_| ()))
+            {
+                objects += 1;
+                if objects > max_objects {
+                    return Err(
+                        format!("history object budget exceeded at revision {selected}").into(),
+                    );
+                }
+            }
+            revisions.push(json!({"revision":selected,"parent":entry.parent,"snapshot_id":snapshot_digest(board)?}));
+            current = entry.parent;
+        }
+        revisions.reverse();
+        Ok(
+            json!({"revision":revision,"revision_records":revisions.len(),"object_records":objects,"history":revisions}),
+        )
+    }
+
     pub(crate) fn revision_lineage_snapshot(
         &self,
         revision: u64,

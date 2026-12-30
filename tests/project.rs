@@ -40839,3 +40839,58 @@ fn scale_qualification_object_reads_accepts_four_hundred_and_reports_the_actual_
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn prepare_scale_history(path: &std::path::Path) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("scale-history.json")).unwrap())
+            .unwrap();
+    let engine = Engine::new(path, None);
+    let components = fixture["component_count"].as_u64().unwrap() as usize;
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":scale_native_component_edits(components)}),
+        )
+        .unwrap();
+    for revision in 1..fixture["revision_records"].as_u64().unwrap() - 1 {
+        engine
+            .call(
+                "apply",
+                json!({"revision":revision,
+            "edits":[{"op":"move_component","id":"R0001","at":[3.0,3.0+revision as f64/100.0],
+                "rotation":0,"side":"top"}]}),
+            )
+            .unwrap();
+    }
+    fixture
+}
+
+fn replay_scale_history(path: &std::path::Path, fixture: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    Engine::new(path, None)
+        .call(
+            "inspect",
+            json!({"revision":fixture["revision_records"].as_u64().unwrap()-1,
+        "view":"scale_history_replay","scale_history_replay":{
+            "maximum_revision_records":fixture["maximum_revision_records"],
+            "maximum_object_records":fixture["maximum_object_records"]}}),
+        )
+        .unwrap()
+}
+
+#[test]
+fn scale_qualification_history_replay_visits_exactly_fifty_records_within_object_budget() {
+    let root = cli_path_workspace();
+    let path = root.join("history.etch");
+    let fixture = prepare_scale_history(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let report = replay_scale_history(&path, &fixture);
+    assert_eq!(report["revision_records"], 50);
+    assert_eq!(report["history"].as_array().unwrap().len(), 50);
+    let visited = report["object_records"].as_u64().unwrap();
+    assert_eq!(visited, 49 * 6 * 3);
+    assert!(visited <= 2000);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
