@@ -35212,3 +35212,41 @@ fn service_evidence_inspection_names_the_original_design_revision_for_each_obser
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_freshness_reference_revision_changes_only_in_the_selected_project() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_service_freshness(&baseline, 0, 10);
+    apply_service_freshness(&updated, 0, 10);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_service_freshness(&updated, 1, 8);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .service_evidence_freshness_report(revision, "service_03")
+            .unwrap();
+        assert_eq!(report["case_id"], "C-18");
+        assert_eq!(report["design_revision"], if changed { 8 } else { 10 });
+        assert_eq!(
+            report["observations"]["measurement-8"]["status"],
+            if changed { "current" } else { "historical" }
+        );
+        assert_eq!(
+            report["observations"]["measurement-10"]["status"],
+            if changed { "later_revision" } else { "current" }
+        );
+        assert_eq!(
+            report["current_observation_ids"],
+            if changed {
+                serde_json::json!(["measurement-8"])
+            } else {
+                serde_json::json!(["measurement-10"])
+            }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
