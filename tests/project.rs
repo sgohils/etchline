@@ -35509,3 +35509,38 @@ fn service_disposition_inspection_traces_the_exact_case_and_blocked_verification
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_disposition_verification_changes_in_only_one_project_with_failure_class_fixed() {
+    let root = cli_path_workspace();
+    let baseline = root.join("baseline.etch");
+    let updated = root.join("updated.etch");
+    apply_service_disposition(&baseline, 0, false);
+    apply_service_disposition(&updated, 0, false);
+    let original = std::fs::read(&baseline).unwrap();
+    apply_service_disposition(&updated, 1, true);
+    for (path, revision, changed) in [(&updated, 2, true), (&baseline, 1, false)] {
+        let project: etchline::project::Project =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let report = project
+            .service_disposition_review_report(revision, "service_04")
+            .unwrap();
+        assert_eq!(report["case_id"], "R-9");
+        assert_eq!(report["failure_class"], "dead-output");
+        assert_eq!(report["verification_id"], "rework-R9");
+        assert_eq!(
+            report["verification_state"],
+            if changed { "passed" } else { "pending" }
+        );
+        assert_eq!(
+            report["outcome"],
+            if changed {
+                "ready_for_disposition"
+            } else {
+                "blocked"
+            }
+        );
+    }
+    assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
