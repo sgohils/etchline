@@ -36146,3 +36146,59 @@ fn reliability_cohort_comparison_swaps_profile_filter_and_unit_sources() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_cohort_evidence_replays_both_filters_and_included_units_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_reliability_cohort_selection(&original, 0, "H");
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_cohort_selection",
+        "reliability_cohort_selection":{"id":"reliability_01","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "input_source",
+        "filters",
+        "included_unit_ids",
+        "included_run_ids",
+        "unit_sources",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(
+        report["input_source"],
+        json!({"cohort_id":"cohort-01","design_revision":4,"profile_id":"H"})
+    );
+    assert_eq!(report["included_unit_ids"], json!(["U-4H-A", "U-4H-B"]));
+    assert_eq!(
+        report["unit_sources"],
+        json!({"U-4H-A":["run-4-H"],"U-4H-B":["run-4-H"]})
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
