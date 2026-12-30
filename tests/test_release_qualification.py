@@ -218,3 +218,12 @@ class ReleaseQualificationTests(unittest.TestCase):
         result, status = qualification.evidence_completeness({"required":["test-log","linux-gnu-zip","release-manifest"],"provided":["test-log","linux-gnu-zip"]})
         self.assertEqual(status, 1)
         self.assertEqual(result, {"missing":["release-manifest"],"ready":False})
+
+    def test_2978_release_summary_counts_and_identity(self):
+        outcomes = [{"gate_id":"build","status":"pass","host_id":"linux-x86_64","artifact_kind":"linux-gnu-zip"},
+                    {"gate_id":"tests","status":"fail","host_id":"linux-x86_64","artifact_kind":"test-log"},
+                    {"gate_id":"docs","status":"skipped","host_id":"linux-x86_64","artifact_kind":"none"}]
+        result, status = qualification.summarize_outcomes({"outcomes":outcomes})
+        self.assertEqual(status, 0)
+        self.assertEqual(result["counts"], {"pass":1,"fail":1,"skip":1,"blocked":0})
+        self.assertTrue(all("host_id" in x and "artifact_kind" in x for x in result["outcomes"]))

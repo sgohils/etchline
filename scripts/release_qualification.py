@@ -293,3 +293,18 @@ def evidence_completeness(document, root=None):
     """Report missing required evidence kinds."""
     missing = sorted(set(document["required"]) - set(document["provided"]))
     return {"missing": missing, "ready": not missing}, 0 if not missing else 1
+
+
+def summarize_outcomes(document, root=None):
+    """Summarize outcomes, retaining host and artifact identity for each gate."""
+    outcomes = sorted(document["outcomes"], key=lambda x: (x["gate_id"], x["host_id"]))
+    counts = {status: 0 for status in ("pass", "fail", "skip", "blocked")}
+    for item in outcomes:
+        status = "skip" if item["status"] == "skipped" else item["status"]
+        status = {"passed": "pass", "failed": "fail", "pending": "blocked",
+                  "unavailable": "blocked", "not-evaluated": "blocked"}.get(status, status)
+        if status not in counts:
+            raise ValueError(f"invalid summary status: {status}")
+        counts[status] += 1
+    complete = all("host_id" in x and "artifact_kind" in x for x in outcomes)
+    return {"counts": counts, "outcomes": outcomes}, 0 if complete else 1
