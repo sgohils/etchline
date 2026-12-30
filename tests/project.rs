@@ -43997,3 +43997,45 @@ fn workflow_usb_uart_cli_finds_exact_local_ftdi_part_without_network_calls() {
     assert_eq!(std::fs::read(project).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_local_catalog_resolves_the_same_ft232rl_after_workspace_move() {
+    let root = cli_path_workspace();
+    let origin = root.join("original");
+    let moved = root.join("moved workspace");
+    let work = origin.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let path = work.join("board.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    stage_workflow_catalog(&path, &origin.join("libraries/lab.json"));
+    workflow_lookup_request(&work.join("query.json"));
+    let query = |directory: &std::path::Path| {
+        workflow_reply(workflow_cli(
+            directory,
+            &[
+                "--catalog".as_ref(),
+                "../libraries/lab.json".as_ref(),
+                "find".as_ref(),
+                "board.etch".as_ref(),
+                "--batch".as_ref(),
+                "query.json".as_ref(),
+            ],
+        ))
+    };
+    let previous = query(&work);
+    std::fs::rename(origin, &moved).unwrap();
+    let relocated = moved.join("work");
+    let resolved = relocated
+        .join("../libraries/lab.json")
+        .canonicalize()
+        .unwrap();
+    assert!(resolved.starts_with(&moved));
+    assert_eq!(query(&relocated), previous);
+    assert_eq!(
+        workflow_read_project(&relocated.join("board.etch"))
+            .unwrap()
+            .head(),
+        2
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
