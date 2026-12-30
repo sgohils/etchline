@@ -39523,3 +39523,33 @@ fn accessible_review_keyboard_comparison_exchanges_sort_and_preserves_finding_co
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_keyboard_evidence_replays_f2_focus_accessible_name_and_open_identity() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    apply_keyboard_review(&path, 0, false);
+    let actions = json!([{"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"ArrowDown"},{"keypress":"Enter"}]);
+    let Some((offline, _, capture, replay)) =
+        replay_accessible_review_evidence(&path, 1, "review_02", &actions)
+    else {
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    for browser in [&capture, &replay] {
+        assert_eq!(browser["state"]["openFinding"], "F-2");
+        assert_eq!(browser["dom"]["active"]["id"], "detail-heading-F-2");
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "detail-heading-F-2"
+                    && node["name"] == "F-2 pad clearance"
+                    && node["role"] == "heading")
+        );
+        assert_eq!(browser["state"]["events"][0]["key"], "ArrowDown");
+    }
+    std::fs::remove_dir_all(offline).unwrap();
+}
