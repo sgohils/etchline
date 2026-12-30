@@ -278,3 +278,12 @@ def verify_relocated_manifest(document, root):
         digest, valid = None, False
     return {"relative_member_valid": valid, "artifact_sha256": digest,
             "manifest_only_move_error": None if artifact.exists() else "artifact_missing: " + document["artifact_kind"]}, 0 if valid else 1
+
+
+def qualify_readers(document, root=None):
+    """Require one qualified reader receipt per required artifact kind."""
+    counts = {kind: sum(r.get("kind") == kind and bool(r.get("reader")) for r in document["readers"])
+              for kind in document["required"]}
+    missing = [kind for kind, count in counts.items() if count != 1]
+    return {"reader_counts": counts, "unqualified": missing,
+            "errors": ["reader_unqualified: " + kind for kind in missing]}, 0 if not missing else 1

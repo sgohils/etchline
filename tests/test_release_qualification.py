@@ -207,3 +207,9 @@ class ReleaseQualificationTests(unittest.TestCase):
                 {**manifest, "manifest_directory": "candidate"}, root)
             self.assertEqual(code, 1)
             self.assertEqual(result["manifest_only_move_error"], "artifact_missing: linux-gnu-zip")
+
+    def test_2976_reader_qualification(self):
+        doc = {"required":["svg","fab-zip"], "readers":[{"kind":"svg","reader":"svg-checker/1"},{"kind":"fab-zip","reader":"zip-checker/2"}]}
+        self.assertEqual(qualification.qualify_readers(doc)[0]["reader_counts"], {"svg":1,"fab-zip":1})
+        doc["readers"].pop()
+        self.assertEqual(qualification.qualify_readers(doc)[0]["errors"], ["reader_unqualified: fab-zip"])

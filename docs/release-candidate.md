@@ -56,3 +56,5 @@ revision, archive and log records. If evidence is unavailable, record that fact.
 Synthetic outcomes and records for other hosts do not establish this native run.
 
 Review the rehearsal stages in recorded order. A package stage marked not-run leaves publication pending.
+
+Reader qualification requires one versioned reader receipt for each required artifact kind.
