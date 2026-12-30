@@ -68,3 +68,17 @@ Capture the digest of the selected tracked inputs before packaging and compare t
 Audit receipt fields and item statuses before evaluating the completion claim. A pending item keeps the audit incomplete.
 
 Record each unrun native host with its reason. The evidence bundle distinguishes those disclosures from completed native host checks.
+
+## Roadmap items 2001–3000 qualification
+
+Run the [qualification tool](../scripts/release_qualification.py) after item
+3000 has been committed and its verified receipt is in the ledger. Supply
+the 2001–3000 ledger, the preceding ledger, verification logs, a receipt with
+the tested revision and available native manifests, and a fresh output
+directory to the `finalize` command. The decision includes the portable audit
+digest, verified item count, source revision, native host results and every
+explicit skip. A missing or incomplete item blocks the decision.
+
+Copy the resulting directory and run `verify` against it to recheck the
+receipts and copied native evidence offline. Roadmap completion and
+cross-target release readiness are recorded independently.

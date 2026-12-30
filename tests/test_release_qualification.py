@@ -475,3 +475,71 @@ class ReleaseQualificationTests(unittest.TestCase):
             report, code = qualification.audit_closure(document, directory)
             self.assertEqual(code, 1)
             self.assertIn({"code": "unpaired_gate_receipt", "gate": "package-linux"}, report["errors"])
+
+    def test_3000_requires_the_actual_complete_receipt_range_and_preserves_every_skip(self):
+        rows = [{"id": item, "status": "complete", "revision": f"rev-{item}"}
+                for item in range(2001, 3001)]
+        final = {"tested_revision": "rev-3000", "native_host_results": [
+            {"host_id": "linux-x86_64", "artifact_kind": "linux-gnu-zip", "status": "passed"}
+        ], "skips": [
+            {"check": "windows-build", "host_id": "windows-x86_64",
+             "status": "skipped", "reason": "host-unavailable", "required": True},
+            {"check": "macos-build", "host_id": "macos-arm64",
+             "status": "skipped", "reason": "host-unavailable", "required": True}
+        ]}
+        digest = hashlib.sha256(b"synthetic complete portable audit").hexdigest()
+        result = qualification._receipt_decision(final, rows, digest, "rev-3000")
+        self.assertEqual(result["verified_items"], 1000)
+        self.assertEqual(result["tested_revision"], "rev-3000")
+        self.assertEqual(result["audit_digest"], digest)
+        self.assertEqual(result["skips"], final["skips"])
+        self.assertTrue(result["roadmap_complete"])
+        self.assertFalse(result["release_ready"])
+        with self.assertRaisesRegex(ValueError, "audit_incomplete"):
+            qualification._receipt_decision(final, rows[:-1], digest, "rev-3000")
+        rows[443]["status"] = "pending"
+        with self.assertRaisesRegex(ValueError, "audit_incomplete"):
+            qualification._receipt_decision(final, rows, digest, "rev-3000")
+        with self.assertRaisesRegex(ValueError, "revision mismatch"):
+            qualification._receipt_decision(final, rows, digest, "rev-3001")
+
+    def test_3000_detached_verifier_checks_a_complete_portable_audit_and_rejects_tamper(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "source"
+            audit = root / "audit"
+            receipts = audit / "receipts"
+            receipts.mkdir(parents=True)
+            subjects = []
+            records = []
+            rows = []
+            for item in range(2001, 3001):
+                revision = f"rev-{item}"
+                subject = f"test(audit): verify item {item}"
+                subjects.append(f"| {item} | {chr(96)}{subject}{chr(96)} | verify |")
+                row = {"item": str(item), "revision": revision, "status": "verified",
+                       "checks": "synthetic test fixture", "subject": subject}
+                path = receipts / f"{item}.json"
+                payload = json.dumps(row).encode()
+                path.write_bytes(payload)
+                records.append({"item": item, "path": path.relative_to(audit).as_posix(),
+                                "sha256": hashlib.sha256(payload).hexdigest()})
+                rows.append({"id": item, "revision": revision, "status": "complete"})
+            check = b"synthetic check log"
+            (audit / "check.log").write_bytes(check)
+            for record in records:
+                record["log"] = {"path": "check.log", "sha256": hashlib.sha256(check).hexdigest()}
+            plan = "\n".join(subjects).encode()
+            (audit / "roadmap.md").write_bytes(plan)
+            index = {"schema_version": 1, "receipt_count": len(records), "receipts": records,
+                     "plan": {"path": "roadmap.md", "sha256": hashlib.sha256(plan).hexdigest()}}
+            index_path = audit / "index.json"
+            index_path.write_text(json.dumps(index), encoding="utf-8")
+            decision = qualification._receipt_decision(
+                {"tested_revision": "rev-3000", "native_host_results": [], "skips": []},
+                rows, hashlib.sha256(index_path.read_bytes()).hexdigest(), "rev-3000")
+            (root / "decision.json").write_text(json.dumps(decision), encoding="utf-8")
+            moved = root.rename(root.with_name("offline"))
+            self.assertEqual(qualification.verify_qualification(moved), decision)
+            (moved / "audit" / "receipts" / "2444.json").write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "receipt checksum mismatch for item 2444"):
+                qualification.verify_qualification(moved)

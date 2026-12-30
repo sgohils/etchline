@@ -655,3 +655,191 @@ def audit_closure(document: dict[str, Any], root: str | Path):
                    completed_count=completed_count, missing_ids=missing, duplicate_ids=duplicate,
                    invalid_ids=invalid, incomplete_ids=incomplete, unpaired_gates=unpaired, paired_gates=paired,
                    errors=errors, closure_complete=complete)
+
+PACKAGE_TARGETS = {
+    "linux-x86_64": ("x86_64-unknown-linux-gnu", "linux-gnu-zip"),
+    "windows-x86_64": ("x86_64-pc-windows-msvc", "windows-msvc-zip"),
+    "macos-arm64": ("aarch64-apple-darwin", "macos-arm64-zip"),
+    "macos-x64": ("x86_64-apple-darwin", "macos-x64-zip"),
+}
+
+
+def _receipt_decision(receipt, rows, audit_digest, audited_revision):
+    """Require the full roadmap before issuing a completion decision."""
+    tested = receipt.get("tested_revision")
+    if not _present(tested) or tested != audited_revision:
+        raise ValueError(f"qualification revision mismatch: receipt={tested} audit={audited_revision}")
+    ids = list(range(2001, 3001))
+    audit, _ = audit_completion_gate({"expected_ids": ids, "items": rows})
+    if audit["audit_incomplete"]:
+        raise ValueError(f"audit_incomplete: {audit}")
+    if rows[-1]["id"] != 3000 or rows[-1]["revision"] != audited_revision:
+        raise ValueError("qualification requires the completed item-3000 receipt")
+
+    skips = receipt.get("skips", [])
+    checks = set()
+    for row in skips:
+        key = row.get("check")
+        if not _present(key) or key in checks or not _present(row.get("host_id")) or not _present(row.get("reason")):
+            raise ValueError("explicit skips require a unique check, host ID and reason")
+        if row.get("status") != "skipped":
+            raise ValueError(f"invalid skip status for {key}")
+        checks.add(key)
+
+    native = receipt.get("native_host_results", [])
+    required = [{"host_id": host, "artifact_kind": kind} for host, (_, kind) in PACKAGE_TARGETS.items()]
+    coverage, _ = coverage_summary({"required": required, "receipts": native})
+    return {"schema_version": 1, "roadmap_complete": True,
+            "release_ready": not coverage["gaps"] and not any(row.get("required") for row in skips),
+            "tested_revision": tested, "audit_digest": audit_digest,
+            "verified_items": audit["completed_count"], "native_host_results": native,
+            "native_host_coverage": coverage, "skips": skips}
+
+
+def _portable_audit_rows(index_path):
+    audit = _local_module("roadmap-audit.py", "roadmap_audit")
+    audit.verify_index(index_path)
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    if not index.get("plan") or [entry["item"] for entry in index["receipts"]] != list(range(2001, 3001)):
+        raise ValueError("audit_incomplete: portable index must include the plan and all 1,000 receipts")
+    return [
+        {"id": entry["item"], "revision": row["revision"],
+         "status": "complete" if row.get("status") == "verified" and "log" in entry else "incomplete"}
+        for entry in index["receipts"]
+        for row in [json.loads(_evidence_file(index_path.parent, entry["path"]).read_text(encoding="utf-8"))]
+    ]
+
+
+def _native_receipts(receipt, source_root, destination):
+    """Recompute and copy exact native archive and check log evidence."""
+    from shutil import copyfile
+
+    result = []
+    evidence = _local_module("release_evidence.py", "release_evidence")
+    tested = receipt["tested_revision"]
+    seen = set()
+    for entry in receipt.get("native_host_results", []):
+        host = entry.get("host_id")
+        if host in seen or host not in PACKAGE_TARGETS:
+            raise ValueError(f"duplicate or unknown native host: {host}")
+        seen.add(host)
+        target, kind = PACKAGE_TARGETS[host]
+        manifest_path = _evidence_file(source_root, entry["manifest"])
+        document = json.loads(manifest_path.read_text(encoding="utf-8"))
+        identity = {"host_id": host, "tested_revision": tested, "artifact_kind": kind}
+        if document.get("synthetic") is True or document.get("native_identity") != identity:
+            raise ValueError(f"native identity does not match {tested} on {host}")
+        report = evidence.resolve(manifest_path)
+        runner = next((row for row in report["targets"] if row["target"] == target
+                       and row["status"] == "available"), None)
+        if runner is None:
+            raise ValueError(f"native runner evidence unavailable for {host}")
+        records = {row["role"]: row for row in report["evidence"]}
+        archive, log = (records[runner[field]] for field in ("artifact_role", "log_role"))
+        if not archive["path"].endswith(".zip") or not archive["bytes"] or not log["bytes"]:
+            raise ValueError(f"native archive or check log is incomplete for {host}")
+        folder = destination / "native" / host
+        folder.mkdir(parents=True)
+        members = []
+        for name, source in (("package.zip", archive), ("checks.log", log)):
+            path = folder / name
+            copyfile(source["path"], path)
+            if _file_sha256(path) != source["sha256"] or path.stat().st_size != source["bytes"]:
+                raise ValueError(f"native evidence changed while copying: {host}/{name}")
+            members.append({"path": path.relative_to(destination).as_posix(),
+                            "sha256": source["sha256"], "bytes": source["bytes"]})
+        result.append({**identity, "target": target, "status": "passed", "members": members})
+    return sorted(result, key=lambda row: row["host_id"])
+
+
+def publish_qualification(repo, ledger, previous_ledger, logs, receipt_path, destination):
+    """Audit Git and verification logs, then install a self-contained decision."""
+    from tempfile import TemporaryDirectory
+
+    repo, receipt_path, destination = Path(repo), Path(receipt_path), Path(destination)
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    if receipt.get("synthetic") is True:
+        raise ValueError("synthetic evidence cannot publish a native qualification decision")
+    audit = _local_module("roadmap-audit.py", "roadmap_audit")
+    rows = audit.read_ledger(ledger)
+    if [int(row["item"]) for row in rows] != list(range(2001, 3001)):
+        raise ValueError("audit_incomplete: qualification requires receipts 2001 through 3000")
+    audit.require_receipt_tip(repo, rows)
+    revision = rows[-1]["revision"]
+    if receipt.get("tested_revision") != revision:
+        raise ValueError("qualification evidence does not bind to the item-3000 commit")
+    if destination.exists():
+        raise FileExistsError(destination)
+
+    base = audit.preceding_phase_base(previous_ledger, 2001)
+    plan = repo / "docs" / "roadmap-2001-3000.md"
+    with TemporaryDirectory(prefix=".qualification-", dir=destination.parent) as temporary:
+        stage = Path(temporary) / "qualification"
+        stage.mkdir()
+        audit.export_index(repo, plan, ledger, base, stage / "audit", tip=revision, logs=logs)
+        audit.require_receipt_tip(repo, rows)
+        index = stage / "audit" / "index.json"
+        native = _native_receipts(receipt, receipt_path.parent, stage)
+        decision = _receipt_decision({**receipt, "native_host_results": native},
+                                     _portable_audit_rows(index), _file_sha256(index), revision)
+        (stage / "decision.json").write_text(json.dumps(decision, indent=2, sort_keys=True) + "\n",
+                                            encoding="utf-8")
+        verify_qualification(stage)
+        stage.rename(destination)
+    return decision
+
+
+def verify_qualification(directory):
+    """Verify the relocated audit, decision and native member bytes."""
+    directory = Path(directory)
+    index = _evidence_file(directory, "audit/index.json")
+    stored = json.loads(_evidence_file(directory, "decision.json").read_text(encoding="utf-8"))
+    rows = _portable_audit_rows(index)
+    revision = rows[-1]["revision"]
+    hosts = set()
+    for record in stored.get("native_host_results", []):
+        host = record.get("host_id")
+        target, kind = PACKAGE_TARGETS.get(host, (None, None))
+        expected = {f"native/{host}/package.zip", f"native/{host}/checks.log"}
+        members = record.get("members", [])
+        if (host in hosts or target is None or record.get("target") != target
+            or record.get("artifact_kind") != kind or record.get("tested_revision") != revision
+            or record.get("status") != "passed" or len(members) != len(expected)
+            or {member.get("path") for member in members} != expected):
+            raise ValueError("native package record disagrees with the qualified source or host")
+        hosts.add(host)
+        for member in record["members"]:
+            path = _evidence_file(directory, member["path"])
+            if path.stat().st_size != member["bytes"] or _file_sha256(path) != member["sha256"]:
+                raise ValueError(f"artifact_hash_mismatch: {member['path']}")
+    computed = _receipt_decision(stored, rows, _file_sha256(index), revision)
+    if computed != stored:
+        raise ValueError("qualification decision differs from audited evidence")
+    return stored
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    finalize = commands.add_parser("finalize", help="audit actual committed receipts and publish evidence")
+    finalize.add_argument("--repo", type=Path, default=Path("."))
+    for option in ("ledger", "previous-ledger", "logs", "receipt", "output"):
+        finalize.add_argument(f"--{option}", type=Path, required=True)
+    verify = commands.add_parser("verify", help="verify an offline qualification directory")
+    verify.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "finalize":
+            result = publish_qualification(args.repo, args.ledger, args.previous_ledger,
+                                           args.logs, args.receipt, args.output)
+        else:
+            result = verify_qualification(args.directory)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"{error}\n")
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
