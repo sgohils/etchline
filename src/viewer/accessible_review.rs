@@ -167,6 +167,12 @@ impl ReviewDocument {
             report["status_form"] = serde_json::json!({"finding_id":form.finding_id,"finding_state":form.finding_state,
                 "live_region_id":"review-status","summary_id":"review-status-summary","control_id":"review-status-action"});
         }
+        if let Some(form) = &self.decision_form {
+            let dom_id = format!("decision-form-{}", form.form_id);
+            report["decision_form"] = serde_json::json!({"form_id":form.form_id,"decision_id":form.decision_id,
+                "finding_id":form.finding_id,"reason":form.reason,"form_dom_id":dom_id,
+                "reason_id":format!("{dom_id}-reason"),"error_id":format!("{dom_id}-error")});
+        }
         report
     }
 

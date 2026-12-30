@@ -39980,3 +39980,32 @@ fn accessible_review_empty_manual_reason_rejects_acceptance_and_focuses_the_reas
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_manual_decision_provenance_names_form_decision_and_associated_error() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_04")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_04");
+    let form = &report["decision_form"];
+    assert_eq!(form["form_id"], "dimension-review");
+    assert_eq!(form["decision_id"], "D9");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"decision-form-dimension-review-accept"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], form["reason_id"]);
+        assert_eq!(
+            browser["dom"]["active"]["associated"]["aria-describedby"][0],
+            form["error_id"]
+        );
+        let event = &browser["state"]["events"][0];
+        assert_eq!(event["form_id"], form["form_id"]);
+        assert_eq!(event["decision_id"], form["decision_id"]);
+        assert_eq!(event["error_id"], form["error_id"]);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
