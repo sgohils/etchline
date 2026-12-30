@@ -194,7 +194,20 @@ def write_index(document, source, output):
     return {"published":len(rows),"version":2},0
 
 
+def legacy_label(document, source, output):
+    warnings = []
+    if "display_name" in document:
+        label = document["display_name"]
+        warnings.append({"code":"deprecated_field","field":"display_name","replacement":"label"})
+    else:
+        label = document.get("label")
+    if not isinstance(label,str) or not label:
+        raise ValueError("label must be a nonempty string")
+    return {"label":label,"warnings":warnings},0
+
+
 OPERATIONS = {
+    "legacy-label": legacy_label,
     "write-index": write_index,
     "archive-inventory": archive_inventory,
     "archive-names": check_archive_names,

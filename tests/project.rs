@@ -42391,3 +42391,16 @@ fn compat_review_serialized_v2_index_keeps_all_twenty_five_ordered_ids_and_revis
     assert_eq!(std::fs::read(fixture).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_deprecated_display_name_warns_once_and_retains_supplied_label() {
+    let input = scale_fixture("compat-deprecated-v1.json");
+    let (status, report) = run_compat_review("legacy-label", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["label"], "Sensor board");
+    assert_eq!(
+        report["warnings"],
+        serde_json::json!([
+    {"code":"deprecated_field","field":"display_name","replacement":"label"}])
+    );
+}
