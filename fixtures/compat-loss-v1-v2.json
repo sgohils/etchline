@@ -1,0 +1,41 @@
+{
+  "source_format": 1,
+  "target_format": 2,
+  "document": {
+    "format_version": 1,
+    "name": "Sensor board",
+    "annotations": [
+      {
+        "id": "note-1",
+        "kind": "legacy_annotation",
+        "text": "Legacy note one"
+      },
+      {
+        "id": "note-2",
+        "kind": "legacy_annotation",
+        "text": "Legacy note two"
+      },
+      {
+        "id": "note-3",
+        "kind": "keepout",
+        "text": "Copper keepout"
+      }
+    ]
+  },
+  "single_loss_document": {
+    "format_version": 1,
+    "name": "Sensor board",
+    "annotations": [
+      {
+        "id": "note-1",
+        "kind": "legacy_annotation",
+        "text": "Legacy note one"
+      },
+      {
+        "id": "note-3",
+        "kind": "keepout",
+        "text": "Copper keepout"
+      }
+    ]
+  }
+}

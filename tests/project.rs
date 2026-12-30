@@ -41946,3 +41946,38 @@ fn compat_broken_history_rejects_missing_parent_r8_and_names_child_r9() {
     assert_eq!(broken[0]["parent"], "r8");
     assert_eq!(report["passed"], false);
 }
+
+#[test]
+fn compat_loss_report_reports_two_field_paths_and_total_loss_count() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-loss-v1-v2.json");
+    let output =
+        compat_qualification_script(&["--compat-loss-report".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["target_format"], 2);
+    assert_eq!(report["loss_count"], 2);
+    assert_eq!(report["total_loss_count"], 2);
+    assert_eq!(
+        report["lost_field_paths"],
+        json!(["annotations[0]", "annotations[1]"])
+    );
+    let losses = report["loss_details"].as_array().unwrap();
+    assert_eq!(losses.len(), 2);
+    for (loss, path) in losses.iter().zip(["annotations[0]", "annotations[1]"]) {
+        assert_eq!(loss["path"], path);
+        assert_eq!(loss["reason"], "unsupported-annotation");
+    }
+    assert_eq!(report["converted"]["format_version"], 2);
+    assert_eq!(
+        report["converted"]["annotations"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(report["passed"], true);
+}

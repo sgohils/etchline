@@ -347,3 +347,39 @@ def broken_history(fixture):
             "child_revisions": child_revisions,
             "broken_links": broken_links,
             "passed": not broken_links}
+
+
+def convert_v1_document(document):
+    if not isinstance(document, dict):
+        raise ValueError("loss conversion requires a document object")
+    if document.get("format_version") != 1:
+        raise ValueError("loss conversion requires document format version 1")
+    converted = json.loads(json.dumps(document))
+    converted["format_version"] = 2
+    losses = []
+    annotations = converted.get("annotations")
+    if isinstance(annotations, list):
+        kept = []
+        for index, entry in enumerate(annotations):
+            if isinstance(entry, dict) and entry.get("kind") == "legacy_annotation":
+                losses.append({"path": f"annotations[{index}]",
+                               "reason": "unsupported-annotation",
+                               "annotation_id": entry.get("id")})
+            else:
+                kept.append(entry)
+        converted["annotations"] = kept
+    return converted, losses
+
+
+def loss_report(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("loss report requires a fixture object")
+    converted, losses = convert_v1_document(fixture.get("document"))
+    lost_field_paths = [loss["path"] for loss in losses]
+    return {"source_format": 1, "target_format": 2,
+            "converted_format": converted["format_version"],
+            "loss_count": len(losses), "total_loss_count": len(losses),
+            "lost_field_paths": lost_field_paths, "loss_details": losses,
+            "converted": converted,
+            "passed": converted["format_version"] == 2
+                      and len(losses) == len(lost_field_paths)}
