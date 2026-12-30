@@ -599,3 +599,14 @@ def verify_detached_bundle(document: dict[str, Any], root: str | Path):
         errors.append("host_revision_binding_mismatch")
     return _result(bool(document.get("members")) and not errors, verified_members=verified,
                    errors=errors, host_revision_pairs=sorted(expected_pairs, key=str))
+
+
+def audit_post_receipt_phase(document: dict[str, Any], root: str | Path | None = None):
+    receipt_revision = document.get("receipt_revision")
+    changed = [phase.get("revision") for phase in document.get("phases", [])
+               if phase.get("revision") and phase.get("revision") != receipt_revision]
+    invalid = [phase.get("phase") for phase in document.get("phases", [])
+               if phase.get("status") != "complete" or phase.get("revision") != receipt_revision]
+    ok = bool(receipt_revision and document.get("phases")) and not changed and not invalid
+    return _result(ok, post_receipt_phase_incomplete=not ok, changed_revisions=changed,
+                   invalid_phases=invalid, final_receipt_accepted=ok)

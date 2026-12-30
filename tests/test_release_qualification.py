@@ -433,3 +433,12 @@ class ReleaseQualificationTests(unittest.TestCase):
             report, code = qualification.verify_detached_bundle(doc, copied)
             self.assertEqual(code, 1)
             self.assertIn("artifact_missing: test-log", report["errors"])
+
+    def test_2998_post_receipt_revision_change_rejects_final_receipt(self):
+        report, code = qualification.audit_post_receipt_phase({"receipt_revision": "r3000-a1", "phases": [
+            {"phase": "build", "revision": "r3000-a1", "status": "complete"},
+            {"phase": "package", "revision": "r3000-a2", "status": "complete"}]})
+        self.assertNotEqual(code, 0)
+        self.assertTrue(report["post_receipt_phase_incomplete"])
+        self.assertEqual(report["changed_revisions"], ["r3000-a2"])
+        self.assertFalse(report["final_receipt_accepted"])
