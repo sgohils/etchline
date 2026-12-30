@@ -316,3 +316,34 @@ def history_migration(fixture):
             "passed": revision_ids == source_ids
                       and parent_links == source_parents
                       and migrated == revisions}
+
+
+def broken_history(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("broken ancestry check requires a fixture object")
+    revisions = fixture.get("revisions")
+    if not isinstance(revisions, list) or not revisions:
+        raise ValueError("broken ancestry check requires revision records")
+    identifiers = set()
+    for entry in revisions:
+        if not isinstance(entry, dict):
+            raise ValueError("broken ancestry revisions must be objects")
+        revision_id = entry.get("id")
+        if not isinstance(revision_id, str) or not revision_id:
+            raise ValueError("broken ancestry requires string revision ids")
+        identifiers.add(revision_id)
+    broken_links = []
+    for entry in revisions:
+        parent = entry.get("parent")
+        if parent is not None and parent not in identifiers:
+            broken_links.append({"revision": entry["id"], "parent": parent})
+    missing_parents = sorted({link["parent"] for link in broken_links})
+    child_revisions = [link["revision"] for link in broken_links]
+    return {"source_format": fixture.get("format_version"),
+            "record_count": len(revisions),
+            "record_ids": [entry["id"] for entry in revisions],
+            "valid": not broken_links, "rejected": bool(broken_links),
+            "missing_parents": missing_parents,
+            "child_revisions": child_revisions,
+            "broken_links": broken_links,
+            "passed": not broken_links}

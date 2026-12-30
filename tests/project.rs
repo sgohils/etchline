@@ -41924,3 +41924,25 @@ fn compat_history_migration_preserves_twelve_revision_ids_and_parent_links_order
     assert_eq!(report["order_preserved"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_broken_history_rejects_missing_parent_r8_and_names_child_r9() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-broken-history.json");
+    let output =
+        compat_qualification_script(&["--compat-broken-history".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["record_count"], 12);
+    assert_eq!(report["valid"], false);
+    assert_eq!(report["rejected"], true);
+    assert_eq!(report["missing_parents"], json!(["r8"]));
+    assert_eq!(report["child_revisions"], json!(["r9"]));
+    let broken = report["broken_links"].as_array().unwrap();
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0]["revision"], "r9");
+    assert_eq!(broken[0]["parent"], "r8");
+    assert_eq!(report["passed"], false);
+}
