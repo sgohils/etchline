@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 else:
-    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +93,18 @@ def main():
     parser.add_argument("--cache-byte-bound", type=Path, help="check recorded cache insertion against its byte cap")
     parser.add_argument("--cache-eviction-causes", type=Path, help="check capacity and revision cache eviction counters separately")
     parser.add_argument("--revision-cache-keys", type=Path, help="check revision-scoped cache keys and hits")
+    parser.add_argument("--svg-budget", type=Path, help="check recorded SVG export bytes against the output budget")
     args = parser.parse_args()
+    if args.svg_budget:
+        try:
+            fixture = json.loads(args.svg_budget.read_text(encoding="utf-8"))
+            result = svg_budget(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.revision_cache_keys:
         try:
             fixture = json.loads(args.revision_cache_keys.read_text(encoding="utf-8"))

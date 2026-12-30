@@ -41144,3 +41144,27 @@ fn scale_qualification_revision_cache_keys_separate_equal_queries_and_repeat_r1_
     assert!(documentation.contains("separate entries"));
     assert!(documentation.contains("repeating the same query on `r1` is a cache hit"));
 }
+
+#[test]
+fn scale_qualification_svg_budget_accepts_four_hundred_components_and_rejects_two_mib_plus_one() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-export.svg.json");
+    let output = scale_qualification_script(&["--svg-budget".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["components"], 400);
+    assert_eq!(report["budget_bytes"], 2 * 1024 * 1024);
+    let cases = report["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0]["status"], "accepted");
+    assert!(cases[0]["svg_bytes"].as_u64().unwrap() <= 2 * 1024 * 1024);
+    assert_eq!(cases[0]["output_written"], true);
+    assert_eq!(cases[0]["passed"], true);
+    assert_eq!(cases[1]["status"], "rejected");
+    assert_eq!(cases[1]["svg_bytes"], 2 * 1024 * 1024 + 1);
+    assert_eq!(cases[1]["over_bytes"], 1);
+    assert_eq!(cases[1]["output_written"], false);
+    assert_eq!(cases[1]["passed"], false);
+    assert_eq!(report["passed"], false);
+}

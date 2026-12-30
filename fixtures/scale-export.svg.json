@@ -1,0 +1,14 @@
+{
+  "components": 400,
+  "budget_bytes": 2097152,
+  "cases": [
+    {
+      "name": "within_budget",
+      "svg_bytes": 1572864
+    },
+    {
+      "name": "over_budget",
+      "svg_bytes": 2097153
+    }
+  ]
+}

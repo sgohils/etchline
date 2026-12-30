@@ -449,3 +449,30 @@ def cache_revision_keys(fixture):
             "separate_entries": len(entries) == 2,
             "repeat_r1_hit": outcomes == ["miss", "miss", "hit"],
             "passed": len(entries) == 2 and outcomes == ["miss", "miss", "hit"]}
+
+
+def svg_budget(fixture):
+    components = fixture["components"]
+    budget = fixture["budget_bytes"]
+    cases = fixture["cases"]
+    if type(components) is not int or components < 1:
+        raise ValueError("SVG budget requires a positive component count")
+    if type(budget) is not int or budget < 1:
+        raise ValueError("SVG budget requires a positive byte budget")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("SVG budget requires recorded export cases")
+    outcomes = []
+    for case in cases:
+        size = case["svg_bytes"]
+        if not isinstance(case["name"], str) or not case["name"] or type(size) is not int or size < 0:
+            raise ValueError("SVG export cases require a name and nonnegative byte size")
+        within = size <= budget
+        outcomes.append({"name": case["name"], "components": components,
+                         "svg_bytes": size, "budget_bytes": budget,
+                         "accepted": within, "rejected": not within,
+                         "status": "accepted" if within else "rejected",
+                         "output_written": within,
+                         "over_bytes": max(0, size - budget),
+                         "passed": within})
+    return {"components": components, "budget_bytes": budget,
+            "cases": outcomes, "passed": all(row["passed"] for row in outcomes)}
