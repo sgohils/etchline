@@ -93,6 +93,14 @@ pub(super) fn shapes(name: &str) -> Value {
                 "guidance":{"type":"string"},"creates_output":{"const":false}
             }))
         }),
+        "project/open" => json!({
+            "open":object(json!({
+                "project":artifact(),"revision":revision,"source":object(json!({
+                    "revision":revision,"parent":{"type":["integer","null"],"minimum":0},
+                    "snapshot_id":{"type":"string","pattern":"^[a-f0-9]{64}$"}
+                }))
+            }))
+        }),
         "viewer" => json!({
             "start":object(json!({"running":{"const":true},"url":{"type":"string"},"revision":revision})),
             "stop":object(json!({"running":{"const":false},"stopped":{"type":"boolean"}}))

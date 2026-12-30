@@ -3599,6 +3599,8 @@ fn build_full_tools() -> Value {
                 "port":{"type":"integer","minimum":0,"maximum":65535},"revision":revision}), &["action"])},
         {"name":"tx", "effectCategories":["read","mutate","publish"], "description":"Inspect or audit project history, manage checkpoints, or undo.",
             "inputSchema":tx_input},
+        {"name":"project/open","effectCategories":["read"],"description":"Open a revision of the bound project.",
+            "inputSchema":object(json!({"project":{"type":"string"},"revision":revision}),&["project","revision"])},
         {"name":"export", "effectCategories":["publish"], "description":"Export artifacts and return paths.",
             "inputSchema":export_input},
         {"name":"library", "effectCategories":["read","mutate","publish"], "description":"Manage parts and local packs. See inspect topic library.",
@@ -3853,6 +3855,7 @@ fn example(name: &str) -> Option<Value> {
         "export" => json!({"format":"svg","side":"top"}),
         "tx" => json!({"action":"status"}),
         "library" => json!({"action":"unused_revisions"}),
+        "project/open" => json!({"project":"board.etch","revision":0}),
         "viewer" => json!({"action":"stop"}),
         _ => return None,
     })

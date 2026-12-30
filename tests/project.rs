@@ -43565,3 +43565,53 @@ fn workflow_usb_uart_independent_cli_reopens_detached_revision_two_with_same_nat
     assert_eq!(json!(reopened.head()), 2);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_mcp_discovery_declares_project_open_revision_and_only_supported_tools() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let mut session = workflow_mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &path,
+        &root.join("artifacts"),
+        None,
+    );
+    let (discovery, _) = session.request("tools/list", json!({}));
+    let tools = discovery["tools"].as_array().unwrap();
+    for required in ["project/open", "inspect", "export"] {
+        assert!(tools.iter().any(|tool| tool["name"] == required));
+    }
+    let open = tools
+        .iter()
+        .find(|tool| tool["name"] == "project/open")
+        .unwrap();
+    assert_eq!(
+        open["inputSchema"]["required"],
+        json!(["project", "revision"])
+    );
+    assert!(!tools.iter().any(|tool| tool["name"] == "experimental"));
+    let result = session
+        .tool("project/open", json!({"project":path,"revision":2}))
+        .0;
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["source"]["revision"], 2);
+    let help = session
+        .tool("inspect", json!({"topic":"tool:project/open"}))
+        .0;
+    assert_eq!(help["help"]["schema"], open["inputSchema"]);
+    let reference = session.tool("inspect", json!({"topic":"operations"})).0;
+    let registered = reference["help"]["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|operation| operation["name"] == "project/open")
+        .unwrap();
+    let shape = &registered["responseSchemas"]["open"];
+    assert_eq!(shape["required"], json!(["project", "revision", "source"]));
+    assert_eq!(shape["properties"]["source"]["type"], "object");
+    assert_eq!(result["source"]["parent"], 1);
+    session.close();
+    std::fs::remove_dir_all(root).unwrap();
+}

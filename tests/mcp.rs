@@ -197,7 +197,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
     assert_eq!(init["protocolVersion"], "2025-11-25");
     request(None, "notifications/initialized", json!({}));
     let listed = request(Some(1), "tools/list", json!({})).unwrap();
-    assert_eq!(listed["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(listed["tools"].as_array().unwrap().len(), 8);
     let mut tool = |id, name, args: Value| {
         println!("> {name} {args}");
         let reply = request(
@@ -345,7 +345,14 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
     assert_eq!(
         names(&compact),
         [
-            "find", "apply", "import", "inspect", "viewer", "tx", "export"
+            "find",
+            "apply",
+            "import",
+            "inspect",
+            "viewer",
+            "tx",
+            "project/open",
+            "export"
         ]
     );
     let mut expected_full = names(&compact);
@@ -900,10 +907,10 @@ fn cli_help_and_mcp_discovery_cover_every_shared_engine_operation() {
     assert!(output.status.success());
     let usage = String::from_utf8(output.stdout).unwrap();
     for operation in operations {
-        let command = if operation == "viewer" {
-            "view"
-        } else {
-            operation
+        let command = match operation {
+            "viewer" => "view",
+            "project/open" => "status",
+            other => other,
         };
         assert!(
             usage.contains(&format!("{command} PROJECT")),

@@ -1082,6 +1082,24 @@ impl Engine {
         })
     }
 
+    pub(crate) fn open_selected_project(&self, input: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct OpenProject {
+            project: std::path::PathBuf,
+            revision: u64,
+        }
+        let request = args::<OpenProject>(input)?;
+        if request.project.canonicalize()? != self.project.canonicalize()? {
+            return Err("project/open must name the project selected for this MCP session".into());
+        }
+        crate::project::with_project(&self.project, false, |project| {
+            let source = project.snapshot_identity(request.revision)?;
+            Ok(json!({"revision":request.revision,"source":source,
+                "project":crate::native_path::encode(&self.project)}))
+        })
+    }
+
     pub(crate) fn project_path(&self) -> &Path {
         &self.project
     }
@@ -1327,6 +1345,7 @@ impl Engine {
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
             "viewer" => crate::viewer::call(self, args(input)?),
+            "project/open" => self.open_selected_project(input),
             "library" => self.library(args(input)?),
             "find" => {
                 if input.get("query").is_some() && input.get("queries").is_some() {
