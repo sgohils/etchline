@@ -44445,3 +44445,69 @@ fn workflow_cli_records_passed_inspection_and_names_dbg_rx_export_blocker() {
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_connect_dbg_rx(path: &std::path::Path) {
+    let result = Engine::new(path, None)
+        .call(
+            "apply",
+            serde_json::json!({"revision":2,"edits":[],
+        "route":"route DBG_RX"}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 3);
+    assert_eq!(result["unresolved"], serde_json::json!([]));
+}
+
+#[test]
+fn workflow_resume_reuses_inspection_and_publishes_one_revision_three_export() {
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let directory = root.join("review");
+    workflow_usb_uart_incomplete(&path);
+    let before = workflow_start_cli(&root, &path, &directory);
+    let inspection = std::fs::read(directory.join("drc-r2.json")).unwrap();
+    workflow_connect_dbg_rx(&path);
+    let resume = || {
+        workflow_reply(workflow_cli(
+            &root,
+            &[
+                "tx".as_ref(),
+                path.as_os_str(),
+                "workflow-resume".as_ref(),
+                "3".as_ref(),
+                directory.as_os_str(),
+            ],
+        ))
+    };
+    let after = resume();
+    assert_eq!(after["status"], "complete");
+    assert_eq!(after["revision"], 3);
+    assert_eq!(after["steps"].as_array().unwrap().len(), 2);
+    assert_eq!(after["steps"][0], before["steps"][0]);
+    assert_eq!(after["steps"][1]["source_revision"], 3);
+    assert_eq!(after["steps"][1]["artifact_kind"], "fab-zip");
+    assert_eq!(
+        std::fs::read(directory.join("drc-r2.json")).unwrap(),
+        inspection
+    );
+    assert!(directory.join("board-r3-fab.zip").is_file());
+    let receipt = std::fs::read(directory.join("workflow.json")).unwrap();
+    let modified = std::fs::metadata(directory.join("workflow.json"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let repeated = resume();
+    assert_eq!(repeated["steps"], after["steps"]);
+    assert_eq!(
+        std::fs::read(directory.join("workflow.json")).unwrap(),
+        receipt
+    );
+    assert_eq!(
+        std::fs::metadata(directory.join("workflow.json"))
+            .unwrap()
+            .modified()
+            .unwrap(),
+        modified
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

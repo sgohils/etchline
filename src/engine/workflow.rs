@@ -58,3 +58,80 @@ impl Engine {
         })
     }
 }
+
+fn read_receipt(directory: &Path) -> Result<Value> {
+    let manifest = publication::verify_manifest(directory)?;
+    let receipt: Value = serde_json::from_reader(fs::File::open(directory.join(RECEIPT))?)?;
+    if receipt["revision"].as_u64() != manifest.source_revision
+        || receipt["source_hash"].as_str() != manifest.board_sha256.as_deref()
+    {
+        return Err("Workflow receipt disagrees with its publication manifest".into());
+    }
+    Ok(receipt)
+}
+
+impl Engine {
+    pub fn resume_workflow(&self, revision: u64, directory: &Path) -> Result<Value> {
+        let directory = self.publication_destination(directory)?;
+        let project = read_snapshot(&self.project)?;
+        if project.head() != revision {
+            return Err(crate::error::CallError::stale_revision(revision, project.head()).into());
+        }
+        let board = project.board(revision)?;
+        let source = snapshot_digest(board)?;
+        let receipt = read_receipt(&directory)?;
+        if receipt["status"] == "complete"
+            && receipt["revision"] == revision
+            && receipt["source_hash"] == source
+        {
+            return Ok(receipt);
+        }
+        let base = receipt["base_revision"]
+            .as_u64()
+            .ok_or("Workflow has no base revision")?;
+        let identity = project.snapshot_identity(revision)?;
+        let step = &receipt["steps"][0];
+        if receipt["status"] != "incomplete"
+            || identity["parent"] != base
+            || step["id"] != "inspect"
+            || step["state"] != "passed"
+            || step["source_revision"] != base
+            || step["source_hash"] != snapshot_digest(project.board(base)?)?
+        {
+            return Err("Workflow inspection does not match the parent snapshot".into());
+        }
+        let blockers = unresolved(board);
+        if !blockers.is_empty() {
+            return Err(
+                format!("Workflow export is blocked by unresolved nets: {blockers:?}").into(),
+            );
+        }
+        publication::publish(&directory, &[], true, |stage| {
+            if read_receipt(&directory)? != receipt {
+                return Err("Workflow changed during resume".into());
+            }
+            let report = format!("drc-r{base}.json");
+            if step["member"] != report {
+                return Err("Workflow inspection names an unexpected artifact".into());
+            }
+            fs::copy(directory.join(&report), stage.join(report))?;
+            let mut engine = self.clone();
+            engine.artifacts = stage.to_owned();
+            engine.call(
+                "export",
+                json!({"revision":revision,"format":"fab","release":true,"member_digests":true}),
+            )?;
+            engine.call("export", json!({"revision":revision,"format":"svg"}))?;
+            let mut exported = json!({"id":"export","state":"passed","source_revision":revision,
+                "source_hash":source,"artifact_kind":"fab-zip","member":format!("board-r{revision}-fab.zip"),
+                "preview":format!("board-r{revision}.svg")});
+            exported["receipt_id"] = json!(step_id(&exported)?);
+            record(
+                stage,
+                json!({"status":"complete","base_revision":base,"revision":revision,
+                "source_hash":source,"publication_board_sha256":source,"unresolved_nets":[],
+                "steps":[step,exported]}),
+            )
+        })
+    }
+}

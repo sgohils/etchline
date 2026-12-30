@@ -248,7 +248,12 @@ fn artifact_argument(args: &[&str]) -> Option<usize> {
         [
             "tx",
             _,
-            "recover-pending" | "lineage" | "snapshot" | "restore-publication" | "workflow-start",
+            "recover-pending"
+            | "lineage"
+            | "snapshot"
+            | "restore-publication"
+            | "workflow-start"
+            | "workflow-resume",
             _,
             _,
         ] => Some(4),
@@ -745,6 +750,14 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             .at("workspace")
         })?;
         let report = descriptor.write_snapshot(std::path::Path::new(&native[3]))?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["tx", _, "workflow-resume", rev, _] = args {
+        let engine = Engine::new(&native[1], None);
+        let report = engine
+            .with_catalogs(catalogs)?
+            .resume_workflow(revision(rev)?, std::path::Path::new(&native[4]))?;
         writeln!(output, "{report}")?;
         return Ok(());
     }
