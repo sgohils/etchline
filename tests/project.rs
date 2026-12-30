@@ -37889,3 +37889,50 @@ fn offline_content_digest_rechecks_the_restored_csv_in_only_one_project() {
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn offline_content_digest_comparison_exchanges_restored_and_altered_source_observations() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_offline_digest(&path, 0, false);
+    apply_offline_digest(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"offline_manifest","offline_manifest":{"id":"offline_02","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(
+            report["relative_root"],
+            if changed { "restored-b8" } else { "bundle-b8" }
+        );
+        let members = &report["members"];
+        assert_eq!(
+            members["csv-member"]["integrity"]["status"],
+            if changed {
+                "matches"
+            } else {
+                "digest_mismatch"
+            }
+        );
+        assert_eq!(
+            members["csv-member"]["integrity"]["member_id"],
+            "csv-member"
+        );
+        assert_eq!(members["csv-member"]["integrity"]["bundle_id"], "B8");
+        assert_eq!(members["json-member"]["integrity"]["status"], "matches");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
