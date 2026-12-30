@@ -358,3 +358,14 @@ def verify_evidence_index(document, root):
                          "sha256": _file_sha256(path)})
     valid = bool(measured) and all(record["sha256"] == item["sha256"] for record, item in zip(measured, document["artifacts"]))
     return {"source_checkout_required": False, "artifacts": measured, "hashes_recomputed": valid}, 0 if valid else 1
+
+
+def verify_index_identity(document, root):
+    """Verify index bytes against the receipt digest without changing the bundle."""
+    payload = _evidence_file(root, document["index_path"]).read_bytes()
+    expected = document["receipt_sha256"]
+    observed = hashlib.sha256(payload).hexdigest()
+    mismatch = observed != expected
+    return {"error": "index_hash_mismatch" if mismatch else None,
+            "expected_sha256": expected, "observed_sha256": observed,
+            "bundle_accepted": not mismatch}, 1 if mismatch else 0

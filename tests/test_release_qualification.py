@@ -257,3 +257,20 @@ class ReleaseQualificationTests(unittest.TestCase):
             self.assertEqual(status, 0); self.assertTrue(result["hashes_recomputed"])
             self.assertEqual([(x["kind"],x["host_id"]) for x in result["artifacts"]], [(x["kind"],x["host_id"]) for x in records])
             self.assertFalse(result["source_checkout_required"])
+
+    def test_2983_index_tamper_rejected(self):
+        original = b"{}"
+        mutated = b"{ "
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            index = root / "index.json"
+            index.write_bytes(original)
+            document = {"index_path": "index.json", "receipt_sha256": hashlib.sha256(original).hexdigest()}
+            self.assertEqual(qualification.verify_index_identity(document, root)[1], 0)
+            index.write_bytes(mutated)
+            result, status = qualification.verify_index_identity(document, root)
+            self.assertEqual(status, 1)
+            self.assertEqual(result["error"], "index_hash_mismatch")
+            self.assertEqual(result["expected_sha256"], hashlib.sha256(original).hexdigest())
+            self.assertEqual(result["observed_sha256"], hashlib.sha256(mutated).hexdigest())
+            self.assertFalse(result["bundle_accepted"])
