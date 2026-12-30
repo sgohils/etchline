@@ -215,7 +215,10 @@ impl RateEstimate {
         let unit_hours = exposure.eligible_unit_hours();
         let mut included = Vec::new();
         let mut excluded = Vec::new();
+        let mut event_sources = BTreeMap::new();
         for (id, event) in &self.events {
+            event_sources.insert(id,serde_json::json!({"event_id":id,"unit_id":event.unit_id,
+                "classification_id":event.classification_id,"classification":self.classifications[&event.classification_id]}));
             if self.classifications.get(&event.classification_id)
                 == Some(&EventClassification::Qualifying)
             {
@@ -228,7 +231,10 @@ impl RateEstimate {
             "qualifying_event_count":included.len(),"eligible_unit_hours":unit_hours,
             "qualifying_event_ids":included,"excluded_event_ids":excluded,
             "rate_per_unit_hour":rate_per_unit_hour(included.len() as u64,unit_hours),
-            "rate_unit":"qualifying_events_per_unit_hour"})
+            "rate_unit":"qualifying_events_per_unit_hour","event_sources":event_sources,
+            "denominator_source":{"exposure_id":self.exposure_id,"campaign_id":exposure.campaign_id,
+                "eligible_unit_hours":unit_hours,"interval_ids":exposure.intervals.iter().filter_map(|(id,row)|
+                    row.eligible().then_some(id)).collect::<Vec<_>>()}})
     }
 
     pub(super) fn validate(&self, reliability: &ReliabilityFixture) -> Result<()> {

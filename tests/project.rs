@@ -36638,3 +36638,34 @@ fn reliability_rate_counts_one_product_event_in_50_hours_and_excludes_the_fixtur
     assert_eq!(report["excluded_event_ids"], json!(["fixture-event"]));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_rate_inspection_names_the_qualifying_event_and_its_exposure_denominator() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("rate-estimate-provenance.etch");
+    apply_reliability_rate(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_rate_estimate",
+        "reliability_rate_estimate":{"id":"reliability_03"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    assert_eq!(report["qualifying_event_count"], 1);
+    assert_eq!(
+        report["event_sources"]["product-event"]["classification"],
+        "qualifying"
+    );
+    assert_eq!(
+        report["event_sources"]["fixture-event"]["classification"],
+        "non_product"
+    );
+    assert_eq!(
+        report["denominator_source"],
+        json!({"exposure_id":"rate-exposure","campaign_id":"rate-campaign",
+        "eligible_unit_hours":50,"interval_ids":["rate-interval"]})
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

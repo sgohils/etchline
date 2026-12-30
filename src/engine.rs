@@ -225,6 +225,7 @@ struct Selected {
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     service_case_link: Option<RevisionRecordRequest>,
     reliability_cohort_selection: Option<RevisionRecordRequest>,
+    reliability_rate_estimate: Option<RevisionRecordRequest>,
     reliability_exposure_intervals: Option<RevisionRecordRequest>,
     service_review_decision: Option<RevisionRecordRequest>,
     service_disposition_review: Option<RevisionRecordRequest>,
@@ -435,6 +436,8 @@ enum InspectView {
     ServiceCaseLink,
     #[serde(rename = "reliability_cohort_selection")]
     ReliabilityCohortSelection,
+    #[serde(rename = "reliability_rate_estimate")]
+    ReliabilityRateEstimate,
     #[serde(rename = "reliability_exposure_intervals")]
     ReliabilityExposureIntervals,
     #[serde(rename = "service_review_decision")]
@@ -1510,6 +1513,7 @@ impl Engine {
                     genealogy_reel_edges,
                     service_case_link,
                     reliability_cohort_selection,
+                    reliability_rate_estimate,
                     reliability_exposure_intervals,
                     service_review_decision,
                     service_disposition_review,
@@ -1875,6 +1879,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ServiceReviewDecision)))
                     || (reliability_exposure_intervals.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityExposureIntervals)))
+                    || (reliability_rate_estimate.is_some()
+                        && !matches!(view, Some(InspectView::ReliabilityRateEstimate)))
                     || (reliability_cohort_selection.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityCohortSelection)))
                     || (service_case_link.is_some()
@@ -2928,6 +2934,15 @@ impl Engine {
                                 "reliability_exposure_intervals",
                                 reliability_exposure_intervals,
                                 crate::project::Project::reliability_exposure_intervals_report,
+                            );
+                        }
+                        Some(InspectView::ReliabilityRateEstimate) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "reliability_rate_estimate",
+                                reliability_rate_estimate,
+                                crate::project::Project::reliability_rate_estimate_report,
                             );
                         }
                         Some(InspectView::ReliabilityCohortSelection) => {
