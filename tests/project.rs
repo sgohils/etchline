@@ -40618,3 +40618,36 @@ fn scale_qualification_opens_measure_twenty_cold_and_warm_uses_after_three_warmu
         }
     }
 }
+
+#[test]
+fn scale_qualification_latency_summary_excludes_three_tagged_warmups_for_every_size() {
+    let report = scale_measured_opens(&scale_fixture("scale-workloads.json"));
+    for row in report["workloads"].as_array().unwrap() {
+        let opens = &row["opens"];
+        let summary = &opens["summary"];
+        assert_eq!(summary["warmup_count"], 3);
+        assert_eq!(summary["measured_sample_count"], 20);
+        assert!(
+            opens["warmups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|sample| sample["warmup"] == true)
+        );
+        let measured = opens["samples"].as_array().unwrap();
+        assert!(measured.iter().all(|sample| sample["warmup"] == false));
+        for (key, field) in [
+            ("cold_latency_ns", "cold_ns"),
+            ("warm_latency_ns", "warm_ns"),
+        ] {
+            let mut latencies = measured
+                .iter()
+                .map(|sample| sample[field].as_u64().unwrap())
+                .collect::<Vec<_>>();
+            latencies.sort_unstable();
+            assert_eq!(summary[key]["p50"], latencies[9]);
+            assert_eq!(summary[key]["p95"], latencies[18]);
+            assert_eq!(summary[key]["p99"], latencies[19]);
+        }
+    }
+}

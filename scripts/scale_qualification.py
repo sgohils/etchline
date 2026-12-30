@@ -135,6 +135,26 @@ def measure_opens(binary, path, report):
                                 "cold_work": len(response), "warm_work": 0,
                                 "components": warm_report["total"],
                                 "warmup": index < context["warmup_count"]})
-            row["opens"] = {"warmups": samples[:context["warmup_count"]],
-                            "samples": samples[context["warmup_count"]:]}
+            warmups = [sample for sample in samples if sample["warmup"]]
+            measured = [sample for sample in samples if not sample["warmup"]]
+            row["opens"] = {"warmups": warmups, "samples": measured,
+                            "summary": measure_summary(warmups, measured)}
     return report
+
+
+def nearest_rank(samples, percent):
+    if not samples or not 1 <= percent <= 100:
+        raise ValueError("percentile requires nonempty samples and a rank from 1 to 100")
+    ordered = sorted(samples)
+    return ordered[(len(ordered) * percent + 99) // 100 - 1]
+
+
+def measure_summary(warmups, samples):
+    return {
+        "warmup_count": len(warmups),
+        "measured_sample_count": len(samples),
+        "cold_latency_ns": {f"p{rank}": nearest_rank([sample["cold_ns"] for sample in samples], rank)
+                            for rank in (50, 95, 99)},
+        "warm_latency_ns": {f"p{rank}": nearest_rank([sample["warm_ns"] for sample in samples], rank)
+                            for rank in (50, 95, 99)},
+    }
