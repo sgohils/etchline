@@ -145,7 +145,29 @@ function decisionForm(region, config) {
     const error = element("p", {id: formId + "-error", role: "alert"});
     if (config.reason === undefined) error.textContent = `Missing reason for decision ${config.decision_id}.`;
     const accept = element("button", {type: "submit", id: formId + "-accept"}, `Accept ${config.finding_id}`);
-    form.addEventListener("submit", (event) => event.preventDefault());
+    let accepted = false;
+    form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (accepted) return;
+        const explanation = reason.value.trim();
+        if (!explanation) {
+            error.textContent = "Enter a reason before accepting the finding.";
+            reason.setAttribute("aria-invalid", "true");
+            reason.focus();
+            document.body.dataset.decision = "rejected";
+            reviewEvents.push({event:"decision_rejected", form_id:config.form_id,
+                decision_id:config.decision_id, error_id:error.id});
+            return;
+        }
+        accepted = true;
+        error.textContent = "";
+        reason.removeAttribute("aria-invalid");
+        reason.readOnly = true;
+        accept.setAttribute("aria-disabled", "true");
+        document.body.dataset.decision = "accepted";
+        reviewEvents.push({event:"decision_accepted", form_id:config.form_id,
+            decision_id:config.decision_id, finding_id:config.finding_id, reason:explanation});
+    });
     form.append(title, label, reason, error, accept);
     region.append(form);
 }

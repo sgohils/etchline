@@ -39947,3 +39947,36 @@ fn accessible_review_manual_decision_reports_missing_reason_with_usable_keyboard
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_empty_manual_reason_rejects_acceptance_and_focuses_the_reason() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_04")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_04");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"decision-form-dimension-review-accept"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(
+            browser["dom"]["active"]["id"],
+            "decision-form-dimension-review-reason"
+        );
+        assert_eq!(browser["state"]["decision"], "rejected");
+        assert_eq!(browser["state"]["events"].as_array().unwrap().len(), 1);
+        assert_eq!(browser["state"]["events"][0]["event"], "decision_rejected");
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "decision-form-dimension-review-reason"
+                    && node["name"] == "Reason for acceptance"
+                    && node["description"] == "Enter a reason before accepting the finding.")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
