@@ -38394,3 +38394,38 @@ fn offline_note_merge_keeps_three_unique_notes_and_deduplicates_the_original_n1(
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_note_merge_inspection_traces_origin_and_both_divergent_note_endpoints() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("notes.etch");
+    apply_offline_notes(&path, 0, false);
+    apply_offline_notes(&path, 1, true);
+    let inspection = |revision| {
+        Engine::new(&path, None)
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"offline_note_merge","offline_note_merge":{"id":"offline_04"}}),
+            )
+            .unwrap()
+    };
+    let original = inspection(1);
+    let divergent = inspection(2);
+    assert_eq!(original["notes"]["N1"]["note_id"], "N1");
+    assert_eq!(original["notes"]["N1"]["originating_revision"], 1);
+    assert_eq!(original["source"]["revision"], 1);
+    assert_eq!(divergent["complete"], false);
+    assert!(divergent["notes"].get("N1").is_none());
+    assert_eq!(divergent["conflicts"]["N1"]["kind"], "divergent_note");
+    for (side, packet, note) in [("left", 2, 1), ("right", 3, 2)] {
+        assert_eq!(
+            divergent["conflicts"]["N1"][side],
+            json!({
+            "packet_id":"B10","packet_revision":packet,"note_id":"N1","note_revision":note,"originating_revision":1})
+        );
+    }
+    assert_eq!(divergent["source"]["revision"], 2);
+    std::fs::remove_dir_all(root).unwrap();
+}

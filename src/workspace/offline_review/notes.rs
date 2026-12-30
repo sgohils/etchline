@@ -81,9 +81,16 @@ impl NoteMerge {
             match merged.get(name) {
                 Some(left) if **left == *note => {}
                 Some(left) => {
-                    conflicts.insert(name,serde_json::json!({"kind":"divergent_note",
-                        "left":{"packet_revision":self.left.packet_revision,"note_revision":left.note_revision},
-                        "right":{"packet_revision":self.right.packet_revision,"note_revision":note.note_revision}}));
+                    let endpoint = |packet: &DetachedNotes, note: &PacketNote| {
+                        serde_json::json!({
+                        "packet_id":self.packet_id,"packet_revision":packet.packet_revision,
+                        "note_id":name,"note_revision":note.note_revision,"originating_revision":note.originating_revision})
+                    };
+                    conflicts.insert(
+                        name,
+                        serde_json::json!({"kind":"divergent_note",
+                        "left":endpoint(&self.left,left),"right":endpoint(&self.right,note)}),
+                    );
                     merged.remove(name);
                 }
                 None => {
@@ -91,6 +98,16 @@ impl NoteMerge {
                 }
             }
         }
+        let merged = merged
+            .into_iter()
+            .map(|(name, note)| {
+                (
+                    name,
+                    serde_json::json!({"note_id":name,"note_revision":note.note_revision,
+                "originating_revision":note.originating_revision,"text":note.text}),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
         serde_json::json!({"revision":revision,"record_id":record_id,"packet_id":self.packet_id,
             "left_revision":self.left.packet_revision,"right_revision":self.right.packet_revision,
             "complete":conflicts.is_empty(),"notes":merged,"conflicts":conflicts})
