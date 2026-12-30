@@ -331,3 +331,18 @@ impl OfflineReview {
         Ok(merge.report(revision, name))
     }
 }
+
+impl OfflineReview {
+    pub(crate) fn portable_links_report(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &Path,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .portable_links
+            .get(name)
+            .ok_or_else(|| format!("unknown offline portable links {name:?}"))?;
+        record.report(revision, name, project)
+    }
+}

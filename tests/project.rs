@@ -38686,3 +38686,27 @@ fn offline_portable_link_missing_source_member_reports_the_link_and_preserves_sa
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_portable_links_resolve_local_and_sibling_bytes_under_a_relocated_root() {
+    let root = cli_path_workspace();
+    let original = root.join("source");
+    std::fs::create_dir(&original).unwrap();
+    apply_offline_links(&original.join("links.etch"), 0, false);
+    let moved = root.join("relocated");
+    std::fs::rename(original, &moved).unwrap();
+    let path = moved.join("links.etch");
+    let saved = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    let report = project
+        .offline_portable_links_report(1, "offline_05", &path)
+        .unwrap();
+    assert_eq!(report["relative_root"], "review-workspace");
+    for (name, len) in [("local", 2), ("sibling", 5)] {
+        assert_eq!(report["links"][name]["status"], "resolved");
+        assert_eq!(report["links"][name]["source_bytes"], 2);
+        assert_eq!(report["links"][name]["target_bytes"], len);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

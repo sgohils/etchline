@@ -6625,6 +6625,18 @@ impl Project {
     }
 
     /// Inspect actual regular file lengths for an authored local artifact bundle.
+    /// Resolve the authored source and target files under this project's local workspace root.
+    pub fn offline_portable_links_report(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &Path,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .offline_review
+            .portable_links_report(revision, name, project)
+    }
+
     /// Evaluate the explicitly selected detached note packets at this project revision.
     pub fn offline_note_merge_report(
         &self,

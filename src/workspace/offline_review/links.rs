@@ -52,3 +52,36 @@ impl SetOfflinePortableLinks {
         Ok(())
     }
 }
+
+impl PortableLinks {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        record_id: &str,
+        project: &std::path::Path,
+    ) -> Result<serde_json::Value> {
+        let directory = super::super::project_directory(project)?;
+        let root = super::rooted_path(&directory, &self.relative_root)?;
+        let mut links = BTreeMap::new();
+        for (name, link) in &self.links {
+            let source = super::observed_path(root.as_deref(), &link.source_member)?;
+            let target = super::observed_path(root.as_deref(), &link.relative_target)?;
+            let source_bytes = source
+                .map(|path| path.metadata().map(|metadata| metadata.len()))
+                .transpose()?;
+            let target_bytes = target
+                .map(|path| path.metadata().map(|metadata| metadata.len()))
+                .transpose()?;
+            let status = match (source_bytes, target_bytes) {
+                (Some(_), Some(_)) => "resolved",
+                (None, Some(_)) => "missing_source",
+                (Some(_), None) => "missing_target",
+                (None, None) => "missing_source_and_target",
+            };
+            links.insert(name,serde_json::json!({"status":status,"source_bytes":source_bytes,"target_bytes":target_bytes}));
+        }
+        Ok(
+            serde_json::json!({"revision":revision,"record_id":record_id,"relative_root":self.relative_root,"links":links}),
+        )
+    }
+}
