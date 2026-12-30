@@ -2988,18 +2988,13 @@ impl Engine {
                             );
                         }
                         Some(InspectView::OfflineNoteMerge) => {
-                            let request = offline_note_merge
-                                .ok_or("inspection requires offline_note_merge")?;
-                            let mut report =
-                                project.offline_note_merge_report(revision, &request.id)?;
-                            report["source"] = project.snapshot_identity(revision)?;
-                            if let Some(against) = request.against {
-                                let mut old =
-                                    project.offline_note_merge_report(against, &request.id)?;
-                                old["source"] = project.snapshot_identity(against)?;
-                                return Ok(json!({"old":old,"new":report}));
-                            }
-                            return Ok(report);
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "offline_note_merge",
+                                offline_note_merge,
+                                crate::project::Project::offline_note_merge_report,
+                            );
                         }
                         Some(InspectView::OfflineManifest) => {
                             let request =

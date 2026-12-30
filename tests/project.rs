@@ -38511,3 +38511,63 @@ fn offline_note_merge_comparison_traces_conflict_and_clean_origin_in_both_direct
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_note_merge_evidence_replays_origin_and_conflict_endpoints_after_relocation() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_offline_notes(&original, 0, true);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"offline_note_merge",
+        "offline_note_merge":{"id":"offline_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "record_id",
+        "packet_id",
+        "left_revision",
+        "right_revision",
+        "notes",
+        "conflicts",
+        "complete",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["notes"]["N2"]["note_id"], "N2");
+    assert_eq!(report["notes"]["N2"]["originating_revision"], 2);
+    assert_eq!(report["notes"]["N3"]["originating_revision"], 3);
+    assert_eq!(report["conflicts"]["N1"]["left"]["packet_revision"], 2);
+    assert_eq!(report["conflicts"]["N1"]["right"]["packet_revision"], 3);
+    assert_eq!(report["conflicts"]["N1"]["left"]["note_id"], "N1");
+    assert_eq!(
+        report["conflicts"]["N1"]["right"]["originating_revision"],
+        1
+    );
+    assert_eq!(report["complete"], false);
+    std::fs::remove_dir_all(offline).unwrap();
+}
