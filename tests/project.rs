@@ -36278,3 +36278,36 @@ fn reliability_exposure_round_trip_reopens_exact_hours_interval_ids_and_canceled
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_exposure_missing_completion_state_is_named_for_the_interval_without_partial_apply() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-exposure.etch");
+    apply_reliability_exposure(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = reliability_exposure_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-exposure");
+    edit["record"]["intervals"]["interval-D"]
+        .as_object_mut()
+        .unwrap()
+        .remove("completion_state");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/intervals/interval-D/completion_state"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
