@@ -481,3 +481,14 @@ def audit_duplicate_receipts(document: dict[str, Any], root: str | Path | None =
     missing = [r.get("receipt_id") for r in document.get("receipts", []) if r.get("status") in {"missing", None}]
     return _result(not duplicates and not missing, duplicates=duplicates,
                    missing_receipts=missing, missing_collapsed=False)
+
+REQUIRED_RECEIPT_FIELDS = ("run_id", "tested_revision", "host_id", "artifact_kind",
+                           "status", "artifact_sha256", "started_at", "finished_at")
+
+
+def audit_receipt_fields(document: dict[str, Any], root: str | Path | None = None):
+    receipt = document.get("receipt", {})
+    missing = [key for key in REQUIRED_RECEIPT_FIELDS if key not in receipt or receipt[key] in (None, "")]
+    blockers = [{"field": field, "code": "required_receipt_field_missing"} for field in missing]
+    return _result(not missing, required_fields=list(REQUIRED_RECEIPT_FIELDS),
+                   missing_fields=missing, blockers=blockers)

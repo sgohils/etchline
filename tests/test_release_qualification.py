@@ -347,3 +347,10 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["duplicates"][0]["receipt_ids"], ["r-pass", "r-missing"])
         self.assertEqual(report["missing_receipts"], ["r-missing"])
         self.assertFalse(report["missing_collapsed"])
+
+    def test_2991_missing_receipt_field_is_named_exactly(self):
+        receipt = {key: "value" for key in ("run_id", "tested_revision", "host_id", "artifact_kind", "status", "artifact_sha256", "started_at")}
+        report, code = qualification.audit_receipt_fields({"receipt": receipt})
+        self.assertNotEqual(code, 0)
+        self.assertEqual(report["missing_fields"], ["finished_at"])
+        self.assertEqual(report["blockers"][0]["field"], "finished_at")
