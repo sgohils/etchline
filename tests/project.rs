@@ -42950,3 +42950,34 @@ fn workflow_usb_uart_viewer_ratsnest_keeps_revision_two_and_identifies_only_dbg_
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_incomplete_fabrication_refuses_dbg_rx_and_writes_no_zip() {
+    let root = cli_path_workspace();
+    let path = root.join("incomplete.etch");
+    workflow_usb_uart_incomplete(&path);
+    let saved = std::fs::read(&path).unwrap();
+    let out = root.join("out");
+    std::fs::create_dir(&out).unwrap();
+    let result = workflow_cli(
+        &root,
+        &[
+            "export".as_ref(),
+            path.as_os_str(),
+            "2".as_ref(),
+            out.as_os_str(),
+            "--fab".as_ref(),
+            "--release".as_ref(),
+        ],
+    );
+    assert!(!result.status.success());
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        message.contains("DBG_RX") && message.contains("blocking board findings"),
+        "{message}"
+    );
+    assert_eq!(std::fs::read_dir(out).unwrap().count(), 0);
+    assert_eq!(workflow_read_project(&path).unwrap().head(), 2);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

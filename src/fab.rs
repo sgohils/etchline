@@ -668,11 +668,21 @@ impl Bundle {
 
     pub(crate) fn require_ready(&self) -> Result<()> {
         if !self.issues.is_empty() {
-            return Err(format!(
+            let nets = self
+                .issues
+                .iter()
+                .filter(|issue| issue.code == "unconnected")
+                .filter_map(|issue| issue.net.as_deref())
+                .collect::<std::collections::BTreeSet<_>>();
+            let mut message = format!(
                 "fabrication release has {} blocking board findings",
                 self.issues.len()
-            )
-            .into());
+            );
+            if !nets.is_empty() {
+                message.push_str(": incomplete nets ");
+                message.push_str(&nets.into_iter().take(16).collect::<Vec<_>>().join(", "));
+            }
+            return Err(message.into());
         }
         Ok(())
     }
