@@ -92,3 +92,14 @@ class ReleaseQualificationTests(unittest.TestCase):
              for row in report["outcomes"]],
             [(gate, status, kind, "linux-x86_64") for gate, status, kind in sorted(fixtures)],
         )
+
+    def test_2967_required_docs_skip_is_visible_and_does_not_count_as_pass(self):
+        gate = {"name": "docs", "required": True, "host_id": "linux-x86_64"}
+        receipt = {"gate": "docs", "host_id": "linux-x86_64", "status": "skipped",
+                   "reason": "not-configured", "tested_revision": "r3000-a1", "artifact_kind": "none"}
+        report = qualification.evaluate_gates("r3000-a1", [gate], [receipt])
+        self.assertEqual(report["counts"]["skipped"], 1)
+        self.assertEqual(report["counts"]["passed"], 0)
+        self.assertEqual(report["blockers"][0]["reason"], "not-configured")
+        self.assertEqual(report["blockers"][0]["status"], "skipped")
+        self.assertFalse(report["ready"])

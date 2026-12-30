@@ -98,6 +98,8 @@ def _gate_outcome(gate, receipt, row, candidate):
     tested = receipt.get("tested_revision")
     if receipt and tested != candidate:
         return "failed", f"revision_mismatch: receipt={tested} candidate={candidate}"
+    if status == "skipped":
+        return status, reason or "skip_not_pass"
     if status == "passed":
         for field in gate.get("required_receipt_fields", []):
             if not _present(receipt.get(field)):
@@ -127,5 +129,9 @@ def evaluate_gates(candidate, gates, receipts):
             status, reason = "blocked", "dependency_not_passed: " + ",".join(care)
         row.update(status=status, reason=reason)
     result["ready"] = all(row["status"] == "passed" for row in rows.values() if row["required"])
+    result["counts"] = {
+        status: sum(row["status"] == status for row in rows.values())
+        for status in ("passed", "failed", "pending", "skipped", "unavailable", "blocked")
+    }
     result["blockers"] = [row for row in rows.values() if row["required"] and row["status"] != "passed"]
     return result
