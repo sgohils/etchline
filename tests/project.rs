@@ -37997,3 +37997,63 @@ fn documented_offline_content_digests_identify_the_altered_csv_in_a_fresh_worksp
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn offline_membership_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/offline/offline_03.json")).unwrap()
+}
+
+fn apply_offline_membership(path: &std::path::Path, revision: u64, promote: bool) {
+    use serde_json::json;
+    let mut fixture = offline_membership_fixture();
+    if revision == 0 {
+        stage_offline_files(
+            path,
+            fixture["edit"]["record"]["relative_root"].as_str().unwrap(),
+            &fixture["files"],
+        );
+    }
+    if promote {
+        fixture["edit"]["record"]["members"]["details"]["membership"]["membership_requirement"] =
+            json!("required");
+    }
+    let reply = Engine::new(path, None)
+        .call(
+            "apply",
+            json!({"revision":revision,"edits":[fixture["edit"]]}),
+        )
+        .unwrap();
+    assert_eq!(reply["revision"], revision + 1);
+}
+
+#[test]
+fn offline_partial_bundle_round_trips_all_declared_members_and_requirements() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("partial.etch");
+    apply_offline_membership(&path, 0, false);
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        342
+    );
+    let project: etchline::project::Project = serde_json::from_slice(&bytes).unwrap();
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["offline_review"]["manifests"]["offline_03"];
+    assert_eq!(record, &offline_membership_fixture()["edit"]["record"]);
+    assert_eq!(record["bundle_id"], "B9");
+    assert_eq!(
+        record["members"]["index"]["relative_path"],
+        "evidence/index.json"
+    );
+    assert_eq!(
+        record["members"]["index"]["membership"]["membership_requirement"],
+        "required"
+    );
+    for member in ["details", "photo"] {
+        assert_eq!(
+            record["members"][member]["membership"]["membership_requirement"],
+            "optional"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

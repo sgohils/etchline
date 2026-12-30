@@ -1169,7 +1169,10 @@ fn build_full_tools() -> Value {
                             "member_role":name,"relative_path":{"type":"string","minLength":1,"maxLength":512},
                             "declared_bytes":{"type":"integer","minimum":0},
                             "digest":{"type":"object","additionalProperties":false,"required":["digest_value"],
-                                "properties":{"digest_value":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}
+                                "properties":{"digest_value":{"type":"string","pattern":"^[0-9a-f]{64}$"}}},
+                            "membership":{"type":"object","additionalProperties":false,
+                                "required":["membership_requirement"],"properties":{
+                                    "membership_requirement":{"enum":["required","optional"]}}}
                         }
                     }}
                 }}

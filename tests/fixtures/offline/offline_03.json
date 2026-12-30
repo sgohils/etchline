@@ -1,0 +1,47 @@
+{
+  "edit": {
+    "op": "set_offline_artifact_manifest",
+    "id": "offline_03",
+    "record": {
+      "bundle_id": "B9",
+      "relative_root": "bundle-b9",
+      "members": {
+        "details": {
+          "member_role": "attachment",
+          "relative_path": "evidence/details.txt",
+          "declared_bytes": 5,
+          "membership": {
+            "membership_requirement": "optional"
+          }
+        },
+        "index": {
+          "member_role": "index",
+          "relative_path": "evidence/index.json",
+          "declared_bytes": 2,
+          "membership": {
+            "membership_requirement": "required"
+          }
+        },
+        "metadata": {
+          "member_role": "metadata",
+          "relative_path": "metadata.json",
+          "declared_bytes": 2,
+          "membership": {
+            "membership_requirement": "required"
+          }
+        },
+        "photo": {
+          "member_role": "attachment",
+          "relative_path": "evidence/photo.png",
+          "declared_bytes": 32,
+          "membership": {
+            "membership_requirement": "optional"
+          }
+        }
+      }
+    }
+  },
+  "files": {
+    "metadata.json": "{}"
+  }
+}

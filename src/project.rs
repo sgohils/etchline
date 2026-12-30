@@ -351,6 +351,7 @@ const RELIABILITY_CONFIDENCE_BOUND_FORMAT: u32 = 338;
 const RELIABILITY_STRATIFIED_FORMAT: u32 = 339;
 const OFFLINE_ARTIFACT_MANIFEST_FORMAT: u32 = 340;
 const OFFLINE_CONTENT_DIGEST_FORMAT: u32 = 341;
+const OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT: u32 = 342;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -752,6 +753,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RELIABILITY_STRATIFIED_FORMAT
             | OFFLINE_ARTIFACT_MANIFEST_FORMAT
             | OFFLINE_CONTENT_DIGEST_FORMAT
+            | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -787,7 +789,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 339] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 340] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1276,6 +1278,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 339] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT,
+            "offline_membership_requirements",
+            board.offline_review.has_membership_requirements(),
         ),
         (
             OFFLINE_CONTENT_DIGEST_FORMAT,
@@ -10309,6 +10316,7 @@ impl Project {
                 | RELIABILITY_STRATIFIED_FORMAT
                 | OFFLINE_ARTIFACT_MANIFEST_FORMAT
                 | OFFLINE_CONTENT_DIGEST_FORMAT
+                | OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10647,6 +10655,16 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < OFFLINE_MEMBERSHIP_REQUIREMENTS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.offline_review.has_membership_requirements())
+        {
+            return Err(
+                "offline membership requirements require Etchline project format 342".into(),
+            );
+        }
         if project.format < OFFLINE_CONTENT_DIGEST_FORMAT
             && project
                 .revisions

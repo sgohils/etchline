@@ -28,6 +28,21 @@ struct ArtifactMember {
     declared_bytes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     digest: Option<ContentDigest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    membership: Option<Membership>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Requirement {
+    Required,
+    Optional,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Membership {
+    membership_requirement: Requirement,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -90,6 +105,15 @@ impl ArtifactManifest {
 }
 
 impl OfflineReview {
+    pub(crate) fn has_membership_requirements(&self) -> bool {
+        self.manifests.values().any(|manifest| {
+            manifest
+                .members
+                .values()
+                .any(|member| member.membership.is_some())
+        })
+    }
+
     pub(crate) fn has_content_digests(&self) -> bool {
         self.manifests.values().any(|manifest| {
             manifest
