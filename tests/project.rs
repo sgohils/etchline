@@ -43694,3 +43694,48 @@ fn workflow_usb_uart_replays_recorded_mcp_request_ids_and_identical_fabrication_
     assert_eq!(locked["sha256"], digest);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_mcp_restarts_and_reopens_review_two_without_a_new_history_event() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let session = || {
+        workflow_mcp::Session::spawn(
+            env!("CARGO_BIN_EXE_etchline"),
+            &path,
+            &root.join("artifacts"),
+            None,
+        )
+    };
+    let mut first = session();
+    assert_eq!(
+        first
+            .tool("project/open", json!({"project":path,"revision":2}))
+            .0["revision"],
+        2
+    );
+    let checkpoint = first
+        .tool(
+            "tx",
+            json!({"action":"checkpoint","revision":2,"name":"review-2"}),
+        )
+        .0;
+    assert_eq!(checkpoint["revision"], 2);
+    first.close();
+    let saved = std::fs::read(&path).unwrap();
+    let mut second = session();
+    let reopened = second
+        .tool(
+            "project/open",
+            json!({"project":path,"revision":2,"checkpoint":"review-2"}),
+        )
+        .0;
+    assert_eq!(reopened["revision"], 2);
+    assert_eq!(reopened["checkpoint"], "review-2");
+    second.close();
+    assert_eq!(workflow_read_project(&path).unwrap().head(), 2);
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

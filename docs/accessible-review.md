@@ -266,3 +266,10 @@ From the clean, routed USB-UART revision 2, run
 `etchline export usb-uart.etch 2 out --fab --release --member-digests --verification-report`.
 The ZIP contains the revision-2 manifest, copper, mask, silkscreen, drill
 and DRC members. Verify the manufacturing bundle before using its contents.
+
+## Resume a named review checkpoint
+
+Open a pinned project with `project/open` and select revision 2. Save
+`review-2` using the native checkpoint transaction. After restarting the
+client, pass `checkpoint: "review-2"` and `revision: 2` to `project/open`.
+This reopens the checkpoint's board and does not create a restore revision.

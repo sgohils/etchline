@@ -1088,6 +1088,7 @@ impl Engine {
         struct OpenProject {
             project: std::path::PathBuf,
             revision: u64,
+            checkpoint: Option<String>,
         }
         let request = args::<OpenProject>(input)?;
         if request.project.canonicalize()? != self.project.canonicalize()? {
@@ -1095,8 +1096,23 @@ impl Engine {
         }
         crate::project::with_project(&self.project, false, |project| {
             let source = project.snapshot_identity(request.revision)?;
-            Ok(json!({"revision":request.revision,"source":source,
-                "project":crate::native_path::encode(&self.project)}))
+            if let Some(name) = &request.checkpoint {
+                let selected = project
+                    .checkpoints()
+                    .get(name)
+                    .ok_or_else(|| format!("unknown checkpoint {name:?}"))?;
+                if *selected != request.revision {
+                    return Err(format!(
+                        "checkpoint {name:?} pins revision {selected}, not {}",
+                        request.revision
+                    )
+                    .into());
+                }
+            }
+            Ok(
+                json!({"revision":request.revision,"source":source,"checkpoint":request.checkpoint,
+                "project":crate::native_path::encode(&self.project)}),
+            )
         })
     }
 

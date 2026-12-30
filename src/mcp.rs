@@ -3600,7 +3600,7 @@ fn build_full_tools() -> Value {
         {"name":"tx", "effectCategories":["read","mutate","publish"], "description":"Inspect or audit project history, manage checkpoints, or undo.",
             "inputSchema":tx_input},
         {"name":"project/open","effectCategories":["read"],"description":"Open a revision of the bound project.",
-            "inputSchema":object(json!({"project":{"type":"string"},"revision":revision}),&["project","revision"])},
+            "inputSchema":object(json!({"project":{"type":"string"},"revision":revision,"checkpoint":name}),&["project","revision"])},
         {"name":"export", "effectCategories":["publish"], "description":"Export artifacts and return paths.",
             "inputSchema":export_input},
         {"name":"library", "effectCategories":["read","mutate","publish"], "description":"Manage parts and local packs. See inspect topic library.",
