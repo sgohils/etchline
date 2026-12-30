@@ -41752,3 +41752,40 @@ fn compat_required_v2_rejects_routing_mode_with_diagnostic_and_no_output_file() 
     assert!(documentation.contains("no output file"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_migration_preview_lists_three_transformations_without_modifying_source() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-v1-project.json");
+    let source_bytes = std::fs::read(&fixture).unwrap();
+    let source_mtime = std::fs::metadata(&fixture).unwrap().modified().unwrap();
+    let output =
+        compat_qualification_script(&["--compat-migration-preview".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&fixture).unwrap(), source_bytes);
+    assert_eq!(
+        std::fs::metadata(&fixture).unwrap().modified().unwrap(),
+        source_mtime
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["target_format"], 2);
+    assert_eq!(report["planned_transform_count"], 3);
+    assert_eq!(
+        report["transformation_fields"],
+        json!(["format_version", "created_at", "author"])
+    );
+    let transformations = report["planned_transformations"].as_array().unwrap();
+    assert_eq!(transformations.len(), 3);
+    assert_eq!(transformations[0]["operation"], "bump_version");
+    assert_eq!(transformations[1]["path"], "metadata.created_at");
+    assert_eq!(transformations[2]["path"], "metadata.author");
+    assert_eq!(report["source_bytes_unchanged"], true);
+    assert_eq!(report["source_mtime_unchanged"], true);
+    assert_eq!(report["passed"], true);
+}

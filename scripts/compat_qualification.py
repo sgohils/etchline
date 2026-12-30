@@ -134,3 +134,40 @@ def required_v2(fixture, output_path=None):
             "unsupported_required_fields": unknown_required,
             "output_written": output_written, "output_path": output_path,
             "passed": not rejected}
+
+
+def v1_migration_plan(document):
+    if not isinstance(document, dict):
+        raise ValueError("migration preview requires a project object")
+    if document.get("format_version") != 1:
+        raise ValueError("migration preview requires project format version 1")
+    for field in ("created_at", "author"):
+        value = document.get(field)
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"project format v1 requires string {field}")
+    return [
+        {"field": "format_version", "operation": "bump_version", "from": 1, "to": 2},
+        {"field": "created_at", "operation": "move_to_metadata",
+         "path": "metadata.created_at"},
+        {"field": "author", "operation": "move_to_metadata",
+         "path": "metadata.author"},
+    ]
+
+
+def migration_preview(path):
+    path = Path(path)
+    before = path.stat()
+    source_bytes = path.read_bytes()
+    document = json.loads(source_bytes.decode("utf-8"))
+    transformations = v1_migration_plan(document)
+    after = path.stat()
+    after_bytes = path.read_bytes()
+    return {"source_format": 1, "target_format": 2,
+            "planned_transformations": transformations,
+            "planned_transform_count": len(transformations),
+            "transformation_fields": [entry["field"] for entry in transformations],
+            "source_bytes_unchanged": after_bytes == source_bytes,
+            "source_mtime_unchanged": after.st_mtime_ns == before.st_mtime_ns,
+            "passed": len(transformations) == 3
+                      and after_bytes == source_bytes
+                      and after.st_mtime_ns == before.st_mtime_ns}
