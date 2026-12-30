@@ -1208,6 +1208,14 @@ fn build_full_tools() -> Value {
                 "verification_state":{"enum":["pending","passed","failed"]}
             }}
         }), &["id","record"]),
+        edit("set_service_review_decision",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["decision_id","decision_revision","evidence_ids","evidence_confirmed","rationale_required","rationale"],
+            "properties":{"decision_id":name,"decision_revision":{"type":"integer","minimum":1},
+                "evidence_ids":{"type":"array","maxItems":128,"uniqueItems":true,"items":name},
+                "evidence_confirmed":boolean,"rationale_required":boolean,"rationale":{"type":"string","maxLength":2048}
+            }}
+        }), &["id","record"]),
         edit("set_service_case_link",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["case_id","unit_serial","assembly_revision"],"properties":{

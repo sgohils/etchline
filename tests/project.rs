@@ -35673,3 +35673,46 @@ fn documented_service_disposition_remains_blocked_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn service_decision_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/service/service_05.json")).unwrap()
+}
+
+fn apply_service_decision(path: &std::path::Path, revision: u64, with_rationale: bool) {
+    use serde_json::json;
+    let fixture = service_decision_fixture();
+    let mut edit = fixture["edit"].clone();
+    if with_rationale {
+        edit["record"]["rationale"] = fixture["rationale"].clone();
+    }
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":[edit]}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn service_review_decision_fixture_round_trips_evidence_identity_and_empty_mandatory_rationale() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("service-review-decision.etch");
+    apply_service_decision(&path, 0, false);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        334
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let record = &board["service_fixture"]["review_decisions"]["service_05"];
+    assert_eq!(record, &service_decision_fixture()["edit"]["record"]);
+    assert_eq!(record["decision_id"], "RV-4");
+    assert_eq!(record["decision_revision"], 4);
+    assert_eq!(record["evidence_ids"], json!(["note-RV4"]));
+    assert_eq!(record["evidence_confirmed"], true);
+    assert_eq!(record["rationale_required"], true);
+    assert_eq!(record["rationale"], "");
+    std::fs::remove_dir_all(root).unwrap();
+}

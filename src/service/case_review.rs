@@ -346,3 +346,58 @@ impl SetServiceDispositionReview {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ReviewDecision {
+    decision_id: String,
+    decision_revision: u64,
+    evidence_ids: std::collections::BTreeSet<String>,
+    evidence_confirmed: bool,
+    rationale_required: bool,
+    rationale: String,
+}
+
+impl ReviewDecision {
+    pub(super) fn validate(&self) -> Result<()> {
+        id(&self.decision_id)?;
+        if self.decision_revision == 0
+            || self.evidence_ids.len() > 128
+            || (self.evidence_confirmed && self.evidence_ids.is_empty())
+        {
+            return Err("review decision requires a positive revision and source IDs for confirmed evidence".into());
+        }
+        for evidence in &self.evidence_ids {
+            id(evidence)?;
+        }
+        if self.rationale.chars().count() > 2048
+            || self
+                .rationale
+                .chars()
+                .any(|character| character.is_control() && !matches!(character, '\n' | '\t'))
+        {
+            return Err("invalid review rationale text".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the local review decisions record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetServiceReviewDecision {
+    id: String,
+    record: ReviewDecision,
+}
+
+impl SetServiceReviewDecision {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate()?;
+        board
+            .service_fixture
+            .review_decisions
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

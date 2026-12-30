@@ -1,0 +1,17 @@
+{
+  "edit": {
+    "op": "set_service_review_decision",
+    "id": "service_05",
+    "record": {
+      "decision_id": "RV-4",
+      "decision_revision": 4,
+      "evidence_ids": [
+        "note-RV4"
+      ],
+      "evidence_confirmed": true,
+      "rationale_required": true,
+      "rationale": ""
+    }
+  },
+  "rationale": "The recorded load check confirms the reported output behavior."
+}

@@ -343,6 +343,7 @@ const SERVICE_CASE_LINK_FORMAT: u32 = 330;
 const SERVICE_SYMPTOM_REVIEW_FORMAT: u32 = 331;
 const SERVICE_EVIDENCE_FRESHNESS_FORMAT: u32 = 332;
 const SERVICE_DISPOSITION_REVIEW_FORMAT: u32 = 333;
+const SERVICE_REVIEW_DECISION_FORMAT: u32 = 334;
 const POUR_THERMAL_FALLBACK_FORMAT: u32 = 302;
 const POUR_ISLAND_RETENTION_FORMAT: u32 = 301;
 const DRC_CLEARANCE_WAIVER_FORMAT: u32 = 300;
@@ -736,6 +737,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SERVICE_SYMPTOM_REVIEW_FORMAT
             | SERVICE_EVIDENCE_FRESHNESS_FORMAT
             | SERVICE_DISPOSITION_REVIEW_FORMAT
+            | SERVICE_REVIEW_DECISION_FORMAT
             | FABRICATION_INSTRUCTIONS_FORMAT
             | POUR_THERMAL_FALLBACK_FORMAT
             | POUR_ISLAND_RETENTION_FORMAT
@@ -771,7 +773,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 331] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 332] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -1260,6 +1262,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 331] {
             FABRICATION_INSTRUCTIONS_FORMAT,
             "fabrication_instructions",
             !board.fabrication_instructions.is_empty(),
+        ),
+        (
+            SERVICE_REVIEW_DECISION_FORMAT,
+            "review_decisions",
+            board.service_fixture.has_review_decisions(),
         ),
         (
             SERVICE_DISPOSITION_REVIEW_FORMAT,
@@ -10166,6 +10173,7 @@ impl Project {
                 | SERVICE_SYMPTOM_REVIEW_FORMAT
                 | SERVICE_EVIDENCE_FRESHNESS_FORMAT
                 | SERVICE_DISPOSITION_REVIEW_FORMAT
+                | SERVICE_REVIEW_DECISION_FORMAT
                 | FABRICATION_INSTRUCTIONS_FORMAT
                 | POUR_THERMAL_FALLBACK_FORMAT
                 | POUR_ISLAND_RETENTION_FORMAT
@@ -10504,6 +10512,14 @@ impl Project {
             return Err("split order costing requires Etchline project format 254".into());
         }
 
+        if project.format < SERVICE_REVIEW_DECISION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.service_fixture.has_review_decisions())
+        {
+            return Err("review decisions require Etchline project format 334".into());
+        }
         if project.format < SERVICE_DISPOSITION_REVIEW_FORMAT
             && project
                 .revisions
