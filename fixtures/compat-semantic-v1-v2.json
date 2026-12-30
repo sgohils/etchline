@@ -1,0 +1,94 @@
+{
+  "source_format": 1,
+  "target_format": 2,
+  "document": {
+    "format_version": 1,
+    "name": "Sensor board",
+    "objects": [
+      {
+        "id": "obj-1",
+        "kind": "component",
+        "legacy_color": "red"
+      },
+      {
+        "id": "obj-2",
+        "kind": "component"
+      },
+      {
+        "id": "obj-3",
+        "kind": "component"
+      },
+      {
+        "id": "obj-4",
+        "kind": "component",
+        "legacy_color": "blue"
+      },
+      {
+        "id": "obj-5",
+        "kind": "component"
+      },
+      {
+        "id": "obj-6",
+        "kind": "component"
+      },
+      {
+        "id": "obj-7",
+        "kind": "component"
+      },
+      {
+        "id": "obj-8",
+        "kind": "component"
+      },
+      {
+        "id": "obj-9",
+        "kind": "component"
+      },
+      {
+        "id": "obj-10",
+        "kind": "component"
+      }
+    ],
+    "connections": [
+      {
+        "from": "obj-1",
+        "to": "obj-2"
+      },
+      {
+        "from": "obj-2",
+        "to": "obj-3"
+      },
+      {
+        "from": "obj-3",
+        "to": "obj-4"
+      },
+      {
+        "from": "obj-4",
+        "to": "obj-5"
+      },
+      {
+        "from": "obj-5",
+        "to": "obj-6"
+      },
+      {
+        "from": "obj-6",
+        "to": "obj-7"
+      },
+      {
+        "from": "obj-7",
+        "to": "obj-8"
+      },
+      {
+        "from": "obj-8",
+        "to": "obj-9"
+      },
+      {
+        "from": "obj-9",
+        "to": "obj-10"
+      },
+      {
+        "from": "obj-1",
+        "to": "obj-10"
+      }
+    ]
+  }
+}

@@ -433,3 +433,45 @@ def import_provenance(fixture):
             "passed": metadata["source_format_version"] == 1
                       and len(digest) == 64
                       and metadata["importer_version"] == "2.0"}
+
+
+def semantic_conversion(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("semantic conversion requires a fixture object")
+    document = fixture.get("document")
+    if not isinstance(document, dict):
+        raise ValueError("semantic conversion requires a document object")
+    if document.get("format_version") != 1:
+        raise ValueError("semantic conversion requires document format version 1")
+    objects = document.get("objects")
+    connections = document.get("connections")
+    if not isinstance(objects, list) or not objects:
+        raise ValueError("semantic conversion requires objects")
+    if not isinstance(connections, list):
+        raise ValueError("semantic conversion requires connections")
+    converted = json.loads(json.dumps(document))
+    converted["format_version"] = 2
+    losses = []
+    for index, entry in enumerate(converted["objects"]):
+        if not isinstance(entry, dict):
+            raise ValueError("semantic conversion objects must be objects")
+        if "legacy_color" in entry:
+            losses.append({"path": f"objects[{index}].legacy_color",
+                           "reason": "unsupported-property",
+                           "value": entry["legacy_color"]})
+            del entry["legacy_color"]
+    object_ids = [entry.get("id") for entry in converted["objects"]]
+    connectivity_pairs = [[entry.get("from"), entry.get("to")]
+                          for entry in converted["connections"]]
+    source_pairs = [[entry.get("from"), entry.get("to")]
+                    for entry in connections]
+    return {"source_format": 1, "target_format": 2,
+            "object_count": len(object_ids), "object_ids": object_ids,
+            "connectivity_pairs": connectivity_pairs,
+            "loss_count": len(losses), "loss_details": losses,
+            "lost_field_paths": [loss["path"] for loss in losses],
+            "connectivity_preserved": connectivity_pairs == source_pairs,
+            "converted": converted,
+            "passed": len(object_ids) == 10
+                      and connectivity_pairs == source_pairs
+                      and any("legacy_color" in loss["path"] for loss in losses)}

@@ -42052,3 +42052,63 @@ fn compat_import_provenance_records_source_format_hash_and_importer_version() {
     assert_eq!(report["sha256_matches_source"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_semantic_conversion_preserves_ids_connectivity_and_reports_legacy_color() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-semantic-v1-v2.json");
+    let output = compat_qualification_script(&[
+        "--compat-semantic-conversion".as_ref(),
+        fixture.as_os_str(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["source_format"], 1);
+    assert_eq!(report["target_format"], 2);
+    assert_eq!(report["object_count"], 10);
+    assert_eq!(
+        report["object_ids"],
+        json!([
+            "obj-1", "obj-2", "obj-3", "obj-4", "obj-5", "obj-6", "obj-7", "obj-8", "obj-9",
+            "obj-10"
+        ])
+    );
+    assert_eq!(
+        report["connectivity_pairs"],
+        json!([
+            ["obj-1", "obj-2"],
+            ["obj-2", "obj-3"],
+            ["obj-3", "obj-4"],
+            ["obj-4", "obj-5"],
+            ["obj-5", "obj-6"],
+            ["obj-6", "obj-7"],
+            ["obj-7", "obj-8"],
+            ["obj-8", "obj-9"],
+            ["obj-9", "obj-10"],
+            ["obj-1", "obj-10"]
+        ])
+    );
+    assert_eq!(report["connectivity_preserved"], true);
+    let losses = report["loss_details"].as_array().unwrap();
+    assert!(
+        losses
+            .iter()
+            .any(|loss| loss["path"] == "objects[0].legacy_color")
+    );
+    assert!(
+        losses
+            .iter()
+            .any(|loss| loss["path"] == "objects[3].legacy_color")
+    );
+    let converted = report["converted"]["objects"].as_array().unwrap();
+    assert_eq!(converted.len(), 10);
+    for object in converted {
+        assert!(object.get("legacy_color").is_none());
+    }
+    assert_eq!(report["passed"], true);
+}
