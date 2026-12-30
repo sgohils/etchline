@@ -38805,3 +38805,55 @@ fn offline_portable_link_comparison_exchanges_roots_without_changing_link_ids_or
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_portable_link_evidence_replays_both_target_files_and_the_single_source_member() {
+    use serde_json::{Value, json};
+    let original = cli_path_workspace();
+    let moved = cli_path_workspace();
+    let path = original.join("links.etch");
+    apply_offline_links(&path, 0, true);
+    let proof = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"offline_portable_links",
+        "offline_portable_links":{"id":"offline_05","evidence":true}}),
+        )
+        .unwrap();
+    let archive = moved.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &archive).unwrap();
+    std::fs::remove_dir_all(original).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(archive).unwrap())
+        .unwrap()
+        .extract(&moved)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(moved.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let files = manifest["local_inputs"].as_object().unwrap();
+    assert_eq!(files.len(), 3);
+    assert_eq!(
+        files["workspace with spaces/nested/review.json"]["bytes"],
+        2
+    );
+    assert_eq!(
+        files["workspace with spaces/sibling/samples.csv"]["bytes"],
+        5
+    );
+    let replay = Engine::new(moved.join("project.etch"), None)
+        .call("inspect", member("request.json"))
+        .unwrap();
+    assert_eq!(
+        replay["source"]["snapshot_id"],
+        proof["source"]["snapshot_id"]
+    );
+    assert_eq!(replay["links"], member("review.json")["links"]);
+    let sibling = &replay["links"]["sibling"]["input_source"];
+    assert_eq!(sibling["source_member"], "nested/review.json");
+    assert_eq!(sibling["relative_target"], "sibling/samples.csv");
+    assert_eq!(sibling["role"], "measurement");
+    std::fs::remove_dir_all(moved).unwrap();
+}

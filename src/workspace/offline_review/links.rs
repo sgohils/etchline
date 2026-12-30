@@ -23,11 +23,20 @@ impl PortableLinks {
         if !(1..=128).contains(&self.links.len()) {
             return Err("offline portable link records require 1 to 128 links".into());
         }
+        let mut paths = BTreeMap::new();
         for (name, link) in &self.links {
             id(name)?;
             id(&link.role)?;
-            super::validate_relative_path(&link.source_member)?;
-            super::validate_relative_path(&link.relative_target)?;
+            for path in [&link.source_member, &link.relative_target] {
+                super::validate_relative_path(path)?;
+                if let Some(other) = paths.insert(path.to_lowercase(), path)
+                    && other != path
+                {
+                    return Err(
+                        format!("portable link path {path:?} conflicts with {other:?}").into(),
+                    );
+                }
+            }
         }
         Ok(())
     }
@@ -59,19 +68,27 @@ impl PortableLinks {
         revision: u64,
         record_id: &str,
         project: &std::path::Path,
+        mut captured: Option<&mut super::CapturedFiles>,
     ) -> Result<serde_json::Value> {
         let directory = super::super::project_directory(project)?;
         let root = super::rooted_path(&directory, &self.relative_root)?;
         let mut links = BTreeMap::new();
         for (name, link) in &self.links {
-            let source = super::observed_path(root.as_deref(), &link.source_member)?;
-            let target = super::observed_path(root.as_deref(), &link.relative_target)?;
-            let source_bytes = source
-                .map(|path| path.metadata().map(|metadata| metadata.len()))
-                .transpose()?;
-            let target_bytes = target
-                .map(|path| path.metadata().map(|metadata| metadata.len()))
-                .transpose()?;
+            let mut read_length = |relative: &str| -> Result<Option<u64>> {
+                let Some(path) = super::observed_path(root.as_deref(), relative)? else {
+                    return Ok(None);
+                };
+                if let Some(captured) = captured.as_deref_mut() {
+                    return Ok(Some(
+                        captured
+                            .add(format!("{}/{relative}", self.relative_root), path)?
+                            .len() as u64,
+                    ));
+                }
+                Ok(Some(path.metadata()?.len()))
+            };
+            let source_bytes = read_length(&link.source_member)?;
+            let target_bytes = read_length(&link.relative_target)?;
             let status = match (source_bytes, target_bytes) {
                 (Some(_), Some(_)) => "resolved",
                 (None, Some(_)) => "missing_source",

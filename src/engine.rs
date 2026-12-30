@@ -2996,6 +2996,30 @@ impl Engine {
                         Some(InspectView::OfflinePortableLinks) => {
                             let request = offline_portable_links
                                 .ok_or("inspection requires offline_portable_links")?;
+                            if request.evidence {
+                                if request.against.is_some() {
+                                    return Err("offline portable link evidence requires one selected revision".into());
+                                }
+                                let (mut report, files) = project
+                                    .board(revision)?
+                                    .offline_review
+                                    .portable_links_evidence(
+                                    revision,
+                                    &request.id,
+                                    &self.project,
+                                )?;
+                                report["source"] = project.snapshot_identity(revision)?;
+                                let replay = json!({"view":"offline_portable_links","offline_portable_links":{"id":request.id}});
+                                report["evidence"] = self.publish_review_archive(
+                                    "offline-portable-links",
+                                    project,
+                                    revision,
+                                    replay,
+                                    serde_json::to_string_pretty(&report)?,
+                                    ReviewArchiveInputs::Files(files),
+                                )?;
+                                return Ok(report);
+                            }
                             let mut report = project.offline_portable_links_report(
                                 revision,
                                 &request.id,

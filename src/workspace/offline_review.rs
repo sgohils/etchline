@@ -193,6 +193,38 @@ fn rooted_path(base: &Path, relative: &str) -> Result<Option<PathBuf>> {
     }
 }
 
+struct CapturedFiles {
+    files: BTreeMap<String, Vec<u8>>,
+    remaining: u64,
+}
+
+impl CapturedFiles {
+    fn new() -> Self {
+        Self {
+            files: BTreeMap::new(),
+            remaining: 64 * 1024 * 1024,
+        }
+    }
+
+    fn add(&mut self, name: String, path: PathBuf) -> Result<&[u8]> {
+        use std::collections::btree_map::Entry;
+        match self.files.entry(name) {
+            Entry::Occupied(entry) => Ok(entry.into_mut()),
+            Entry::Vacant(entry) => {
+                let mut data = Vec::new();
+                std::fs::File::open(path)?
+                    .take(self.remaining + 1)
+                    .read_to_end(&mut data)?;
+                self.remaining = self
+                    .remaining
+                    .checked_sub(data.len() as u64)
+                    .ok_or("offline artifact evidence exceeds the 64 MiB file limit")?;
+                Ok(entry.insert(data))
+            }
+        }
+    }
+}
+
 fn observed_path(root: Option<&Path>, relative: &str) -> Result<Option<PathBuf>> {
     let Some(root) = root else { return Ok(None) };
     let Some(path) = rooted_path(root, relative)? else {
@@ -221,9 +253,9 @@ impl OfflineReview {
         name: &str,
         project: &Path,
     ) -> Result<(serde_json::Value, BTreeMap<String, Vec<u8>>)> {
-        let mut files = BTreeMap::new();
-        let report = self.review_manifest(revision, name, project, Some(&mut files))?;
-        Ok((report, files))
+        let mut captured = CapturedFiles::new();
+        let report = self.review_manifest(revision, name, project, Some(&mut captured))?;
+        Ok((report, captured.files))
     }
 
     fn review_manifest(
@@ -231,7 +263,7 @@ impl OfflineReview {
         revision: u64,
         name: &str,
         project: &Path,
-        mut files: Option<&mut BTreeMap<String, Vec<u8>>>,
+        mut files: Option<&mut CapturedFiles>,
     ) -> Result<serde_json::Value> {
         let manifest = self
             .manifests
@@ -239,7 +271,6 @@ impl OfflineReview {
             .ok_or_else(|| format!("unknown offline artifact manifest {name:?}"))?;
         let directory = super::project_directory(project)?;
         let root = rooted_path(&directory, &manifest.relative_root)?;
-        let mut remaining = 64_u64 * 1024 * 1024;
         let mut rows = BTreeMap::new();
         let mut required_missing = Vec::new();
         let mut optional_missing = Vec::new();
@@ -247,22 +278,15 @@ impl OfflineReview {
             let (observed, observed_digest) = if let Some(files) = files.as_deref_mut() {
                 match observed_path(root.as_deref(), &member.relative_path)? {
                     Some(path) => {
-                        let mut data = Vec::new();
-                        std::fs::File::open(path)?
-                            .take(remaining + 1)
-                            .read_to_end(&mut data)?;
+                        let data = files.add(
+                            format!("{}/{}", manifest.relative_root, member.relative_path),
+                            path,
+                        )?;
                         let length = data.len() as u64;
-                        remaining = remaining
-                            .checked_sub(length)
-                            .ok_or("offline artifact evidence exceeds the 64 MiB file limit")?;
                         let digest = member
                             .digest
                             .as_ref()
-                            .map(|_| format!("{:x}", Sha256::digest(&data)));
-                        files.insert(
-                            format!("{}/{}", manifest.relative_root, member.relative_path),
-                            data,
-                        );
+                            .map(|_| format!("{:x}", Sha256::digest(data)));
                         (Some(length), digest)
                     }
                     None => (None, None),
@@ -343,6 +367,21 @@ impl OfflineReview {
             .portable_links
             .get(name)
             .ok_or_else(|| format!("unknown offline portable links {name:?}"))?;
-        record.report(revision, name, project)
+        record.report(revision, name, project, None)
+    }
+
+    pub(crate) fn portable_links_evidence(
+        &self,
+        revision: u64,
+        name: &str,
+        project: &Path,
+    ) -> Result<(serde_json::Value, BTreeMap<String, Vec<u8>>)> {
+        let record = self
+            .portable_links
+            .get(name)
+            .ok_or_else(|| format!("unknown offline portable links {name:?}"))?;
+        let mut captured = CapturedFiles::new();
+        let report = record.report(revision, name, project, Some(&mut captured))?;
+        Ok((report, captured.files))
     }
 }
