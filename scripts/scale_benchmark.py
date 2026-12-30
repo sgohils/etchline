@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, cache_byte_bound, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 else:
-    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,7 +91,18 @@ def main():
     parser.add_argument("--congestion-buckets", type=Path, help="classify recorded congestion utilization percentages")
     parser.add_argument("--cache-counters", type=Path, help="check recorded cache request and hit counters")
     parser.add_argument("--cache-byte-bound", type=Path, help="check recorded cache insertion against its byte cap")
+    parser.add_argument("--cache-eviction-causes", type=Path, help="check capacity and revision cache eviction counters separately")
     args = parser.parse_args()
+    if args.cache_eviction_causes:
+        try:
+            fixture = json.loads(args.cache_eviction_causes.read_text(encoding="utf-8"))
+            result = cache_eviction_causes(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.cache_byte_bound:
         try:
             fixture = json.loads(args.cache_byte_bound.read_text(encoding="utf-8"))

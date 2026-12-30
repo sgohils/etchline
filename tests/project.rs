@@ -41087,3 +41087,31 @@ fn scale_qualification_cache_byte_bound_evicts_entries_until_retained_bytes_fit_
     assert_eq!(report["within_bound"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_cache_eviction_causes_increment_only_their_own_counters() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-cache.json");
+    let output =
+        scale_qualification_script(&["--cache-eviction-causes".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let events = report["events"].as_array().unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["cause"], "capacity");
+    assert_eq!(events[0]["capacity_evictions"], 1);
+    assert_eq!(events[0]["revision_invalidations"], 0);
+    assert_eq!(events[1]["cause"], "revision");
+    assert_eq!(events[1]["capacity_evictions"], 1);
+    assert_eq!(events[1]["revision_invalidations"], 1);
+    assert_eq!(events[2]["cause"], "capacity");
+    assert_eq!(events[2]["capacity_evictions"], 2);
+    assert_eq!(events[2]["revision_invalidations"], 1);
+    assert_eq!(report["capacity_evictions"], 2);
+    assert_eq!(report["revision_invalidations"], 1);
+    assert_eq!(report["passed"], true);
+}

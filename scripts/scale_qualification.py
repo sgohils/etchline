@@ -396,3 +396,28 @@ def cache_byte_bound(fixture):
             "retained": [{"key": key, "bytes": size} for key, size in retained],
             "retained_bytes": retained_bytes, "within_bound": within_bound,
             "passed": within_bound}
+
+
+def cache_eviction_causes(fixture):
+    events = fixture["eviction_events"]
+    if not isinstance(events, list) or not events:
+        raise ValueError("cache eviction causes require recorded events")
+    counters = {"capacity_evictions": 0, "revision_invalidations": 0}
+    trace = []
+    for event in events:
+        cause = event["cause"]
+        if cause == "capacity":
+            counters["capacity_evictions"] += 1
+        elif cause == "revision":
+            counters["revision_invalidations"] += 1
+        else:
+            raise ValueError(f"unknown cache eviction cause {cause!r}")
+        trace.append(event | dict(counters))
+    expected = {
+        "capacity_evictions": sum(event["cause"] == "capacity" for event in events),
+        "revision_invalidations": sum(event["cause"] == "revision" for event in events),
+    }
+    return {"events": trace, "counters": counters,
+            "capacity_evictions": counters["capacity_evictions"],
+            "revision_invalidations": counters["revision_invalidations"],
+            "passed": counters == expected}

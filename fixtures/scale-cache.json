@@ -21,5 +21,20 @@
       "key": "R0004",
       "bytes": 314573
     }
+  ],
+  "eviction_events": [
+    {
+      "cause": "capacity",
+      "key": "R0001"
+    },
+    {
+      "cause": "revision",
+      "key": "R0002",
+      "revision": "r2"
+    },
+    {
+      "cause": "capacity",
+      "key": "R0003"
+    }
   ]
 }
