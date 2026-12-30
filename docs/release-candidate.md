@@ -60,3 +60,5 @@ Review the rehearsal stages in recorded order. A package stage marked not-run le
 Reader qualification requires one versioned reader receipt for each required artifact kind.
 
 Evaluate the full dependency closure before accepting a publish gate. The closure includes each declared prerequisite once.
+
+Workflow evidence binds its receipt, DRC JSON and fabrication ZIP to the same selected source revision.

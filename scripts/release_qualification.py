@@ -369,3 +369,15 @@ def verify_index_identity(document, root):
     return {"error": "index_hash_mismatch" if mismatch else None,
             "expected_sha256": expected, "observed_sha256": observed,
             "bundle_accepted": not mismatch}, 1 if mismatch else 0
+
+
+def workflow_evidence_gate(document, root=None):
+    """Gate workflow evidence on matching revision and required artifact kinds."""
+    revision = document["revision"]
+    kinds = {a["kind"] for a in document["artifacts"] if a.get("revision") == revision}
+    missing = sorted(set(document["required"]) - kinds)
+    workflow_ok = document.get("workflow_receipt", {}).get("revision") == revision
+    blockers = ([] if workflow_ok else ["workflow_receipt_revision_mismatch"])
+    blockers.extend("required_artifact_missing: " + kind for kind in missing)
+    return {"revision": revision, "workflow_receipt_valid": workflow_ok, "missing": missing,
+            "ready": not blockers, "blockers": blockers}, 0 if not blockers else 1

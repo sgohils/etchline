@@ -274,3 +274,10 @@ class ReleaseQualificationTests(unittest.TestCase):
             self.assertEqual(result["expected_sha256"], hashlib.sha256(original).hexdigest())
             self.assertEqual(result["observed_sha256"], hashlib.sha256(mutated).hexdigest())
             self.assertFalse(result["bundle_accepted"])
+
+    def test_2984_workflow_evidence_gate(self):
+        doc = {"revision":"r3000-a1", "workflow_receipt":{"revision":"r3000-a1"},
+               "artifacts":[{"kind":"fab-zip","revision":"r3000-a1"}], "required":["drc-json","fab-zip"]}
+        result, status = qualification.workflow_evidence_gate(doc)
+        self.assertEqual(status, 1); self.assertFalse(result["ready"])
+        self.assertEqual(result["blockers"], ["required_artifact_missing: drc-json"])
