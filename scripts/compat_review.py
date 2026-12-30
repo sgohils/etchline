@@ -198,9 +198,11 @@ def legacy_label(document, source, output):
     warnings = []
     if "display_name" in document:
         label = document["display_name"]
+        if "name" in document and document["name"] != label:
+            return {"error":"alias_conflict","fields":{"name":document["name"],"display_name":label}},1
         warnings.append({"code":"deprecated_field","field":"display_name","replacement":"label"})
     else:
-        label = document.get("label")
+        label = document.get("label",document.get("name"))
     if not isinstance(label,str) or not label:
         raise ValueError("label must be a nonempty string")
     return {"label":label,"warnings":warnings},0

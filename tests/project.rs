@@ -42404,3 +42404,15 @@ fn compat_review_deprecated_display_name_warns_once_and_retains_supplied_label()
     {"code":"deprecated_field","field":"display_name","replacement":"label"}])
     );
 }
+
+#[test]
+fn compat_review_alias_conflict_contains_both_authored_fields_and_values() {
+    let input = scale_fixture("compat-alias-conflict.json");
+    let (status, report) = run_compat_review("legacy-label", &input, &[]);
+    assert_eq!(status, 1, "{report}");
+    assert_eq!(
+        report,
+        serde_json::json!({"error":"alias_conflict",
+    "fields":{"name":"Controller","display_name":"Sensor board"}})
+    );
+}
