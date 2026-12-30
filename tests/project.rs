@@ -35716,3 +35716,34 @@ fn service_review_decision_fixture_round_trips_evidence_identity_and_empty_manda
     assert_eq!(record["rationale"], "");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_review_missing_decision_id_is_named_and_preserves_the_saved_project() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-review-decision.etch");
+    apply_service_decision(&path, 0, false);
+    let saved = std::fs::read(&path).unwrap();
+    let mut edit = service_decision_fixture()["edit"].clone();
+    edit["id"] = json!("unaccepted-review-decision");
+    edit["record"]
+        .as_object_mut()
+        .unwrap()
+        .remove("decision_id");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[100,60]},edit
+            ]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error.to_string().contains("/edits/1/record/decision_id"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
