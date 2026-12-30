@@ -42437,3 +42437,41 @@ fn compat_review_decision_audit_keeps_the_three_ordered_actors_times_choices_and
         );
     }
 }
+
+#[test]
+fn compat_review_loss_approval_blocks_when_one_of_two_conversion_paths_is_unapproved() {
+    let input = scale_fixture("compat-loss-v1-v2.json");
+    let (status, report) = run_compat_review("approve-losses", &input, &[]);
+    assert_eq!(status, 1, "{report}");
+    assert_eq!(report["required_count"], 2);
+    assert_eq!(report["approved_count"], 1);
+    assert_eq!(
+        report["unapproved_paths"],
+        serde_json::json!(["annotations[1]"])
+    );
+    assert_eq!(report["accepted"], false);
+}
+
+#[test]
+fn compat_review_loss_approval_keeps_output_absent_until_both_paths_are_exactly_approved() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let input = root.join("input.json");
+    let output = root.join("converted.json");
+    let mut fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-loss-v1-v2.json")).unwrap())
+            .unwrap();
+    std::fs::write(&input, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    let argv = ["--output".as_ref(), output.as_os_str()];
+    let (status, _) = run_compat_review("approve-losses", &input, &argv);
+    assert_eq!(status, 1);
+    assert!(!output.exists());
+    fixture["approved_loss_paths"] = json!(["annotations[0]", "annotations[1]"]);
+    std::fs::write(&input, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    let (status, result) = run_compat_review("approve-losses", &input, &argv);
+    assert_eq!(status, 0, "{result}");
+    let saved: Value = serde_json::from_slice(&std::fs::read(output).unwrap()).unwrap();
+    assert_eq!(saved["format_version"], 2);
+    assert_eq!(saved["annotations"].as_array().unwrap().len(), 1);
+    std::fs::remove_dir_all(root).unwrap();
+}

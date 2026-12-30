@@ -224,7 +224,27 @@ def decisions(document, source, output):
     return {"decision_count":len(rows),"decisions":rows},0
 
 
+def approve_losses(document, source, output):
+    from compat_qualification import convert_v1_document
+
+    converted, losses = convert_v1_document(document["document"])
+    paths = {loss["path"] for loss in losses}
+    approvals = document["approved_loss_paths"]
+    if len(set(approvals)) != len(approvals) or set(approvals)-paths:
+        raise ValueError("invalid or duplicate loss approvals")
+    missing = sorted(paths-set(approvals))
+    result = {"required_count":len(paths),"approved_count":len(approvals),"unapproved_paths":missing}
+    if missing:
+        return result | {"accepted":False},1
+    if output is not None:
+        if output.resolve()==source:
+            raise ValueError("migration publication requires a different destination")
+        publish_json(output,converted)
+    return result | {"accepted":True},0
+
+
 OPERATIONS = {
+    "approve-losses": approve_losses,
     "decisions": decisions,
     "legacy-label": legacy_label,
     "write-index": write_index,

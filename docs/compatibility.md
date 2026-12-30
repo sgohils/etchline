@@ -54,3 +54,10 @@ any entries.
 Run `python3 scripts/compat_review.py write-index fixtures/compat-index-v1.json
 --output index-v2.json` in a workspace. The v2 output retains the authored
 row order, every record ID, and every original revision reference.
+
+## Approving conversion losses
+
+Run `python3 scripts/compat_review.py approve-losses input.json --output
+converted.json` with one explicit entry in `approved_loss_paths` for each
+path reported by the converter. Missing approval blocks publication and
+names the unapproved path.
