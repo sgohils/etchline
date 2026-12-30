@@ -58,6 +58,7 @@ pub mod review_bundle;
 pub mod route_edit;
 pub mod router;
 pub mod rules;
+mod scale;
 pub mod schematic;
 pub mod serial;
 pub mod service;

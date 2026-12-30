@@ -1,0 +1,5 @@
+{
+  "components": 400,
+  "maximum_reads": 400,
+  "extra_read": "R0001"
+}

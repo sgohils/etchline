@@ -40786,3 +40786,56 @@ fn scale_qualification_growth_rejects_only_the_200_to_400_superlinear_interval()
     assert_eq!(intervals[1]["ratio"], 700.0 / 240.0);
     assert_eq!(intervals[1]["passed"], false);
 }
+
+fn scale_native_component_edits(size: usize) -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let mut edits = vec![json!({"op":"outline","min":[0,0],"max":[70,70]})];
+    for index in 0..size {
+        edits.push(
+            json!({"op":"place","id":format!("R{:04}",index+1),"part":"R-0805",
+            "library_revision":1,"at":[3*(1+index%20),3*(1+index/20)],"rotation":0,"side":"top"}),
+        );
+    }
+    edits
+}
+
+#[test]
+fn scale_qualification_object_reads_accepts_four_hundred_and_reports_the_actual_401st_lookup() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("scale-open-counts.json")).unwrap())
+            .unwrap();
+    let root = cli_path_workspace();
+    let path = root.join("reads.etch");
+    let engine = Engine::new(&path, None);
+    let size = fixture["components"].as_u64().unwrap() as usize;
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":scale_native_component_edits(size)}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let mut ids = (1..=size)
+        .map(|index| format!("R{index:04}"))
+        .collect::<Vec<_>>();
+    let inspect = |ids: &[String]| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":1,"view":"scale_object_reads",
+        "scale_object_reads":{"ids":ids,"maximum_reads":fixture["maximum_reads"]}}),
+            )
+            .unwrap()
+    };
+    let within = inspect(&ids);
+    assert_eq!(within["object_reads"], 400);
+    assert_eq!(within["passed"], true);
+    ids.push(fixture["extra_read"].as_str().unwrap().into());
+    let rejected = inspect(&ids);
+    assert_eq!(rejected["object_reads"], 401);
+    assert_eq!(rejected["maximum_reads"], 400);
+    assert_eq!(rejected["passed"], false);
+    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}

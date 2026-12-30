@@ -3486,6 +3486,15 @@ fn build_full_tools() -> Value {
         }}),
         &["id"],
     );
+    selected["properties"]["view"]["enum"]
+        .as_array_mut()
+        .expect("inspection view choices")
+        .push(json!("scale_object_reads"));
+    selected["properties"]["scale_object_reads"] = object(
+        json!({"ids":{"type":"array","minItems":1,"maxItems":4096,"items":name},
+        "maximum_reads":{"type":"integer","minimum":1,"maximum":4096}}),
+        &["ids", "maximum_reads"],
+    );
     let mut find = object(
         json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},

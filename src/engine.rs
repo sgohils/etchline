@@ -235,6 +235,7 @@ struct Selected {
     reliability_cohort_selection: Option<RevisionRecordRequest>,
     offline_manifest: Option<RevisionRecordRequest>,
     accessible_review: Option<AccessibleReviewRequest>,
+    scale_object_reads: Option<crate::scale::ObjectReads>,
     offline_note_merge: Option<RevisionRecordRequest>,
     offline_portable_links: Option<RevisionRecordRequest>,
     reliability_stratified_comparison: Option<RevisionRecordRequest>,
@@ -454,6 +455,8 @@ enum InspectView {
     OfflineManifest,
     #[serde(rename = "accessible_review")]
     AccessibleReview,
+    #[serde(rename = "scale_object_reads")]
+    ScaleObjectReads,
     #[serde(rename = "offline_note_merge")]
     OfflineNoteMerge,
     #[serde(rename = "offline_portable_links")]
@@ -1541,6 +1544,7 @@ impl Engine {
                     reliability_cohort_selection,
                     offline_manifest,
                     accessible_review,
+                    scale_object_reads,
                     offline_note_merge,
                     offline_portable_links,
                     reliability_stratified_comparison,
@@ -1921,6 +1925,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::OfflinePortableLinks)))
                     || (offline_note_merge.is_some()
                         && !matches!(view, Some(InspectView::OfflineNoteMerge)))
+                    || (scale_object_reads.is_some()
+                        && !matches!(view, Some(InspectView::ScaleObjectReads)))
                     || (accessible_review.is_some()
                         && !matches!(view, Some(InspectView::AccessibleReview)))
                     || (offline_manifest.is_some()
@@ -3059,6 +3065,11 @@ impl Engine {
                                 offline_note_merge,
                                 crate::project::Project::offline_note_merge_report,
                             );
+                        }
+                        Some(InspectView::ScaleObjectReads) => {
+                            return scale_object_reads
+                                .ok_or("inspection requires scale_object_reads")?
+                                .evaluate(board, revision);
                         }
                         Some(InspectView::AccessibleReview) => {
                             let request =
