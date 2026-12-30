@@ -44365,3 +44365,45 @@ fn workflow_relocated_release_verifies_every_member_with_the_original_checksum()
     assert!(Engine::verify_publication(&relocated).is_err());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_cleanup_preview_lists_only_declared_stale_artifacts_and_preserves_operator_note() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    let artifacts = root.join("out");
+    let stale = artifacts.join("release");
+    std::fs::create_dir(&artifacts).unwrap();
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    workflow_publish_assembly(&path, &stale);
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[{"op":"set_board_thickness","thickness_mm":1.7}]}),
+        )
+        .unwrap();
+    let note = artifacts.join("operator-notes.txt");
+    let content = b"Operator: check the connector orientation.\r\n";
+    std::fs::write(&note, content).unwrap();
+    let preview = workflow_reply(workflow_cli(
+        &root,
+        &[
+            "--artifact-dir".as_ref(),
+            artifacts.as_os_str(),
+            "inspect".as_ref(),
+            path.as_os_str(),
+            "--workspace-cleanup".as_ref(),
+        ],
+    ));
+    assert_eq!(preview["revision"], 3);
+    assert_eq!(
+        preview["stale_publications"],
+        json!([{
+            "directory":stale,"source_revision":2,"files":["board-r2-fab.zip"]
+        }])
+    );
+    assert_eq!(std::fs::read(note).unwrap(), content);
+    assert!(stale.join("board-r2-fab.zip").is_file());
+    std::fs::remove_dir_all(root).unwrap();
+}
