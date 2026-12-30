@@ -41115,3 +41115,32 @@ fn scale_qualification_cache_eviction_causes_increment_only_their_own_counters()
     assert_eq!(report["revision_invalidations"], 1);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_revision_cache_keys_separate_equal_queries_and_repeat_r1_hit() {
+    use serde_json::{Value, json};
+    let fixture = scale_fixture("scale-cache.json");
+    let output =
+        scale_qualification_script(&["--revision-cache-keys".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["outcomes"], json!(["miss", "miss", "hit"]));
+    assert_eq!(report["entry_count"], 2);
+    assert_eq!(report["entries"][0]["revision"], "r1");
+    assert_eq!(report["entries"][1]["revision"], "r2");
+    assert_eq!(report["entries"][0]["query"], report["entries"][1]["query"]);
+    assert_eq!(report["separate_entries"], true);
+    assert_eq!(report["repeat_r1_hit"], true);
+    assert_eq!(report["hits"], 1);
+    assert_eq!(report["misses"], 2);
+    assert_eq!(report["passed"], true);
+    let documentation = include_str!("../docs/scale-performance.md");
+    assert!(documentation.contains("## Revision cache keys"));
+    assert!(documentation.contains("keyed by both the board revision and the query text"));
+    assert!(documentation.contains("separate entries"));
+    assert!(documentation.contains("repeating the same query on `r1` is a cache hit"));
+}

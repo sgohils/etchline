@@ -421,3 +421,31 @@ def cache_eviction_causes(fixture):
             "capacity_evictions": counters["capacity_evictions"],
             "revision_invalidations": counters["revision_invalidations"],
             "passed": counters == expected}
+
+
+def cache_revision_keys(fixture):
+    queries = fixture["revision_queries"]
+    if not isinstance(queries, list) or not queries:
+        raise ValueError("revision cache keys require recorded revision queries")
+    present = {}
+    outcomes = []
+    entries = []
+    for item in queries:
+        revision = item["revision"]
+        query = item["query"]
+        if not isinstance(revision, str) or not revision or not isinstance(query, str) or not query:
+            raise ValueError("revision cache keys require nonempty revision and query strings")
+        key = (revision, query)
+        if key in present:
+            outcomes.append("hit")
+        else:
+            outcomes.append("miss")
+            present[key] = True
+            entries.append({"revision": revision, "query": query})
+    hits = outcomes.count("hit")
+    misses = outcomes.count("miss")
+    return {"outcomes": outcomes, "entries": entries, "entry_count": len(entries),
+            "hits": hits, "misses": misses,
+            "separate_entries": len(entries) == 2,
+            "repeat_r1_hit": outcomes == ["miss", "miss", "hit"],
+            "passed": len(entries) == 2 and outcomes == ["miss", "miss", "hit"]}

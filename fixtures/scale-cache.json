@@ -36,5 +36,19 @@
       "cause": "capacity",
       "key": "R0003"
     }
+  ],
+  "revision_queries": [
+    {
+      "revision": "r1",
+      "query": "R0001"
+    },
+    {
+      "revision": "r2",
+      "query": "R0001"
+    },
+    {
+      "revision": "r1",
+      "query": "R0001"
+    }
   ]
 }
