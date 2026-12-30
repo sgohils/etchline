@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
 else:
-    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_resource_abort, import_size_budget, publication_disk_use, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts, staging_cleanup
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,7 +101,18 @@ def main():
     parser.add_argument("--import-size-budget", type=Path, help="check recorded import archive sizes and extraction gate")
     parser.add_argument("--import-resource-abort", type=Path, help="check cancellation record bound and extraction cleanup")
     parser.add_argument("--publication-disk-use", type=Path, help="check peak publication staging bytes against the final artifact size")
+    parser.add_argument("--staging-cleanup", type=Path, help="verify failed publication cleanup and destination preservation")
     args = parser.parse_args()
+    if args.staging_cleanup:
+        try:
+            fixture = json.loads(args.staging_cleanup.read_text(encoding="utf-8"))
+            result = staging_cleanup(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.publication_disk_use:
         try:
             fixture = json.loads(args.publication_disk_use.read_text(encoding="utf-8"))

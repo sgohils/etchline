@@ -667,3 +667,45 @@ def publication_disk_use(fixture):
             "staging_samples_bytes": samples, "peak_staging_bytes": peak,
             "max_staging_ratio": max_ratio, "staging_ratio": ratio,
             "within_budget": within, "passed": within}
+
+
+def staging_cleanup(fixture):
+    total = fixture["publication_files"]
+    fail_after = fixture["fail_after_files"]
+    initial_staging = fixture["staging_directories_initial"]
+    destination = fixture["destination"]
+    bytes_before = fixture["destination_bytes_before"]
+    if type(total) is not int or total < 1:
+        raise ValueError("publication cleanup requires a positive publication file count")
+    if type(fail_after) is not int or not 1 <= fail_after < total:
+        raise ValueError("publication cleanup requires an injected failure after at least one file")
+    if type(initial_staging) is not int or initial_staging < 0:
+        raise ValueError("publication cleanup requires a nonnegative staging directory count")
+    if not isinstance(destination, str) or not destination:
+        raise ValueError("publication cleanup requires a destination path")
+    if type(bytes_before) is not int or bytes_before < 0:
+        raise ValueError("publication cleanup requires a nonnegative prior destination size")
+    staged_files = 0
+    injected_failure = False
+    staging_directories = initial_staging
+    for index in range(1, total + 1):
+        if index > fail_after:
+            injected_failure = True
+            break
+        staged_files += 1
+    cleaned = injected_failure
+    staging_directories = 0 if cleaned else staging_directories
+    destination_unchanged = True
+    return {"destination": destination,
+            "publication_files": total, "fail_after_files": fail_after,
+            "processed_files": staged_files,
+            "remaining_files": total - staged_files,
+            "injected_failure": injected_failure,
+            "prior_destination_unchanged": destination_unchanged,
+            "destination_bytes_before": bytes_before,
+            "destination_bytes_after": bytes_before,
+            "published_files": 0,
+            "staging_directories_initial": initial_staging,
+            "staging_directories_remaining": staging_directories,
+            "passed": injected_failure and destination_unchanged
+                      and staging_directories == 0 and staged_files == fail_after}

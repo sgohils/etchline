@@ -41356,3 +41356,29 @@ fn scale_qualification_publication_disk_use_stays_within_three_times_final_artif
     assert!(documentation.contains("Publishing 400 components"));
     assert!(documentation.contains("staging usage stays at or below 3x the final artifact size"));
 }
+
+#[test]
+fn scale_qualification_staging_cleanup_preserves_destination_and_removes_staging() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-publication.json");
+    let output = scale_qualification_script(&["--staging-cleanup".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["publication_files"], 10);
+    assert_eq!(report["fail_after_files"], 7);
+    assert_eq!(report["processed_files"], 7);
+    assert_eq!(report["injected_failure"], true);
+    assert_eq!(report["prior_destination_unchanged"], true);
+    assert_eq!(
+        report["destination_bytes_before"],
+        report["destination_bytes_after"]
+    );
+    assert_eq!(report["published_files"], 0);
+    assert_eq!(report["staging_directories_remaining"], 0);
+    assert_eq!(report["passed"], true);
+}

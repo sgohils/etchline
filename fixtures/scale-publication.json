@@ -6,5 +6,10 @@
     2097152,
     3145728
   ],
-  "max_staging_ratio": 3
+  "max_staging_ratio": 3,
+  "destination": "dist/board.etch",
+  "destination_bytes_before": 4096,
+  "publication_files": 10,
+  "fail_after_files": 7,
+  "staging_directories_initial": 1
 }
