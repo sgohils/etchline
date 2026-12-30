@@ -38375,3 +38375,22 @@ fn offline_note_merge_missing_note_revision_names_its_exact_endpoint_without_par
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_note_merge_keeps_three_unique_notes_and_deduplicates_the_original_n1() {
+    let root = cli_path_workspace();
+    let path = root.join("notes.etch");
+    apply_offline_notes(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&original).unwrap();
+    let report = project.offline_note_merge_report(1, "offline_04").unwrap();
+    assert_eq!(report["complete"], true);
+    assert!(report["conflicts"].as_object().unwrap().is_empty());
+    let notes = report["notes"].as_object().unwrap();
+    assert_eq!(notes.keys().collect::<Vec<_>>(), vec!["N1", "N2", "N3"]);
+    assert_eq!(notes["N1"]["originating_revision"], 1);
+    assert_eq!(notes["N2"]["originating_revision"], 2);
+    assert_eq!(notes["N3"]["originating_revision"], 3);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}

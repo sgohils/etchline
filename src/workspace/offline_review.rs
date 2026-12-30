@@ -309,3 +309,13 @@ impl OfflineReview {
         Ok(report)
     }
 }
+
+impl OfflineReview {
+    pub(crate) fn note_merge_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let merge = self
+            .note_merges
+            .get(name)
+            .ok_or_else(|| format!("unknown offline note merge {name:?}"))?;
+        Ok(merge.report(revision, name))
+    }
+}

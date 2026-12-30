@@ -6618,6 +6618,17 @@ impl Project {
     }
 
     /// Inspect actual regular file lengths for an authored local artifact bundle.
+    /// Evaluate the explicitly selected detached note packets at this project revision.
+    pub fn offline_note_merge_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .offline_review
+            .note_merge_report(revision, name)
+    }
+
     pub fn offline_manifest_report(
         &self,
         revision: u64,

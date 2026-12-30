@@ -72,3 +72,27 @@ impl SetOfflineNoteMerge {
         Ok(())
     }
 }
+
+impl NoteMerge {
+    pub(super) fn report(&self, revision: u64, record_id: &str) -> serde_json::Value {
+        let mut merged: BTreeMap<&String, &PacketNote> = self.left.notes.iter().collect();
+        let mut conflicts = BTreeMap::new();
+        for (name, note) in &self.right.notes {
+            match merged.get(name) {
+                Some(left) if **left == *note => {}
+                Some(left) => {
+                    conflicts.insert(name,serde_json::json!({"kind":"divergent_note",
+                        "left":{"packet_revision":self.left.packet_revision,"note_revision":left.note_revision},
+                        "right":{"packet_revision":self.right.packet_revision,"note_revision":note.note_revision}}));
+                    merged.remove(name);
+                }
+                None => {
+                    merged.insert(name, note);
+                }
+            }
+        }
+        serde_json::json!({"revision":revision,"record_id":record_id,"packet_id":self.packet_id,
+            "left_revision":self.left.packet_revision,"right_revision":self.right.packet_revision,
+            "complete":conflicts.is_empty(),"notes":merged,"conflicts":conflicts})
+    }
+}
