@@ -287,3 +287,61 @@ impl SetReliabilityRateEstimate {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ConfidenceBound {
+    exposure_id: String,
+    observed_events: u32,
+    confidence_level_ppm: u32,
+    method: BoundMethod,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BoundMethod {
+    PoissonZeroEventsOneSided,
+}
+
+impl ConfidenceBound {
+    pub(super) fn validate(&self, reliability: &ReliabilityFixture) -> Result<()> {
+        id(&self.exposure_id)?;
+        if !reliability
+            .exposure_intervals
+            .contains_key(&self.exposure_id)
+        {
+            return Err(
+                format!("unknown confidence exposure record {:?}", self.exposure_id).into(),
+            );
+        }
+        if self.observed_events != 0 {
+            return Err("the zero-event Poisson bound requires zero observed_events".into());
+        }
+        if !(1..1_000_000).contains(&self.confidence_level_ppm) {
+            return Err(
+                "confidence_level_ppm must be greater than zero and less than 1000000".into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Store the local confidence bounds record and its authored identifiers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetReliabilityConfidenceBound {
+    id: String,
+    record: ConfidenceBound,
+}
+
+impl SetReliabilityConfidenceBound {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.record.validate(&board.reliability_fixture)?;
+        board
+            .reliability_fixture
+            .confidence_bounds
+            .insert(self.id, self.record);
+        Ok(())
+    }
+}

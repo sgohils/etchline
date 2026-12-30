@@ -4,7 +4,8 @@ use crate::model::{Board, Result, id};
 mod statistics;
 use serde::{Deserialize, Serialize};
 pub use statistics::{
-    SetReliabilityCohortSelection, SetReliabilityExposureIntervals, SetReliabilityRateEstimate,
+    SetReliabilityCohortSelection, SetReliabilityConfidenceBound, SetReliabilityExposureIntervals,
+    SetReliabilityRateEstimate,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +18,8 @@ pub struct ReliabilityFixture {
     cohorts: BTreeMap<String, SampleCohort>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     cohort_selections: BTreeMap<String, statistics::CohortSelection>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    confidence_bounds: BTreeMap<String, statistics::ConfidenceBound>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     rate_estimates: BTreeMap<String, statistics::RateEstimate>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -84,6 +87,7 @@ impl ReliabilityFixture {
     pub(crate) fn is_empty(&self) -> bool {
         !self.has_cohorts()
             && !self.has_cohort_selections()
+            && !self.has_confidence_bounds()
             && !self.has_rate_estimates()
             && !self.has_exposure_intervals()
             && !self.has_cycle_exposures()
@@ -146,6 +150,10 @@ impl ReliabilityFixture {
             .get(name)
             .ok_or_else(|| format!("unknown rate estimates record {name:?}"))?;
         Ok(record.report(revision, name, self))
+    }
+
+    pub(crate) fn has_confidence_bounds(&self) -> bool {
+        !self.confidence_bounds.is_empty()
     }
 
     pub(crate) fn has_cohort_selections(&self) -> bool {
@@ -272,6 +280,10 @@ impl ReliabilityFixture {
             record.validate()?;
         }
         for (name, record) in &self.rate_estimates {
+            id(name)?;
+            record.validate(self)?;
+        }
+        for (name, record) in &self.confidence_bounds {
             id(name)?;
             record.validate(self)?;
         }

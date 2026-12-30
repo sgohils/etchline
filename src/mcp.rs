@@ -1135,6 +1135,14 @@ fn build_full_tools() -> Value {
                 }}
             }}
         }), &["id","record"]),
+        edit("set_reliability_confidence_bound",json!({
+            "id":name,"record":{"type":"object","additionalProperties":false,
+            "required":["exposure_id","observed_events","confidence_level_ppm","method"],"properties":{
+                "exposure_id":name,"observed_events":{"type":"integer","const":0},
+                "confidence_level_ppm":{"type":"integer","minimum":1,"maximum":999999},
+                "method":{"const":"poisson_zero_events_one_sided"}
+            }}
+        }), &["id","record"]),
         edit("set_reliability_cohort_selection",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,
                 "required":["cohort_id","design_revision","profile_id","runs"],"properties":{

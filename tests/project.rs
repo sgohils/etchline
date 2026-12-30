@@ -36832,3 +36832,50 @@ fn documented_reliability_rate_reports_002_events_per_unit_hour_in_a_fresh_works
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn reliability_confidence_fixture() -> serde_json::Value {
+    serde_json::from_str(include_str!("fixtures/reliability/reliability_04.json")).unwrap()
+}
+
+fn apply_reliability_confidence(path: &std::path::Path, revision: u64, unit_hours: u32) {
+    use serde_json::json;
+    let fixture = reliability_confidence_fixture();
+    let mut exposure = fixture["initial"][0].clone();
+    exposure["record"]["intervals"]["bound-interval"]["exposure_unit_hours"] = json!(unit_hours);
+    let mut edits = vec![exposure];
+    if revision == 0 {
+        edits.push(fixture["edit"].clone());
+    }
+    assert_eq!(
+        Engine::new(path, None)
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()["revision"],
+        revision + 1
+    );
+}
+
+#[test]
+fn reliability_confidence_fixture_reopens_zero_events_method_confidence_and_exact_exposure_owner() {
+    use serde_json::Value;
+    let root = cli_path_workspace();
+    let path = root.join("reliability-confidence.etch");
+    apply_reliability_confidence(&path, 0, 100);
+    let saved = std::fs::read(path).unwrap();
+    let project: etchline::project::Project = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&saved).unwrap()["format"],
+        338
+    );
+    let board = serde_json::to_value(project.board(1).unwrap()).unwrap();
+    let reliability = &board["reliability_fixture"];
+    let record = &reliability["confidence_bounds"]["reliability_04"];
+    assert_eq!(record, &reliability_confidence_fixture()["edit"]["record"]);
+    assert_eq!(record["observed_events"], 0);
+    assert_eq!(record["confidence_level_ppm"], 950000);
+    assert_eq!(record["method"], "poisson_zero_events_one_sided");
+    assert_eq!(
+        reliability["exposure_intervals"]["confidence-exposure"]["intervals"]["bound-interval"]["exposure_unit_hours"],
+        100
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

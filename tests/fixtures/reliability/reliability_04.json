@@ -1,0 +1,27 @@
+{
+  "initial": [
+    {
+      "op": "set_reliability_exposure_intervals",
+      "id": "confidence-exposure",
+      "record": {
+        "campaign_id": "confidence-campaign",
+        "intervals": {
+          "bound-interval": {
+            "exposure_unit_hours": 100,
+            "completion_state": "completed"
+          }
+        }
+      }
+    }
+  ],
+  "edit": {
+    "op": "set_reliability_confidence_bound",
+    "id": "reliability_04",
+    "record": {
+      "exposure_id": "confidence-exposure",
+      "observed_events": 0,
+      "confidence_level_ppm": 950000,
+      "method": "poisson_zero_events_one_sided"
+    }
+  }
+}
