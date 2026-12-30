@@ -6578,6 +6578,17 @@ impl Project {
             .reliability_confidence_bound_report(revision, name)
     }
 
+    /// Calculate recorded rates by temperature and design revision without pooling strata.
+    pub fn reliability_stratified_comparison_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .reliability_stratified_comparison_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

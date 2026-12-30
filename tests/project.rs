@@ -37182,3 +37182,28 @@ fn reliability_strata_missing_temperature_stratum_names_the_observation_and_pres
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_stratified_comparison_keeps_counts_and_denominators_for_each_revision_at_each_temperature()
+ {
+    let root = cli_path_workspace();
+    let path = root.join("reliability-strata-result.etch");
+    apply_reliability_strata(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .reliability_stratified_comparison_report(1, "reliability_05")
+        .unwrap();
+    assert_eq!(report["strata"].as_object().unwrap().len(), 2);
+    for (stratum, revision, hours, count) in [
+        ("temp-25C", "3", 50, 1),
+        ("temp-25C", "4", 50, 0),
+        ("temp-50C", "3", 100, 2),
+        ("temp-50C", "4", 100, 1),
+    ] {
+        let row = &report["strata"][stratum]["revisions"][revision];
+        assert_eq!(row["exposure_unit_hours"], hours);
+        assert_eq!(row["qualifying_events"], count);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

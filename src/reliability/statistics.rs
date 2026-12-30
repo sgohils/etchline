@@ -385,7 +385,55 @@ struct StratifiedObservation {
     qualifying_events: u32,
 }
 
+#[derive(Default)]
+struct StratumTotal<'a> {
+    exposure_unit_hours: u64,
+    qualifying_events: u64,
+    observation_ids: Vec<&'a str>,
+}
+
+struct TemperatureTotals<'a> {
+    temperature_millicelsius: i32,
+    revisions: BTreeMap<u64, StratumTotal<'a>>,
+}
+
 impl StratifiedComparison {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut totals: BTreeMap<&str, TemperatureTotals<'_>> = BTreeMap::new();
+        for (id, observation) in &self.observations {
+            if self
+                .excluded_strata
+                .contains(&observation.temperature_stratum)
+            {
+                continue;
+            }
+            let temperature = totals
+                .entry(&observation.temperature_stratum)
+                .or_insert_with(|| TemperatureTotals {
+                    temperature_millicelsius: observation.temperature_millicelsius,
+                    revisions: BTreeMap::new(),
+                });
+            let cell = temperature
+                .revisions
+                .entry(observation.design_revision)
+                .or_default();
+            cell.exposure_unit_hours += u64::from(observation.exposure_unit_hours);
+            cell.qualifying_events += u64::from(observation.qualifying_events);
+            cell.observation_ids.push(id);
+        }
+        let strata:BTreeMap<_,_>=totals.into_iter().map(|(label,temperature)| {
+            let revisions:BTreeMap<_,_>=temperature.revisions.into_iter().map(|(rev,cell)|{
+                (rev,serde_json::json!({"qualifying_events":cell.qualifying_events,
+                    "exposure_unit_hours":cell.exposure_unit_hours,"observation_ids":cell.observation_ids,
+                    "rate_per_unit_hour":rate_per_unit_hour(cell.qualifying_events,cell.exposure_unit_hours)}))
+            }).collect();
+            (label,serde_json::json!({"temperature_millicelsius":temperature.temperature_millicelsius,
+                "revisions":revisions}))
+        }).collect();
+        serde_json::json!({"revision":revision,"record_id":name,"comparison_id":self.comparison_id,
+            "excluded_temperature_strata":self.excluded_strata,"strata":strata})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.comparison_id)?;
         if !(1..=1024).contains(&self.observations.len()) {

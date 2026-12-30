@@ -175,6 +175,18 @@ impl ReliabilityFixture {
         !self.stratified_comparisons.is_empty()
     }
 
+    pub(crate) fn reliability_stratified_comparison_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .stratified_comparisons
+            .get(name)
+            .ok_or_else(|| format!("unknown stratified comparisons record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_cohort_selections(&self) -> bool {
         !self.cohort_selections.is_empty()
     }
