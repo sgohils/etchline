@@ -82,7 +82,8 @@ impl ReviewDocument {
             .filter(|section| !section.hidden)
             .filter_map(|section| {
                 let id = section.section_id.as_deref()?;
-                Some(serde_json::json!({"section_id":id,"name":section.heading,"level":2}))
+                Some(serde_json::json!({"section_id":id,"name":section.heading,"level":2,
+            "heading_id":format!("heading-{id}"),"region_id":format!("section-{id}"),"control_id":format!("link-{id}")}))
             })
             .collect::<Vec<_>>();
         serde_json::json!({"headings":headings,"finding_count":self.findings.len()})

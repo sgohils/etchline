@@ -39057,3 +39057,31 @@ fn accessible_review_semantic_structure_agrees_with_actual_browser_heading_order
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_semantic_source_ids_match_native_accessible_heading_and_region_nodes() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_01")["edit"]);
+    let inspected = inspect_accessible_review(&path, 1, "review_01");
+    assert_eq!(inspected["source"]["revision"], 1);
+    if let Some(browser) =
+        capture_accessible_review(inspected["document"].as_str().unwrap(), &json!([]))
+    {
+        let nodes = browser["accessibilityTree"].as_array().unwrap();
+        for section in inspected["headings"].as_array().unwrap() {
+            for (field, role) in [
+                ("heading_id", "heading"),
+                ("region_id", "region"),
+                ("control_id", "link"),
+            ] {
+                assert!(nodes.iter().any(|node| node["id"] == section[field]
+                    && node["role"] == role
+                    && node["name"] == section["name"]));
+            }
+        }
+    }
+    assert_eq!(inspected["headings"][1]["section_id"], "findings");
+    std::fs::remove_dir_all(root).unwrap();
+}
