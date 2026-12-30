@@ -34,7 +34,30 @@ def legacy_errors(document, source, output):
                       for code in codes]},0
 
 
+def validate_protocol(operations):
+    seen = set()
+    duplicates = set()
+    for operation in operations:
+        name = operation["name"]
+        if not isinstance(name,str) or not name:
+            raise ValueError("protocol operation names are required")
+        if name in seen:
+            duplicates.add(name)
+        seen.add(name)
+        version(operation["request_schema"])
+        version(operation["response_schema"])
+    if duplicates:
+        raise ValueError("duplicate protocol operations: " + ", ".join(sorted(duplicates)))
+
+
+def protocol_inventory(document, source, output):
+    operations = document["operations"]
+    validate_protocol(operations)
+    return {"operations":operations,"count":len(operations)},0
+
+
 OPERATIONS = {
+    "inventory": protocol_inventory,
     "legacy-errors": legacy_errors,
     "negotiate": protocol_negotiation,
 }

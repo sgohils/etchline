@@ -42219,3 +42219,38 @@ fn compat_review_legacy_diagnostics_keep_known_and_unknown_original_codes() {
     {"legacy_code":1099,"stable_code":"unknown_legacy_error"}])
     );
 }
+
+#[test]
+fn compat_review_protocol_inventory_keeps_all_twelve_request_and_response_versions() {
+    let input = scale_fixture("compat-protocol.json");
+    let (status, report) = run_compat_review("inventory", &input, &[]);
+    assert_eq!(status, 0, "{report}");
+    assert_eq!(report["count"], 12);
+    assert!(
+        report["operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["request_schema"] == "1.0" && row["response_schema"] == "1.0")
+    );
+}
+
+#[test]
+fn compat_review_protocol_duplicate_operation_reports_its_name_once() {
+    use serde_json::Value;
+    let mut input: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-protocol.json")).unwrap())
+            .unwrap();
+    let duplicate = input["operations"][0].clone();
+    input["operations"].as_array_mut().unwrap().push(duplicate);
+    let root = cli_path_workspace();
+    let path = root.join("duplicates.json");
+    std::fs::write(&path, serde_json::to_vec(&input).unwrap()).unwrap();
+    let (status, report) = run_compat_review("inventory", &path, &[]);
+    assert_eq!(status, 1);
+    assert_eq!(
+        report["error"],
+        "duplicate protocol operations: project.open"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

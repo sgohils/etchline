@@ -1,0 +1,64 @@
+{
+  "operations": [
+    {
+      "name": "project.open",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "project.status",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "inspect",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "apply",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "route",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "viewer",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "library",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "import",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "export",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "compare",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "checkpoint",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    },
+    {
+      "name": "restore",
+      "request_schema": "1.0",
+      "response_schema": "1.0"
+    }
+  ]
+}
