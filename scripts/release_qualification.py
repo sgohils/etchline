@@ -232,3 +232,24 @@ def staged_rehearsal(document):
     published = claimed is True and status in {"pass", "passed", "complete"}
     valid = names == document["expected_stage_order"] and type(claimed) is bool and claimed == published
     return {"stage_order": names, "package_status": status, "candidate_published": published}, int(not valid)
+
+
+def stage_release_artifacts(destination, write_archive, write_index):
+    """Stage both files next to a fresh destination and install only a complete set."""
+    from tempfile import TemporaryDirectory
+
+    destination = Path(destination)
+    if destination.exists():
+        raise FileExistsError(destination)
+    with TemporaryDirectory(prefix=".release-stage-", dir=destination.parent) as directory:
+        stage = Path(directory) / "release"
+        stage.mkdir()
+        write_archive(stage / "candidate.zip")
+        index = stage / "index.json"
+        try:
+            write_index(index)
+        except OSError as error:
+            raise OSError("stage_write_failed: release/index.json") from error
+        if not (stage / "candidate.zip").is_file() or not index.is_file():
+            raise OSError("staging did not produce both required files")
+        stage.rename(destination)

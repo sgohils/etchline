@@ -158,3 +158,20 @@ class ReleaseQualificationTests(unittest.TestCase):
         result, status = qualification.staged_rehearsal(doc)
         self.assertEqual(status, 1)
         self.assertFalse(result["candidate_published"])
+
+    def test_2973_failed_stage_keeps_candidate_and_cleans_temp(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            previous = root / "candidate.zip"
+            previous.write_bytes(b"previous")
+
+            def fail_index(index):
+                self.assertEqual((index.parent / "candidate.zip").read_bytes(), b"next")
+                raise OSError("injected index write failure")
+
+            with self.assertRaisesRegex(OSError, "stage_write_failed: release/index.json"):
+                qualification.stage_release_artifacts(
+                    root / "release", lambda archive: archive.write_bytes(b"next"), fail_index
+                )
+            self.assertEqual(previous.read_bytes(), b"previous")
+            self.assertEqual(list(root.iterdir()), [previous])
