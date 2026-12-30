@@ -40074,3 +40074,44 @@ fn accessible_review_manual_acceptance_commits_once_in_only_one_independent_proj
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn accessible_review_manual_comparison_exchanges_acceptance_and_preserves_form_and_decision_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_manual_review(&path, 0, false);
+    apply_manual_review(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"accessible_review","accessible_review":{"id":"review_04","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let form = &report["decision_form"];
+        assert_eq!(form["form_id"], "dimension-review");
+        assert_eq!(form["decision_id"], "D9");
+        assert_eq!(form["accepted"], changed);
+        assert_eq!(
+            form["reason"],
+            if changed {
+                "Reviewed against the revised drawing."
+            } else {
+                ""
+            }
+        );
+        assert_eq!(form["error_id"], "decision-form-dimension-review-error");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
