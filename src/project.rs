@@ -6506,6 +6506,17 @@ impl Project {
             .service_review_decision_report(revision, name)
     }
 
+    /// Select a unique recorded reliability cohort by revision and profile.
+    pub fn reliability_cohort_selection_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .reliability_cohort_selection_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

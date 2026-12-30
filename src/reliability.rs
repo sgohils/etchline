@@ -96,6 +96,18 @@ impl ReliabilityFixture {
         }))
     }
 
+    pub(crate) fn reliability_cohort_selection_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .cohort_selections
+            .get(name)
+            .ok_or_else(|| format!("unknown reliability cohort selection {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_cohort_selections(&self) -> bool {
         !self.cohort_selections.is_empty()
     }

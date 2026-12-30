@@ -20,6 +20,24 @@ struct CohortRun {
 }
 
 impl CohortSelection {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let mut included_runs = Vec::new();
+        let mut unit_sources: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (id, run) in &self.runs {
+            if run.design_revision == self.design_revision && run.profile_id == self.profile_id {
+                included_runs.push(id);
+                for unit in &run.unit_ids {
+                    unit_sources.entry(unit).or_default().push(id);
+                }
+            }
+        }
+        let unit_ids: Vec<_> = unit_sources.keys().collect();
+        serde_json::json!({"revision":revision,"record_id":name,"cohort_id":self.cohort_id,
+            "filters":{"design_revision":self.design_revision,"profile_id":self.profile_id},
+            "included_unit_count":unit_ids.len(),"included_unit_ids":unit_ids,
+            "included_run_ids":included_runs,"unit_sources":unit_sources})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.cohort_id)?;
         id(&self.profile_id)?;

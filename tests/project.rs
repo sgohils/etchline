@@ -36021,3 +36021,24 @@ fn reliability_cohort_selection_missing_profile_id_names_the_filter_without_savi
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_cohort_filter_includes_exactly_the_two_revision_four_profile_h_units() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("cohort-selection-result.etch");
+    apply_reliability_cohort_selection(&path, 0, "H");
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .reliability_cohort_selection_report(1, "reliability_01")
+        .unwrap();
+    assert_eq!(
+        report["filters"],
+        json!({"design_revision":4,"profile_id":"H"})
+    );
+    assert_eq!(report["included_unit_count"], 2);
+    assert_eq!(report["included_unit_ids"], json!(["U-4H-A", "U-4H-B"]));
+    assert_eq!(report["included_run_ids"], json!(["run-4-H"]));
+    std::fs::remove_dir_all(root).unwrap();
+}
