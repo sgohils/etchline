@@ -36981,3 +36981,38 @@ fn reliability_confidence_upper_bound_halves_only_in_the_project_with_double_exp
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_confidence_comparison_swaps_bounds_and_preserves_method_and_exposure_id() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_reliability_confidence(&path, 0, 100);
+    apply_reliability_confidence(&path, 1, 200);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"reliability_confidence_bound","reliability_confidence_bound":{"id":"reliability_04","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["confidence_level_ppm"], 950000);
+        assert_eq!(
+            report["input_source"]["method"],
+            "poisson_zero_events_one_sided"
+        );
+        assert_eq!(report["input_source"]["exposure_id"], "confidence-exposure");
+        assert_eq!(
+            report["eligible_unit_hours"],
+            if changed { 200 } else { 100 }
+        );
+        let expected = 0.02995732273553991 / if changed { 2.0 } else { 1.0 };
+        assert!((report["upper_per_unit_hour"].as_f64().unwrap() - expected).abs() < 1e-12);
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
