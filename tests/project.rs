@@ -35584,3 +35584,61 @@ fn service_disposition_comparison_swaps_verification_states_and_retains_case_sou
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_disposition_evidence_replays_return_case_and_pending_verification_offline() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let original = root.join("calibration-evidence.etch");
+    apply_service_disposition(&original, 0, false);
+    let proof = Engine::new(&original, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"service_disposition_review",
+        "service_disposition_review":{"id":"service_04","evidence":true}}),
+        )
+        .unwrap();
+    let moved = offline.join("evidence.zip");
+    std::fs::copy(proof["evidence"].as_str().unwrap(), &moved).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    zip::ZipArchive::new(std::fs::File::open(moved).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let member = |name: &str| {
+        serde_json::from_slice::<Value>(&std::fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let manifest = member("manifest.json");
+    assert_eq!(manifest["source"], proof["source"]);
+    assert_eq!(manifest["source"]["revision"], 1);
+    let request = member("request.json");
+    let recorded = member("review.json");
+    let engine = Engine::new(offline.join("project.etch"), None);
+    let report = engine.call("inspect", request).unwrap();
+    assert_eq!(
+        report["source"]["snapshot_id"],
+        manifest["source"]["snapshot_id"]
+    );
+    for field in [
+        "case_id",
+        "failure_class",
+        "outcome",
+        "blocked_by",
+        "predicate_sources",
+    ] {
+        assert_eq!(report[field], recorded[field]);
+    }
+    assert_eq!(report["case_id"], "R-9");
+    assert_eq!(report["outcome"], "blocked");
+    assert_eq!(
+        report["blocked_by"],
+        json!(["completed_rework_verification"])
+    );
+    assert_eq!(
+        report["predicate_sources"]["completed_rework_verification"],
+        json!({
+        "case_id":"R-9","verification_id":"rework-R9","verification_state":"pending","satisfied":false})
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
