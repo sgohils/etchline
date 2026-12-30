@@ -42357,3 +42357,15 @@ fn compat_review_relocated_package_recomputes_the_same_five_member_digests() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_archive_name_preflight_blocks_parent_and_absolute_paths_before_publication() {
+    let input = scale_fixture("compat-unsafe-archive.json");
+    let (status, report) = run_compat_review("archive-names", &input, &[]);
+    assert_eq!(status, 1, "{report}");
+    assert!(report["members"].as_array().unwrap().is_empty());
+    let rejected = report["rejected"].as_array().unwrap();
+    assert_eq!(rejected.len(), 2);
+    assert_eq!(rejected[0]["name"], "../escape");
+    assert_eq!(rejected[1]["name"], "/absolute");
+}

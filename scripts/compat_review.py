@@ -127,7 +127,42 @@ def verify_package(document, source, output):
     return {"members":actual,"count":len(actual)},0 if all(row["matches"] for row in actual) else 1
 
 
+def checked_archive_paths(names):
+    paths = []
+    errors = []
+    seen = set()
+    for name in names:
+        try:
+            path = portable_path(name)
+            key = path.as_posix().casefold()
+            if key in seen:
+                raise ValueError(f"duplicate archive member: {name}")
+            seen.add(key)
+            paths.append(path.as_posix())
+        except ValueError as error:
+            errors.append({"name":name,"diagnostic":str(error)})
+    return {"members":paths if not errors else [],"rejected":errors}
+
+
+def check_archive_names(document, source, output):
+    result = checked_archive_paths(document["member_names"])
+    return result,1 if result["rejected"] else 0
+
+
+def archive_inventory(document, source, output):
+    from zipfile import ZipFile, is_zipfile
+
+    path = source.parent / portable_path(document["archive"])
+    if not path.resolve().is_relative_to(source.parent) or not is_zipfile(path):
+        raise ValueError("expected an ordinary local ZIP file")
+    with ZipFile(path) as archive:
+        result = checked_archive_paths(member.filename for member in archive.infolist())
+    return result,1 if result["rejected"] else 0
+
+
 OPERATIONS = {
+    "archive-inventory": archive_inventory,
+    "archive-names": check_archive_names,
     "verify-package": verify_package,
     "package-manifest": portable_manifest,
     "retirement": operation_retirement,

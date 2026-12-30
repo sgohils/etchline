@@ -44,3 +44,7 @@ with a 1.5 declaration fails while 1.4 and 1.3 declarations pass.
 
 Run `python3 scripts/compat_review.py retirement fixtures/compat-protocol.json`
 to see all three cases. The command exits nonzero if a case fails.
+
+The archive inventory validates every member name before returning a usable
+inventory. A failed name check returns no usable paths and does not extract
+any entries.
