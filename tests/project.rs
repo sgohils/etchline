@@ -40115,3 +40115,34 @@ fn accessible_review_manual_comparison_exchanges_acceptance_and_preserves_form_a
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_manual_decision_evidence_replays_form_error_and_reason_focus_after_relocation()
+{
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    apply_manual_review(&path, 0, false);
+    let actions = json!([{"focus":"decision-form-dimension-review-accept"},{"keypress":"Enter"}]);
+    let Some((offline, _, capture, replay)) =
+        replay_accessible_review_evidence(&path, 1, "review_04", &actions)
+    else {
+        std::fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    assert_eq!(replay["state"]["events"], capture["state"]["events"]);
+    assert_eq!(
+        replay["state"]["events"],
+        json!([{"event":"decision_rejected","form_id":"dimension-review",
+        "decision_id":"D9","error_id":"decision-form-dimension-review-error"}])
+    );
+    assert_eq!(
+        replay["dom"]["active"]["id"],
+        "decision-form-dimension-review-reason"
+    );
+    assert_eq!(
+        replay["dom"]["active"]["associated"]["aria-describedby"][0],
+        "decision-form-dimension-review-error"
+    );
+    std::fs::remove_dir_all(offline).unwrap();
+}
