@@ -538,3 +538,31 @@ def consumer_requirements(fixture):
                       and bool(cli_v1 and not cli_v1["accepted"])
                       and len(api_accepted) == 1
                       and len(api_rejected) >= 1}
+
+
+def parse_profile_version(profile):
+    if not isinstance(profile, str) or not profile:
+        raise ValueError("profile rejection requires profile names")
+    family, separator, version = profile.rpartition("-v")
+    if not separator or not family or not version.isdigit():
+        raise ValueError(f"profile rejection requires -v version suffix in {profile}")
+    return family, int(version)
+
+
+def profile_rejection(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("profile rejection requires a fixture object")
+    required_profile = fixture.get("required_profile")
+    provided_profile = fixture.get("provided_profile")
+    required_family, required_version = parse_profile_version(required_profile)
+    provided_family, provided_version = parse_profile_version(provided_profile)
+    accepted = provided_family == required_family and provided_version >= required_version
+    rejected = not accepted
+    missing_profile_version = None if accepted else f"v{required_version}"
+    return {"required_profile": required_profile,
+            "provided_profile": provided_profile,
+            "accepted": accepted, "rejected": rejected,
+            "missing_profiles": [] if accepted else [required_profile],
+            "missing_profile_version": missing_profile_version,
+            "missing_profile_versions": [] if accepted else [missing_profile_version],
+            "passed": accepted}

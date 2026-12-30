@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 
 if __name__ == '__main__':
-    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate, import_provenance, semantic_conversion, consumer_requirements
+    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate, import_provenance, semantic_conversion, consumer_requirements, profile_rejection
 else:
-    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate, import_provenance, semantic_conversion, consumer_requirements
+    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate, import_provenance, semantic_conversion, consumer_requirements, profile_rejection
 
 
 def main():
@@ -29,7 +29,18 @@ def main():
     parser.add_argument("--compat-import-provenance", type=Path, help="check imported project metadata records source version, hash, and importer version")
     parser.add_argument("--compat-semantic-conversion", type=Path, help="check semantic conversion preserves ids and connectivity while reporting unsupported properties")
     parser.add_argument("--compat-consumer-requirements", type=Path, help="check CLI format and API feature consumer requirements")
+    parser.add_argument("--compat-profile-rejection", type=Path, help="check consumer profile rejection lists the missing profile version")
     args = parser.parse_args()
+    if args.compat_profile_rejection:
+        try:
+            fixture = json.loads(args.compat_profile_rejection.read_text(encoding="utf-8"))
+            result = profile_rejection(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.compat_consumer_requirements:
         try:
             fixture = json.loads(args.compat_consumer_requirements.read_text(encoding="utf-8"))

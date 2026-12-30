@@ -27,3 +27,10 @@ Converting a v1 project to v2 reports every dropped unsupported field with its
 field path. Strict mode conversion exits nonzero whenever any loss occurs,
 including when the loss count is 1; permissive mode exits zero and reports the
 one loss for operator review.
+
+
+## Profile rejection
+
+A consumer that requires `fabrication-v3` rejects a provided `fabrication-v2`
+profile and lists the missing profile version `v3` along with the missing
+profile name. Profile rejection never silently downgrades to an older profile.

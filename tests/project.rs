@@ -42145,3 +42145,28 @@ fn compat_consumer_requirements_accepts_v2_and_paged_reads_declaring_manifest() 
     assert_eq!(report["api_only_declaring_manifest_accepted"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn compat_profile_rejection_lists_missing_fabrication_v3_version() {
+    use serde_json::{Value, json};
+    let fixture = compat_fixture("compat-profile.json");
+    let output =
+        compat_qualification_script(&["--compat-profile-rejection".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["required_profile"], "fabrication-v3");
+    assert_eq!(report["provided_profile"], "fabrication-v2");
+    assert_eq!(report["accepted"], false);
+    assert_eq!(report["rejected"], true);
+    assert_eq!(report["missing_profiles"], json!(["fabrication-v3"]));
+    assert_eq!(report["missing_profile_version"], "v3");
+    assert_eq!(report["missing_profile_versions"], json!(["v3"]));
+    assert_eq!(report["passed"], false);
+    let documentation = include_str!("../docs/compatibility.md");
+    assert!(documentation.contains("## Profile rejection"));
+    assert!(documentation.contains("`fabrication-v3`"));
+    assert!(documentation.contains("`fabrication-v2`"));
+    assert!(documentation.contains("missing profile version"));
+    assert!(documentation.contains("`v3`"));
+}
