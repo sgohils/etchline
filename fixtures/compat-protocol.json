@@ -60,5 +60,14 @@
       "request_schema": "1.0",
       "response_schema": "1.0"
     }
-  ]
+  ],
+  "retirements": {
+    "consumer_version": "1.4",
+    "missing_operation": "project.open",
+    "declared_removal_versions": [
+      "1.5",
+      "1.4",
+      "1.3"
+    ]
+  }
 }

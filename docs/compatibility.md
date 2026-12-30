@@ -34,3 +34,13 @@ one loss for operator review.
 A consumer that requires `fabrication-v3` rejects a provided `fabrication-v2`
 profile and lists the missing profile version `v3` along with the missing
 profile name. Profile rejection never silently downgrades to an older profile.
+
+## Retiring a protocol operation
+
+The inventory retains request and response schema versions for each named
+operation. A removal requires a declared removal version at or before
+the supported consumer version. For a 1.4 consumer, retiring `project.open`
+with a 1.5 declaration fails while 1.4 and 1.3 declarations pass.
+
+Run `python3 scripts/compat_review.py retirement fixtures/compat-protocol.json`
+to see all three cases. The command exits nonzero if a case fails.

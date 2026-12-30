@@ -56,7 +56,24 @@ def protocol_inventory(document, source, output):
     return {"operations":operations,"count":len(operations)},0
 
 
+def operation_retirement(document, source, output):
+    operations = document["operations"]
+    validate_protocol(operations)
+    request = document["retirements"]
+    name = request["missing_operation"]
+    if not any(row["name"] == name for row in operations):
+        raise ValueError(f"missing previous operation {name!r}")
+    consumer = version(request["consumer_version"])
+    outcomes = [
+        {"operation":name,"consumer_version":request["consumer_version"],"declared_removal":declared,
+         "passed":version(declared)<=consumer}
+        for declared in request["declared_removal_versions"]
+    ]
+    return {"outcomes":outcomes}, 0 if all(row["passed"] for row in outcomes) else 1
+
+
 OPERATIONS = {
+    "retirement": operation_retirement,
     "inventory": protocol_inventory,
     "legacy-errors": legacy_errors,
     "negotiate": protocol_negotiation,

@@ -42254,3 +42254,22 @@ fn compat_review_protocol_duplicate_operation_reports_its_name_once() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_retirement_requires_declared_version_not_newer_than_consumer() {
+    let input = scale_fixture("compat-protocol.json");
+    let (status, report) = run_compat_review("retirement", &input, &[]);
+    assert_eq!(status, 1, "{report}");
+    let outcomes = report["outcomes"].as_array().unwrap();
+    assert_eq!(outcomes.len(), 3);
+    for (row, version, passed) in outcomes
+        .iter()
+        .zip([("1.5", false), ("1.4", true), ("1.3", true)])
+        .map(|(row, (version, passed))| (row, version, passed))
+    {
+        assert_eq!(row["operation"], "project.open");
+        assert_eq!(row["consumer_version"], "1.4");
+        assert_eq!(row["declared_removal"], version);
+        assert_eq!(row["passed"], passed);
+    }
+}
