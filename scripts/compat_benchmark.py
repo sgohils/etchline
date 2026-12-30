@@ -6,9 +6,9 @@ import json
 from pathlib import Path
 
 if __name__ == '__main__':
-    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate
+    from compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate, import_provenance
 else:
-    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate
+    from scripts.compat_qualification import format_catalog, format_matrix, optional_v2, required_v2, migration_preview, preview_purity, metadata_migration, migration_idempotence, history_migration, broken_history, loss_report, loss_gate, import_provenance
 
 
 def main():
@@ -26,7 +26,18 @@ def main():
     parser.add_argument("--compat-loss-report", type=Path, help="check conversion loss report field paths and total loss count")
     parser.add_argument("--compat-strict-conversion", type=Path, help="check strict conversion rejects any reported loss")
     parser.add_argument("--compat-permissive-conversion", type=Path, help="check permissive conversion reports losses and succeeds")
+    parser.add_argument("--compat-import-provenance", type=Path, help="check imported project metadata records source version, hash, and importer version")
     args = parser.parse_args()
+    if args.compat_import_provenance:
+        try:
+            fixture = json.loads(args.compat_import_provenance.read_text(encoding="utf-8"))
+            result = import_provenance(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.compat_strict_conversion:
         try:
             fixture = json.loads(args.compat_strict_conversion.read_text(encoding="utf-8"))

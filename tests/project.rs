@@ -42025,3 +42025,30 @@ fn compat_strict_loss_gate_rejects_one_loss_while_permissive_reports_it() {
     assert!(documentation.contains("permissive mode exits zero"));
     assert!(documentation.contains("one loss for operator review"));
 }
+
+#[test]
+fn compat_import_provenance_records_source_format_hash_and_importer_version() {
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    let fixture = compat_fixture("compat-import.json");
+    let source: Value = serde_json::from_slice(&std::fs::read(&fixture).unwrap()).unwrap();
+    let source_text = source["source_json"].as_str().unwrap();
+    let expected = format!("{:x}", Sha256::digest(source_text.as_bytes()));
+    let output =
+        compat_qualification_script(&["--compat-import-provenance".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["metadata"]["source_format_version"], 1);
+    assert_eq!(report["metadata"]["source_sha256"], expected);
+    assert_eq!(report["metadata"]["importer_version"], "2.0");
+    assert_eq!(report["metadata"].as_object().unwrap().len(), 3);
+    assert_eq!(report["project"]["metadata"], report["metadata"]);
+    assert_eq!(report["project"]["format_version"], 2);
+    assert_eq!(report["sha256_matches_source"], true);
+    assert_eq!(report["passed"], true);
+}

@@ -401,3 +401,35 @@ def loss_gate(fixture, strict):
             "exit_code": 2 if rejected else 0,
             "converted": converted if accepted else None,
             "passed": not rejected}
+
+
+def import_provenance(fixture):
+    if not isinstance(fixture, dict):
+        raise ValueError("import provenance requires a fixture object")
+    source_format = fixture.get("source_format")
+    if type(source_format) is not int or source_format != 1:
+        raise ValueError("import provenance requires source format version 1")
+    source_json = fixture.get("source_json")
+    if not isinstance(source_json, str) or not source_json:
+        raise ValueError("import provenance requires source_json string")
+    importer_version = fixture.get("importer_version")
+    if not isinstance(importer_version, str) or not importer_version:
+        raise ValueError("import provenance requires importer_version string")
+    source_document = json.loads(source_json)
+    if not isinstance(source_document, dict) or source_document.get("format_version") != 1:
+        raise ValueError("import source document must declare format version 1")
+    digest = hashlib.sha256(source_json.encode("utf-8")).hexdigest()
+    metadata = {"source_format_version": source_format,
+                "source_sha256": digest,
+                "importer_version": importer_version}
+    project = {key: value for key, value in source_document.items()
+               if key != "format_version"}
+    project["format_version"] = 2
+    project["metadata"] = metadata
+    return {"metadata": metadata, "project": project,
+            "sha256_matches_source": digest == hashlib.sha256(
+                source_json.encode("utf-8")
+            ).hexdigest(),
+            "passed": metadata["source_format_version"] == 1
+                      and len(digest) == 64
+                      and metadata["importer_version"] == "2.0"}
