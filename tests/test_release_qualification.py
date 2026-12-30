@@ -50,3 +50,15 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual([row["status"] for row in report["gates"]], ["pending", "passed"])
         self.assertEqual([row["gate"] for row in report["blockers"]], ["build-linux"])
         self.assertFalse(report["ready"])
+
+    def test_2964_missing_index_digest_names_gate_host_and_exact_field(self):
+        gate = {"name": "artifact-index", "required": True, "host_id": "linux-x86_64",
+                "required_receipt_fields": ["artifact_index_sha256"]}
+        receipt = {"gate": "artifact-index", "host_id": "linux-x86_64", "status": "passed",
+                   "tested_revision": "r3000-a1", "artifact_kind": "release-manifest"}
+        report = qualification.evaluate_gates("r3000-a1", [gate], [receipt])
+        blocker, = report["blockers"]
+        self.assertEqual((blocker["gate"], blocker["host_id"]), ("artifact-index", "linux-x86_64"))
+        self.assertEqual(blocker["status"], "blocked")
+        self.assertEqual(blocker["reason"], "missing_receipt_field: artifact_index_sha256")
+        self.assertFalse(report["ready"])

@@ -44,3 +44,8 @@ execution are outstanding for this revision.
 Run the [roadmap audit tool](../scripts/roadmap-audit.py) against the local
 ledger and its base revision. The companion index contains relative receipt
 paths and verifies their integrity after copying to an offline workspace.
+
+A required release gate can name receipt fields that must be present before a
+pass counts. For example, an artifact-index gate on linux-x86_64 may require
+`artifact_index_sha256`. A pass receipt without it leaves that gate blocked
+with `missing_receipt_field: artifact_index_sha256`.
