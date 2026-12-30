@@ -40333,3 +40333,53 @@ fn accessible_review_filtering_f5_during_details_moves_focus_only_in_that_review
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn accessible_review_focus_comparison_exchanges_filter_context_and_preserves_finding_ids() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_focus_review(&path, 0, false);
+    apply_focus_review(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"accessible_review","accessible_review":{"id":"review_05","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let context = &report["focus_context"];
+        assert_eq!(context["initiating_finding_id"], "F-5");
+        assert_eq!(context["filter_after_open"], changed);
+        assert_eq!(context["focus_return_control"], "finding-F-5");
+        assert_eq!(context["fallback_focus_target"], "finding-F-6");
+        let selected = inspect_accessible_review(&path, revision, "review_05");
+        if let Some(browser) = capture_accessible_review(
+            selected["document"].as_str().unwrap(),
+            &json!([
+                {"focus":"finding-F-5"},{"keypress":"Enter"},{"keypress":"Escape"}
+            ]),
+        ) {
+            assert_eq!(
+                browser["state"]["focusTarget"],
+                if changed {
+                    "finding-F-6"
+                } else {
+                    "finding-F-5"
+                }
+            );
+            assert_eq!(browser["state"]["sort"], "authored");
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
