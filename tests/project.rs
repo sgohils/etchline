@@ -36619,3 +36619,22 @@ fn reliability_rate_missing_classification_id_names_the_event_and_rejects_the_wh
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_rate_counts_one_product_event_in_50_hours_and_excludes_the_fixture_fault() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("qualifying-rate-result.etch");
+    apply_reliability_rate(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let report = project
+        .reliability_rate_estimate_report(1, "reliability_03")
+        .unwrap();
+    assert_eq!(report["qualifying_event_count"], 1);
+    assert_eq!(report["eligible_unit_hours"], 50);
+    assert_eq!(report["rate_per_unit_hour"], json!(0.02));
+    assert_eq!(report["qualifying_event_ids"], json!(["product-event"]));
+    assert_eq!(report["excluded_event_ids"], json!(["fixture-event"]));
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -200,7 +200,37 @@ struct ObservedEvent {
     classification_id: String,
 }
 
+fn rate_per_unit_hour(events: u64, exposure: u64) -> Option<f64> {
+    (exposure > 0).then(|| events as f64 / exposure as f64)
+}
+
 impl RateEstimate {
+    pub(super) fn report(
+        &self,
+        revision: u64,
+        name: &str,
+        reliability: &ReliabilityFixture,
+    ) -> serde_json::Value {
+        let exposure = &reliability.exposure_intervals[&self.exposure_id];
+        let unit_hours = exposure.eligible_unit_hours();
+        let mut included = Vec::new();
+        let mut excluded = Vec::new();
+        for (id, event) in &self.events {
+            if self.classifications.get(&event.classification_id)
+                == Some(&EventClassification::Qualifying)
+            {
+                included.push(id);
+            } else {
+                excluded.push(id);
+            }
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"exposure_id":self.exposure_id,
+            "qualifying_event_count":included.len(),"eligible_unit_hours":unit_hours,
+            "qualifying_event_ids":included,"excluded_event_ids":excluded,
+            "rate_per_unit_hour":rate_per_unit_hour(included.len() as u64,unit_hours),
+            "rate_unit":"qualifying_events_per_unit_hour"})
+    }
+
     pub(super) fn validate(&self, reliability: &ReliabilityFixture) -> Result<()> {
         id(&self.exposure_id)?;
         if !reliability

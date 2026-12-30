@@ -6542,6 +6542,17 @@ impl Project {
             .reliability_exposure_intervals_report(revision, name)
     }
 
+    /// Estimate the recorded qualifying event rate over completed exposure.
+    pub fn reliability_rate_estimate_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .reliability_fixture
+            .reliability_rate_estimate_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
