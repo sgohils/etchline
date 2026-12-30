@@ -1,0 +1,13 @@
+{
+  "limit_bytes": 67108864,
+  "cases": [
+    {
+      "name": "within_limit",
+      "archive_bytes": 52428800
+    },
+    {
+      "name": "over_limit",
+      "archive_bytes": 67108865
+    }
+  ]
+}

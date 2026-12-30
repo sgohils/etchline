@@ -589,3 +589,27 @@ def mcp_page_completeness(fixture):
             "pages": pages, "returned_rows": len(flattened),
             "unique_rows": len(counts), "repeated_ids": repeated,
             "missing_ids": missing, "complete": complete, "passed": complete}
+
+
+def import_size_budget(fixture):
+    limit = fixture["limit_bytes"]
+    cases = fixture["cases"]
+    if type(limit) is not int or limit < 1:
+        raise ValueError("import size budget requires a positive byte limit")
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("import size budget requires recorded archive cases")
+    outcomes = []
+    for case in cases:
+        size = case["archive_bytes"]
+        if not isinstance(case["name"], str) or not case["name"] or type(size) is not int or size < 0:
+            raise ValueError("import cases require a name and nonnegative archive byte size")
+        accepted = size <= limit
+        outcomes.append({"name": case["name"], "archive_bytes": size,
+                         "limit_bytes": limit, "accepted": accepted,
+                         "rejected": not accepted,
+                         "status": "accepted" if accepted else "rejected",
+                         "extraction_started": accepted, "extracted": accepted,
+                         "over_bytes": max(0, size - limit),
+                         "passed": accepted})
+    return {"limit_bytes": limit, "cases": outcomes,
+            "passed": all(row["accepted"] for row in outcomes)}

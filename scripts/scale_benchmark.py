@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 if __name__ == '__main__':
-    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_size_budget, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 else:
-    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
+    from scripts.scale_qualification import allocation_growth, cache_byte_bound, cache_eviction_causes, cache_revision_keys, export_hashes, glb_budget, import_size_budget, mcp_page_completeness, mcp_payload_cap, svg_budget, cache_counters, congestion_buckets, corpus_file, diagnostic_volume, measure_allocations, memory_budget, measure_memory, measure_opens, nearest_rank, route_quality, routing_attempts
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +98,18 @@ def main():
     parser.add_argument("--export-hashes", type=Path, help="compare canonical export hashes for identical and changed input")
     parser.add_argument("--mcp-payload-cap", type=Path, help="check recorded MCP response payload bytes against the configured cap")
     parser.add_argument("--mcp-page-completeness", type=Path, help="check recorded MCP page row counts and ID coverage")
+    parser.add_argument("--import-size-budget", type=Path, help="check recorded import archive sizes and extraction gate")
     args = parser.parse_args()
+    if args.import_size_budget:
+        try:
+            fixture = json.loads(args.import_size_budget.read_text(encoding="utf-8"))
+            result = import_size_budget(fixture) | {"measurement_source":"recorded_fixture"}
+        except (ValueError, OSError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        print(json.dumps(result))
+        if not result["passed"]:
+            raise SystemExit(2)
+        return
     if args.mcp_page_completeness:
         try:
             fixture = json.loads(args.mcp_page_completeness.read_text(encoding="utf-8"))

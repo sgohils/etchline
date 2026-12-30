@@ -41278,3 +41278,29 @@ fn scale_qualification_mcp_pages_cover_401_rows_as_100_100_100_100_1_without_rep
     assert_eq!(report["complete"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_import_size_budget_accepts_50_mib_and_rejects_64_mib_plus_one_before_extraction()
+ {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-import.json");
+    let output =
+        scale_qualification_script(&["--import-size-budget".as_ref(), fixture.as_os_str()]);
+    assert_eq!(output.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["limit_bytes"], 64 * 1024 * 1024);
+    let cases = report["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0]["archive_bytes"], 50 * 1024 * 1024);
+    assert_eq!(cases[0]["accepted"], true);
+    assert_eq!(cases[0]["extraction_started"], true);
+    assert_eq!(cases[0]["passed"], true);
+    assert_eq!(cases[1]["archive_bytes"], 64 * 1024 * 1024 + 1);
+    assert_eq!(cases[1]["accepted"], false);
+    assert_eq!(cases[1]["status"], "rejected");
+    assert_eq!(cases[1]["extraction_started"], false);
+    assert_eq!(cases[1]["over_bytes"], 1);
+    assert_eq!(cases[1]["passed"], false);
+    assert_eq!(report["passed"], false);
+}
