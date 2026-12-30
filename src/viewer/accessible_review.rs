@@ -131,8 +131,13 @@ impl ReviewDocument {
         if self.reverse_findings {
             findings.reverse();
         }
-        serde_json::json!({"headings":headings,"finding_count":self.findings.len(),"findings":findings,
-            "finding_sort":if self.reverse_findings {"reverse"}else{"authored"}})
+        let mut report = serde_json::json!({"headings":headings,"finding_count":self.findings.len(),"findings":findings,
+            "finding_sort":if self.reverse_findings {"reverse"}else{"authored"}});
+        if let Some(form) = &self.status_form {
+            report["status_form"] = serde_json::json!({"finding_id":form.finding_id,"finding_state":form.finding_state,
+                "live_region_id":"review-status","summary_id":"review-status-summary","control_id":"review-status-action"});
+        }
+        report
     }
 
     pub(crate) fn html(&self) -> Result<String> {

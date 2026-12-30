@@ -39682,3 +39682,37 @@ fn accessible_review_status_keyboard_transition_announces_reviewed_once_without_
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_status_provenance_pairs_the_authored_state_and_actual_live_region() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_03")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_03");
+    let form = &report["status_form"];
+    assert_eq!(form["finding_id"], "F-2");
+    assert_eq!(form["finding_state"], "pending");
+    assert_eq!(form["live_region_id"], "review-status");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"focus":"review-status-action"},{"keypress":"Enter"}
+        ]),
+    ) {
+        let event = &browser["state"]["events"][0];
+        assert_eq!(event["region_id"], form["live_region_id"]);
+        assert_eq!(event["finding_state"], "reviewed");
+        assert_eq!(browser["state"]["statusSummary"], "F-2 is reviewed.");
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == form["live_region_id"]
+                    && node["role"] == "status"
+                    && node["properties"]["live"] == "polite")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
