@@ -402,3 +402,11 @@ def budget_completion(document: dict[str, Any], root: str | Path | None = None):
     return _result(ok, required_total=len(required), completion_numerator=passed,
                    skip_count=len(skipped), required_pass_ratio=ratio,
                    skips_inflate_ratio=False)
+
+
+def explicit_skip(document: dict[str, Any], root: str | Path | None = None):
+    receipt = document.get("skip", {})
+    missing = [key for key in ("gate", "reason", "host", "artifact_kind", "timestamp") if not receipt.get(key)]
+    ok = bool(receipt) and receipt.get("status") == "skipped" and receipt.get("artifact_kind") == "none" and not missing
+    return _result(ok, receipt=receipt, visible_status=receipt.get("status"),
+                   timestamp_present=bool(receipt.get("timestamp")), missing_fields=missing)

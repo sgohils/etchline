@@ -290,3 +290,11 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["completion_numerator"], 40)
         self.assertEqual(report["skip_count"], 2)
         self.assertEqual(report["required_pass_ratio"], 1.0)
+
+    def test_2986_explicit_skip_requires_timestamp_reason_and_none_artifact(self):
+        doc = {"skip": {"gate": "macos-arm64-build", "reason": "host-unavailable", "host": "macos-arm64",
+                        "artifact_kind": "none", "timestamp": "2026-12-27T12:00:00Z", "status": "skipped"}}
+        report, code = qualification.explicit_skip(doc)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["visible_status"], "skipped")
+        self.assertTrue(report["timestamp_present"])
