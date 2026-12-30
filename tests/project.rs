@@ -41327,3 +41327,32 @@ fn scale_qualification_import_resource_abort_stops_by_record_10001_and_removes_t
     assert_eq!(report["temporary_directory_removed"], true);
     assert_eq!(report["passed"], true);
 }
+
+#[test]
+fn scale_qualification_publication_disk_use_stays_within_three_times_final_artifact() {
+    use serde_json::Value;
+    let fixture = scale_fixture("scale-publication.json");
+    let output =
+        scale_qualification_script(&["--publication-disk-use".as_ref(), fixture.as_os_str()]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["measurement_source"], "recorded_fixture");
+    assert_eq!(report["components"], 400);
+    assert_eq!(report["final_artifact_bytes"], 1048576);
+    assert_eq!(report["peak_staging_bytes"], 3145728);
+    assert!(
+        report["peak_staging_bytes"].as_u64().unwrap()
+            <= 3 * report["final_artifact_bytes"].as_u64().unwrap()
+    );
+    assert!(report["staging_ratio"].as_f64().unwrap() <= 3.0);
+    assert_eq!(report["within_budget"], true);
+    assert_eq!(report["passed"], true);
+    let documentation = include_str!("../docs/scale-performance.md");
+    assert!(documentation.contains("## Publication disk use"));
+    assert!(documentation.contains("Publishing 400 components"));
+    assert!(documentation.contains("staging usage stays at or below 3x the final artifact size"));
+}

@@ -1,0 +1,10 @@
+{
+  "components": 400,
+  "final_artifact_bytes": 1048576,
+  "staging_samples_bytes": [
+    524288,
+    2097152,
+    3145728
+  ],
+  "max_staging_ratio": 3
+}

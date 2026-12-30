@@ -645,3 +645,25 @@ def import_resource_abort(fixture):
             "temporary_directory_removed": removed,
             "passed": cancelled and parsed <= cancel_after + 1
                       and stopped_by == cancel_after + 1 and removed}
+
+
+def publication_disk_use(fixture):
+    components = fixture["components"]
+    final_bytes = fixture["final_artifact_bytes"]
+    samples = fixture["staging_samples_bytes"]
+    max_ratio = fixture["max_staging_ratio"]
+    if type(components) is not int or components < 1:
+        raise ValueError("publication disk use requires a positive component count")
+    if type(final_bytes) is not int or final_bytes < 1:
+        raise ValueError("publication disk use requires a positive final artifact size")
+    if not isinstance(samples, list) or not samples or any(type(value) is not int or value < 0 for value in samples):
+        raise ValueError("publication disk use requires nonnegative staging byte samples")
+    if type(max_ratio) not in (int, float) or max_ratio <= 0:
+        raise ValueError("publication disk use requires a positive staging ratio limit")
+    peak = max(samples)
+    ratio = peak / final_bytes
+    within = peak <= final_bytes * max_ratio
+    return {"components": components, "final_artifact_bytes": final_bytes,
+            "staging_samples_bytes": samples, "peak_staging_bytes": peak,
+            "max_staging_ratio": max_ratio, "staging_ratio": ratio,
+            "within_budget": within, "passed": within}

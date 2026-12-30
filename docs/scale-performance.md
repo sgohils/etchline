@@ -84,3 +84,9 @@ qualification report lists each miss and hit in request order.
 MCP responses are limited to the configured 65,536-byte payload ceiling. A
 response of 65,536 bytes is accepted, while a 65,537-byte response is rejected
 with the configured 65,536-byte limit and one byte over budget.
+
+## Publication disk use
+
+Publishing 400 components stages temporary output beside the project. Peak
+staging usage stays at or below 3x the final artifact size; the qualification
+report records the final artifact bytes, peak staging bytes, and their ratio.
