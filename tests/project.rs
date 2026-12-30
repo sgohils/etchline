@@ -44169,3 +44169,35 @@ fn workflow_viewer_placement_overlay_marks_c1_with_two_identical_outline_frames(
     engine.call("viewer", json!({"action":"stop"})).unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_viewer_repeats_revision_two_svg_bytes_in_the_same_native_frame() {
+    use sha2::{Digest, Sha256};
+    let root = cli_path_workspace();
+    let path = root.join("fit.etch");
+    workflow_fit_board(&path, true);
+    let saved = std::fs::read(&path).unwrap();
+    let engine = Engine::new(&path, None);
+    let started = engine
+        .call(
+            "viewer",
+            serde_json::json!({"action":"start","revision":2,"port":0}),
+        )
+        .unwrap();
+    let url = started["url"].as_str().unwrap();
+    let query = "/placement-compare.json?revision=2&against=2&layer=top&width=1200&height=900";
+    let first = get_workflow_view(url, query);
+    let second = get_workflow_view(url, query);
+    let svg = first["after_svg"].as_str().unwrap();
+    assert_eq!(first["viewport_px"], serde_json::json!([1200, 900]));
+    assert!(svg.contains(r#"viewBox="0 0 28000 27000""#));
+    assert_eq!(
+        Sha256::digest(svg),
+        Sha256::digest(second["after_svg"].as_str().unwrap())
+    );
+    engine
+        .call("viewer", serde_json::json!({"action":"stop"}))
+        .unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
