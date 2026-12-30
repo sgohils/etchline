@@ -1031,6 +1031,35 @@ impl Engine {
         Ok(self)
     }
 
+    /// Publish a native project whose initial board is formed by a batch of model edits.
+    pub fn create_seed_project(&self, input: Value) -> Result<Value> {
+        let values = input
+            .as_array()
+            .ok_or("project seed must be an array of edits")?;
+        if values.is_empty() {
+            return Err("project seed must contain at least one edit".into());
+        }
+        let mut project = crate::project::Project::default();
+        project.apply(0, |board| {
+            for (index, value) in values.iter().enumerate() {
+                let edit: crate::model::Edit = edit_args(value, index)?;
+                crate::model::edit(board, edit, crate::parts::get)?;
+            }
+            Ok(())
+        })?;
+        let initial = project.single_revision_snapshot(1)?;
+        let destination = resolve_destination(&std::path::absolute(&self.project)?)?;
+        crate::project::publish_fresh(&destination, |out| {
+            serde_json::to_writer(out, &initial)?;
+            Ok(())
+        })?;
+        let board = initial.board(0)?;
+        Ok(
+            json!({"revision":0,"components":board.components.keys().collect::<Vec<_>>(),
+            "nets":board.nets.keys().collect::<Vec<_>>()}),
+        )
+    }
+
     pub(crate) fn project_path(&self) -> &Path {
         &self.project
     }

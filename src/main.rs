@@ -20,6 +20,7 @@ const COMMANDS: &[&str] = &[
     "inspect",
     "library",
     "mcp",
+    "new",
     "render",
     "replay",
     "reroute",
@@ -36,6 +37,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
+    new PROJECT SEED.json\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
     apply PROJECT REVISION --auto-place-options OPTIONS.json [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
@@ -3159,6 +3161,13 @@ fn dispatch(arguments: &[OsString], mut output: impl Write, json_errors: bool) -
             json!({"revision":revision,"board_id":board_id,"request_key":request_key,
                 "outcome":outcome,"identity":identity})
         )?;
+        return Ok(());
+    }
+    if let ["new", _, _] = args {
+        let input = read_input_json(&native[2])?;
+        let engine = Engine::new(&native[1], None);
+        let result = engine.create_seed_project(input)?;
+        writeln!(output, "{result}")?;
         return Ok(());
     }
     let (tool, artifacts, mut input) = match args {

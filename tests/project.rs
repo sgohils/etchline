@@ -3589,6 +3589,7 @@ fn cli_command_inventory_matches_documented_dispatch() {
             "inspect",
             "library",
             "mcp",
+            "new",
             "render",
             "replay",
             "reroute",
@@ -42738,4 +42739,66 @@ fn compat_review_rollback_verifier_checks_byte_identical_and_zero_residual_recor
     assert_eq!(report["byte_identical"], true);
     assert_eq!(report["residual_changes"], 0);
     assert_eq!(report["initial_sha256"], report["restored_sha256"]);
+}
+
+fn workflow_read_project(
+    path: &std::path::Path,
+) -> etchline::model::Result<etchline::project::Project> {
+    serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path)?)).map_err(Into::into)
+}
+
+fn workflow_cli(path: &std::path::Path, args: &[&std::ffi::OsStr]) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(path)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn workflow_reply(output: std::process::Output) -> serde_json::Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn workflow_usb_uart_new_creates_one_native_project_at_revision_zero() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let project = root.join("workflow-2081.etch");
+    let seed = scale_fixture("usb-uart.json");
+    assert!(!project.exists());
+    let created = workflow_reply(workflow_cli(
+        &root,
+        &["new".as_ref(), project.as_os_str(), seed.as_os_str()],
+    ));
+    assert_eq!(created["revision"], 0);
+    assert_eq!(
+        created["components"],
+        json!(["C1", "C2", "C3", "J1", "J2", "U1"])
+    );
+    assert_eq!(
+        created["nets"],
+        json!(["GND", "RXD", "TXD", "USB_DM", "USB_DP", "V3V3", "VBUS"])
+    );
+    let reopened = workflow_read_project(&project).unwrap();
+    assert_eq!(reopened.head(), 0);
+    assert_eq!(reopened.board(0).unwrap().components.len(), 6);
+    assert_eq!(reopened.board(0).unwrap().nets.len(), 7);
+    let files = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<Vec<_>>();
+    assert_eq!(files, vec!["workflow-2081.etch"]);
+    let before = std::fs::read(&project).unwrap();
+    let again = workflow_cli(
+        &root,
+        &["new".as_ref(), project.as_os_str(), seed.as_os_str()],
+    );
+    assert!(!again.status.success());
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(root).unwrap();
 }
