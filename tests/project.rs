@@ -36401,3 +36401,47 @@ fn reliability_interval_completion_adds_ten_unit_hours_only_to_the_selected_proj
     assert_eq!(std::fs::read(&baseline).unwrap(), original);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_exposure_comparison_swaps_60_and_70_hours_with_interval_provenance() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_reliability_exposure(&path, 0, false);
+    apply_reliability_exposure(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine.call("inspect",json!({"revision":revision,
+        "view":"reliability_exposure_intervals","reliability_exposure_intervals":{"id":"reliability_02","against":against}})).unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["eligible_unit_hours"], if changed { 70 } else { 60 });
+        assert_eq!(
+            report["interval_sources"]["interval-A"]["interval_id"],
+            "interval-A"
+        );
+        assert_eq!(
+            report["interval_sources"]["interval-D"]["interval_id"],
+            "interval-D"
+        );
+        assert_eq!(
+            report["interval_sources"]["interval-D"]["completion_state"],
+            if changed { "completed" } else { "canceled" }
+        );
+        assert_eq!(
+            report["excluded_interval_ids"],
+            if changed {
+                json!([])
+            } else {
+                json!(["interval-D"])
+            }
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
