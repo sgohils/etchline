@@ -1,0 +1,1808 @@
+{
+  "tool_version": "0.4.0",
+  "sizes": [
+    200
+  ],
+  "records": [
+    {
+      "id": "R0001",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        3
+      ]
+    },
+    {
+      "id": "C0002",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        3
+      ]
+    },
+    {
+      "id": "R0003",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        3
+      ]
+    },
+    {
+      "id": "C0004",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        3
+      ]
+    },
+    {
+      "id": "R0005",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        3
+      ]
+    },
+    {
+      "id": "C0006",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        3
+      ]
+    },
+    {
+      "id": "R0007",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        3
+      ]
+    },
+    {
+      "id": "C0008",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        3
+      ]
+    },
+    {
+      "id": "R0009",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        3
+      ]
+    },
+    {
+      "id": "C0010",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        3
+      ]
+    },
+    {
+      "id": "R0011",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        3
+      ]
+    },
+    {
+      "id": "C0012",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        3
+      ]
+    },
+    {
+      "id": "R0013",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        3
+      ]
+    },
+    {
+      "id": "C0014",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        3
+      ]
+    },
+    {
+      "id": "R0015",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        3
+      ]
+    },
+    {
+      "id": "C0016",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        3
+      ]
+    },
+    {
+      "id": "R0017",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        3
+      ]
+    },
+    {
+      "id": "C0018",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        3
+      ]
+    },
+    {
+      "id": "R0019",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        3
+      ]
+    },
+    {
+      "id": "C0020",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        3
+      ]
+    },
+    {
+      "id": "R0021",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        6
+      ]
+    },
+    {
+      "id": "C0022",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        6
+      ]
+    },
+    {
+      "id": "R0023",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        6
+      ]
+    },
+    {
+      "id": "C0024",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        6
+      ]
+    },
+    {
+      "id": "R0025",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        6
+      ]
+    },
+    {
+      "id": "C0026",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        6
+      ]
+    },
+    {
+      "id": "R0027",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        6
+      ]
+    },
+    {
+      "id": "C0028",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        6
+      ]
+    },
+    {
+      "id": "R0029",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        6
+      ]
+    },
+    {
+      "id": "C0030",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        6
+      ]
+    },
+    {
+      "id": "R0031",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        6
+      ]
+    },
+    {
+      "id": "C0032",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        6
+      ]
+    },
+    {
+      "id": "R0033",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        6
+      ]
+    },
+    {
+      "id": "C0034",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        6
+      ]
+    },
+    {
+      "id": "R0035",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        6
+      ]
+    },
+    {
+      "id": "C0036",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        6
+      ]
+    },
+    {
+      "id": "R0037",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        6
+      ]
+    },
+    {
+      "id": "C0038",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        6
+      ]
+    },
+    {
+      "id": "R0039",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        6
+      ]
+    },
+    {
+      "id": "C0040",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        6
+      ]
+    },
+    {
+      "id": "R0041",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        9
+      ]
+    },
+    {
+      "id": "C0042",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        9
+      ]
+    },
+    {
+      "id": "R0043",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        9
+      ]
+    },
+    {
+      "id": "C0044",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        9
+      ]
+    },
+    {
+      "id": "R0045",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        9
+      ]
+    },
+    {
+      "id": "C0046",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        9
+      ]
+    },
+    {
+      "id": "R0047",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        9
+      ]
+    },
+    {
+      "id": "C0048",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        9
+      ]
+    },
+    {
+      "id": "R0049",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        9
+      ]
+    },
+    {
+      "id": "C0050",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        9
+      ]
+    },
+    {
+      "id": "R0051",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        9
+      ]
+    },
+    {
+      "id": "C0052",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        9
+      ]
+    },
+    {
+      "id": "R0053",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        9
+      ]
+    },
+    {
+      "id": "C0054",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        9
+      ]
+    },
+    {
+      "id": "R0055",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        9
+      ]
+    },
+    {
+      "id": "C0056",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        9
+      ]
+    },
+    {
+      "id": "R0057",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        9
+      ]
+    },
+    {
+      "id": "C0058",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        9
+      ]
+    },
+    {
+      "id": "R0059",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        9
+      ]
+    },
+    {
+      "id": "C0060",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        9
+      ]
+    },
+    {
+      "id": "R0061",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        12
+      ]
+    },
+    {
+      "id": "C0062",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        12
+      ]
+    },
+    {
+      "id": "R0063",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        12
+      ]
+    },
+    {
+      "id": "C0064",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        12
+      ]
+    },
+    {
+      "id": "R0065",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        12
+      ]
+    },
+    {
+      "id": "C0066",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        12
+      ]
+    },
+    {
+      "id": "R0067",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        12
+      ]
+    },
+    {
+      "id": "C0068",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        12
+      ]
+    },
+    {
+      "id": "R0069",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        12
+      ]
+    },
+    {
+      "id": "C0070",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        12
+      ]
+    },
+    {
+      "id": "R0071",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        12
+      ]
+    },
+    {
+      "id": "C0072",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        12
+      ]
+    },
+    {
+      "id": "R0073",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        12
+      ]
+    },
+    {
+      "id": "C0074",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        12
+      ]
+    },
+    {
+      "id": "R0075",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        12
+      ]
+    },
+    {
+      "id": "C0076",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        12
+      ]
+    },
+    {
+      "id": "R0077",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        12
+      ]
+    },
+    {
+      "id": "C0078",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        12
+      ]
+    },
+    {
+      "id": "R0079",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        12
+      ]
+    },
+    {
+      "id": "C0080",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        12
+      ]
+    },
+    {
+      "id": "R0081",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        15
+      ]
+    },
+    {
+      "id": "C0082",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        15
+      ]
+    },
+    {
+      "id": "R0083",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        15
+      ]
+    },
+    {
+      "id": "C0084",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        15
+      ]
+    },
+    {
+      "id": "R0085",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        15
+      ]
+    },
+    {
+      "id": "C0086",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        15
+      ]
+    },
+    {
+      "id": "R0087",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        15
+      ]
+    },
+    {
+      "id": "C0088",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        15
+      ]
+    },
+    {
+      "id": "R0089",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        15
+      ]
+    },
+    {
+      "id": "C0090",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        15
+      ]
+    },
+    {
+      "id": "R0091",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        15
+      ]
+    },
+    {
+      "id": "C0092",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        15
+      ]
+    },
+    {
+      "id": "R0093",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        15
+      ]
+    },
+    {
+      "id": "C0094",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        15
+      ]
+    },
+    {
+      "id": "R0095",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        15
+      ]
+    },
+    {
+      "id": "C0096",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        15
+      ]
+    },
+    {
+      "id": "R0097",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        15
+      ]
+    },
+    {
+      "id": "C0098",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        15
+      ]
+    },
+    {
+      "id": "R0099",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        15
+      ]
+    },
+    {
+      "id": "C0100",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        15
+      ]
+    },
+    {
+      "id": "R0101",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        18
+      ]
+    },
+    {
+      "id": "C0102",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        18
+      ]
+    },
+    {
+      "id": "R0103",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        18
+      ]
+    },
+    {
+      "id": "C0104",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        18
+      ]
+    },
+    {
+      "id": "R0105",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        18
+      ]
+    },
+    {
+      "id": "C0106",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        18
+      ]
+    },
+    {
+      "id": "R0107",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        18
+      ]
+    },
+    {
+      "id": "C0108",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        18
+      ]
+    },
+    {
+      "id": "R0109",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        18
+      ]
+    },
+    {
+      "id": "C0110",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        18
+      ]
+    },
+    {
+      "id": "R0111",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        18
+      ]
+    },
+    {
+      "id": "C0112",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        18
+      ]
+    },
+    {
+      "id": "R0113",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        18
+      ]
+    },
+    {
+      "id": "C0114",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        18
+      ]
+    },
+    {
+      "id": "R0115",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        18
+      ]
+    },
+    {
+      "id": "C0116",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        18
+      ]
+    },
+    {
+      "id": "R0117",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        18
+      ]
+    },
+    {
+      "id": "C0118",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        18
+      ]
+    },
+    {
+      "id": "R0119",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        18
+      ]
+    },
+    {
+      "id": "C0120",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        18
+      ]
+    },
+    {
+      "id": "R0121",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        21
+      ]
+    },
+    {
+      "id": "C0122",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        21
+      ]
+    },
+    {
+      "id": "R0123",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        21
+      ]
+    },
+    {
+      "id": "C0124",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        21
+      ]
+    },
+    {
+      "id": "R0125",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        21
+      ]
+    },
+    {
+      "id": "C0126",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        21
+      ]
+    },
+    {
+      "id": "R0127",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        21
+      ]
+    },
+    {
+      "id": "C0128",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        21
+      ]
+    },
+    {
+      "id": "R0129",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        21
+      ]
+    },
+    {
+      "id": "C0130",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        21
+      ]
+    },
+    {
+      "id": "R0131",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        21
+      ]
+    },
+    {
+      "id": "C0132",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        21
+      ]
+    },
+    {
+      "id": "R0133",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        21
+      ]
+    },
+    {
+      "id": "C0134",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        21
+      ]
+    },
+    {
+      "id": "R0135",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        21
+      ]
+    },
+    {
+      "id": "C0136",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        21
+      ]
+    },
+    {
+      "id": "R0137",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        21
+      ]
+    },
+    {
+      "id": "C0138",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        21
+      ]
+    },
+    {
+      "id": "R0139",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        21
+      ]
+    },
+    {
+      "id": "C0140",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        21
+      ]
+    },
+    {
+      "id": "R0141",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        24
+      ]
+    },
+    {
+      "id": "C0142",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        24
+      ]
+    },
+    {
+      "id": "R0143",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        24
+      ]
+    },
+    {
+      "id": "C0144",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        24
+      ]
+    },
+    {
+      "id": "R0145",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        24
+      ]
+    },
+    {
+      "id": "C0146",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        24
+      ]
+    },
+    {
+      "id": "R0147",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        24
+      ]
+    },
+    {
+      "id": "C0148",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        24
+      ]
+    },
+    {
+      "id": "R0149",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        24
+      ]
+    },
+    {
+      "id": "C0150",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        24
+      ]
+    },
+    {
+      "id": "R0151",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        24
+      ]
+    },
+    {
+      "id": "C0152",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        24
+      ]
+    },
+    {
+      "id": "R0153",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        24
+      ]
+    },
+    {
+      "id": "C0154",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        24
+      ]
+    },
+    {
+      "id": "R0155",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        24
+      ]
+    },
+    {
+      "id": "C0156",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        24
+      ]
+    },
+    {
+      "id": "R0157",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        24
+      ]
+    },
+    {
+      "id": "C0158",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        24
+      ]
+    },
+    {
+      "id": "R0159",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        24
+      ]
+    },
+    {
+      "id": "C0160",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        24
+      ]
+    },
+    {
+      "id": "R0161",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        27
+      ]
+    },
+    {
+      "id": "C0162",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        27
+      ]
+    },
+    {
+      "id": "R0163",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        27
+      ]
+    },
+    {
+      "id": "C0164",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        27
+      ]
+    },
+    {
+      "id": "R0165",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        27
+      ]
+    },
+    {
+      "id": "C0166",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        27
+      ]
+    },
+    {
+      "id": "R0167",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        27
+      ]
+    },
+    {
+      "id": "C0168",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        27
+      ]
+    },
+    {
+      "id": "R0169",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        27
+      ]
+    },
+    {
+      "id": "C0170",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        27
+      ]
+    },
+    {
+      "id": "R0171",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        27
+      ]
+    },
+    {
+      "id": "C0172",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        27
+      ]
+    },
+    {
+      "id": "R0173",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        27
+      ]
+    },
+    {
+      "id": "C0174",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        27
+      ]
+    },
+    {
+      "id": "R0175",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        27
+      ]
+    },
+    {
+      "id": "C0176",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        27
+      ]
+    },
+    {
+      "id": "R0177",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        27
+      ]
+    },
+    {
+      "id": "C0178",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        27
+      ]
+    },
+    {
+      "id": "R0179",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        27
+      ]
+    },
+    {
+      "id": "C0180",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        27
+      ]
+    },
+    {
+      "id": "R0181",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        3,
+        30
+      ]
+    },
+    {
+      "id": "C0182",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        6,
+        30
+      ]
+    },
+    {
+      "id": "R0183",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        9,
+        30
+      ]
+    },
+    {
+      "id": "C0184",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        12,
+        30
+      ]
+    },
+    {
+      "id": "R0185",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        15,
+        30
+      ]
+    },
+    {
+      "id": "C0186",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        18,
+        30
+      ]
+    },
+    {
+      "id": "R0187",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        21,
+        30
+      ]
+    },
+    {
+      "id": "C0188",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        24,
+        30
+      ]
+    },
+    {
+      "id": "R0189",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        27,
+        30
+      ]
+    },
+    {
+      "id": "C0190",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        30,
+        30
+      ]
+    },
+    {
+      "id": "R0191",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        33,
+        30
+      ]
+    },
+    {
+      "id": "C0192",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        36,
+        30
+      ]
+    },
+    {
+      "id": "R0193",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        39,
+        30
+      ]
+    },
+    {
+      "id": "C0194",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        42,
+        30
+      ]
+    },
+    {
+      "id": "R0195",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        45,
+        30
+      ]
+    },
+    {
+      "id": "C0196",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        48,
+        30
+      ]
+    },
+    {
+      "id": "R0197",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        51,
+        30
+      ]
+    },
+    {
+      "id": "C0198",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        54,
+        30
+      ]
+    },
+    {
+      "id": "R0199",
+      "part": "R-0805",
+      "kind": "resistor",
+      "at": [
+        57,
+        30
+      ]
+    },
+    {
+      "id": "C0200",
+      "part": "C-0805",
+      "kind": "capacitor",
+      "at": [
+        60,
+        30
+      ]
+    }
+  ]
+}

@@ -12,6 +12,11 @@ def normalized_digest(value):
 
 
 def component_records(specification, size):
+    if "records" in specification:
+        records = specification["records"]
+        if len(records) != size:
+            raise ValueError(f"qualification record count {len(records)} does not match {size}")
+        return records
     patterns = specification["patterns"]
     columns = specification["columns"]
     pitch = specification["pitch_mm"]
@@ -39,6 +44,10 @@ def corpus(specification):
     workloads = []
     for size in specification["sizes"]:
         records = component_records(specification, size)
+        names = Counter(record["id"] for record in records)
+        duplicates = sorted(name for name, count in names.items() if count > 1)
+        if duplicates:
+            raise ValueError("duplicate qualification component IDs: " + ", ".join(duplicates))
         digest = normalized_digest(sorted(records, key=lambda record: record["id"]))
         composition = dict(sorted(Counter(record["kind"] for record in records).items()))
         workloads.append({"components": len(records), "corpus_digest": digest, "composition": composition})

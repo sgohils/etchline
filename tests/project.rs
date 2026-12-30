@@ -40554,3 +40554,35 @@ fn scale_qualification_context_records_corpus_revision_tool_and_exact_sample_pla
             .contains("three warmups, and twenty measured samples")
     );
 }
+
+#[test]
+fn scale_qualification_record_normalization_preserves_200_components_and_rejects_duplicate_id_once()
+{
+    use serde_json::Value;
+    let input = scale_fixture("scale-records.json");
+    let initial = scale_qualification_corpus(&input);
+    let root = cli_path_workspace();
+    let changed = root.join("records.json");
+    let mut fixture: Value = serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap();
+    fixture["records"].as_array_mut().unwrap().reverse();
+    std::fs::write(&changed, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    assert_eq!(scale_qualification_corpus(&changed), initial);
+    assert_eq!(initial["workloads"][0]["components"], 200);
+    let duplicate = fixture["records"][0]["id"].clone();
+    fixture["records"][1]["id"] = duplicate.clone();
+    std::fs::write(&changed, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    let failed =
+        scale_qualification_script(&["--qualification-corpus".as_ref(), changed.as_os_str()]);
+    assert!(!failed.status.success());
+    let error = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        error.contains("duplicate qualification component IDs"),
+        "{error}"
+    );
+    assert_eq!(
+        error.matches(duplicate.as_str().unwrap()).count(),
+        1,
+        "{error}"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
