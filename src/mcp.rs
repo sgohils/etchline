@@ -1187,7 +1187,7 @@ fn build_full_tools() -> Value {
         }, &["id","record"]),
         edit("set_accessible_review",json!({"id":name,"record":{"type":"object","additionalProperties":false,
             "required":["sections","findings"],"properties":{"keyboard_navigation":boolean,"reverse_findings":boolean,
-                "decision_form":{"type":"object","additionalProperties":false,"required":["form_id","decision_id","finding_id","reason"],
+                "decision_form":{"type":"object","additionalProperties":false,"required":["form_id","decision_id","finding_id"],
                     "properties":{"form_id":name,"decision_id":name,"finding_id":name,"reason":{"type":"string","maxLength":1024}}},
                 "status_form":{"type":"object","additionalProperties":false,"required":["finding_id"],
                     "properties":{"finding_id":name,"finding_state":{"enum":["pending","reviewed"]}}},

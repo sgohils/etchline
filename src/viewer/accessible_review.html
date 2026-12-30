@@ -140,9 +140,10 @@ function decisionForm(region, config) {
     const form = element("form", {id: formId, "aria-labelledby": title.id, novalidate: ""});
     const reason = element("textarea", {id: formId + "-reason", required: "", maxlength: "1024",
         "aria-describedby": formId + "-error"});
-    reason.value = config.reason;
+    reason.value = config.reason ?? "";
     const label = element("label", {for: reason.id}, "Reason for acceptance");
     const error = element("p", {id: formId + "-error", role: "alert"});
+    if (config.reason === undefined) error.textContent = `Missing reason for decision ${config.decision_id}.`;
     const accept = element("button", {type: "submit", id: formId + "-accept"}, `Accept ${config.finding_id}`);
     form.addEventListener("submit", (event) => event.preventDefault());
     form.append(title, label, reason, error, accept);

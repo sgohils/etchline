@@ -80,7 +80,8 @@ struct DecisionForm {
     form_id: String,
     decision_id: String,
     finding_id: String,
-    reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
 }
 
 impl ReviewDocument {
@@ -130,7 +131,11 @@ impl ReviewDocument {
                 )
                 .into());
             }
-            if form.reason.len() > 1024 {
+            if form
+                .reason
+                .as_ref()
+                .is_some_and(|reason| reason.len() > 1024)
+            {
                 return Err("decision reason exceeds 1024 bytes".into());
             }
         }

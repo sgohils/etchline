@@ -39915,3 +39915,35 @@ fn accessible_review_manual_decision_renders_named_form_and_reason_association()
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_manual_decision_reports_missing_reason_with_usable_keyboard_navigation() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    let mut fixture = accessible_review_fixture("review_04");
+    fixture["edit"]["record"]["decision_form"]
+        .as_object_mut()
+        .unwrap()
+        .remove("reason");
+    save_accessible_review(&path, 0, &fixture["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_04");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([{"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"Tab"}]),
+    ) {
+        assert_eq!(
+            browser["dom"]["active"]["id"],
+            "decision-form-dimension-review-reason"
+        );
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "decision-form-dimension-review-reason"
+                    && node["description"] == "Missing reason for decision D9.")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
