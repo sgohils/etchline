@@ -62,3 +62,14 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(blocker["status"], "blocked")
         self.assertEqual(blocker["reason"], "missing_receipt_field: artifact_index_sha256")
         self.assertFalse(report["ready"])
+
+    def test_2965_prior_revision_pass_remains_failed_for_current_candidate(self):
+        gate = {"name": "tests", "required": True, "host_id": "linux-x86_64"}
+        receipt = {"gate": "tests", "host_id": "linux-x86_64", "status": "passed",
+                   "tested_revision": "r3000-a1", "artifact_kind": "test-log"}
+        report = qualification.evaluate_gates("r3000-a2", [gate], [receipt])
+        blocker, = report["blockers"]
+        self.assertEqual(blocker["status"], "failed")
+        self.assertEqual(blocker["reason"], "revision_mismatch: receipt=r3000-a1 candidate=r3000-a2")
+        self.assertEqual(report["candidate"], "r3000-a2")
+        self.assertEqual(receipt["tested_revision"], "r3000-a1")

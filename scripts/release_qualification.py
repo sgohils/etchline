@@ -89,6 +89,9 @@ def _gate_outcome(gate, receipt, row, candidate):
     if status not in {"passed", "failed", "pending", "skipped", "unavailable"}:
         raise ValueError(f"invalid receipt status for {row['gate']}: {status}")
     reason = receipt.get("reason")
+    tested = receipt.get("tested_revision")
+    if receipt and tested != candidate:
+        return "failed", f"revision_mismatch: receipt={tested} candidate={candidate}"
     if status == "passed":
         for field in gate.get("required_receipt_fields", []):
             if not _present(receipt.get(field)):
