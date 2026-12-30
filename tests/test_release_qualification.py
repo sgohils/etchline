@@ -376,3 +376,15 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual((report["paired_count"], report["required_count"]), (1, 4))
         self.assertEqual(report["gaps"], required[1:])
+
+    def test_2994_audit_reports_missing_and_incomplete_rows(self):
+        rows = [{"id": item, "status": "pending" if item == 2445 else "complete"}
+                for item in range(2001, 3001) if item != 2444]
+        report, code = qualification.audit_completion_gate(
+            {"start_id": 2001, "end_id": 3000, "items": rows})
+        self.assertEqual(code, 1)
+        self.assertEqual(report["missing_ids"], [2444])
+        self.assertEqual(report["incomplete_ids"], [2445])
+        self.assertEqual(report["completed_count"], 998)
+        self.assertTrue(report["audit_incomplete"])
+        self.assertTrue(report["release_blocked"])

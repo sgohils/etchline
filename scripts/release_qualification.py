@@ -522,3 +522,22 @@ def coverage_summary(document: dict[str, Any], root: str | Path | None = None):
     gaps = [{"host_id": pair.get("host_id"), "artifact_kind": pair.get("artifact_kind")}
             for pair in required if (pair.get("host_id"), pair.get("artifact_kind")) not in supplied]
     return _result(not gaps, paired_count=len(paired), required_count=len(required), gaps=gaps)
+
+
+def audit_completion_gate(document: dict[str, Any], root: str | Path | None = None):
+    items = document.get("items", [])
+    expected = document.get("expected_ids")
+    if expected is None:
+        expected = list(range(document.get("start_id", 1), document.get("end_id", 0) + 1))
+    by_id: dict[Any, list[dict[str, Any]]] = defaultdict(list)
+    for item in items:
+        by_id[item.get("id")].append(item)
+    missing = [item_id for item_id in expected if item_id not in by_id]
+    incomplete = [item_id for item_id in expected if item_id in by_id and any(row.get("status") != "complete" for row in by_id[item_id])]
+    duplicates = [item_id for item_id in expected if len(by_id.get(item_id, [])) > 1]
+    count = sum(len(by_id[item_id]) == 1 and by_id[item_id][0].get("status") == "complete" for item_id in expected)
+    unexpected = sorted(set(by_id) - set(expected), key=str)
+    blocked = not expected or bool(missing or incomplete or duplicates or unexpected)
+    return _result(not blocked, missing_ids=missing, incomplete_ids=incomplete,
+                   duplicate_ids=duplicates, unexpected_ids=unexpected, completed_count=count,
+                   audit_incomplete=blocked, release_blocked=blocked)
