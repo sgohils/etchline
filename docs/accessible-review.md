@@ -259,3 +259,10 @@ separate GND trace. From revision 2, run
 `etchline route uart-route.etch 2 TX --checkpoint`. Reopen revision 3 and
 confirm that the 0.25 mm TX route completes on the top face. The GND
 geometry remains at its original coordinates.
+
+## Create manufacturing output
+
+From the clean, routed USB-UART revision 2, run
+`etchline export usb-uart.etch 2 out --fab --release --member-digests --verification-report`.
+The ZIP contains the revision-2 manifest, copper, mask, silkscreen, drill
+and DRC members. Verify the manufacturing bundle before using its contents.

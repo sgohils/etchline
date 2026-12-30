@@ -499,6 +499,15 @@ impl Bundle {
         } else {
             None
         };
+        if options.verification_report {
+            files.insert(
+                "drc-report.json".into(),
+                serde_json::to_string_pretty(&json!({
+                    "source_revision":revision,"issue_count":issues.len(),"issues":issues,
+                }))? + "
+",
+            );
+        }
         let manifest_name = "manifest.json";
         let names: Vec<_> = files
             .keys()

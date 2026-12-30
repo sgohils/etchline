@@ -43469,3 +43469,61 @@ fn workflow_usb_uart_drc_gate_names_point_one_mm_clearance_pair_and_writes_no_ge
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+fn workflow_manufacturing_seed() -> serde_json::Value {
+    let mut seed = workflow_usb_uart_seed();
+    seed.as_array_mut().unwrap().push(serde_json::json!({
+        "op":"silk_text","id":"workflow-title","text":"UART","at":[8,4],"side":"top",
+        "rotation":0,"height":1,"width":0.16
+    }));
+    seed
+}
+
+fn workflow_export_fab(root: &std::path::Path, project: &std::path::Path) -> std::path::PathBuf {
+    let output = root.join("out");
+    std::fs::create_dir(&output).unwrap();
+    let result = workflow_reply(workflow_cli(
+        root,
+        &[
+            "export".as_ref(),
+            project.as_os_str(),
+            "2".as_ref(),
+            output.as_os_str(),
+            "--fab".as_ref(),
+            "--release".as_ref(),
+            "--member-digests".as_ref(),
+            "--verification-report".as_ref(),
+        ],
+    ));
+    assert_eq!(result["revision"], 2);
+    assert_eq!(result["check_status"], "pass");
+    let files = std::fs::read_dir(output)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].extension().unwrap(), "zip");
+    files[0].clone()
+}
+
+#[test]
+fn workflow_usb_uart_cli_publishes_one_clean_revision_two_zip_with_required_manufacturing_members()
+{
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_manufacturing_seed(), "route");
+    let archive = workflow_export_fab(&root, &path);
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(archive).unwrap()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["source_revision"], 2);
+    let names = zip.file_names().collect::<Vec<_>>();
+    assert!(names.contains(&"plated.drl"), "{names:?}");
+    for prefix in ["copper-", "mask-", "silk-", "drc"] {
+        assert!(
+            names.iter().any(|name| name.starts_with(prefix)),
+            "{prefix}: {names:?}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
