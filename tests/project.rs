@@ -42648,3 +42648,45 @@ fn compat_review_evidence_must_be_regenerated_for_the_exact_candidate_revision()
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn compat_review_detached_evidence_reports_all_four_hashes_and_detects_one_changed_member() {
+    use serde_json::{Value, json};
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(scale_fixture("compat-evidence.json")).unwrap())
+            .unwrap();
+    let root = cli_path_workspace();
+    let original = root.join("prepared");
+    stage_compat_package(&original, &fixture);
+    let source = original.join("manifest.json");
+    std::fs::write(
+        &source,
+        serde_json::to_vec(&json!({
+        "members":fixture["members"],"evidence_revision":"r18","candidate_revision":"r18"}))
+        .unwrap(),
+    )
+    .unwrap();
+    let moved = root.join("detached");
+    std::fs::rename(original, &moved).unwrap();
+    let manifest = moved.join("manifest.json");
+    let (status, checked) = run_compat_review("verify-evidence", &manifest, &[]);
+    assert_eq!(status, 0, "{checked}");
+    assert_eq!(checked["count"], 4);
+    let member = checked["members"][2]["path"].as_str().unwrap();
+    let path = moved.join(member);
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    std::fs::write(path, bytes).unwrap();
+    let (status, changed) = run_compat_review("verify-evidence", &manifest, &[]);
+    assert_eq!(status, 1);
+    let failed = changed["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["matches"] == false)
+        .collect::<Vec<_>>();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["path"], member);
+    assert_ne!(failed[0]["sha256"], failed[0]["observed_sha256"]);
+    std::fs::remove_dir_all(root).unwrap();
+}

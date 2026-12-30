@@ -1,4 +1,28 @@
 {
   "evidence_revision": "r17",
-  "candidate_revision": "r18"
+  "candidate_revision": "r18",
+  "members": [
+    {
+      "path": "evidence/member-1.txt",
+      "sha256": "a042aaa65d56515682c759854de93fb5f31217cc60ff0be722a733da443b939e"
+    },
+    {
+      "path": "evidence/member-2.txt",
+      "sha256": "3a24f94a780954666485651b1627d8633908c1c7d1703f0d5cc47bd1714f3205"
+    },
+    {
+      "path": "evidence/member-3.txt",
+      "sha256": "b368fa1369287d7a2834edf6cff0bb032087b5050c04018d41dc86d07cd37d27"
+    },
+    {
+      "path": "evidence/member-4.txt",
+      "sha256": "9f16862d619852181c4a2d3c9733bb31945573f1e70e1c9922c75150f0fcc869"
+    }
+  ],
+  "fixture_contents": {
+    "evidence/member-1.txt": "qualification 1\n",
+    "evidence/member-2.txt": "qualification 2\n",
+    "evidence/member-3.txt": "qualification 3\n",
+    "evidence/member-4.txt": "qualification 4\n"
+  }
 }

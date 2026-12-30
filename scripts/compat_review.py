@@ -349,7 +349,16 @@ def evidence_revision(document, source, output):
     return report,0
 
 
+def verify_evidence(document, source, output):
+    binding, status = evidence_revision(document,source,output)
+    if status:
+        return binding,status
+    report, status = verify_package(document,source,output)
+    return binding | report,status
+
+
 OPERATIONS = {
+    "verify-evidence": verify_evidence,
     "evidence-revision": evidence_revision,
     "gate": gate_summary,
     "resume": resume_migration,
