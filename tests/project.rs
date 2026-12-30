@@ -38471,3 +38471,43 @@ fn offline_note_merge_does_not_duplicate_a_divergent_n1_or_change_an_independent
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn offline_note_merge_comparison_traces_conflict_and_clean_origin_in_both_directions() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_offline_notes(&path, 0, false);
+    apply_offline_notes(&path, 1, true);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"offline_note_merge","offline_note_merge":{"id":"offline_04","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        assert_eq!(report["packet_id"], "B10");
+        assert_eq!(report["complete"], !changed);
+        assert_eq!(report["notes"]["N2"]["note_id"], "N2");
+        assert_eq!(report["notes"]["N3"]["note_id"], "N3");
+        if changed {
+            assert!(report["notes"].get("N1").is_none());
+            assert_eq!(report["conflicts"]["N1"]["left"]["note_id"], "N1");
+            assert_eq!(report["conflicts"]["N1"]["right"]["note_revision"], 2);
+        } else {
+            assert_eq!(report["notes"]["N1"]["originating_revision"], 1);
+            assert!(report["conflicts"].as_object().unwrap().is_empty());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

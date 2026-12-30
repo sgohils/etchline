@@ -2993,6 +2993,12 @@ impl Engine {
                             let mut report =
                                 project.offline_note_merge_report(revision, &request.id)?;
                             report["source"] = project.snapshot_identity(revision)?;
+                            if let Some(against) = request.against {
+                                let mut old =
+                                    project.offline_note_merge_report(against, &request.id)?;
+                                old["source"] = project.snapshot_identity(against)?;
+                                return Ok(json!({"old":old,"new":report}));
+                            }
                             return Ok(report);
                         }
                         Some(InspectView::OfflineManifest) => {
