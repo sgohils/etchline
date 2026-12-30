@@ -91,7 +91,8 @@ struct DecisionForm {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct FocusContext {
-    focus_return_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focus_return_id: Option<String>,
 }
 
 impl ReviewDocument {
@@ -157,14 +158,13 @@ impl ReviewDocument {
                 return Err("accepted decision requires a reason".into());
             }
         }
-        if let Some(context) = &self.focus_context
-            && !findings.contains(&context.focus_return_id)
+        if let Some(name) = self
+            .focus_context
+            .as_ref()
+            .and_then(|context| context.focus_return_id.as_ref())
+            && !findings.contains(name)
         {
-            return Err(format!(
-                "focus return references unknown finding {}",
-                context.focus_return_id
-            )
-            .into());
+            return Err(format!("focus return references unknown finding {name}").into());
         }
         Ok(())
     }

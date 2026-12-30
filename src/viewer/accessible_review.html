@@ -64,7 +64,11 @@ function openFinding(control) {
 
 function findingList(region) {
     const list = element("ul", {"aria-label": "Findings", id: "finding-list"});
-    if (record.focus_context) list.classList.add("scrollable");
+    if (record.focus_context) {
+        list.classList.add("scrollable");
+        if (!record.focus_context.focus_return_id) region.append(element("p", {id:"missing-focus-return",role:"alert"},
+            "Missing focus_return_id. Review navigation remains available."));
+    }
     region.append(list);
     list.addEventListener("keydown", (event) => {
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;

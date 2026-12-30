@@ -40208,3 +40208,33 @@ fn accessible_review_focus_context_renders_named_controls_on_a_scrolled_finding_
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_missing_focus_return_reports_context_and_leaves_findings_navigable() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    let mut fixture = accessible_review_fixture("review_05");
+    fixture["edit"]["record"]["focus_context"]
+        .as_object_mut()
+        .unwrap()
+        .remove("focus_return_id");
+    save_accessible_review(&path, 0, &fixture["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_05");
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([
+            {"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"ArrowDown"},{"keypress":"Enter"}
+        ]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], "detail-heading-F-2");
+        assert!(
+            browser["accessibilityTree"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|node| node["id"] == "missing-focus-return" && node["role"] == "alert")
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
