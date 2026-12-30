@@ -38344,3 +38344,34 @@ fn offline_note_merge_round_trips_both_detached_revisions_and_original_note_iden
     assert_eq!(record["left"]["notes"]["N1"]["originating_revision"], 1);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn offline_note_merge_missing_note_revision_names_its_exact_endpoint_without_partial_apply() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("incomplete-notes.etch");
+    apply_offline_notes(&path, 0, false);
+    let original = std::fs::read(&path).unwrap();
+    let mut fixture = offline_note_fixture();
+    fixture["edit"]["record"]["right"]["notes"]["N3"]
+        .as_object_mut()
+        .unwrap()
+        .remove("note_revision");
+    let error = Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[100,60]},fixture["edit"]]}),
+        )
+        .unwrap_err();
+    let error = error.downcast_ref::<etchline::error::CallError>().unwrap();
+    assert_eq!(serde_json::to_value(error).unwrap()["edit_index"], 1);
+    assert!(
+        error
+            .to_string()
+            .contains("/edits/1/record/right/notes/N3/note_revision"),
+        "{error}"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
