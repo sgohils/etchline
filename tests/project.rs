@@ -37572,3 +37572,44 @@ fn offline_manifest_only_reports_a_length_mismatch_in_the_updated_project() {
     std::fs::remove_dir_all(first).unwrap();
     std::fs::remove_dir_all(second).unwrap();
 }
+
+#[test]
+fn offline_manifest_comparison_exchanges_exact_lengths_and_identity() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("comparison.etch");
+    apply_offline_manifest(&path, 0, 5);
+    apply_offline_manifest(&path, 1, 6);
+    let engine = Engine::new(&path, None);
+    let compare = |revision, against| {
+        engine
+            .call(
+                "inspect",
+                json!({"revision":revision,
+        "view":"offline_manifest","offline_manifest":{"id":"offline_01","against":against}}),
+            )
+            .unwrap()
+    };
+    let forward = compare(2, 1);
+    let reverse = compare(1, 2);
+    assert_eq!(forward["old"], reverse["new"]);
+    assert_eq!(forward["new"], reverse["old"]);
+    for (side, revision, changed) in [("old", 1, false), ("new", 2, true)] {
+        let report = &forward[side];
+        assert_eq!(report["source"]["revision"], revision);
+        let csv = &report["members"]["csv-member"];
+        assert_eq!(csv["declared_bytes"], if changed { 6 } else { 5 });
+        assert_eq!(csv["observed_bytes"], 5);
+        assert_eq!(
+            csv["status"],
+            if changed {
+                "length_mismatch"
+            } else {
+                "matches"
+            }
+        );
+        assert_eq!(csv["input_source"]["bundle_id"], "B7");
+        assert_eq!(csv["input_source"]["member_id"], "csv-member");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
