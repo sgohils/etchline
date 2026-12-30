@@ -35,6 +35,8 @@ pub(crate) struct ReviewDocument {
     keyboard_navigation: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     reverse_findings: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    status_form: Option<StatusForm>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -53,6 +55,20 @@ struct Finding {
     summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     finding_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StatusForm {
+    finding_id: String,
+    finding_state: FindingState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum FindingState {
+    Pending,
+    Reviewed,
 }
 
 impl ReviewDocument {
@@ -84,6 +100,13 @@ impl ReviewDocument {
                     return Err(format!("duplicate review finding {name}").into());
                 }
             }
+        }
+        if let Some(form) = &self.status_form
+            && !findings.contains(&form.finding_id)
+        {
+            return Err(
+                format!("status form references unknown finding {}", form.finding_id).into(),
+            );
         }
         Ok(())
     }

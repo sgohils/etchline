@@ -39584,3 +39584,36 @@ fn documented_accessible_keyboard_navigation_opens_f2_in_a_fresh_workspace() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_status_form_has_a_named_action_and_associated_polite_status_region() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_03")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_03");
+    assert_eq!(report["finding_count"], 1);
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([{"keypress":"Tab"},{"keypress":"Tab"},{"keypress":"Tab"}]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], "review-status-action");
+        assert_eq!(
+            browser["dom"]["active"]["associated"]["aria-controls"],
+            json!(["review-status"])
+        );
+        assert_eq!(
+            browser["dom"]["active"]["associated"]["aria-describedby"],
+            json!(["review-status-summary"])
+        );
+        let tree = browser["accessibilityTree"].as_array().unwrap();
+        assert!(
+            tree.iter()
+                .any(|node| node["id"] == "review-status-action" && node["name"] == "Review F-2")
+        );
+        assert!(tree.iter().any(|node| node["id"] == "review-status"
+            && node["role"] == "status"
+            && node["properties"]["live"] == "polite"));
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

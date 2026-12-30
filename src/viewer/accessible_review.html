@@ -99,6 +99,17 @@ function findingList(region) {
     }
 }
 
+function statusForm(region, form) {
+    const section = element("section", {"aria-labelledby": "review-status-title"});
+    const title = element("h3", {id: "review-status-title"}, "Finding status");
+    const summary = element("p", {id: "review-status-summary"}, `${form.finding_id} is ${form.finding_state}.`);
+    const status = element("p", {id: "review-status", role: "status", "aria-live": "polite", "aria-atomic": "true"});
+    const control = element("button", {type: "button", id: "review-status-action",
+        "aria-controls": status.id, "aria-describedby": summary.id}, `Review ${form.finding_id}`);
+    section.append(title, summary, control, status);
+    region.append(section);
+}
+
 for (const section of record.sections) {
     if (section.hidden) continue;
     if (!section.section_id) {
@@ -108,6 +119,7 @@ for (const section of record.sections) {
     const region = reviewSection(section);
     if (section.section_id === "findings") {
         findingList(region);
+        if (record.status_form) statusForm(region, record.status_form);
     }
 }
 </script>
