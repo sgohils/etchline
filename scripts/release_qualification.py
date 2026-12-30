@@ -541,3 +541,25 @@ def audit_completion_gate(document: dict[str, Any], root: str | Path | None = No
     return _result(not blocked, missing_ids=missing, incomplete_ids=incomplete,
                    duplicate_ids=duplicates, unexpected_ids=unexpected, completed_count=count,
                    audit_incomplete=blocked, release_blocked=blocked)
+
+
+def partition_evidence(document: dict[str, Any], root: str | Path | None = None):
+    native = document.get("native_evidence", [])
+    synthetic = document.get("synthetic_evidence", [])
+    errors = []
+    for record in native:
+        rid = record.get("record_id")
+        for field in ("host_id", "artifact_kind", "receipt_fields"):
+            if not record.get(field):
+                errors.append({"record": rid, "field": field})
+        if record.get("provenance") != "native":
+            errors.append({"record": rid, "field": "provenance"})
+        if record.get("availability") == "unavailable" and record.get("status") in {"run", "passed", "complete"}:
+            errors.append({"record": rid, "field": "unavailable_status"})
+    for record in synthetic:
+        if record.get("provenance") != "synthetic":
+            errors.append({"record": record.get("record_id"), "field": "provenance"})
+    return _result(bool(native or synthetic) and not errors, native_count=len(native),
+                   synthetic_count=len(synthetic), native_missing_fields=[e for e in errors if e["field"] != "provenance"],
+                   unavailable_fabricated_as_run=[e["record"] for e in errors if e["field"] == "unavailable_status"],
+                   errors=errors)

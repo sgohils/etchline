@@ -388,3 +388,13 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(report["completed_count"], 998)
         self.assertTrue(report["audit_incomplete"])
         self.assertTrue(report["release_blocked"])
+
+    def test_2995_native_and_synthetic_provenance_are_separate(self):
+        doc = {"native_evidence": [{"record_id": "n", "provenance": "native", "availability": "unavailable", "status": "unavailable", "host_id": "host-a", "artifact_kind": "none", "receipt_fields": {"reason": "offline"}}],
+               "synthetic_evidence": [{"record_id": "s", "provenance": "synthetic", "host_id": "host-b", "artifact_kind": "archive"}]}
+        report, code = qualification.partition_evidence(doc)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["native_count"], 1)
+        self.assertEqual(report["synthetic_count"], 1)
+        doc["native_evidence"][0]["status"] = "passed"
+        self.assertNotEqual(qualification.partition_evidence(doc)[1], 0)
