@@ -35,5 +35,51 @@ def gate_inventory(candidate, gates, receipts):
             verified_pair = verified_pair and kind == gate["artifact_kind"]
         rows.append({"gate": name, "required": gate["required"], "host_id": host,
                      "artifact_kind": kind, "paired": verified_pair})
-    return {"candidate": candidate, "gates": rows,
+    try:
+        order = gate_order(definitions.values())
+    except DependencyCycle as error:
+        return {"candidate": candidate, "gates": rows, "order": [], "ready": False,
+                "error": str(error), "dependency_cycle": error.members}
+    return {"candidate": candidate, "gates": rows, "order": order,
             "ready": all(row["paired"] for row in rows if row["required"])}
+
+class DependencyCycle(ValueError):
+    def __init__(self, members):
+        self.members = sorted(members)
+        super().__init__("dependency_cycle: " + ",".join(self.members))
+
+
+def gate_order(gates):
+    dependencies = {}
+    for gate in gates:
+        name = gate["name"]
+        required = gate.get("depends_on", [])
+        if not isinstance(required, list) or any(not _present(dep) for dep in required):
+            raise ValueError(f"invalid dependencies for {name}")
+        dependencies[name] = sorted(set(required))
+    for name, required in dependencies.items():
+        for dependency in required:
+            if dependency not in dependencies:
+                raise ValueError(f"undeclared dependency {dependency} for {name}")
+
+    completed = set()
+    ordered = []
+    for name in dependencies:
+        if name in completed:
+            continue
+        stack = [(name, iter(dependencies[name]))]
+        visiting = {name: 0}
+        while stack:
+            node, required = stack[-1]
+            dependency = next(required, None)
+            if dependency is None:
+                stack.pop()
+                del visiting[node]
+                completed.add(node)
+                ordered.append(node)
+            elif dependency in visiting:
+                raise DependencyCycle([node for node, _ in stack[visiting[dependency]:]])
+            elif dependency not in completed:
+                visiting[dependency] = len(stack)
+                stack.append((dependency, iter(dependencies[dependency])))
+    return ordered

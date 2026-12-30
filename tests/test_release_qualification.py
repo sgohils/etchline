@@ -27,3 +27,14 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertFalse(report["ready"])
         with self.assertRaisesRegex(ValueError, "duplicate or invalid release gate"):
             qualification.gate_inventory("r3000-a1", gates + gates[:1], receipts)
+
+    def test_2962_cycle_reports_only_cycle_members_even_with_a_dependent(self):
+        gates = [{"name": "publish", "required": True, "depends_on": ["build-linux"]},
+                 {"name": "build-linux", "required": True, "depends_on": ["tests"]},
+                 {"name": "tests", "required": True, "depends_on": ["build-linux"]}]
+        report = qualification.gate_inventory("r3000-a1", gates, [])
+        self.assertEqual(report["error"], "dependency_cycle: build-linux,tests")
+        self.assertEqual(report["dependency_cycle"], ["build-linux", "tests"])
+        self.assertEqual(report["order"], [])
+        self.assertFalse(report["ready"])
+        self.assertTrue(all(row.get("status") != "passed" for row in report["gates"]))
