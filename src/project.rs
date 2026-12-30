@@ -6470,6 +6470,17 @@ impl Project {
             .service_evidence_freshness_report(revision, name)
     }
 
+    /// Evaluate whether recorded disposition prerequisites are satisfied.
+    pub fn service_disposition_review_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .service_fixture
+            .service_disposition_review_report(revision, name)
+    }
+
     /// Resolve a supplier lot identity and its supplier-scoped key.
     pub fn supplier_lot_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?

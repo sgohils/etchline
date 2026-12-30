@@ -157,6 +157,18 @@ impl ServiceFixture {
         !self.disposition_reviews.is_empty()
     }
 
+    pub(crate) fn service_disposition_review_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .disposition_reviews
+            .get(name)
+            .ok_or_else(|| format!("unknown disposition reviews record {name:?}"))?;
+        Ok(record.report(revision, name))
+    }
+
     pub(crate) fn has_service_case_links(&self) -> bool {
         !self.assembly_units.is_empty() || !self.case_links.is_empty()
     }

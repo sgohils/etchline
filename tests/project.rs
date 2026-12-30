@@ -35459,3 +35459,26 @@ fn service_disposition_missing_verification_id_names_the_field_and_rejects_all_e
     assert_eq!(std::fs::read(&path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn service_return_r9_with_pending_rework_verification_is_blocked_and_names_it() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("service-disposition-result.etch");
+    apply_service_disposition(&path, 0, false);
+    let project: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let result = project
+        .service_disposition_review_report(1, "service_04")
+        .unwrap();
+    assert_eq!(result["case_id"], "R-9");
+    assert_eq!(result["failure_class"], "dead-output");
+    assert_eq!(result["verification_id"], "rework-R9");
+    assert_eq!(result["verification_state"], "pending");
+    assert_eq!(result["outcome"], "blocked");
+    assert_eq!(
+        result["blocked_by"],
+        json!(["completed_rework_verification"])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

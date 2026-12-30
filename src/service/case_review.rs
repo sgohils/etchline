@@ -295,6 +295,23 @@ enum VerificationState {
 }
 
 impl DispositionReview {
+    pub(super) fn report(&self, revision: u64, name: &str) -> serde_json::Value {
+        let class_known = self.failure_class.is_some();
+        let verified = self.verification_state == VerificationState::Passed;
+        let mut blocked_by = Vec::new();
+        if !class_known {
+            blocked_by.push("known_failure_class");
+        }
+        if !verified {
+            blocked_by.push("completed_rework_verification");
+        }
+        serde_json::json!({"revision":revision,"record_id":name,"case_id":self.case_id,
+            "failure_class":self.failure_class,"verification_id":self.verification_id,
+            "verification_state":self.verification_state,
+            "outcome":if blocked_by.is_empty() {"ready_for_disposition"} else {"blocked"},
+            "blocked_by":blocked_by})
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         id(&self.case_id)?;
         id(&self.verification_id)?;
