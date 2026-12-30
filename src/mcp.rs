@@ -1186,13 +1186,13 @@ fn build_full_tools() -> Value {
                 }}})
         }, &["id","record"]),
         edit("set_accessible_review",json!({"id":name,"record":{"type":"object","additionalProperties":false,
-            "required":["sections","findings"],"properties":{
+            "required":["sections","findings"],"properties":{"keyboard_navigation":boolean,
                 "sections":{"type":"array","minItems":1,"maxItems":12,"items":{
                     "type":"object","additionalProperties":false,"required":["heading"],
                     "properties":{"section_id":name,"heading":{"type":"string","minLength":1,"maxLength":1024},"hidden":boolean}}},
                 "findings":{"type":"array","maxItems":400,"items":{
                     "type":"object","additionalProperties":false,"required":["summary"],
-                    "properties":{"summary":{"type":"string","minLength":1,"maxLength":1024}}}}
+                    "properties":{"summary":{"type":"string","minLength":1,"maxLength":1024},"finding_id":name}}}
             }}}),&["id","record"]),
         edit("set_offline_artifact_manifest",json!({
             "id":name,"record":{"type":"object","additionalProperties":false,

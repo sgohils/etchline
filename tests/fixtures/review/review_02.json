@@ -1,0 +1,25 @@
+{
+  "edit": {
+    "op": "set_accessible_review",
+    "id": "review_02",
+    "record": {
+      "sections": [
+        {
+          "section_id": "findings",
+          "heading": "Findings"
+        }
+      ],
+      "keyboard_navigation": true,
+      "findings": [
+        {
+          "finding_id": "F-1",
+          "summary": "F-1 outline review"
+        },
+        {
+          "finding_id": "F-2",
+          "summary": "F-2 pad clearance"
+        }
+      ]
+    }
+  }
+}

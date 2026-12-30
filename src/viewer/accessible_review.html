@@ -44,6 +44,26 @@ function reviewSection(section) {
     return region;
 }
 
+function findingList(region) {
+    const list = element("ul", {"aria-label": "Findings", id: "finding-list"});
+    region.append(list);
+    for (const finding of record.findings) {
+        const row = element("li");
+        list.append(row);
+        if (!record.keyboard_navigation || !finding.finding_id) {
+            row.textContent = finding.summary;
+            continue;
+        }
+        const id = finding.finding_id;
+        const details = element("section", {id: "details-" + id, hidden: "", "aria-labelledby": "detail-heading-" + id});
+        details.append(element("h3", {id: "detail-heading-" + id, tabindex: "-1"}, finding.summary));
+        const control = element("button", {type: "button", id: "finding-" + id,
+            "aria-controls": details.id, "aria-expanded": "false", "data-finding-choice": id}, finding.summary);
+        row.append(control);
+        region.append(details);
+    }
+}
+
 for (const section of record.sections) {
     if (section.hidden) continue;
     if (!section.section_id) {
@@ -52,9 +72,7 @@ for (const section of record.sections) {
     }
     const region = reviewSection(section);
     if (section.section_id === "findings") {
-        const list = element("ul", {"aria-label": "Findings", id: "finding-list"});
-        for (const finding of record.findings) list.append(element("li", {}, finding.summary));
-        region.append(list);
+        findingList(region);
     }
 }
 </script>

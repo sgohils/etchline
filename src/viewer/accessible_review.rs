@@ -31,6 +31,8 @@ impl ReviewDocuments {
 pub(crate) struct ReviewDocument {
     sections: Vec<Section>,
     findings: Vec<Finding>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    keyboard_navigation: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -47,6 +49,8 @@ struct Section {
 #[serde(deny_unknown_fields)]
 struct Finding {
     summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    finding_id: Option<String>,
 }
 
 impl ReviewDocument {
@@ -69,8 +73,15 @@ impl ReviewDocument {
                 return Err("only an empty Evidence section may be hidden".into());
             }
         }
+        let mut findings = BTreeSet::new();
         for finding in &self.findings {
             text(&finding.summary)?;
+            if let Some(name) = &finding.finding_id {
+                id(name)?;
+                if !findings.insert(name) {
+                    return Err(format!("duplicate review finding {name}").into());
+                }
+            }
         }
         Ok(())
     }

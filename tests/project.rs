@@ -39291,3 +39291,39 @@ fn documented_accessible_semantic_review_keeps_three_headings_in_a_fresh_workspa
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn accessible_review_finding_navigation_renders_ordered_named_controls_with_details_association() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("review.etch");
+    save_accessible_review(&path, 0, &accessible_review_fixture("review_02")["edit"]);
+    let report = inspect_accessible_review(&path, 1, "review_02");
+    assert_eq!(report["finding_count"], 2);
+    if let Some(browser) = capture_accessible_review(
+        report["document"].as_str().unwrap(),
+        &json!([{"keypress":"Tab"},{"keypress":"Tab"}]),
+    ) {
+        assert_eq!(browser["dom"]["active"]["id"], "finding-F-1");
+        assert_eq!(
+            browser["dom"]["active"]["associated"]["aria-controls"],
+            json!(["details-F-1"])
+        );
+        let tree = browser["accessibilityTree"].as_array().unwrap();
+        let buttons = tree
+            .iter()
+            .filter(|node| {
+                node["role"] == "button" && node["id"].as_str().unwrap().starts_with("finding-")
+            })
+            .map(|node| (node["id"].as_str().unwrap(), node["name"].as_str().unwrap()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            buttons,
+            vec![
+                ("finding-F-1", "F-1 outline review"),
+                ("finding-F-2", "F-2 pad clearance")
+            ]
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
