@@ -428,6 +428,8 @@ impl StratifiedComparison {
                     "rate_per_unit_hour":rate_per_unit_hour(cell.qualifying_events,cell.exposure_unit_hours)}))
             }).collect();
             (label,serde_json::json!({"temperature_millicelsius":temperature.temperature_millicelsius,
+                "input_source":{"temperature_stratum":label,
+                    "design_revision_ids":revisions.keys().collect::<Vec<_>>()},
                 "revisions":revisions}))
         }).collect();
         serde_json::json!({"revision":revision,"record_id":name,"comparison_id":self.comparison_id,

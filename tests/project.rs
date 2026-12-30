@@ -37207,3 +37207,35 @@ fn reliability_stratified_comparison_keeps_counts_and_denominators_for_each_revi
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn reliability_stratified_inspection_reports_both_revisions_and_exact_observation_sources() {
+    use serde_json::json;
+    let root = cli_path_workspace();
+    let path = root.join("reliability-strata-provenance.etch");
+    apply_reliability_strata(&path, 0, false);
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"reliability_stratified_comparison",
+        "reliability_stratified_comparison":{"id":"reliability_05"}}),
+        )
+        .unwrap();
+    assert_eq!(report["source"]["revision"], 1);
+    for (label, temp) in [("temp-25C", 25000), ("temp-50C", 50000)] {
+        assert_eq!(
+            report["strata"][label]["input_source"],
+            json!({"temperature_stratum":label,"design_revision_ids":[3,4]})
+        );
+        assert_eq!(report["strata"][label]["temperature_millicelsius"], temp);
+    }
+    assert_eq!(
+        report["strata"]["temp-25C"]["revisions"]["3"]["observation_ids"],
+        json!(["r3-25c"])
+    );
+    assert_eq!(
+        report["strata"]["temp-50C"]["revisions"]["4"]["observation_ids"],
+        json!(["r4-50c"])
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

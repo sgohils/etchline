@@ -225,6 +225,7 @@ struct Selected {
     genealogy_reel_edges: Option<RevisionRecordRequest>,
     service_case_link: Option<RevisionRecordRequest>,
     reliability_cohort_selection: Option<RevisionRecordRequest>,
+    reliability_stratified_comparison: Option<RevisionRecordRequest>,
     reliability_confidence_bound: Option<RevisionRecordRequest>,
     reliability_rate_estimate: Option<RevisionRecordRequest>,
     reliability_exposure_intervals: Option<RevisionRecordRequest>,
@@ -437,6 +438,8 @@ enum InspectView {
     ServiceCaseLink,
     #[serde(rename = "reliability_cohort_selection")]
     ReliabilityCohortSelection,
+    #[serde(rename = "reliability_stratified_comparison")]
+    ReliabilityStratifiedComparison,
     #[serde(rename = "reliability_confidence_bound")]
     ReliabilityConfidenceBound,
     #[serde(rename = "reliability_rate_estimate")]
@@ -1516,6 +1519,7 @@ impl Engine {
                     genealogy_reel_edges,
                     service_case_link,
                     reliability_cohort_selection,
+                    reliability_stratified_comparison,
                     reliability_confidence_bound,
                     reliability_rate_estimate,
                     reliability_exposure_intervals,
@@ -1887,6 +1891,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::ReliabilityRateEstimate)))
                     || (reliability_confidence_bound.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityConfidenceBound)))
+                    || (reliability_stratified_comparison.is_some()
+                        && !matches!(view, Some(InspectView::ReliabilityStratifiedComparison)))
                     || (reliability_cohort_selection.is_some()
                         && !matches!(view, Some(InspectView::ReliabilityCohortSelection)))
                     || (service_case_link.is_some()
@@ -2958,6 +2964,15 @@ impl Engine {
                                 "reliability_confidence_bound",
                                 reliability_confidence_bound,
                                 crate::project::Project::reliability_confidence_bound_report,
+                            );
+                        }
+                        Some(InspectView::ReliabilityStratifiedComparison) => {
+                            return self.inspect_revision_record(
+                                project,
+                                revision,
+                                "reliability_stratified_comparison",
+                                reliability_stratified_comparison,
+                                crate::project::Project::reliability_stratified_comparison_report,
                             );
                         }
                         Some(InspectView::ReliabilityCohortSelection) => {
