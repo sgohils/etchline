@@ -43739,3 +43739,50 @@ fn workflow_usb_uart_mcp_restarts_and_reopens_review_two_without_a_new_history_e
     assert_eq!(std::fs::read(path).unwrap(), saved);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn workflow_usb_uart_stale_cli_placement_preserves_the_winning_revision_and_saved_bytes() {
+    use serde_json::{Value, json};
+    let root = cli_path_workspace();
+    let path = root.join("usb-uart.etch");
+    workflow_usb_uart(&path, &workflow_usb_uart_seed(), "route");
+    let stale = root.join("stale-placement.json");
+    std::fs::write(
+        &stale,
+        serde_json::to_vec(&json!([
+        {"op":"move_component","id":"C1","at":[8.25,6.50],"rotation":90,"side":"top"}]))
+        .unwrap(),
+    )
+    .unwrap();
+    Engine::new(&path, None)
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+        {"op":"set_board_thickness","thickness_mm":1.7}]}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&path).unwrap();
+    let result = workflow_cli(
+        &root,
+        &[
+            "--json-errors".as_ref(),
+            "apply".as_ref(),
+            path.as_os_str(),
+            "2".as_ref(),
+            stale.as_os_str(),
+        ],
+    );
+    assert!(!result.status.success());
+    let error: Value = serde_json::from_slice(&result.stderr).unwrap();
+    assert_eq!(error["code"], "stale_revision");
+    assert_eq!(error["expected_revision"], 2);
+    assert_eq!(error["current_revision"], 3);
+    let project = workflow_read_project(&path).unwrap();
+    assert_eq!(project.head(), 3);
+    assert_eq!(
+        project.board(3).unwrap().components["C1"],
+        project.board(2).unwrap().components["C1"]
+    );
+    assert_eq!(std::fs::read(path).unwrap(), saved);
+    std::fs::remove_dir_all(root).unwrap();
+}
