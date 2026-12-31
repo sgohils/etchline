@@ -79,6 +79,13 @@ directory to the `finalize` command. The decision includes the portable audit
 digest, verified item count, source revision, native host results and every
 explicit skip. A missing or incomplete item blocks the decision.
 
+If a qualification failure required a follow-up commit, rerun the checks
+on the corrected commit and pass its full commit ID as `--candidate`.
+The candidate must be the current HEAD and follow item 3000 in a linear
+commit history. The decision records the item-3000 revision separately
+from the tested revision and includes the commits that connect them.
+
 Copy the resulting directory and run `verify` against it to recheck the
-receipts and copied native evidence offline. Roadmap completion and
-cross-target release readiness are recorded independently.
+receipts, any candidate ancestry, and copied native evidence offline.
+Roadmap completion and cross-target release readiness are recorded
+independently.

@@ -512,8 +512,9 @@ class ReleaseQualificationTests(unittest.TestCase):
             subjects = []
             records = []
             rows = []
+            roadmap_revision = "1" * 40
             for item in range(2001, 3001):
-                revision = f"rev-{item}"
+                revision = roadmap_revision if item == 3000 else f"rev-{item}"
                 subject = f"test(audit): verify item {item}"
                 subjects.append(f"| {item} | {chr(96)}{subject}{chr(96)} | verify |")
                 row = {"item": str(item), "revision": revision, "status": "verified",
@@ -534,12 +535,33 @@ class ReleaseQualificationTests(unittest.TestCase):
                      "plan": {"path": "roadmap.md", "sha256": hashlib.sha256(plan).hexdigest()}}
             index_path = audit / "index.json"
             index_path.write_text(json.dumps(index), encoding="utf-8")
+            digest = hashlib.sha256(index_path.read_bytes()).hexdigest()
             decision = qualification._receipt_decision(
-                {"tested_revision": "rev-3000", "native_host_results": [], "skips": []},
-                rows, hashlib.sha256(index_path.read_bytes()).hexdigest(), "rev-3000")
+                {"tested_revision": roadmap_revision, "native_host_results": [], "skips": []},
+                rows, digest, roadmap_revision)
             (root / "decision.json").write_text(json.dumps(decision), encoding="utf-8")
             moved = root.rename(root.with_name("offline"))
             self.assertEqual(qualification.verify_qualification(moved), decision)
+
+            raw = f"tree {'2' * 40}\nparent {roadmap_revision}\n\nCorrect the failing test\n".encode()
+            candidate = hashlib.sha1(f"commit {len(raw)}\0".encode() + raw,
+                                     usedforsecurity=False).hexdigest()
+            lineage_file = moved / "lineage" / f"{candidate}.commit"
+            lineage_file.parent.mkdir()
+            lineage_file.write_bytes(raw)
+            receipt = {**decision, "tested_revision": candidate}
+            with self.assertRaisesRegex(ValueError, "revision mismatch"):
+                qualification._receipt_decision(receipt, rows, digest, roadmap_revision)
+            corrected = qualification._receipt_decision(receipt, rows, digest, roadmap_revision, [candidate])
+            (moved / "decision.json").write_text(json.dumps(corrected), encoding="utf-8")
+            self.assertEqual(corrected["roadmap_revision"], roadmap_revision)
+            self.assertEqual(qualification.verify_qualification(moved), corrected)
+            with self.assertRaisesRegex(ValueError, "does not follow"):
+                qualification._verify_candidate_lineage(moved, "3" * 40, [candidate])
+            lineage_file.write_bytes(raw + b"changed")
+            with self.assertRaisesRegex(ValueError, "commit checksum mismatch"):
+                qualification.verify_qualification(moved)
+            lineage_file.write_bytes(raw)
             (moved / "audit" / "receipts" / "2444.json").write_bytes(b"{}")
             with self.assertRaisesRegex(ValueError, "receipt checksum mismatch for item 2444"):
                 qualification.verify_qualification(moved)

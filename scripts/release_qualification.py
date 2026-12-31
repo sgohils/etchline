@@ -4,6 +4,8 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import re
+import subprocess
 
 def _present(value):
     return isinstance(value, str) and bool(value.strip())
@@ -664,11 +666,12 @@ PACKAGE_TARGETS = {
 }
 
 
-def _receipt_decision(receipt, rows, audit_digest, audited_revision):
+def _receipt_decision(receipt, rows, audit_digest, audited_revision, lineage=()):
     """Require the full roadmap before issuing a completion decision."""
+    candidate = lineage[-1] if lineage else audited_revision
     tested = receipt.get("tested_revision")
-    if not _present(tested) or tested != audited_revision:
-        raise ValueError(f"qualification revision mismatch: receipt={tested} audit={audited_revision}")
+    if not _present(tested) or tested != candidate:
+        raise ValueError(f"qualification revision mismatch: receipt={tested} candidate={candidate}")
     ids = list(range(2001, 3001))
     audit, _ = audit_completion_gate({"expected_ids": ids, "items": rows})
     if audit["audit_incomplete"]:
@@ -689,11 +692,37 @@ def _receipt_decision(receipt, rows, audit_digest, audited_revision):
     native = receipt.get("native_host_results", [])
     required = [{"host_id": host, "artifact_kind": kind} for host, (_, kind) in PACKAGE_TARGETS.items()]
     coverage, _ = coverage_summary({"required": required, "receipts": native})
-    return {"schema_version": 1, "roadmap_complete": True,
+    decision = {"schema_version": 1, "roadmap_complete": True,
             "release_ready": not coverage["gaps"] and not any(row.get("required") for row in skips),
             "tested_revision": tested, "audit_digest": audit_digest,
             "verified_items": audit["completed_count"], "native_host_results": native,
             "native_host_coverage": coverage, "skips": skips}
+    if lineage:
+        decision["roadmap_revision"] = audited_revision
+        decision["post_roadmap_commits"] = list(lineage)
+    return decision
+
+
+def _verify_candidate_lineage(directory, roadmap_revision, revisions):
+    """Check the parent chain of a separately qualified candidate offline."""
+    if not isinstance(revisions, list):
+        raise ValueError("post_roadmap_commits must be an ordered list")
+    parent = roadmap_revision
+    for revision in revisions:
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
+            raise ValueError("invalid post-roadmap commit ID")
+        raw = _evidence_file(directory, f"lineage/{revision}.commit").read_bytes()
+        algorithm = "sha1" if len(revision) == 40 else "sha256"
+        identity = hashlib.new(algorithm, f"commit {len(raw)}\0".encode() + raw,
+                               usedforsecurity=False).hexdigest()
+        if identity != revision:
+            raise ValueError(f"post-roadmap commit checksum mismatch: {revision}")
+        headers = raw.split(b"\n\n", 1)[0].split(b"\n")
+        parents = [line.removeprefix(b"parent ") for line in headers if line.startswith(b"parent ")]
+        if parents != [parent.encode()]:
+            raise ValueError(f"post-roadmap commit does not follow {parent}: {revision}")
+        parent = revision
+    return parent
 
 
 def _portable_audit_rows(index_path):
@@ -752,7 +781,7 @@ def _native_receipts(receipt, source_root, destination):
     return sorted(result, key=lambda row: row["host_id"])
 
 
-def publish_qualification(repo, ledger, previous_ledger, logs, receipt_path, destination):
+def publish_qualification(repo, ledger, previous_ledger, logs, receipt_path, destination, candidate=None):
     """Audit Git and verification logs, then install a self-contained decision."""
     from tempfile import TemporaryDirectory
 
@@ -764,27 +793,49 @@ def publish_qualification(repo, ledger, previous_ledger, logs, receipt_path, des
     rows = audit.read_ledger(ledger)
     if [int(row["item"]) for row in rows] != list(range(2001, 3001)):
         raise ValueError("audit_incomplete: qualification requires receipts 2001 through 3000")
-    audit.require_receipt_tip(repo, rows)
-    revision = rows[-1]["revision"]
-    if receipt.get("tested_revision") != revision:
-        raise ValueError("qualification evidence does not bind to the item-3000 commit")
+    roadmap_revision = rows[-1]["revision"]
+    tested = candidate if candidate is not None else roadmap_revision
+
+    def require_candidate():
+        head = audit.git(repo, "rev-parse", "HEAD")
+        if head != tested:
+            raise ValueError(f"HEAD {head} differs from qualification candidate {tested}")
+
+    require_candidate()
+    if receipt.get("tested_revision") != tested:
+        raise ValueError("qualification evidence does not bind to the selected candidate")
     if destination.exists():
         raise FileExistsError(destination)
 
     base = audit.preceding_phase_base(previous_ledger, 2001)
-    plan = repo / "docs" / "roadmap-2001-3000.md"
     with TemporaryDirectory(prefix=".qualification-", dir=destination.parent) as temporary:
         stage = Path(temporary) / "qualification"
         stage.mkdir()
-        audit.export_index(repo, plan, ledger, base, stage / "audit", tip=revision, logs=logs)
-        audit.require_receipt_tip(repo, rows)
+        plan = Path(temporary) / "roadmap-2001-3000.md"
+        plan.write_bytes(subprocess.check_output([
+            "git", "-C", str(repo), "show", f"{roadmap_revision}:docs/roadmap-2001-3000.md",
+        ]))
+        lineage = audit.git(repo, "rev-list", "--first-parent", "--reverse",
+                            f"{roadmap_revision}..{tested}").splitlines()
+        if lineage:
+            (stage / "lineage").mkdir()
+        for revision in lineage:
+            raw = subprocess.check_output(["git", "-C", str(repo), "cat-file", "commit", revision])
+            (stage / "lineage" / f"{revision}.commit").write_bytes(raw)
+        if _verify_candidate_lineage(stage, roadmap_revision, lineage) != tested:
+            raise ValueError("qualification candidate does not descend from the item-3000 commit")
+        audit.export_index(repo, plan, ledger, base, stage / "audit", tip=roadmap_revision, logs=logs)
         index = stage / "audit" / "index.json"
         native = _native_receipts(receipt, receipt_path.parent, stage)
         decision = _receipt_decision({**receipt, "native_host_results": native},
-                                     _portable_audit_rows(index), _file_sha256(index), revision)
+                                     _portable_audit_rows(index), _file_sha256(index),
+                                     roadmap_revision, lineage)
         (stage / "decision.json").write_text(json.dumps(decision, indent=2, sort_keys=True) + "\n",
                                             encoding="utf-8")
         verify_qualification(stage)
+        require_candidate()
+        if audit.read_ledger(ledger) != rows:
+            raise ValueError("roadmap receipts changed during qualification")
         stage.rename(destination)
     return decision
 
@@ -795,7 +846,9 @@ def verify_qualification(directory):
     index = _evidence_file(directory, "audit/index.json")
     stored = json.loads(_evidence_file(directory, "decision.json").read_text(encoding="utf-8"))
     rows = _portable_audit_rows(index)
-    revision = rows[-1]["revision"]
+    roadmap_revision = rows[-1]["revision"]
+    lineage = stored.get("post_roadmap_commits", [])
+    revision = _verify_candidate_lineage(directory, roadmap_revision, lineage)
     hosts = set()
     for record in stored.get("native_host_results", []):
         host = record.get("host_id")
@@ -812,7 +865,7 @@ def verify_qualification(directory):
             path = _evidence_file(directory, member["path"])
             if path.stat().st_size != member["bytes"] or _file_sha256(path) != member["sha256"]:
                 raise ValueError(f"artifact_hash_mismatch: {member['path']}")
-    computed = _receipt_decision(stored, rows, _file_sha256(index), revision)
+    computed = _receipt_decision(stored, rows, _file_sha256(index), roadmap_revision, lineage)
     if computed != stored:
         raise ValueError("qualification decision differs from audited evidence")
     return stored
@@ -825,6 +878,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     finalize = commands.add_parser("finalize", help="audit actual committed receipts and publish evidence")
     finalize.add_argument("--repo", type=Path, default=Path("."))
+    finalize.add_argument("--candidate", help="explicit full HEAD commit for qualification after a roadmap fix")
     for option in ("ledger", "previous-ledger", "logs", "receipt", "output"):
         finalize.add_argument(f"--{option}", type=Path, required=True)
     verify = commands.add_parser("verify", help="verify an offline qualification directory")
@@ -833,7 +887,7 @@ def main():
     try:
         if args.command == "finalize":
             result = publish_qualification(args.repo, args.ledger, args.previous_ledger,
-                                           args.logs, args.receipt, args.output)
+                                           args.logs, args.receipt, args.output, args.candidate)
         else:
             result = verify_qualification(args.directory)
     except (OSError, ValueError, KeyError) as error:
